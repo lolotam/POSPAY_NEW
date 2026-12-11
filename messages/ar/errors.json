@@ -159,6 +159,21 @@
     "OPENING_BALANCE_CREATE_FAILED": "تعذّر ترحيل أرصدة الافتتاح. يرجى المحاولة مرة أخرى.",
     "TENANT_USER_NOT_FOUND": "لم يتم العثور على حساب المستخدم في هذه الشركة. سجّل الخروج وسجّل الدخول مرة أخرى."
   },
+  "codesWithParams": {
+    "RATE_LIMITED": "طلبات كثيرة جدًا. انتظر {retryAfterSeconds} ثانية قبل إعادة المحاولة.",
+    "DELIVERY_RATE_LIMITED": "تم بلوغ حصة الإرسال. انتظر {retryAfterSeconds} ثانية قبل إعادة المحاولة.",
+    "OVERPAYMENT": "المبلغ المدفوع أكبر من الرصيد المتبقي البالغ {remaining}. قلّل المبلغ أو دع الزيادة تذهب إلى رصيد المتجر.",
+    "VERIFICATION_CODE_INCORRECT": "رمز التحقق غير صحيح. المحاولات المتبقية: {remaining}.",
+    "STOCK_TRANSFER_INSUFFICIENT_STOCK": "المخزون من {itemName} غير كافٍ: المتاح {available} والمطلوب {requested}.",
+    "CUSTOMER_HAS_DEPENDENCIES": "لا يزال لهذا العميل سجلات تعتمد عليه ({dependencies}). يرجى حذفها أو إعادة إسنادها أولًا."
+  },
+  "dependencyKinds": {
+    "workOrder": "{count, plural, zero {لا أوامر عمل} one {أمر عمل واحد} two {أمرا عمل} few {# أوامر عمل} many {# أمر عمل} other {# أمر عمل}}",
+    "vehicle": "{count, plural, zero {لا مركبات} one {مركبة واحدة} two {مركبتان} few {# مركبات} many {# مركبة} other {# مركبة}}",
+    "layaway": "{count, plural, zero {لا عمليات تقسيط} one {عملية تقسيط واحدة} two {عمليتا تقسيط} few {# عمليات تقسيط} many {# عملية تقسيط} other {# عملية تقسيط}}",
+    "appointment": "{count, plural, zero {لا مواعيد} one {موعد واحد} two {موعدان} few {# مواعيد} many {# موعدًا} other {# موعد}}",
+    "sale": "{count, plural, zero {لا عمليات بيع} one {عملية بيع واحدة} two {عمليتا بيع} few {# عمليات بيع} many {# عملية بيع} other {# عملية بيع}}"
+  },
   "actions": {
     "retry": "أعد المحاولة",
     "refresh": "حدّث وحاول مرة أخرى",

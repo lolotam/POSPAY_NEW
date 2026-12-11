@@ -118,7 +118,19 @@
       "addPlaceholder": "Add custom category...",
       "addAria": "Add category",
       "removeAria": "Remove {name}",
-      "itemLabel": "categories"
+      "itemLabel": "categories",
+      "names": {
+        "electronics": "Electronics",
+        "clothingApparel": "Clothing & Apparel",
+        "foodBeverages": "Food & Beverages",
+        "healthBeauty": "Health & Beauty",
+        "homeGarden": "Home & Garden",
+        "sportsOutdoors": "Sports & Outdoors",
+        "booksStationery": "Books & Stationery",
+        "toysGames": "Toys & Games",
+        "accessories": "Accessories",
+        "general": "General"
+      }
     },
     "restaurant": {
       "tables": "Number of Tables",

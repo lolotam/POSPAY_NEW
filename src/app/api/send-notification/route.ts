@@ -10,9 +10,10 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { GccCountryCode } from '@/lib/utils/countries'
 import type { SendNotificationResult } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
+import type { AppLocale } from '@/i18n/config'
 import { validateBody } from '@/lib/validation'
 import { sendNotificationSchema } from '@/lib/validation/schemas/settings'
-import { errorResponse } from '@/lib/errors/response'
+import { errorResponse, varyHeaderOf } from '@/lib/errors/response'
 import { isErrorContractEnabled } from '@/lib/errors/contract'
 import {
   resolveRecipientLocale,
@@ -76,30 +77,22 @@ export async function POST(request: Request) {
       })
     }
 
-    // Resolve content
-    let finalSmsContent = smsContent
-    let finalEmailSubject = emailSubject
-    let finalEmailBody = emailBody
-
-    if (template) {
-      // Render template with variables
-      const renderContext = {
+    // The content of the tenant is rendered inside the loop of the
+    // recipients, never before it: the product fragments of the message
+    // follow the language of the recipient, so one template can carry two
+    // languages in the same batch. The text the operator typed is never
+    // rendered: it is what it is.
+    const renderFor = async (
+      content: string,
+      locale: AppLocale,
+      escapeHtml: boolean,
+    ): Promise<string> =>
+      renderTemplate(COMPANY_SCOPE, content, {
         tenantId: session.user.tenantId,
         variables: templateVariables,
-      }
-
-      if (template.smsContent && (channel === 'sms' || channel === 'both')) {
-        finalSmsContent = await renderTemplate(COMPANY_SCOPE, template.smsContent, renderContext)
-      }
-
-      if (template.emailSubject && (channel === 'email' || channel === 'both')) {
-        finalEmailSubject = await renderTemplate(COMPANY_SCOPE, template.emailSubject, renderContext)
-      }
-
-      if (template.emailBody && (channel === 'email' || channel === 'both')) {
-        finalEmailBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, renderContext)
-      }
-    }
+        locale,
+        escapeHtml,
+      })
 
     // The country of the recipient decides how a number that carries no
     // country code is read: the country of the customer when the recipient is
@@ -117,8 +110,19 @@ export async function POST(request: Request) {
     const contractEnabled = isErrorContractEnabled(request)
 
     for (const recipient of recipients) {
+      // The language of this recipient, resolved against the destination the
+      // message really goes to. A recipient that the company does not know, a
+      // destination that the row does not carry and a manual address all end
+      // at Arabic.
+      const savedLocale = await savedLocaleOfRecipient({
+        tenantId: session.user.tenantId,
+        type: recipient.type,
+        id: recipient.id,
+        contact: recipient.contact,
+      })
+
       // Send SMS
-      if ((channel === 'sms' || channel === 'both') && finalSmsContent) {
+      if (channel === 'sms' || channel === 'both') {
         const defaultCountry = await recipientCountry(
           session.user.tenantId,
           recipient,
@@ -126,99 +130,97 @@ export async function POST(request: Request) {
           knownCustomerCountries,
         )
 
-        // The language of this recipient on this channel, resolved against
-        // the destination the message really goes to. A recipient that the
-        // company does not know, a destination that the row does not carry
-        // and a manual address all end at Arabic.
-        const locale = resolveRecipientLocale({
-          saved: await savedLocaleOfRecipient({
+        const locale = resolveRecipientLocale({ saved: savedLocale })
+
+        // The template is rendered for this recipient, in this language. A
+        // text message carries no markup, so its values are not escaped.
+        const finalSmsContent = template?.smsContent
+          ? await renderFor(template.smsContent, locale, false)
+          : smsContent
+
+        if (finalSmsContent) {
+          const smsResult = await sendSmsWithLogging({
+            to: recipient.contact,
+            message: finalSmsContent,
             tenantId: session.user.tenantId,
-            type: recipient.type,
-            id: recipient.id,
-            contact: recipient.contact,
-          }),
-        })
+            userId: session.user.id,
+            recipientType: recipient.type || 'manual',
+            recipientId: recipient.id,
+            recipientName: recipient.name,
+            entityType,
+            entityId,
+            entityReference,
+            templateId,
+            defaultCountry,
+            locale,
+          })
 
-        const smsResult = await sendSmsWithLogging({
-          to: recipient.contact,
-          message: finalSmsContent,
-          tenantId: session.user.tenantId,
-          userId: session.user.id,
-          recipientType: recipient.type || 'manual',
-          recipientId: recipient.id,
-          recipientName: recipient.name,
-          entityType,
-          entityId,
-          entityReference,
-          templateId,
-          defaultCountry,
-          locale,
-        })
+          const smsOutcome: SendNotificationResult['results'][number] = {
+            channel: 'sms',
+            recipient: recipient.contact,
+            success: smsResult.success,
+            messageId: smsResult.messageId,
+            errorMessage: smsResult.errorMessage,
+          }
 
-        const smsOutcome: SendNotificationResult['results'][number] = {
-          channel: 'sms',
-          recipient: recipient.contact,
-          success: smsResult.success,
-          messageId: smsResult.messageId,
-          errorMessage: smsResult.errorMessage,
+          if (contractEnabled && !smsResult.success && smsResult.issue) {
+            smsOutcome.issue = smsResult.issue
+          }
+
+          results.push(smsOutcome)
+
+          if (smsResult.success) totalSent++
+          else totalFailed++
         }
-
-        if (contractEnabled && !smsResult.success && smsResult.issue) {
-          smsOutcome.issue = smsResult.issue
-        }
-
-        results.push(smsOutcome)
-
-        if (smsResult.success) totalSent++
-        else totalFailed++
       }
 
       // Send Email
-      if ((channel === 'email' || channel === 'both') && finalEmailSubject && finalEmailBody) {
-        // The language of this recipient on this channel, resolved on its
-        // own: the same recipient may read mail in one language and receive
-        // a text message in another.
-        const locale = resolveRecipientLocale({
-          saved: await savedLocaleOfRecipient({
+      if (channel === 'email' || channel === 'both') {
+        const locale = resolveRecipientLocale({ saved: savedLocale })
+
+        // The subject carries no markup; the body is HTML, so the values of
+        // the body are escaped and a name that carries tags stays a name.
+        const finalEmailSubject = template?.emailSubject
+          ? await renderFor(template.emailSubject, locale, false)
+          : emailSubject
+        const finalEmailBody = template?.emailBody
+          ? await renderFor(template.emailBody, locale, true)
+          : emailBody
+
+        if (finalEmailSubject && finalEmailBody) {
+          const emailResult = await sendEmailWithLogging({
+            to: recipient.contact,
+            subject: finalEmailSubject,
+            body: finalEmailBody,
             tenantId: session.user.tenantId,
-            type: recipient.type,
-            id: recipient.id,
-            contact: recipient.contact,
-          }),
-        })
+            userId: session.user.id,
+            recipientType: recipient.type || 'manual',
+            recipientId: recipient.id,
+            recipientName: recipient.name,
+            entityType,
+            entityId,
+            entityReference,
+            templateId,
+            locale,
+          })
 
-        const emailResult = await sendEmailWithLogging({
-          to: recipient.contact,
-          subject: finalEmailSubject,
-          body: finalEmailBody,
-          tenantId: session.user.tenantId,
-          userId: session.user.id,
-          recipientType: recipient.type || 'manual',
-          recipientId: recipient.id,
-          recipientName: recipient.name,
-          entityType,
-          entityId,
-          entityReference,
-          templateId,
-          locale,
-        })
+          const emailOutcome: SendNotificationResult['results'][number] = {
+            channel: 'email',
+            recipient: recipient.contact,
+            success: emailResult.success,
+            messageId: emailResult.messageId,
+            errorMessage: emailResult.errorMessage,
+          }
 
-        const emailOutcome: SendNotificationResult['results'][number] = {
-          channel: 'email',
-          recipient: recipient.contact,
-          success: emailResult.success,
-          messageId: emailResult.messageId,
-          errorMessage: emailResult.errorMessage,
+          if (contractEnabled && !emailResult.success && emailResult.issue) {
+            emailOutcome.issue = emailResult.issue
+          }
+
+          results.push(emailOutcome)
+
+          if (emailResult.success) totalSent++
+          else totalFailed++
         }
-
-        if (contractEnabled && !emailResult.success && emailResult.issue) {
-          emailOutcome.issue = emailResult.issue
-        }
-
-        results.push(emailOutcome)
-
-        if (emailResult.success) totalSent++
-        else totalFailed++
       }
     }
 
@@ -229,7 +231,11 @@ export async function POST(request: Request) {
       totalFailed,
     }
 
-    return NextResponse.json(response)
+    // The two representations are kept apart for any cache that holds them:
+    // both of them declare the header they vary by.
+    return NextResponse.json(response, {
+      headers: { Vary: varyHeaderOf(null) },
+    })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

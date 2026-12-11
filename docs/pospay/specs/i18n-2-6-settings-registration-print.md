@@ -51,6 +51,8 @@ In this spec, `T` means `src/app/c/[slug]`, `S` means `T/settings`, `A` means `s
 
 Use `X-PosPay-Error-Contract: 1` as the explicit first-party request opt-in. An absent or unsupported value selects the legacy representation. This header selects a representation only. Authorization, tenant scope and public disclosure rules apply identically in both modes. Preserve response status, existing headers including `Retry-After`, existing field types, optional-field presence and all values used for branching. Keep representations isolated wherever an endpoint can be cached.
 
+Every representation of an endpoint declares the header it varies by, in both modes: a cache that holds the legacy body never hands it to a client that asked for the new representation, and the reverse never happens either. The values an endpoint already declares are kept.
+
 The new descriptor is `issue: { code, params? }`. `code` is a finite public error code. Each code specifies its permitted parameter names, types and bounds. Validation may also return `fieldIssues: [{ field, code, params? }]` alongside the existing `details`. Operation results can carry `issue` on the individual failed result. Keep existing `code`, `reason` and machine-valued `error` at their original paths. When an existing field fully identifies the public outcome, the adapter can consume it directly and the body can stay identical in both modes.
 
 In the examples, `L` is the complete legacy body for the same fixture. `L +` means retain that body and add only the fields shown. Text in angle brackets stands for an existing fixture value. Full-body tests use actual values.
@@ -73,6 +75,8 @@ In the examples, `L` is the complete legacy body for the same fixture. `L +` mea
 The display adapter accepts the operation, status, safe public fields and optional field issues. Domain-specific handling takes precedence over a generic status fallback. Validate unfamiliar responses at runtime. A malformed body, unknown code, unexpected parameter, rejected fetch or legacy provider string yields the appropriate localized action or network fallback. Never construct a translation key from unchecked response text. Store descriptors for persistent inline errors, dialogs and result lists so a language switch can re-render them. Render genuine business data as data.
 
 No global middleware may append a field to every error body. Preserve existing full-body assertions and add separate opted-in fixtures. For each additional response shape found during inventory, add a concrete legacy/new pair to the owning brief before changing its producer.
+
+**The polling of an import job and the event of the same job.** The HTTP polling of `API/import/jobs/[jobId]` adds the descriptor `issue` only to a request that carries the header of the contract, and both of its representations declare the header they vary by. The event of the same job carries the descriptor as an **additive field**: the transport of the events has no negotiation of its own in this station, so the field is always present in the event, and a client of the old contract ignores a field it does not know. The field is documented here as an addition to the event, and not as a negotiable representation.
 
 ### Required first compatibility test
 

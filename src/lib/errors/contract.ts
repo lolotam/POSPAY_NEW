@@ -1,4 +1,4 @@
-import type { ErrorCode, ErrorIssue, ErrorParams } from './catalogue'
+import { isValidParams, type ErrorCode, type ErrorIssue, type ErrorParams } from './catalogue'
 
 /**
  * The header a first-party client sends to ask for the new representation.
@@ -56,6 +56,28 @@ export interface ErrorBody extends Record<string, unknown> {
 }
 
 /**
+ * The parameters a code accepts, minus the ones the catalogue refuses.
+ *
+ * A parameter the code does not declare, or a value that does not fit its
+ * declaration, never leaves the application: it is dropped here, and the
+ * descriptor keeps its code. The descriptor of a refusal therefore always
+ * names its outcome, even when the producer sent a value the contract does
+ * not allow.
+ */
+function validParamsOf(code: ErrorCode, params: ErrorParams | undefined): ErrorParams | undefined {
+  if (!params) return undefined
+
+  const valid: ErrorParams = {}
+  for (const [name, value] of Object.entries(params)) {
+    if (isValidParams(code, { [name]: value })) {
+      valid[name] = value
+    }
+  }
+
+  return Object.keys(valid).length > 0 ? valid : undefined
+}
+
+/**
  * The legacy body of a response, with the new parts added when the request
  * asked for the new representation.
  *
@@ -74,15 +96,17 @@ export function withErrorContract(
 
   if (representation.issue) {
     const { code, params } = representation.issue
-    result.issue = params && Object.keys(params).length > 0 ? { code, params } : { code }
+    const valid = validParamsOf(code, params)
+    result.issue = valid ? { code, params: valid } : { code }
   }
 
   if (representation.fieldIssues && representation.fieldIssues.length > 0) {
-    result.fieldIssues = representation.fieldIssues.map((fieldIssue) =>
-      fieldIssue.params && Object.keys(fieldIssue.params).length > 0
-        ? { field: fieldIssue.field, code: fieldIssue.code, params: fieldIssue.params }
-        : { field: fieldIssue.field, code: fieldIssue.code },
-    )
+    result.fieldIssues = representation.fieldIssues.map((fieldIssue) => {
+      const valid = validParamsOf(fieldIssue.code, fieldIssue.params)
+      return valid
+        ? { field: fieldIssue.field, code: fieldIssue.code, params: valid }
+        : { field: fieldIssue.field, code: fieldIssue.code }
+    })
   }
 
   return result

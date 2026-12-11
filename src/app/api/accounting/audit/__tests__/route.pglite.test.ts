@@ -357,7 +357,9 @@ describe('the contract of the accounting audit (PGlite)', () => {
 
     const body = (await response.json()) as { checks: Array<Record<string, unknown>> }
     expect(body.checks[0].id).toBeUndefined()
-    expect(response.headers.get('Vary')).toBeNull()
+    // Both representations declare the header they vary by, so a cache never
+    // serves one of them to a client that asked for the other.
+    expect(response.headers.get('Vary')).toBe('X-PosPay-Error-Contract')
   })
 
   it('answers the checks of a company without transactions with the outcomes of an empty company', async () => {

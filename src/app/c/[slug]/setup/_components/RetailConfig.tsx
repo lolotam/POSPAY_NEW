@@ -11,6 +11,26 @@ import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Button } from '@ui-sdk/react/button'
 import { setupButtonClass, setupStyles } from './setupUi'
 
+/**
+ * The caption of every category the product brings.
+ *
+ * The caption is the name in the language of the screen; the value that is
+ * saved is the name of the record, so the categories of the company never
+ * change because the language of the screen changed.
+ */
+const CATEGORY_KEYS = {
+  Electronics: 'categories.retail.names.electronics',
+  'Clothing & Apparel': 'categories.retail.names.clothingApparel',
+  'Food & Beverages': 'categories.retail.names.foodBeverages',
+  'Health & Beauty': 'categories.retail.names.healthBeauty',
+  'Home & Garden': 'categories.retail.names.homeGarden',
+  'Sports & Outdoors': 'categories.retail.names.sportsOutdoors',
+  'Books & Stationery': 'categories.retail.names.booksStationery',
+  'Toys & Games': 'categories.retail.names.toysGames',
+  Accessories: 'categories.retail.names.accessories',
+  General: 'categories.retail.names.general',
+} as const
+
 interface RetailConfigProps {
   data: SetupWizardData
   onChange: (updates: Partial<SetupWizardData>) => void
@@ -54,6 +74,17 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
     ...data.selectedCategories.filter(c => !retailCategories.find(r => r.name === c)),
   ]
 
+  /**
+   * The caption of a category.
+   *
+   * A category the product brings is shown in the language of the screen; a
+   * category the company wrote keeps the name it was given.
+   */
+  const categoryLabel = (name: string): string => {
+    const key = CATEGORY_KEYS[name as keyof typeof CATEGORY_KEYS]
+    return key ? t(key) : name
+  }
+
   return (
     <div className="space-y-4">
       <div>
@@ -92,14 +123,14 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
               <Checkbox
                 checked={data.selectedCategories.includes(name)}
                 onCheckedChange={() => toggleCategory(name)}
-                aria-label={name}
+                aria-label={categoryLabel(name)}
                 className={setupStyles.checkbox}
               >
                 <CheckboxIndicator>
                   <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
                 </CheckboxIndicator>
               </Checkbox>
-              <span className="text-sm">{name}</span>
+              <span className="text-sm">{categoryLabel(name)}</span>
             </label>
           ))}
         </div>

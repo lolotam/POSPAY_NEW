@@ -10,8 +10,8 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
-import { intlLocaleOf } from '@/i18n/config'
-import { translateDynamic } from '@/components/notifications'
+import { translateDynamic } from '@/components/notifications/translation-keys'
+import { useFailureText } from '@/components/notifications/failure-text'
 
 interface SmsLog {
   id: string
@@ -26,6 +26,12 @@ interface SmsLog {
   createdAt: string
   sentBy: string | null
   senderName: string | null
+}
+
+/** The date formats of the log, by the language of the screen. */
+const DATE_TAGS: Record<string, string> = {
+  ar: 'ar-KW-u-nu-latn',
+  en: 'en-GB',
 }
 
 interface PaginationInfo {
@@ -52,6 +58,9 @@ function SmsLogPageInner() {
     totalPages: 0,
   })
   const [selectedLog, setSelectedLog] = useState<SmsLog | null>(null)
+  // The sentence of a stored failure: the record keeps what it kept, and
+  // the dialog shows the sentence of the public outcome.
+  const failureText = useFailureText()
 
   const fetchLogs = useCallback(async () => {
     setLoading(true)
@@ -87,7 +96,9 @@ function SmsLogPageInner() {
 
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return '-'
-    return new Date(dateStr).toLocaleString(intlLocaleOf(locale as 'ar' | 'en'), {
+    // The English date keeps the order of the day and the month that the log
+    // always used.
+    return new Date(dateStr).toLocaleString(DATE_TAGS[locale] ?? DATE_TAGS.en, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -105,7 +116,7 @@ function SmsLogPageInner() {
       failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+      <span className={`px-2 py-1 rounded-full text-sm font-medium ${styles[status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
         {translateDynamic(t, `smsLog.statusLabels.${status}`, status)}
       </span>
     )
@@ -155,7 +166,7 @@ function SmsLogPageInner() {
               type="button"
               onClick={() => setStatusFilter('')}
               aria-label={t('smsLog.clearStatus')}
-              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-sm text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
               <X size={14} />
             </button>
@@ -164,7 +175,7 @@ function SmsLogPageInner() {
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
-        <table className="w-full text-xs sm:text-sm">
+        <table className="w-full text-sm">
           <caption className="sr-only">{t('smsLog.caption')}</caption>
           <thead className="bg-pp-surface-2 border-b border-pp-border">
             <tr>
@@ -203,7 +214,7 @@ function SmsLogPageInner() {
                   <td className="px-4 py-3">
                     <div className="text-pp-fg"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                     {log.recipientName && (
-                      <div className="text-xs text-pp-fg-muted">{log.recipientName}</div>
+                      <div className="text-sm text-pp-fg-muted">{log.recipientName}</div>
                     )}
                   </td>
                   <td className="px-4 py-3 max-w-[300px] text-pp-fg">
@@ -212,7 +223,7 @@ function SmsLogPageInner() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-center text-pp-fg-soft">{log.segments || 1}</td>
-                  <td className="px-4 py-3 text-xs text-pp-fg-muted">
+                  <td className="px-4 py-3 text-sm text-pp-fg-muted">
                     {log.providerMessageId ? <bdi dir="ltr">{log.providerMessageId}</bdi> : '-'}
                   </td>
                 </tr>
@@ -284,7 +295,7 @@ function SmsLogPageInner() {
 
             <div className="flex justify-between items-center gap-2">
               <span className="text-pp-fg-muted">{t('smsLog.messageId')}</span>
-              <span className="text-xs text-pp-fg-soft">
+              <span className="text-sm text-pp-fg-soft">
                 {selectedLog.providerMessageId ? <bdi dir="ltr">{selectedLog.providerMessageId}</bdi> : '-'}
               </span>
             </div>
@@ -300,7 +311,7 @@ function SmsLogPageInner() {
               <div>
                 <span className="text-pp-danger block mb-2">{t('smsLog.error')}</span>
                 <div className="bg-pp-danger-soft p-3 rounded-md text-sm text-pp-danger">
-                  {selectedLog.errorMessage}
+                  {failureText(selectedLog.errorMessage)}
                 </div>
               </div>
             )}

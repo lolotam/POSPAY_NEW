@@ -3,7 +3,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useMemo } from 'react'
 import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { Home, ChevronRight, Shield, CheckCircle2, AlertTriangle, XCircle, RefreshCw, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
@@ -12,6 +12,7 @@ import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { DEFAULT_LOCALE, intlLocaleOf, toAppLocale } from '@/i18n/config'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import {
   auditCheckIdOfLegacyName,
@@ -237,10 +238,26 @@ function normalizeCheck(raw: RawAuditCheck, currency: string): NormalizedCheck {
       })
     }
     case 'accountBalanceConsistency': {
+      // The legacy body carries the rows of the drift only when there is a
+      // drift. A check that carries no rows and did not pass has no
+      // evidence at all: the screen then says that its details are not
+      // available and keeps the status of the check.
+      if (!Array.isArray(legacyDetails)) {
+        return finish(status === 'pass' ? 'balancesMatch' : null, null)
+      }
+
       const rows = driftRowsOf(legacyDetails, currency)
+      if (rows.length === 0) {
+        return finish(status === 'pass' ? 'balancesMatch' : null, {
+          kind: 'drift',
+          rows,
+          count: null,
+        })
+      }
+
       // The legacy body shows at most ten rows, so the number of accounts
       // that drift is not known and is not guessed.
-      return finish(responseOutcome ?? (rows.length === 0 ? 'balancesMatch' : 'balanceDrift'), {
+      return finish(responseOutcome ?? 'balanceDrift', {
         kind: 'drift',
         rows,
         count: null,
@@ -248,6 +265,12 @@ function normalizeCheck(raw: RawAuditCheck, currency: string): NormalizedCheck {
     }
     case 'unpostedSales':
     case 'unpostedPurchases':
+      // The legacy body carries no count of the entries. A check that failed
+      // to run has no evidence at all, so the screen says that its details
+      // are not available and keeps the status of the check.
+      if (status === 'fail') {
+        return finish(null, null)
+      }
       return finish(responseOutcome ?? (status === 'pass' ? 'allPosted' : 'missingEntries'), {
         kind: 'missingEntries',
         count: null,
@@ -255,14 +278,19 @@ function normalizeCheck(raw: RawAuditCheck, currency: string): NormalizedCheck {
     case 'systemAccountConfiguration': {
       const details = isRecord(legacyDetails) ? legacyDetails : null
       if (!details) {
-        // The legacy body carries no settings of its own.
-        return finish(responseOutcome ?? 'noSettings', null)
+        // The legacy body carries no settings of its own, and a check that
+        // failed to run looks the same: the screen says that its details are
+        // not available and keeps the status of the check.
+        return finish(null, null)
       }
       const labels = Array.isArray(details.missing) ? details.missing.map(String) : []
       const missing: MissingAccount[] = labels.map((label) => ({
         id: builtInAccountIdOfLegacyLabel(label),
         label,
       }))
+      if (labels.length === 0 && status !== 'pass') {
+        return finish(null, null)
+      }
       return finish(responseOutcome ?? (status === 'pass' ? 'configured' : 'missingAccounts'), {
         kind: 'configuration',
         missing,
@@ -271,18 +299,29 @@ function normalizeCheck(raw: RawAuditCheck, currency: string): NormalizedCheck {
       })
     }
     case 'costCenterCoverageSales':
-      return finish(responseOutcome ?? 'coverage', { kind: 'coverage', percent: null, assigned: null, total: null })
+      // The legacy body carries no percentage and no counts: the screen says
+      // that its details are not available and keeps the status of the check.
+      return finish(responseOutcome, null)
     case 'orphanedGlEntries': {
+      // The legacy body carries the entries only when there are some. A
+      // check that carries none and did not pass has no evidence at all: the
+      // screen then says that its details are not available and keeps the
+      // status of the check.
+      if (!Array.isArray(legacyDetails)) {
+        return finish(status === 'pass' ? 'noOrphans' : null, null)
+      }
+
       const entries: OrphanEntry[] = []
-      if (Array.isArray(legacyDetails)) {
-        for (const row of legacyDetails) {
-          if (!isRecord(row)) continue
-          const count = countOf(row.count)
-          if (count === null) continue
-          entries.push({ voucherType: String(row.voucher_type ?? row.voucherType ?? ''), count })
-        }
+      for (const row of legacyDetails) {
+        if (!isRecord(row)) continue
+        const count = countOf(row.count)
+        if (count === null) continue
+        entries.push({ voucherType: String(row.voucher_type ?? row.voucherType ?? ''), count })
       }
       const total = entries.reduce((sum, entry) => sum + entry.count, 0)
+      if (total === 0 && status !== 'pass') {
+        return finish(null, null)
+      }
       return finish(responseOutcome ?? (total === 0 ? 'noOrphans' : 'orphansFound'), { kind: 'orphans', entries, total })
     }
     default:
@@ -319,6 +358,10 @@ const STATUS_STYLES = {
 function AccountingAuditPageInner() {
   const t = useTranslations('accounting')
   const tAudit = useTranslations('auditChecks')
+  const activeLocale = useLocale()
+  // The language of the screen decides the format of every number and of
+  // every moment it shows.
+  const appLocale = toAppLocale(activeLocale) ?? DEFAULT_LOCALE
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const { tenantSlug, currency } = useCompany()
   const [result, setResult] = useState<AuditResult | null>(null)
@@ -370,6 +413,18 @@ function AccountingAuditPageInner() {
     [currency],
   )
 
+  /**
+   * The number a screen shows.
+   *
+   * The plural of the sentence is chosen on the number itself, and the
+   * sentence shows the formatted value, as the other screens of the product
+   * do.
+   */
+  const countText = useCallback(
+    (count: number) => count.toLocaleString(intlLocaleOf(appLocale)),
+    [appLocale],
+  )
+
   /** The name of the check, or the name the route sent for an unknown one. */
   const checkName = useCallback(
     (check: NormalizedCheck): string =>
@@ -409,21 +464,30 @@ function AccountingAuditPageInner() {
           if (!detail || detail.kind !== 'drift' || detail.count === null) {
             return tAudit('outcomes.accountBalanceConsistency.balanceDriftUnknown')
           }
-          return tAudit('outcomes.accountBalanceConsistency.balanceDrift', { count: detail.count })
+          return tAudit('outcomes.accountBalanceConsistency.balanceDrift', {
+            count: detail.count,
+            countText: countText(detail.count),
+          })
         }
         case 'unpostedSales': {
           if (check.outcome === 'allPosted') return tAudit('outcomes.unpostedSales.allPosted')
           if (!detail || detail.kind !== 'missingEntries' || detail.count === null) {
             return tAudit('outcomes.unpostedSales.missingEntriesUnknown')
           }
-          return tAudit('outcomes.unpostedSales.missingEntries', { count: detail.count })
+          return tAudit('outcomes.unpostedSales.missingEntries', {
+            count: detail.count,
+            countText: countText(detail.count),
+          })
         }
         case 'unpostedPurchases': {
           if (check.outcome === 'allPosted') return tAudit('outcomes.unpostedPurchases.allPosted')
           if (!detail || detail.kind !== 'missingEntries' || detail.count === null) {
             return tAudit('outcomes.unpostedPurchases.missingEntriesUnknown')
           }
-          return tAudit('outcomes.unpostedPurchases.missingEntries', { count: detail.count })
+          return tAudit('outcomes.unpostedPurchases.missingEntries', {
+            count: detail.count,
+            countText: countText(detail.count),
+          })
         }
         case 'systemAccountConfiguration': {
           if (check.outcome === 'noSettings') return tAudit('outcomes.systemAccountConfiguration.noSettings')
@@ -433,6 +497,7 @@ function AccountingAuditPageInner() {
           if (!detail || detail.kind !== 'configuration') return tAudit('details.unavailable')
           return tAudit('outcomes.systemAccountConfiguration.missingAccounts', {
             count: detail.missing.length,
+            countText: countText(detail.missing.length),
           })
         }
         case 'costCenterCoverageSales': {
@@ -451,11 +516,14 @@ function AccountingAuditPageInner() {
           if (!detail || detail.kind !== 'orphans' || detail.total === null) {
             return tAudit('details.unavailable')
           }
-          return tAudit('outcomes.orphanedGlEntries.orphansFound', { count: detail.total })
+          return tAudit('outcomes.orphanedGlEntries.orphansFound', {
+            count: detail.total,
+            countText: countText(detail.total),
+          })
         }
       }
     },
-    [tAudit, money],
+    [tAudit, money, countText],
   )
 
   const runAudit = useCallback(async () => {
@@ -582,7 +650,9 @@ function AccountingAuditPageInner() {
                 </div>
               </div>
               <p className="text-xs text-pp-fg-muted">
-                {t('audit.auditedAt', { date: new Date(result.auditedAt).toLocaleString() })}
+                {t('audit.auditedAt', {
+                  date: new Date(result.auditedAt).toLocaleString(intlLocaleOf(appLocale)),
+                })}
               </p>
             </div>
           </div>

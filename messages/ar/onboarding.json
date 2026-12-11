@@ -118,7 +118,19 @@
       "addPlaceholder": "أضف فئة مخصصة...",
       "addAria": "إضافة فئة",
       "removeAria": "إزالة {name}",
-      "itemLabel": "فئات"
+      "itemLabel": "فئات",
+      "names": {
+        "electronics": "إلكترونيات",
+        "clothingApparel": "ملابس وأزياء",
+        "foodBeverages": "أطعمة ومشروبات",
+        "healthBeauty": "صحة وتجميل",
+        "homeGarden": "منزل وحديقة",
+        "sportsOutdoors": "رياضة وأنشطة خارجية",
+        "booksStationery": "كتب ولوازم مكتبية",
+        "toysGames": "ألعاب وألعاب فيديو",
+        "accessories": "إكسسوارات",
+        "general": "عام"
+      }
     },
     "restaurant": {
       "tables": "عدد الطاولات",

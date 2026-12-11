@@ -56,7 +56,20 @@ describe('the error response of a route', () => {
 
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'Customer not found' })
-    expect(response.headers.get('Vary')).toBeNull()
+    // The legacy body varies by the header of the contract too: a cache
+    // never serves one representation to a client that asked for the other.
+    expect(response.headers.get('Vary')).toBe(ERROR_CONTRACT_HEADER)
+  })
+
+  it('keeps the values the endpoint already declares in the variation header', async () => {
+    const request = jsonRequest({})
+    const response = errorResponse(
+      request,
+      { error: 'Customer not found' },
+      { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' }, headers: { Vary: 'Accept-Encoding' } },
+    )
+
+    expect(response.headers.get('Vary')).toBe('Accept-Encoding, X-PosPay-Error-Contract')
   })
 
   it('adds the descriptor and the variation header in the new representation', async () => {
@@ -89,6 +102,57 @@ describe('the error response of a route', () => {
       code: 'RATE_LIMITED',
       issue: { code: 'RATE_LIMITED' },
     })
+  })
+})
+
+describe('the parameters of a descriptor', () => {
+  it('drops a parameter the code does not declare and keeps the outcome', () => {
+    const body = withErrorContract(
+      { error: 'Unknown entity' },
+      {
+        issue: {
+          code: 'IMPORT_ENTITY_UNKNOWN',
+          params: { entity: 'x'.repeat(5000), other: 'nope' },
+        },
+      },
+      true,
+    )
+
+    expect(body.issue).toEqual({ code: 'IMPORT_ENTITY_UNKNOWN' })
+  })
+
+  it('drops a value that does not fit the declaration and keeps the rest', () => {
+    const body = withErrorContract(
+      { error: 'Unknown entity' },
+      {
+        issue: {
+          code: 'IMPORT_ENTITY_UNKNOWN',
+          params: { entity: 'customers' },
+        },
+      },
+      true,
+    )
+
+    expect(body.issue).toEqual({ code: 'IMPORT_ENTITY_UNKNOWN', params: { entity: 'customers' } })
+  })
+
+  it('drops the parameters of a field that the catalogue refuses, and keeps the field', () => {
+    const body = withErrorContract(
+      { error: 'Validation failed' },
+      {
+        issue: { code: 'VALIDATION_FAILED' },
+        fieldIssues: [
+          { field: 'email', code: 'INVALID_EMAIL' },
+          { field: 'entity', code: 'IMPORT_ENTITY_UNKNOWN', params: { entity: 'x'.repeat(5000) } },
+        ],
+      },
+      true,
+    )
+
+    expect(body.fieldIssues).toEqual([
+      { field: 'email', code: 'INVALID_EMAIL' },
+      { field: 'entity', code: 'IMPORT_ENTITY_UNKNOWN' },
+    ])
   })
 })
 

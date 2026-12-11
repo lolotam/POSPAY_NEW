@@ -61,6 +61,13 @@ jest.mock('@/lib/branches/scope', () => {
   return { ...actual, scopeOf: jest.fn(() => actual.COMPANY_SCOPE) }
 })
 
+/**
+ * The counts of the dependent records, by the order the route reads them:
+ * the work orders, the vehicles, the layaways, the appointments and the
+ * sales.
+ */
+let mockDependencyCounts: number[] = []
+
 jest.mock('@/lib/db', () => ({
   db: {},
   withTenant: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) =>
@@ -69,7 +76,7 @@ jest.mock('@/lib/db', () => ({
     cb({
       select: () => ({
         from: () => ({
-          where: async () => [{ count: 0 }],
+          where: async () => [{ count: mockDependencyCounts.shift() ?? 0 }],
         }),
       }),
       delete: () => ({
@@ -261,6 +268,7 @@ describe('the customers list and the contract of its errors', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     deleteRequests = []
+    mockDependencyCounts = []
     ;(authWithCompany as jest.Mock).mockResolvedValue(SESSION)
   })
 
@@ -299,6 +307,33 @@ describe('the customers list and the contract of its errors', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
     expect(toast.error).toHaveBeenCalledWith(EXPECTED_TOAST.ar)
+  })
+
+  it('shows the kinds and the counts of the records that depend on the customer', async () => {
+    // Two vehicles and nothing else depend on the customer.
+    mockDependencyCounts = [0, 2, 0, 0, 0]
+    global.fetch = createFetchMock() as unknown as typeof global.fetch
+
+    renderPage('en')
+    await deleteTheFirstCustomer('en')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(toast.error).toHaveBeenCalledWith(
+      'This customer still has records that depend on it (2 vehicles). Remove or reassign them first.',
+    )
+  })
+
+  it('shows the kinds and the counts of the records that depend on the customer in Arabic', async () => {
+    mockDependencyCounts = [0, 2, 0, 0, 0]
+    global.fetch = createFetchMock() as unknown as typeof global.fetch
+
+    renderPage('ar')
+    await deleteTheFirstCustomer('ar')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(toast.error).toHaveBeenCalledWith(
+      'لا يزال لهذا العميل سجلات تعتمد عليه (مركبتان). يرجى حذفها أو إعادة إسنادها أولًا.',
+    )
   })
 
   it('falls back to the generic message of the status when the body names no known outcome', async () => {

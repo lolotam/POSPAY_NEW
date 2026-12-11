@@ -5,8 +5,7 @@
  * the flow, never the one of the screen of the sender.
  */
 
-let mockAccount: { id: string; email: string; fullName: string } | null = null
-let mockAccountLanguage: { language: string } | null = null
+let mockAccount: { id: string; email: string; fullName: string; language?: string } | null = null
 
 jest.mock('@/lib/db', () => ({
   db: {
@@ -22,7 +21,7 @@ jest.mock('@/lib/db', () => ({
       from: jest.fn(() => {
         const chain: Record<string, unknown> = {}
         chain.where = jest.fn(() => chain)
-        chain.limit = jest.fn(async () => (mockAccountLanguage ? [mockAccountLanguage] : []))
+        chain.limit = jest.fn(async () => [])
         chain.then = (
           resolve: (value: unknown[]) => unknown,
           reject: (reason: unknown) => unknown,
@@ -117,7 +116,6 @@ describe('the public routes of the registration and the recovery', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockAccount = null
-    mockAccountLanguage = null
   })
 
   describe('the verification code', () => {
@@ -164,8 +162,7 @@ describe('the public routes of the registration and the recovery', () => {
     })
 
     test('the saved language of the account writes the message', async () => {
-      mockAccount = { id: 'acc-1', email: 'saved@example.com', fullName: 'Owner' }
-      mockAccountLanguage = { language: 'en' }
+      mockAccount = { id: 'acc-1', email: 'saved@example.com', fullName: 'Owner', language: 'en' }
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'saved@example.com', locale: 'ar' }))
 
@@ -179,7 +176,6 @@ describe('the public routes of the registration and the recovery', () => {
 
     test('the language of the flow writes the message when the account has no preference', async () => {
       mockAccount = { id: 'acc-1', email: 'flow@example.com', fullName: 'Owner' }
-      mockAccountLanguage = null
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'flow@example.com', locale: 'ar' }))
 
@@ -192,7 +188,6 @@ describe('the public routes of the registration and the recovery', () => {
 
     test('a flow that names no language ends at Arabic', async () => {
       mockAccount = { id: 'acc-1', email: 'default@example.com', fullName: 'Owner' }
-      mockAccountLanguage = null
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'default@example.com' }))
 

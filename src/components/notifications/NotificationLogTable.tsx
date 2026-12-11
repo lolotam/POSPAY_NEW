@@ -14,6 +14,7 @@ import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { translateDynamic } from './translation-keys'
+import { useFailureText } from './failure-text'
 
 interface NotificationLog {
   id: string
@@ -49,6 +50,9 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
   const t = useTranslations('notificationSettings')
   const locale = useLocale()
   const { describe } = useErrorDisplay()
+  // The sentence of a stored failure: the record keeps what it kept, and
+  // the screen shows the sentence of the public outcome.
+  const failureText = useFailureText()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [resending, setResending] = useState<string | null>(null)
   const [resendError, setResendError] = useState<string | null>(null)
@@ -80,7 +84,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
+      <span className={`px-2 py-1 rounded-full text-sm font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
         {translateDynamic(t, `logs.status.${status}`, status)}
       </span>
     )
@@ -112,19 +116,6 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       }),
     [locale],
   )
-
-  /**
-   * The sentence of a stored failure.
-   *
-   * The record of a send keeps what it kept, but the screen shows the
-   * sentence of the public outcome: the answer of a provider never reaches
-   * the display.
-   */
-  const failureText = (errorMessage?: string | null): string => {
-    if (!errorMessage) return ''
-    const descriptor = resolveErrorDescriptor({ error: errorMessage })
-    return descriptor ? describe(descriptor) : describe({ code: 'DELIVERY_FAILED' })
-  }
 
   const handleResend = async (log: NotificationLog) => {
     setResending(log.id)
@@ -187,7 +178,9 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       log.recipientContact,
       log.subject || log.content.substring(0, 50),
       translateDynamic(t, `logs.status.${log.status}`, log.status),
-      log.errorMessage || '',
+      // The export of this screen is a display of this screen: it shows the
+      // sentence of the public outcome, never the answer of a provider.
+      failureText(log.errorMessage),
     ])
 
     const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n')
@@ -247,16 +240,16 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
         <div className="overflow-x-auto list-container-xl">
-          <table className="min-w-full divide-y divide-pp-border text-xs md:text-sm">
+          <table className="min-w-full divide-y divide-pp-border text-sm">
             <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('logs.channel')}</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('logs.recipient')}</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('logs.content')}</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('common.status')}</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('logs.related')}</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('logs.sent')}</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('common.actions')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.channel')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.recipient')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.content')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('common.status')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.related')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.sent')}</th>
+                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="bg-pp-surface divide-y divide-pp-border">
@@ -278,7 +271,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         {getChannelIcon(log.channel)}
-                        <span className="text-xs md:text-sm">
+                        <span className="text-sm">
                           {log.channel === 'sms' ? t('logs.channelSms') : t('logs.channelEmail')}
                         </span>
                       </div>
@@ -286,25 +279,25 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3">
                       <div>
                         {log.recipientName && (
-                          <div className="text-xs md:text-sm font-medium text-pp-fg">
+                          <div className="text-sm font-medium text-pp-fg">
                             {log.recipientName}
                           </div>
                         )}
-                        <div className="text-xs md:text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
+                        <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="max-w-xs">
                         {log.subject && (
-                          <div className="text-xs md:text-sm font-medium text-pp-fg truncate">
+                          <div className="text-sm font-medium text-pp-fg truncate">
                             {log.subject}
                           </div>
                         )}
-                        <div className="text-xs md:text-sm text-pp-fg-muted truncate">
+                        <div className="text-sm text-pp-fg-muted truncate">
                           {log.content.replace(/<[^>]+>/g, '').substring(0, 50)}...
                         </div>
                         {log.templateName && (
-                          <div className="text-xs text-pp-primary">
+                          <div className="text-sm text-pp-primary">
                             {t('logs.template', { name: log.templateName })}
                           </div>
                         )}
@@ -314,7 +307,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       <div>
                         {getStatusBadge(log.status)}
                         {log.status === 'failed' && log.errorMessage && (
-                          <div className="text-xs text-pp-danger mt-1 max-w-[150px] truncate" title={failureText(log.errorMessage)}>
+                          <div className="text-sm text-pp-danger mt-1 max-w-[150px] truncate" title={failureText(log.errorMessage)}>
                             {failureText(log.errorMessage)}
                           </div>
                         )}
@@ -322,7 +315,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.entityType && (
-                        <div className="text-xs md:text-sm">
+                        <div className="text-sm">
                           <span className="text-pp-fg-muted">{log.entityType}</span>
                           {log.entityReference && (
                             <span className="text-pp-fg ms-1"><bdi dir="ltr">{log.entityReference}</bdi></span>
@@ -331,11 +324,11 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-xs md:text-sm text-pp-fg-muted">
+                      <div className="text-sm text-pp-fg-muted">
                         {formatDate(log.sentAt || log.createdAt, now)}
                       </div>
                       {log.sentByName && (
-                        <div className="text-xs text-pp-fg-muted">{t('logs.by', { name: log.sentByName })}</div>
+                        <div className="text-sm text-pp-fg-muted">{t('logs.by', { name: log.sentByName })}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -346,7 +339,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                           size="sm"
                           onClick={() => handleResend(log)}
                           disabled={resending === log.id}
-                          className="h-auto min-h-[44px] xl:min-h-0 text-xs"
+                          className="h-auto min-h-[44px] xl:min-h-0 text-sm"
                         >
                           {resending === log.id ? t('logs.resending') : t('logs.resend')}
                         </Button>

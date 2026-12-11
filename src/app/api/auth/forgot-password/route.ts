@@ -8,7 +8,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { forgotPasswordSchema } from '@/lib/validation/schemas/auth'
 import { PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
-import { flowLocaleOf, resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
+import { flowLocaleOf, recipientLocaleOf, resolveRecipientLocale } from '@/lib/notifications/recipient-locale'
 
 // Rate limiting: max 3 requests per email per hour (in-memory)
 const forgotAttempts = new Map<string, { count: number; resetAt: number }>()
@@ -89,9 +89,9 @@ export async function POST(request: NextRequest) {
     // The language of the message: the saved language of the account that
     // owns this address, then the language of the recovery flow, then
     // Arabic. The account is the recipient, so its own preference is the
-    // first source.
+    // first source, and the row that was read above already carries it.
     const recipientLocale = resolveRecipientLocale({
-      saved: await savedLocaleOfAccountEmail(normalizedEmail),
+      saved: recipientLocaleOf(account.language),
       flow: flowLocaleOf(locale),
     })
 

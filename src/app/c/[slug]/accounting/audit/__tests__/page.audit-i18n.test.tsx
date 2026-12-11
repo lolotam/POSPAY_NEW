@@ -223,6 +223,37 @@ const UNKNOWN_RESPONSE = {
   auditedAt: '2026-12-11T10:00:00.000Z',
 }
 
+/**
+ * The old representation of checks that failed to run: the body carries the
+ * status of the check and no details at all.
+ */
+const LEGACY_FAILED_RESPONSE = {
+  checks: [
+    {
+      name: 'Debit/Credit Balance',
+      status: 'fail',
+      message: 'Failed to check',
+    },
+    {
+      name: 'Account Balance Consistency',
+      status: 'fail',
+      message: 'Failed to check',
+    },
+    {
+      name: 'System Account Configuration',
+      status: 'fail',
+      message: 'Failed to check',
+    },
+    {
+      name: 'Orphaned GL Entries',
+      status: 'fail',
+      message: 'Failed to check',
+    },
+  ],
+  summary: { total: 4, pass: 0, warn: 0, fail: 4, overallStatus: 'fail' },
+  auditedAt: '2026-12-11T10:00:00.000Z',
+}
+
 const mockFetch = jest.fn(async (): Promise<{ ok: boolean; json: () => Promise<unknown> }> => ({
   ok: true,
   json: async () => NEW_RESPONSE,
@@ -405,6 +436,37 @@ describe('the accounting audit screen — the legacy representation', () => {
     const table = screen.getByRole('table')
     expect(within(table).getByRole('columnheader', { name: 'Document type' })).toBeInTheDocument()
     expect(within(table).getByText('Sale')).toBeInTheDocument()
+  })
+})
+
+describe('the accounting audit screen — a check of the old body that failed', () => {
+  beforeEach(() => {
+    mockFetch.mockImplementation(async () => ({
+      ok: true,
+      json: async () => LEGACY_FAILED_RESPONSE,
+    }))
+  })
+
+  it('never says that a failed check is healthy, and keeps the status', async () => {
+    await runAudit('en')
+
+    // Every check of this body says that its details are not available.
+    expect(screen.getAllByText('Result details unavailable')).toHaveLength(4)
+
+    // The body of a failed check never shows a healthy outcome.
+    expect(screen.queryByText('All account balances match the sum of their entries')).toBeNull()
+    expect(screen.queryByText('No orphaned GL entries found')).toBeNull()
+    expect(screen.queryByText('All required system accounts are configured')).toBeNull()
+
+    // The status of the check stays as it was.
+    expect(screen.getAllByText('fail')).toHaveLength(4)
+  })
+
+  it('says that the details are not available in Arabic too', async () => {
+    await runAudit('ar')
+
+    expect(screen.getAllByText('تفاصيل النتيجة غير متاحة')).toHaveLength(4)
+    expect(screen.getAllByText('فاشل')).toHaveLength(4)
   })
 })
 

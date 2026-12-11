@@ -137,7 +137,12 @@ export async function triggerNotification(
 
       if ((template.channel === 'email' || template.channel === 'both') && email && template.emailSubject && template.emailBody) {
         const renderedSubject = await renderTemplate(COMPANY_SCOPE, template.emailSubject, renderContext)
-        const renderedBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, renderContext)
+        // The body is an HTML document, so the values that are put into it are
+        // escaped; the subject and the text message carry no markup.
+        const renderedBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, {
+          ...renderContext,
+          escapeHtml: true,
+        })
         await sendEmailWithLogging({
           to: email,
           subject: renderedSubject,

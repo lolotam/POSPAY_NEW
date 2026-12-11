@@ -206,6 +206,8 @@ describe('the pilot pair of station 2.6: the contract of the customers route', (
 
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'Customer not found' })
-    expect(response.headers.get('Vary')).toBeNull()
+    // Both representations declare the header they vary by, so a cache
+    // never serves one of them to a client that asked for the other.
+    expect(response.headers.get('Vary')).toBe('X-PosPay-Error-Contract')
   })
 })

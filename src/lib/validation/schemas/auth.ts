@@ -2,12 +2,24 @@ import { z } from 'zod'
 import { emailSchema, phoneSchema, passwordSchema, shortTextSchema, supportedCurrencySchema } from './common'
 import { accountPhoneSchema } from './account'
 
+/**
+ * The language of a self-service flow.
+ *
+ * The flow conveys a choice of presentation, never proof of the mailbox, so
+ * it is never a refusal of the request: a value that names no supported
+ * language is an absent value, and the flow then ends at Arabic, the product
+ * default.
+ */
+const flowLocaleSchema = z.preprocess(
+  (value) => (value === 'ar' || value === 'en' ? value : undefined),
+  z.enum(['ar', 'en']).optional(),
+)
+
 // POST /api/auth/forgot-password
 export const forgotPasswordSchema = z.object({
   email: emailSchema,
   // The language of the recovery flow, for the message the recipient gets.
-  // The flow conveys a choice of presentation, never proof of the mailbox.
-  locale: z.enum(['ar', 'en']).optional(),
+  locale: flowLocaleSchema,
 })
 
 // POST /api/register/check-email
@@ -20,7 +32,7 @@ export const sendOtpSchema = z.object({
   email: emailSchema,
   type: z.enum(['registration', 'password_reset']).default('registration'),
   // The language of the signup flow, for the message the recipient gets.
-  locale: z.enum(['ar', 'en']).optional(),
+  locale: flowLocaleSchema,
 })
 
 // POST /api/register/verify-otp
@@ -64,7 +76,7 @@ export const staffForgotPasswordSchema = z.object({
   email: emailSchema,
   tenantSlug: z.string().min(1, 'Company slug is required'),
   // The language of the recovery flow, for the message the recipient gets.
-  locale: z.enum(['ar', 'en']).optional(),
+  locale: flowLocaleSchema,
 })
 
 // POST /api/auth/staff-reset-password

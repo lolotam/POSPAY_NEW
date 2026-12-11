@@ -55,6 +55,7 @@ import { authWithCompany } from '@/lib/auth'
 import { POST as parseHeaders } from '@/app/api/import/parse-headers/route'
 import { POST as importPreview } from '@/app/api/import/preview/route'
 import { GET as importJob } from '@/app/api/import/jobs/[jobId]/route'
+import { createJob } from '@/lib/import-export/import-job-store'
 import { GET as exportData } from '@/app/api/export/route'
 import { POST as createTransfer } from '@/app/api/stock-transfers/route'
 import { GET as getSale } from '@/app/api/sales/[id]/route'
@@ -146,7 +147,8 @@ describe('the contract of the errors of the pairs of station 2.6g-rest', () => {
       )
 
       expect(await response.json()).toEqual({ error: 'File and entity are required' })
-      expect(response.headers.get('Vary')).toBeNull()
+      // Both representations declare the header they vary by.
+      expect(response.headers.get('Vary')).toBe('X-PosPay-Error-Contract')
     })
 
     it('names the type of data the import does not support', async () => {
@@ -207,6 +209,66 @@ describe('the contract of the errors of the pairs of station 2.6g-rest', () => {
         error: 'Job not found',
         issue: { code: 'IMPORT_JOB_NOT_FOUND' },
       })
+    })
+  })
+
+  describe('the polling of the job of the import', () => {
+    const JOB_ID = '44444444-4444-4444-8444-444444444444'
+
+    beforeEach(() => {
+      createJob({
+        jobId: JOB_ID,
+        tenantId: TENANT_ID,
+        userId: OWNER_ID,
+        entityName: 'customers',
+        status: 'error',
+        total: 10,
+        processed: 10,
+        imported: 8,
+        skipped: 2,
+        autoCreated: 0,
+        errors: [],
+        warnings: [],
+        errorMessage: 'Import failed',
+        issue: { code: 'IMPORT_FAILED' },
+        startedAt: Date.now(),
+      })
+    })
+
+    it('adds the descriptor of the failure to the request that opts into the contract', async () => {
+      const response = await importJob(
+        new NextRequest(`http://localhost/api/import/jobs/${JOB_ID}`, { headers: CONTRACT }),
+        { params: Promise.resolve({ jobId: JOB_ID }) },
+      )
+
+      const body = (await response.json()) as Record<string, unknown>
+      expect(body.issue).toEqual({ code: 'IMPORT_FAILED' })
+      expect(body.errorMessage).toBe('Import failed')
+      expect(response.headers.get('Vary')).toBe('X-PosPay-Error-Contract')
+    })
+
+    it('answers the default request with exactly the body of the old contract', async () => {
+      const response = await importJob(
+        new NextRequest(`http://localhost/api/import/jobs/${JOB_ID}`),
+        { params: Promise.resolve({ jobId: JOB_ID }) },
+      )
+
+      const body = (await response.json()) as Record<string, unknown>
+      expect(body.issue).toBeUndefined()
+      expect(body.errorMessage).toBe('Import failed')
+    })
+
+    it('answers an unsupported contract version with the body of the old contract', async () => {
+      const response = await importJob(
+        new NextRequest(`http://localhost/api/import/jobs/${JOB_ID}`, {
+          headers: { 'X-PosPay-Error-Contract': '2' },
+        }),
+        { params: Promise.resolve({ jobId: JOB_ID }) },
+      )
+
+      const body = (await response.json()) as Record<string, unknown>
+      expect(body.issue).toBeUndefined()
+      expect(body.errorMessage).toBe('Import failed')
     })
   })
 

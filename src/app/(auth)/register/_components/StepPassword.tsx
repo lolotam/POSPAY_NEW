@@ -93,7 +93,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
-              className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+              className="absolute end-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -143,11 +143,18 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
               type="button"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
               aria-label={showConfirmPassword ? t('common.hidePassword') : t('common.showPassword')}
-              className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+              className="absolute end-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
+          {/* The two passwords are compared here, and the screen says so in
+              its own language when they do not match. */}
+          {confirmPassword && !passwordsMatch && (
+            <p role="alert" className="mt-2 text-sm text-red-400">
+              {t('register.password.mismatch')}
+            </p>
+          )}
         </div>
 
         <Button

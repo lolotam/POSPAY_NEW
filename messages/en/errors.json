@@ -159,6 +159,21 @@
     "OPENING_BALANCE_CREATE_FAILED": "The opening balances could not be posted. Please try again.",
     "TENANT_USER_NOT_FOUND": "Your user account was not found for this company. Sign out and sign in again."
   },
+  "codesWithParams": {
+    "RATE_LIMITED": "Too many requests. Wait {retryAfterSeconds}s before you try again.",
+    "DELIVERY_RATE_LIMITED": "The delivery quota was reached. Wait {retryAfterSeconds}s before you try again.",
+    "OVERPAYMENT": "The payment is larger than the remaining balance of {remaining}. Reduce the amount, or let the overpayment go to the store credit.",
+    "VERIFICATION_CODE_INCORRECT": "The verification code is incorrect. Attempts remaining: {remaining}.",
+    "STOCK_TRANSFER_INSUFFICIENT_STOCK": "There is not enough stock of {itemName}: {available} available, {requested} requested.",
+    "CUSTOMER_HAS_DEPENDENCIES": "This customer still has records that depend on it ({dependencies}). Remove or reassign them first."
+  },
+  "dependencyKinds": {
+    "workOrder": "{count, plural, one {# work order} other {# work orders}}",
+    "vehicle": "{count, plural, one {# vehicle} other {# vehicles}}",
+    "layaway": "{count, plural, one {# layaway} other {# layaways}}",
+    "appointment": "{count, plural, one {# appointment} other {# appointments}}",
+    "sale": "{count, plural, one {# sale} other {# sales}}"
+  },
   "actions": {
     "retry": "Try again",
     "refresh": "Refresh and try again",

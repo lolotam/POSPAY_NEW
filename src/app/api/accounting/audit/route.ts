@@ -8,8 +8,8 @@ import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { BranchRowNotFoundError, BranchScopeError } from '@/lib/branches/errors'
-import { ERROR_CONTRACT_HEADER, isErrorContractEnabled } from '@/lib/errors/contract'
-import { errorResponse } from '@/lib/errors/response'
+import { isErrorContractEnabled } from '@/lib/errors/contract'
+import { errorResponse, varyHeaderOf } from '@/lib/errors/response'
 import type {
   AccountBalanceConsistencyParams,
   AuditCheckId,
@@ -490,9 +490,10 @@ export async function GET(request: Request) {
       })
     }
 
-    // The two representations are kept apart for any cache that holds them.
+    // The two representations are kept apart for any cache that holds them:
+    // both of them declare the header they vary by.
     return NextResponse.json(result.payload, {
-      headers: contracted ? { Vary: ERROR_CONTRACT_HEADER } : undefined,
+      headers: { Vary: varyHeaderOf(null) },
     })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
