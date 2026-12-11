@@ -1649,4 +1649,159 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
       expect(item).toBeDefined()
     })
   })
+
+  it('9. DB CHECKs reject JSON null for base, tiers, or package_sale on both tables', async () => {
+    const nullBodies = [
+      { base: null, tiers: { enabled: false }, package_sale: { enabled: false } },
+      { base: { enabled: false }, tiers: null, package_sale: { enabled: false } },
+      { base: { enabled: false }, tiers: { enabled: false }, package_sale: null },
+    ]
+
+    for (const [idx, badPlan] of nullBodies.entries()) {
+      await expect(
+        pglite.query(
+          `INSERT INTO "commission_plans" ("tenant_id", "name", "plan", "created_by")
+           VALUES ($1, $2, $3::jsonb, $4)`,
+          [TENANT_A, `Null Part Plan ${idx}`, JSON.stringify(badPlan), USER_A_OWNER],
+        ),
+      ).rejects.toThrow(/commission_plans_plan_parts_check|check constraint/i)
+    }
+
+    const validPlanRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Valid Base Plan For Null Part Checks',
+        plan: validPlanBody(1000),
+      }),
+    )
+    expect(validPlanRes.status).toBe(201)
+    const validPlan = (await validPlanRes.json()) as { id: string }
+
+    for (const [idx, badPlan] of nullBodies.entries()) {
+      await expect(
+        pglite.query(
+          `INSERT INTO "commission_plan_versions"
+             ("tenant_id", "plan_id", "user_id", "version", "effective_from", "whole_period", "plan", "created_by")
+           VALUES ($1, $2, $3, $4, '2026-12-01', false, $5::jsonb, $6)`,
+          [TENANT_A, validPlan.id, USER_A_STAFF_1, idx + 1, JSON.stringify(badPlan), USER_A_OWNER],
+        ),
+      ).rejects.toThrow(/commission_plan_versions_plan_parts_check|check constraint/i)
+    }
+  })
+
+  it('10. POST plan with disabled WHOLE tiers (empty steps) returns 201 and does not 500', async () => {
+    const planBody = {
+      base: { enabled: true, calc: { kind: 'PCT', bps: 1500 } },
+      tiers: { enabled: false, mode: 'WHOLE', accumulator: 'AMOUNT', steps: [] },
+      package_sale: { enabled: false },
+    }
+
+    const res = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Disabled Whole Tiers Plan',
+        plan: planBody,
+      }),
+    )
+
+    expect(res.status).toBe(201)
+    const created = (await res.json()) as { id: string; plan: typeof planBody }
+    expect(created.plan).toEqual(planBody)
+  })
+
+  it('11. staffCount and apply-all owner use newest-created version even when an older-created version has a later effective_from', async () => {
+    const planARes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Owner Rule Plan A',
+        plan: validPlanBody(1000),
+      }),
+    )
+    expect(planARes.status).toBe(201)
+    const planA = (await planARes.json()) as { id: string }
+
+    const planBRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Owner Rule Plan B',
+        plan: validPlanBody(1500),
+      }),
+    )
+    expect(planBRes.status).toBe(201)
+    const planB = (await planBRes.json()) as { id: string }
+
+    // Older-created version on Plan A with a LATER effective_from (2099-12-25).
+    const olderVerRes = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '2099-12-25',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: planA.id }) },
+    )
+    expect(olderVerRes.status).toBe(201)
+    const olderVer = (await olderVerRes.json()) as { id: string }
+
+    // Newer-created version on Plan B with an EARLIER effective_from (2099-12-01).
+    const newerVerRes = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${planB.id}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '2099-12-01',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: planB.id }) },
+    )
+    expect(newerVerRes.status).toBe(201)
+    const newerVer = (await newerVerRes.json()) as { id: string }
+
+    // Ensure distinct created_at timestamps regardless of sub-millisecond clock granularity.
+    await withoutTenant(async (tx) => {
+      await tx
+        .update(schema.commissionPlanVersions)
+        .set({ createdAt: new Date('2026-12-01T00:00:00.000Z') })
+        .where(eq(schema.commissionPlanVersions.id, olderVer.id))
+      await tx
+        .update(schema.commissionPlanVersions)
+        .set({ createdAt: new Date('2026-12-02T00:00:00.000Z') })
+        .where(eq(schema.commissionPlanVersions.id, newerVer.id))
+    })
+
+    const listRes = await listPlans(makeRequest('http://localhost/api/commission-plans', 'GET'))
+    expect(listRes.status).toBe(200)
+    const listBody = (await listRes.json()) as {
+      data: Array<{ id: string; staffCount: number }>
+    }
+    expect(listBody.data.find((p) => p.id === planA.id)?.staffCount).toBe(0)
+    expect(listBody.data.find((p) => p.id === planB.id)?.staffCount).toBe(1)
+
+    // apply-all on Plan A must NOT target Staff 1 because their newest-created version is on Plan B.
+    const applyARes = await applyAllPlanVersions(
+      makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions/apply-all`, 'POST', {
+        effectiveFrom: '2099-12-30',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: planA.id }) },
+    )
+    expect(applyARes.status).toBe(200)
+    const applyABody = (await applyARes.json()) as {
+      created: Array<{ userId: string }>
+      skipped: Array<{ userId: string; reason: string }>
+    }
+    expect(applyABody.created).toEqual([])
+    expect(applyABody.skipped).toEqual([])
+
+    // apply-all on Plan B MUST target Staff 1.
+    const applyBRes = await applyAllPlanVersions(
+      makeRequest(`http://localhost/api/commission-plans/${planB.id}/versions/apply-all`, 'POST', {
+        effectiveFrom: '2099-12-30',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: planB.id }) },
+    )
+    expect(applyBRes.status).toBe(200)
+    const applyBBody = (await applyBRes.json()) as {
+      created: Array<{ userId: string; version: number }>
+      skipped: Array<{ userId: string; reason: string }>
+    }
+    expect(applyBBody.created).toHaveLength(1)
+    expect(applyBBody.created[0].userId).toBe(USER_A_STAFF_1)
+    expect(applyBBody.created[0].version).toBe(3)
+    expect(applyBBody.skipped).toEqual([])
+  })
 })
