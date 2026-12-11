@@ -201,7 +201,7 @@ describe('CartPanel', () => {
     expect(screen.getByText('KWD 7.560')).toBeInTheDocument()
   })
 
-  it('displays 3-decimal KWD formatting for a 3.125 line total and hardcoded 0.00 when discountAmount is 0', async () => {
+  it('displays 3-decimal KWD formatting for a 3.125 line total and the zero of the discount at the decimals of the currency (QA-017)', async () => {
     renderCartPanel({
       cart: [
         {
@@ -223,8 +223,10 @@ describe('CartPanel', () => {
 
     expect(await screen.findByText('Filter')).toBeInTheDocument()
     expect(screen.getAllByText('KWD 3.125')).toHaveLength(3)
-    expect(screen.getByRole('button', { name: /Discount/i })).toHaveTextContent('KWD 0.00')
-    expect(screen.getByText('KWD 0.000')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Discount/i })).toHaveTextContent('KWD 0.000')
+    // QA-017: the zero of the discount is shown at the decimals of the
+    // currency, so the two decimals of a dollar are gone.
+    expect(screen.queryByText('KWD 0.00')).not.toBeInTheDocument()
   })
 
   it('calls quantity +/- and remove callbacks with the line cartLineId and delta', async () => {

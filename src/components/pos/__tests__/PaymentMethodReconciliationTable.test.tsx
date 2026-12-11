@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import {
@@ -33,6 +35,78 @@ function renderTable(
     </CompanyContextProvider>,
     { locale },
   )
+}
+
+/** The table as the shift close screen uses it: the counted amount follows what the cashier types. */
+function CountingTable({ breakdown }: { breakdown: PaymentMethodBreakdown }) {
+  const [actualAmounts, setActualAmounts] = useState<Record<string, number>>({})
+  return (
+    <CompanyContextProvider value={KWD_COMPANY}>
+      <PaymentMethodReconciliationTable
+        breakdown={breakdown}
+        actualAmounts={actualAmounts}
+        onActualAmountChange={(paymentMethod, amount) =>
+          setActualAmounts((current) => ({ ...current, [paymentMethod]: amount }))
+        }
+        readOnly={false}
+      />
+    </CompanyContextProvider>
+  )
+}
+
+/** The room the padding of the start of the input keeps, in pixels. */
+const PADDING_OF_START: Record<string, number> = {
+  'ps-1': 4,
+  'ps-1.5': 6,
+  'ps-2': 8,
+  'ps-2.5': 10,
+  'ps-3': 12,
+  'ps-4': 16,
+  'ps-6': 24,
+  'ps-7': 28,
+}
+
+/**
+ * The room of the prefix of the currency and the room of the digits of the
+ * input, as a browser would draw them: the items of the row take their room
+ * in order from the start of the field, and an item that is taken out of the
+ * flow is drawn over the field instead of beside it. jsdom has no layout, so
+ * the test draws the field itself.
+ */
+function coversDigits(
+  prefix: HTMLElement,
+  input: HTMLInputElement,
+  dir: 'ltr' | 'rtl',
+): boolean {
+  const outOfFlow = (el: HTMLElement) => el.className.includes('absolute')
+  const items = [
+    { el: prefix, width: 34 }, // the room "KWD" takes, with the space around it
+    { el: input, width: 110 },
+  ]
+  const fieldWidth = items
+    .filter((item) => !outOfFlow(item.el))
+    .reduce((sum, item) => sum + item.width, 0)
+  const rooms = new Map<HTMLElement, { left: number; right: number }>()
+  let taken = 0
+  for (const item of items) {
+    let left: number
+    if (outOfFlow(item.el)) {
+      left = dir === 'ltr' ? 8 : fieldWidth - 8 - item.width
+    } else {
+      left = dir === 'ltr' ? taken : fieldWidth - taken - item.width
+      taken += item.width
+    }
+    rooms.set(item.el, { left, right: left + item.width })
+  }
+  const prefixRoom = rooms.get(prefix)!
+  const inputRoom = rooms.get(input)!
+  const match = input.className.match(/ps-([\d.]+)/)
+  const padding = match ? PADDING_OF_START[`ps-${match[1]}`] ?? 0 : 0
+  const digits =
+    dir === 'ltr'
+      ? { left: inputRoom.left + padding, right: inputRoom.right }
+      : { left: inputRoom.left, right: inputRoom.right - padding }
+  return prefixRoom.left < digits.right && digits.left < prefixRoom.right
 }
 
 describe('PaymentMethodReconciliationTable', () => {
@@ -117,6 +191,68 @@ describe('PaymentMethodReconciliationTable', () => {
     // with them.
     expect(within(tbody).queryByText('Bank Transfer')).not.toBeInTheDocument()
     expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
+  })
+
+  it('counts the cash in the currency of the company and never in dollars (QA-016)', () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: { cash: 10 },
+      salesByMethod: {
+        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
+      },
+      expectedAmounts: { cash: 15 },
+      varianceByMethod: { cash: 0 },
+      totalVariance: 0,
+    }
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <PaymentMethodReconciliationTable
+          breakdown={breakdown}
+          actualAmounts={{}}
+          readOnly={false}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const input = screen.getByRole('spinbutton')
+    // The prefix of the counted amount is the currency of the company.
+    expect(input.parentElement?.textContent).toContain('KWD')
+    expect(input.parentElement?.textContent).not.toContain('$')
+  })
+
+  it('keeps the currency of the company clear of the counted digits', async () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: { cash: 10 },
+      salesByMethod: {
+        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
+      },
+      expectedAmounts: { cash: 15 },
+      varianceByMethod: { cash: 0 },
+      totalVariance: 0,
+    }
+
+    const user = userEvent.setup()
+    render(<CountingTable breakdown={breakdown} />)
+
+    const input = screen.getByRole('spinbutton') as HTMLInputElement
+    await user.type(input, '12.500')
+    expect(input).toHaveValue(12.5)
+
+    const prefix = screen.getByText('KWD')
+
+    // The room of the prefix and the room of the digits do not overlap, in
+    // both directions.
+    expect(coversDigits(prefix, input, 'ltr')).toBe(false)
+    expect(coversDigits(prefix, input, 'rtl')).toBe(false)
+
+    // The prefix stands in the flow of the field, beside the digits, so a code
+    // of three letters never covers what the cashier types.
+    expect(prefix).not.toHaveClass('absolute')
+    expect(prefix.parentElement).toBe(input.parentElement)
+    expect(prefix.parentElement).toHaveClass('flex', 'items-center')
+    // The digits take the rest of the field, so they start after the prefix.
+    expect(input).toHaveClass('flex-1', 'min-w-0')
+    expect(input.className).not.toMatch(/ps-/)
   })
 
   it('shows the Arabic labels beside the unchanged payment values', () => {

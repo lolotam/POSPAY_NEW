@@ -160,9 +160,12 @@ export function PaymentMethodReconciliationTable({
                       {displayMoney(row.actualAmount, currency)}
                     </div>
                   ) : (
-                    <div className="relative">
-                      <span className="absolute start-2 top-1/2 -translate-y-1/2 text-pp-fg-muted text-sm">
-                        $
+                    <div className="flex items-center w-36 border rounded focus-within:ring-2 focus-within:ring-pp-ring">
+                      {/* The prefix of the counted amount is the currency of the company, not a dollar sign (QA-016).
+                          It stands in the flow of the field, beside the digits, so a code of three letters
+                          never covers what the cashier types. */}
+                      <span className="ps-2.5 pe-1.5 text-pp-fg-muted text-sm select-none shrink-0">
+                        {currency}
                       </span>
                       <input
                         type="number"
@@ -173,7 +176,7 @@ export function PaymentMethodReconciliationTable({
                             parseFloat(e.target.value) || 0
                           )
                         }
-                        className="w-32 ps-6 pe-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                        className="min-w-0 flex-1 py-1.5 pe-2 border-0 bg-transparent text-sm focus:outline-none focus:ring-0"
                         placeholder={moneyText(0, currency)}
                         min="0"
                         step={moneyInputStep(currency)}

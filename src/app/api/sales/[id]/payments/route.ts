@@ -3,13 +3,13 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
-import { eq, and, isNotNull } from 'drizzle-orm'
+import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocations, saleOutstanding, wallClockColumn, wallClockDate } from '@/lib/sales/outstanding'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -21,6 +21,7 @@ import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -164,7 +165,10 @@ export async function GET(
           const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
           return {
             id: p.id,
-            amount: p.amount,
+            // The amount of a receipt is written at the decimals of the
+            // currency, so the answer carries the same text the money module
+            // works with (QA-049).
+            amount: moneyText(p.amount, currency),
             method: p.method,
             reference: p.reference,
             receivedBy: receivedByUser?.fullName || null,
@@ -312,7 +316,13 @@ export async function POST(
             // The sale is locked first, then the customer: the online payment
             // of a provider takes the same locks in the same order.
             const [sale] = await tx
-              .select()
+              .select({
+                ...getTableColumns(sales),
+                // The moment of the sale, as the wall clock of the database
+                // (fix round 3, P1-NEW-2): the legacy row copies it
+                // exactly, and the time zone of the server cannot move it.
+                createdAtWallClock: wallClockColumn(sales.createdAt),
+              })
               .from(sales)
               .where(and(
                 eq(sales.id, saleId),
@@ -378,6 +388,57 @@ export async function POST(
               allocations,
               currency,
             )
+
+            // Station 3.4, fix round 2 (R2-01): the money that a sale paid
+            // before the tenders existed lives on the header of the sale,
+            // and every collection rewrites that header. The share of the
+            // header that no payment row carries is therefore written once,
+            // as a payment row of its own, so that the later reads never
+            // derive it again from a header that moved.
+            //
+            // The row is dated at the day of the sale (the money was paid
+            // then), it carries the method of the header of the sale, and it
+            // is not posted to the general ledger: that money was posted
+            // when it was paid.
+            const legacyShare = allocations.legacyHeaderPaid
+            // The share of the header that no row carries is pinned as a row
+            // of its own, whether the sale already carries rows or not (fix
+            // round 3, R2-01).
+            //
+            // Every collection rewrites the header of the sale, and a header
+            // that is rewritten without its historical part loses it: the
+            // money that was paid before the tenders existed is then paid
+            // again by the customer. A sale that already carries rows (a
+            // collection that was made before, or a receipt that was
+            // cancelled) is in the same case: the part of the header that no
+            // row carries is money that was paid, and it has to survive the
+            // next collection.
+            const materialisesLegacy = compareMoney(legacyShare, '0', currency) > 0
+            // The reference of the row that pins the legacy money (fix
+            // round 4, P1-A). A sale that carried NO payment row when the
+            // row is written gets `LEGACY_HEADER`: the row replaces exactly
+            // the money the engine of the shift was already counting through
+            // the header of the sale, so it stays money of the drawer. A
+            // sale that already carried rows (a receipt, a voided row)
+            // gets `LEGACY_HEADER_PRIOR_ROWS`: the engine of the shift
+            // never counted that money, because a sale that carries rows is
+            // read from its rows, so the row must not add cash to the
+            // drawer. Every other reading of the money of the sale treats
+            // the two references the same way.
+            const legacyReference =
+              allocations.paymentRowCount === 0
+                ? LEGACY_HEADER_REFERENCE
+                : LEGACY_HEADER_PRIOR_ROWS_REFERENCE
+            // The allocations once the legacy money is a row of its own: the
+            // money of the sale does not change, it only stops being read
+            // from the header.
+            const allocationsAfterLegacy = materialisesLegacy
+              ? {
+                  ...allocations,
+                  directPaid: addMoney(allocations.directPaid, legacyShare, currency),
+                  legacyHeaderPaid: roundMoney('0', currency),
+                }
+              : allocations
             const balanceDue = moneyNumber(outstanding, currency)
 
             if (balanceDue <= 0) {
@@ -389,7 +450,6 @@ export async function POST(
               throw new Error(`OVERPAYMENT:${balanceDue}`)
             }
 
-            const newTotalPaid = moneyNumber(addMoney(currentPaid, totalPayment, currency), currency)
             // Station 3.4 (decision D4, fix round 6): the excess of the
             // collection is what is paid over what the customer still owes.
             // The returns that already took the receivable down made the
@@ -402,6 +462,30 @@ export async function POST(
               moneyText(creditUsed, currency),
               currency,
             )
+            // Station 3.4, fix round 7: the part of the collection that
+            // settles the invoice. The rest of the receipt is money the
+            // customer keeps: it is credited to the credit of the customer,
+            // or it is the change the cashier gave back. Only the part that
+            // settles the invoice is a payment of the invoice.
+            const appliedTotalText = compareMoney(totalPaymentText, outstanding, currency) < 0
+              ? totalPaymentText
+              : outstanding
+            const cashCardText = moneyText(cashCardAmount, currency)
+            const creditText = moneyText(creditUsed, currency)
+            // One order of the allocation everywhere (station 3.4, fix round
+            // 7): the store credit of the customer settles the invoice
+            // first, the cash and the card pay what is left of it. The
+            // payment rows, the ledger, the credit of the customer and the
+            // returns all read the very same two amounts, so they never
+            // disagree on what settled the invoice.
+            const appliedCreditText = compareMoney(creditText, appliedTotalText, currency) < 0
+              ? creditText
+              : appliedTotalText
+            const appliedCashText = subMoney(appliedTotalText, appliedCreditText, currency)
+            // The header of the sale carries what the invoice was paid with:
+            // the part of the collection that settles it, and the money the
+            // sale was paid with before this collection.
+            const newTotalPaid = moneyNumber(addMoney(currentPaid, appliedTotalText, currency), currency)
             const excessRaw = subMoney(totalPaymentText, outstanding, currency)
             const overpayment = compareMoney(excessRaw, '0', currency) > 0
               ? moneyNumber(excessRaw, currency)
@@ -412,8 +496,14 @@ export async function POST(
             const newOutstanding = saleOutstanding(
               saleTotal,
               {
-                ...allocations,
-                directPaid: addMoney(allocations.directPaid, totalPayment, currency),
+                ...allocationsAfterLegacy,
+                // Only the part of the collection that settles the invoice
+                // joins the payments of the sale.
+                directPaid: addMoney(
+                  allocationsAfterLegacy.directPaid,
+                  appliedTotalText,
+                  currency,
+                ),
               },
               currency,
             ).outstanding
@@ -464,19 +554,83 @@ export async function POST(
             // first.
             operationBranchId = sale.branchId
 
-            // Create cash/card payment record
+            // The rows of the receipts of this collection: the legacy money of
+            // the sale (when it is written for the first time) and the
+            // receipt of the cash or the card. They are written in ONE
+            // statement, so the number of the writes of this route does not
+            // change (the ratchet of the writers of station 1.8 counts
+            // them), and the branch of the operation is named in the
+            // statement itself.
             let cashCardPaymentId: string | null = null
-            if (cashCardAmount > 0) {
-              const [insertedPayment] = await tx.insert(payments).values(paymentInsert({
-                tenantId: session.user.tenantId,
-                saleId,
-                branchId: sale.branchId,
-                amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
-                method: method || 'cash',
-                reference: reference || null,
-                receivedBy: userId,
-              })).returning({ id: payments.id })
-              cashCardPaymentId = insertedPayment.id
+            if (materialisesLegacy || cashCardAmount > 0) {
+              const inserted = await tx
+                .insert(payments)
+                .values([
+                  // The legacy money of the sale becomes a row of its own,
+                  // so that the header of the sale never has to carry it
+                  // again. The row carries the method of the header.
+                  //
+                  // The money of the drawer changes only when the sale
+                  // already carried rows: the engine of the shift reads a
+                  // sale that carries rows from its rows and never counted
+                  // the part of the header that no row carries. The
+                  // reference of the row says which case it is
+                  // (`legacyReference` above), so the engine keeps the
+                  // money of the drawer exactly as it was.
+                  ...(materialisesLegacy
+                    ? [
+                        paymentInsert({
+                          tenantId: session.user.tenantId,
+                          saleId,
+                          branchId: sale.branchId,
+                          amount: toDbAmount(legacyShare, currency, { integerDigits: 11 }),
+                          // The whole row settled the invoice: it is the
+                          // money that was already paid.
+                          appliedAmount: toDbAmount(legacyShare, currency, { integerDigits: 11 }),
+                          method: sale.paymentMethod ?? 'cash',
+                          reference: legacyReference,
+                          receivedBy: null,
+                          // The money was paid on the day of the sale, not
+                          // on the day of this collection.
+                          //
+                          // The row copies the moment of the sale exactly
+                          // (fix round 3, P1-NEW-2): the wall clock of the
+                          // sale is copied as it is, and no offset of the
+                          // time zone of the server can move it. A report of
+                          // the day of the sale counts the money, and a
+                          // report of an older day does not.
+                          createdAt: wallClockDate(sale.createdAtWallClock),
+                        }),
+                      ]
+                    : []),
+                  // Create cash/card payment record
+                  ...(cashCardAmount > 0
+                    ? [
+                        paymentInsert({
+                          tenantId: session.user.tenantId,
+                          saleId,
+                          branchId: sale.branchId,
+                          amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
+                          // Station 3.4, fix round 7: the part of the
+                          // receipt that settled the invoice. The amount
+                          // above stays gross: it is the cash the cashier
+                          // handed over.
+                          appliedAmount: toDbAmount(appliedCashText, currency, { integerDigits: 11 }),
+                          method: method || 'cash',
+                          reference: reference || null,
+                          receivedBy: userId,
+                        }),
+                      ]
+                    : []),
+                ])
+                .returning({ id: payments.id })
+              // The receipt of the cash or the card is the last row, and it
+              // is the row the general ledger is posted from. The legacy
+              // row is never posted: that money was posted when it was
+              // paid.
+              if (cashCardAmount > 0) {
+                cashCardPaymentId = inserted[inserted.length - 1]?.id ?? null
+              }
             }
 
             // Create credit payment record
@@ -486,13 +640,15 @@ export async function POST(
                 saleId,
                 branchId: sale.branchId,
                 amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
+                // Station 3.4, fix round 7: the part of the receipt that
+                // settled the invoice.
+                appliedAmount: toDbAmount(appliedCreditText, currency, { integerDigits: 11 }),
                 method: 'credit',
                 reference: null,
                 receivedBy: userId,
               }))
             }
 
-            let overpaymentCredited = 0
             // Handle customer credit transactions. The row of the customer was
             // locked right after the sale and is reused here: a second lock
             // after the counter would break the lock order of station 1.10.
@@ -523,7 +679,6 @@ export async function POST(
 
                 // Add overpayment as credit (only if customer requested)
                 if (overpayment > 0 && addOverpaymentToCredit) {
-                  overpaymentCredited = overpayment
                   newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
                   await tx.insert(customerCreditTransactions).values({
                     tenantId: session.user.tenantId,
@@ -569,8 +724,13 @@ export async function POST(
                 eq(sales.tenantId, session.user.tenantId),
               ))
 
-            const cashOverpayment = Math.min(cashCardAmount, overpaymentCredited)
-            const creditOverpayment = subMoney(overpaymentCredited, cashOverpayment, currency)
+            // The excess of every tender: the part of the receipt that did
+            // not settle the invoice. It is the money that was credited to
+            // the customer. The ledger reads the very same two amounts, so
+            // the receivable it books is the one the payment rows carry.
+            const cashOverpaymentText = subMoney(cashCardText, appliedCashText, currency)
+            const creditOverpaymentText = subMoney(creditText, appliedCreditText, currency)
+            const cashOverpayment = moneyNumber(cashOverpaymentText, currency)
 
             // Post payment to GL (account resolved from Modes of Payment in auto-post)
             if (cashCardAmount > 0 && cashCardPaymentId) {
@@ -592,7 +752,7 @@ export async function POST(
               await postCreditPaymentToGL(tx, session.user.tenantId, {
                 saleId,
                 paymentDate: new Date().toISOString().split('T')[0],
-                amount: moneyNumber(subMoney(creditUsed, creditOverpayment, currency), currency),
+                amount: moneyNumber(subMoney(creditText, creditOverpaymentText, currency), currency),
                 customerId: sale.customerId,
                 referenceNumber: sale.invoiceNo,
                 costCenterId: sale.costCenterId,

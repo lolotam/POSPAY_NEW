@@ -12,7 +12,7 @@ import { eq, and, desc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { requirePermission } from '@/lib/auth/roles'
+import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { posOpeningListSchema, createPosOpeningSchema } from '@/lib/validation/schemas/pos'
 import {
@@ -85,6 +85,21 @@ export async function GET(request: NextRequest) {
       const scoped = branchFilter(scope, posOpeningEntries.branchId)
       if (scoped) {
         where = where ? and(where, scoped) : scoped
+      }
+      // QA-028: the shifts of the colleagues are the shifts of the manager.
+      // A person without the permission to manage the sales of the company
+      // sees the shifts of their own only: the shift of a colleague is not
+      // theirs to close, and the name of the colleague is not theirs to
+      // read.
+      const canManageShifts = hasPermission(
+        session.user.role,
+        'manageSales',
+        session.user.tenantId,
+        (session.user as Record<string, unknown>).customRoleId as string | undefined,
+      )
+      if (!canManageShifts) {
+        const ownShifts = eq(posOpeningEntries.userId, session.user.id)
+        where = where ? and(where, ownShifts) : ownShifts
       }
 
       const entries = await db.query.posOpeningEntries.findMany({

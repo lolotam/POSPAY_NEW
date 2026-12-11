@@ -38,6 +38,16 @@ export interface ShiftDrawerPaymentRow {
   method: string
   amount: string | number
   voidedAt: Date | string | null
+  /**
+   * The reference of the row. A row that pins the money of the header of a
+   * sale the sale already carried rows for (reference
+   * `LEGACY_HEADER_PRIOR_ROWS`) never went through a drawer, and the
+   * engine of the shift leaves it out of every figure of the drawer. A row
+   * with the reference `LEGACY_HEADER` was written for a sale that carried
+   * no row: it replaces the money of the header, and it is money of the
+   * drawer.
+   */
+  reference: string | null
 }
 
 /** One sale of the shift, with its payment rows. */
@@ -131,6 +141,7 @@ export async function loadShiftDrawerEntry(
         method: payment.method,
         amount: payment.amount,
         voidedAt: payment.voidedAt,
+        reference: payment.reference ?? null,
       })),
     })),
   }
@@ -218,6 +229,7 @@ export async function computeShiftDrawerSummary(input: {
         method: payment.method,
         amount: toAmountText(payment.amount),
         voidedAt: payment.voidedAt,
+        reference: payment.reference ?? null,
       })),
       refunds: refundsBySaleId.get(sale.id) ?? [],
       creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,

@@ -2697,6 +2697,14 @@ export const payments = pgTable('payments', {
   // The branch this payment was taken at (station 1.8): required after the contract step.
   branchId: uuid('branch_id').notNull(),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  // Station 3.4, fix round 7 (QA): the part of the receipt that settled the
+  // invoice. The gross amount above is what the cashier handed over (the
+  // cash of the drawer, the change included); this is what the invoice was
+  // paid with. The two are equal unless part of the receipt was credited to
+  // the customer or came back as the change.
+  // NULL means the full amount settled the invoice: the rows that were
+  // written before this column existed are read that way.
+  appliedAmount: decimal('applied_amount', { precision: 14, scale: 3 }),
   method: paymentMethodEnum('method').notNull(),
   reference: varchar('reference', { length: 255 }),
   receivedBy: uuid('received_by').references(() => users.id),

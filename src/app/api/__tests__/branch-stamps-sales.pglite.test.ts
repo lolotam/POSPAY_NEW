@@ -616,19 +616,6 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
         expectedStatus: 403,
         expectedReason: 'CASHIER_NOT_OWNER',
       },
-      {
-        name: 'open shift exists while posOpeningEntryId is omitted returns 409 SHIFT_NOT_OPEN',
-        setup: async () => {
-          await openShiftViaApi(PROFILE_B1)
-          return {
-            actor: USER_1,
-            role: 'owner' as const,
-            payload: buildSalePayload({ warehouseId: WH_B1 }),
-          }
-        },
-        expectedStatus: 409,
-        expectedReason: 'SHIFT_NOT_OPEN',
-      },
     ])('$name and writes nothing', async ({ setup, expectedStatus, expectedReason }) => {
       const { actor, role, payload } = await setup()
       useActor(actor, role)
@@ -655,6 +642,39 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
       expect(movementRows).toHaveLength(0)
       expect(idemRows).toHaveLength(0)
       expect(parseFloat(stockRows[0].currentStock)).toBe(20)
+    })
+
+    it('a sale that names no shift while the cashier has one open is taken in that shift (fix round 2, R2-02)', async () => {
+      // The cashier opens a shift and sells without naming it: the sale is
+      // taken in the open shift of the cashier, so the cash of the sale lands
+      // in the drawer of that shift and the reconciliation of that shift
+      // sees it. Before the fix the sale was written outside the drawer of
+      // every shift.
+      useActor(USER_1, 'owner')
+      const opening = await openShiftViaApi(PROFILE_B1)
+
+      const res = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          'POST',
+          buildSalePayload({ warehouseId: WH_B1 }),
+          { 'Idempotency-Key': crypto.randomUUID() }
+        )
+      )
+      expect(res.status).toBe(200)
+      const sale = (await res.json()) as { id: string }
+
+      const [saleRow] = await withoutTenant((tx) =>
+        tx.select().from(schema.sales).where(eq(schema.sales.id, sale.id))
+      )
+      expect(saleRow.posOpeningEntryId).toBe(opening.id)
+      expect(saleRow.branchId).toBe(BRANCH_B)
+
+      const paymentRows = await withoutTenant((tx) =>
+        tx.select().from(schema.payments).where(eq(schema.payments.saleId, sale.id))
+      )
+      expect(paymentRows).toHaveLength(1)
+      expect(paymentRows[0].branchId).toBe(BRANCH_B)
     })
   })
 

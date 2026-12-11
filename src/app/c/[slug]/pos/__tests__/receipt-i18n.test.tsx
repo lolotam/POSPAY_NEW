@@ -205,6 +205,31 @@ function makeShift(
   }
 }
 
+interface ReceiptSaleItem {
+  id: string
+  itemName: string
+  quantity: string
+  unitPrice: string
+  discount: string
+  total: string
+  serialNumberIds?: string[]
+}
+
+interface ReceiptSale {
+  id: string
+  invoiceNo: string
+  createdAt: string
+  customerName?: string | null
+  isReturn?: boolean
+  subtotal: string
+  discountAmount: string
+  taxAmount: string
+  total: string
+  items: ReceiptSaleItem[]
+  payments: { id: string; method: string; amount: string }[]
+  changeAmount?: string
+}
+
 const SALE = {
   id: 'sale-1',
   invoiceNo: 'INV-001',
@@ -280,7 +305,7 @@ describe('POS receipt i18n', () => {
     shift: unknown,
     options: {
       taxInclusive?: boolean
-      sale?: typeof SALE
+      sale?: ReceiptSale
       serials?: { id: string; serialNumber: string }[]
     } = {},
   ) {
@@ -330,7 +355,7 @@ describe('POS receipt i18n', () => {
     shift: unknown,
     options: {
       taxInclusive?: boolean
-      sale?: typeof SALE
+      sale?: ReceiptSale
       serials?: { id: string; serialNumber: string }[]
       paymentButtonName?: string
     } = {},
@@ -650,5 +675,53 @@ describe('POS receipt i18n', () => {
     expect(html).toContain('Change Due')
     expect(html).toContain('5.000')
     expect(html).toContain('Cash')
+  })
+
+  // RCPT: the lines of a return are negative, so the total of a return is a
+  // refund and it is printed as one. The header of a return keeps the amount
+  // positive, so the receipt has to turn it around itself.
+  const returnSale: ReceiptSale = {
+    id: 'sale-ret-1',
+    invoiceNo: 'INV-RET-001',
+    createdAt: '2026-12-05T11:00:00.000Z',
+    customerName: null,
+    isReturn: true,
+    subtotal: '10.000',
+    discountAmount: '0.000',
+    taxAmount: '0.000',
+    total: '10.000',
+    items: [
+      {
+        id: 'line-r1',
+        itemName: 'Espresso Beans',
+        quantity: '-1',
+        unitPrice: '10.000',
+        discount: '0.000',
+        total: '-10.000',
+        serialNumberIds: [],
+      },
+    ],
+    payments: [],
+  }
+
+  it('prints the total of a return as a refund (RCPT)', async () => {
+    const user = await completeSale('en', makeShift(), { sale: returnSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    const html = lastPrintCall().html
+    // The label says the line is a refund, and the amount is the negative one.
+    expect(html).toContain('<span>REFUND:</span><span>KWD -10.000</span>')
+    expect(html).not.toContain('<span>TOTAL:</span>')
+  })
+
+  it('prints the total of a return as a refund in Arabic (RCPT)', async () => {
+    const user = await completeSale('ar', makeShift(), { sale: returnSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    const html = lastPrintCall().html
+    expect(html).toContain('<span>المسترد:</span><span>KWD -10.000</span>')
+    expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 })

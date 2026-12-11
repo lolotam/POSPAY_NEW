@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
+import { BUILTIN_REASONS } from '@/components/modals/cancellation-reasons'
 import { AlertTriangle } from 'lucide-react'
 
 interface CancellationReasonModalProps {
@@ -55,16 +56,18 @@ export function CancellationReasonModal({
   const [loadingReasons, setLoadingReasons] = useState(false)
 
   // Built-in reasons keep their English value for `onConfirm`; only the
-  // caption is translated.
+  // caption is translated. The list of the reasons and their captions live
+  // in one place, so a screen that shows a stored reason shows the caption
+  // of the reason too (QA-047).
   const builtinOptions = useMemo<ReasonOption[]>(
     () => [
-      { id: 'builtin:customerRequest', value: 'Customer request', label: t('cancellation.builtin.customerRequest'), source: 'builtin' },
-      { id: 'builtin:customerNoShow', value: 'Customer no-show', label: t('cancellation.builtin.customerNoShow'), source: 'builtin' },
-      { id: 'builtin:schedulingConflict', value: 'Scheduling conflict', label: t('cancellation.builtin.schedulingConflict'), source: 'builtin' },
-      { id: 'builtin:partsNotAvailable', value: 'Parts not available', label: t('cancellation.builtin.partsNotAvailable'), source: 'builtin' },
-      { id: 'builtin:serviceNoLongerNeeded', value: 'Service no longer needed', label: t('cancellation.builtin.serviceNoLongerNeeded'), source: 'builtin' },
-      { id: 'builtin:duplicateEntry', value: 'Duplicate entry', label: t('cancellation.builtin.duplicateEntry'), source: 'builtin' },
-      { id: 'builtin:errorInCreation', value: 'Error in creation', label: t('cancellation.builtin.errorInCreation'), source: 'builtin' },
+      { id: 'builtin:customerRequest', value: BUILTIN_REASONS.customerRequest.value, label: t(BUILTIN_REASONS.customerRequest.key), source: 'builtin' },
+      { id: 'builtin:customerNoShow', value: BUILTIN_REASONS.customerNoShow.value, label: t(BUILTIN_REASONS.customerNoShow.key), source: 'builtin' },
+      { id: 'builtin:schedulingConflict', value: BUILTIN_REASONS.schedulingConflict.value, label: t(BUILTIN_REASONS.schedulingConflict.key), source: 'builtin' },
+      { id: 'builtin:partsNotAvailable', value: BUILTIN_REASONS.partsNotAvailable.value, label: t(BUILTIN_REASONS.partsNotAvailable.key), source: 'builtin' },
+      { id: 'builtin:serviceNoLongerNeeded', value: BUILTIN_REASONS.serviceNoLongerNeeded.value, label: t(BUILTIN_REASONS.serviceNoLongerNeeded.key), source: 'builtin' },
+      { id: 'builtin:duplicateEntry', value: BUILTIN_REASONS.duplicateEntry.value, label: t(BUILTIN_REASONS.duplicateEntry.key), source: 'builtin' },
+      { id: 'builtin:errorInCreation', value: BUILTIN_REASONS.errorInCreation.value, label: t(BUILTIN_REASONS.errorInCreation.key), source: 'builtin' },
     ],
     [t]
   )

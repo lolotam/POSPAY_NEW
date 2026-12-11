@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -75,6 +76,15 @@ interface Sale {
     invoiceNo: string
     total: string
   }[]
+}
+
+/**
+ * A sale that has a return posted against it is not voided (station 3.4,
+ * decision D5): the mistake is corrected with a return, not with a void. The
+ * action is not offered, and the reason is told (QA-047).
+ */
+function hasActiveReturn(sale: Sale): boolean {
+  return sale.returnStatus === 'partial' || sale.returnStatus === 'full'
 }
 
 export default function SalesPage() {
@@ -458,7 +468,7 @@ export default function SalesPage() {
                             {t('salesList.addPayment')}
                           </button>
                         )}
-                        {!sale.isReturn && sale.status !== 'void' && (
+                        {!sale.isReturn && sale.status !== 'void' && !hasActiveReturn(sale) && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
@@ -472,6 +482,37 @@ export default function SalesPage() {
                             <Ban size={14} />
                             {t('salesList.void')}
                           </button>
+                        )}
+                        {!sale.isReturn && sale.status !== 'void' && hasActiveReturn(sale) && (
+                          <Tooltip toggleable>
+                            {/* The void is blocked, but the reason has to reach
+                                the user: a natively disabled button takes no
+                                focus, so its tooltip never opens for the
+                                keyboard. The button stays in the tab order
+                                with aria-disabled and ignores its own presses,
+                                so the row of the sale does not open either.
+                                The tooltip is toggleable: a screen of touch
+                                has no hover, so the tap of the finger opens
+                                the reason and the second tap closes it
+                                (fix round 2, P2-3). */}
+                            <TooltipTrigger
+                              aria-disabled="true"
+                              aria-label={t('salesList.voidSale', { invoiceNo: sale.invoiceNo })}
+                              onClick={(e) => {
+                                // The press stops here, so the row of the sale
+                                // does not open. The default is left alone:
+                                // the ui-sdk tooltip reads the press of the
+                                // finger, and a prevented press would never
+                                // open the reason (fix round 2, P2-3).
+                                e.stopPropagation()
+                              }}
+                              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded opacity-60 cursor-not-allowed flex items-center gap-1 border border-pp-danger"
+                            >
+                              <Ban size={14} />
+                              {t('salesList.void')}
+                            </TooltipTrigger>
+                            <TooltipContent>{t('salesList.voidBlockedByReturnTitle')}</TooltipContent>
+                          </Tooltip>
                         )}
                       </div>
                       {expandedId === sale.id ? <ChevronUp size={20} /> : <ChevronDown size={20} />}

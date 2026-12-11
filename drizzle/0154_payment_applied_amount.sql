@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "applied_amount" numeric(14, 3);

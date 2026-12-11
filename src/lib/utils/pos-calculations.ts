@@ -15,10 +15,38 @@ import {
 } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 
+/**
+ * The reference of the payment row that pins the money a sale carried on its
+ * header before the tenders existed
+ * (`src/app/api/sales/[id]/payments/route.ts`).
+ *
+ * A row with this reference is written when the sale carried NO payment row
+ * at the moment it was persisted: it replaces exactly the money the engine of
+ * the shift was already counting through the header of the sale, so it is
+ * money of the drawer like the header was.
+ */
+export const LEGACY_HEADER_REFERENCE = 'LEGACY_HEADER'
+
+/**
+ * The reference of the payment row that pins the money a sale carried on its
+ * header when the sale ALREADY carried payment rows (voided ones included)
+ * at the moment it was persisted.
+ *
+ * The engine of the shift never counted that money: a sale that carries rows
+ * is read from its rows, and the part of the header that no row carries is
+ * not money any cashier put in a drawer. The row still settles the invoice
+ * (`src/lib/sales/outstanding.ts`), and every reading of the money of a sale
+ * treats it exactly like a `LEGACY_HEADER` row; only the figures of the
+ * drawer of a shift leave it out.
+ */
+export const LEGACY_HEADER_PRIOR_ROWS_REFERENCE = 'LEGACY_HEADER_PRIOR_ROWS'
+
 export interface ShiftPaymentRowInput {
   method: string
   amount: string
   voidedAt?: Date | string | null
+  /** The reference of the row, when it carries one. */
+  reference?: string | null
 }
 
 export interface ShiftRefundRowInput {
@@ -158,8 +186,29 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
       saleKeptByMethod[method] = addMoney(saleKeptByMethod[method] ?? zero, amount, currency)
     }
 
-    const activePayments = sale.payments.filter((p) => !p.voidedAt)
+    // The rows the drawer of the shift actually saw.
+    //
+    // A row that pins the money of the header of a sale is money of the
+    // drawer only when it replaces what the header branch was already
+    // counting: the sale carried no payment row when the row was written
+    // (reference `LEGACY_HEADER`), so the row is read like the header was.
+    //
+    // When the sale already carried rows (reference
+    // `LEGACY_HEADER_PRIOR_ROWS`), the engine never counted that money: a
+    // sale that carries rows is read from its rows, and the part of the
+    // header that no row carries never went through a drawer (fix round 4,
+    // P1-A). Such a row is left out of every figure of the shift (the money
+    // kept per method, the totals per method, the expected cash of the
+    // drawer and the cash a refund has to fit), the way a voided row is. It
+    // still settles the invoice (src/lib/sales/outstanding.ts), and the
+    // money a return paid back is still read from its own rows.
+    const activePayments = sale.payments.filter(
+      (p) => !p.voidedAt && p.reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+    )
 
+    // The branch of a sale is decided on every row it carries, the legacy
+    // rows included: a sale whose only rows are legacy rows must not fall
+    // back to the header of the sale, which carries that very money.
     if (sale.isReturn) {
       if (activePayments.length > 0) {
         for (const payment of activePayments) {
@@ -379,6 +428,7 @@ export function groupPaymentsBySaleId(
     method: string
     amount: string | number
     voidedAt: Date | string | null
+    reference?: string | null
   }>,
 ): Map<string, ShiftPaymentRowInput[]> {
   const grouped = new Map<string, ShiftPaymentRowInput[]>()
@@ -388,6 +438,7 @@ export function groupPaymentsBySaleId(
       method: row.method,
       amount: toAmountText(row.amount),
       voidedAt: row.voidedAt,
+      reference: row.reference ?? null,
     })
     grouped.set(row.saleId, list)
   }

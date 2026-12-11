@@ -1,0 +1,337 @@
+/**
+ * The money of the invoice and the void of an invoice that has a return
+ * (QA-045, QA-047).
+ *
+ * The invoice showed the money the cashier handed over as the money that
+ * paid the invoice, so a sale of 12.000 that was paid with 15.000 and gave
+ * 3.000 back showed "Paid 15.000" against a total of 12.000. The invoice
+ * shows what settled it, the money that was handed over and the change that
+ * was given back.
+ *
+ * A sale that has an active return is not voided (station 3.4, decision D5):
+ * the mistake is corrected with a return, not with a void. The action is not
+ * offered, and the reason is told in the language of the screen.
+ */
+
+import * as React from 'react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
+import SalesInvoiceDetailPage from '../page'
+
+jest.mock('next/navigation', () => {
+  const router = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), prefetch: jest.fn() }
+  return {
+    useParams: () => ({ id: 'sale-1' }),
+    useRouter: () => router,
+    usePathname: () => '/c/test-shop/sales/sale-1',
+    useSearchParams: () => new URLSearchParams(),
+  }
+})
+
+// The invoice is loaded through the realtime hook: the hook reads the sale
+// once, the way it does in the app.
+jest.mock('@/hooks', () => {
+  const React = jest.requireActual('react')
+  return {
+    useRealtimeData: (refresh: () => void) => {
+      const loaded = React.useRef(false)
+      React.useEffect(() => {
+        if (loaded.current) return
+        loaded.current = true
+        refresh()
+      }, [refresh])
+      return { refresh: jest.fn(), isRealtime: false, isConnected: false }
+    },
+  }
+})
+
+jest.mock('@/components/providers/CompanyContextProvider', () => ({
+  useCompany: () => ({
+    tenantSlug: 'test-shop',
+    businessType: 'retail',
+    currency: 'KWD',
+  }),
+}))
+
+jest.mock('@/components/modals', () => ({
+  // The reason of the void is a dialog of its own, so the test sees whether
+  // it opened.
+  CancellationReasonModal: ({ isOpen }: { isOpen?: boolean }) =>
+    isOpen
+      ? React.createElement('div', { role: 'dialog', 'aria-label': 'Void reason' })
+      : null,
+  ItemModal: () => null,
+  CustomerFormModal: () => null,
+}))
+
+jest.mock('@/components/ui/document-comments', () => ({
+  DocumentCommentsAndActivity: () => null,
+}))
+
+const SALE = {
+  id: 'sale-1',
+  invoiceNo: 'INV-000017',
+  salesOrderId: null,
+  customerId: 'cust-1',
+  customerName: 'Customer One',
+  warehouseId: 'wh-1',
+  costCenterId: null,
+  subtotal: '12.000',
+  discountAmount: '0.000',
+  taxAmount: '0.000',
+  total: '12.000',
+  paidAmount: '12.000',
+  paymentMethod: 'cash',
+  cashTendered: '15.000',
+  changeAmount: '3.000',
+  status: 'completed',
+  notes: null,
+  voidReason: null,
+  voidedAt: null,
+  isReturn: false,
+  createdAt: '2026-12-01T09:00:00.000Z',
+  updatedAt: '2026-12-01T09:00:00.000Z',
+  customer: { id: 'cust-1', name: 'Customer One' },
+  user: { fullName: 'Cashier' },
+  items: [
+    {
+      id: 'item-1',
+      itemId: 'item-1',
+      itemName: 'Coffee',
+      quantity: '1',
+      unitPrice: '12.000',
+      discount: '0.000',
+      taxAmount: '0.000',
+      taxRate: '0',
+      total: '12.000',
+      item: { name: 'Coffee', sku: 'CF-1' },
+    },
+  ],
+  // The receipt that was written before the applied share of a receipt
+  // existed: it carries the money of the drawer, the change included.
+  payments: [
+    {
+      id: 'pay-1',
+      amount: '15.000',
+      method: 'cash',
+      reference: null,
+      receivedBy: null,
+      createdAt: '2026-12-01T09:00:00.000Z',
+      voidedAt: null,
+    },
+  ],
+  returns: [] as { id: string; total: string }[],
+}
+
+function jsonResponse(body: unknown) {
+  return { ok: true, json: async () => body }
+}
+
+function mockFetch(overrides: { sale?: unknown; refunds?: unknown[] } = {}) {
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString()
+    if (url.includes('/api/sales/sale-1/payments')) {
+      return jsonResponse({
+        totalPaid: '15.000',
+        balanceDue: '0.000',
+        paymentEntries: [],
+        journalEntryAllocations: [],
+      })
+    }
+    if (url.includes('/api/refunds')) return jsonResponse({ data: overrides.refunds ?? [] })
+    if (url.includes('/api/sales/sale-1')) {
+      return jsonResponse(overrides.sale ?? SALE)
+    }
+    if (url.includes('/api/warehouses')) return jsonResponse([])
+    if (url.includes('/api/categories')) return jsonResponse([])
+    if (url.includes('/api/accounting/cost-centers')) return jsonResponse({ data: [] })
+    return jsonResponse({})
+  }) as unknown as typeof fetch
+}
+
+/** The amount that stands next to a label of the summary of the invoice. */
+function amountNextTo(label: string): string {
+  for (const labelElement of screen.getAllByText(label)) {
+    const spans = labelElement.parentElement?.querySelectorAll('span') ?? []
+    if (spans.length === 2) {
+      const value = spans[1].textContent?.trim() ?? ''
+      if (/^[\d.,]+$/.test(value)) return value
+    }
+  }
+  throw new Error(`no amount stands next to "${label}"`)
+}
+
+beforeAll(() => {
+  // jsdom does not know the entries of the performance timeline.
+  if (typeof performance !== 'undefined' && !performance.getEntriesByType) {
+    performance.getEntriesByType = () => []
+  }
+})
+
+afterEach(() => {
+  cleanup()
+  jest.clearAllMocks()
+})
+
+describe('The invoice of a sale (RTL)', () => {
+  it('shows what paid the invoice, the money handed over and the change', async () => {
+    mockFetch()
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    await waitFor(() => expect(amountNextTo('Paid')).toBe('12.000'))
+    expect(amountNextTo('Paid')).toBe('12.000')
+    expect(amountNextTo('Cash tendered')).toBe('15.000')
+    expect(amountNextTo('Change')).toBe('3.000')
+  })
+
+  it('does not offer the void of an invoice that has an active return', async () => {
+    mockFetch({
+      sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },
+    })
+    const user = userEvent.setup()
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    const voidButton = await screen.findByRole('button', { name: 'Void' })
+
+    // The keyboard reaches the button, and the reason opens with it.
+    await user.keyboard('{Tab}')
+    voidButton.focus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'This invoice has an active return and cannot be voided',
+    )
+
+    // The button is not offered, but it stays in the tab order: a natively
+    // disabled button takes no focus, so the reason of the blocked void would
+    // never reach the keyboard.
+    expect(voidButton).toHaveAttribute('aria-disabled', 'true')
+    expect(voidButton).not.toHaveAttribute('disabled')
+    expect(screen.getByText('Active return')).toBeInTheDocument()
+
+    // The press of the blocked button does nothing: no reason is asked for.
+    fireEvent.click(voidButton)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens the reason of the blocked void when it is pressed (fix round 2, P2-3)', async () => {
+    mockFetch({
+      sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },
+    })
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    const voidButton = await screen.findByRole('button', { name: 'Void' })
+
+    // A screen of touch has no hover, and the finger does not move the focus
+    // the way the mouse does: the tap of the finger is the only way to reach
+    // the reason of the blocked void.
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.pointerDown(voidButton, {
+      pointerType: 'touch',
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    })
+    fireEvent.pointerUp(voidButton, {
+      pointerType: 'touch',
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+    })
+    fireEvent.click(voidButton)
+
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'This invoice has an active return and cannot be voided',
+    )
+
+    // The tap shows the reason, it does not void the invoice.
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('tells the reason of the blocked void in Arabic', async () => {
+    mockFetch({
+      sale: { ...SALE, returns: [{ id: 'return-1', total: '-12.000' }] },
+    })
+    const user = userEvent.setup()
+    renderWithIntl(<SalesInvoiceDetailPage />, { locale: 'ar' })
+
+    const voidButton = await screen.findByRole('button', { name: 'إبطال' })
+
+    // The reason opens with the keyboard, in the language of the screen.
+    await user.keyboard('{Tab}')
+    voidButton.focus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible())
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'هذه الفاتورة تحتوي على مرتجع نشط ولا يمكن إبطالها',
+    )
+
+    // The button stays in the tab order, so the reason reaches the keyboard.
+    expect(voidButton).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('مرتجع نشط')).toBeInTheDocument()
+    expect(amountNextTo('مدفوع')).toBe('12.000')
+    expect(amountNextTo('النقد المستلم')).toBe('15.000')
+    expect(amountNextTo('الباقي')).toBe('3.000')
+  })
+
+  it('reads the reason of a return in the language of the screen', async () => {
+    mockFetch({
+      refunds: [
+        {
+          id: 'refund-1',
+          saleId: 'return-1',
+          originalSaleId: 'sale-1',
+          amount: '3.000',
+          method: 'cash',
+          reason: 'Return RTN-000001 against original sale',
+          createdAt: '2026-12-02T09:00:00.000Z',
+          saleInvoiceNo: 'RTN-000001',
+          originalSaleInvoiceNo: 'INV-000017',
+          processedByName: 'Cashier',
+        },
+      ],
+    })
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    await waitFor(() =>
+      expect(screen.getByText('Return of invoice RTN-000001')).toBeInTheDocument(),
+    )
+    expect(screen.getByText('Return of invoice RTN-000001')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Return RTN-000001 against original sale'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('reads the reason of a return in Arabic', async () => {
+    mockFetch({
+      refunds: [
+        {
+          id: 'refund-1',
+          saleId: 'return-1',
+          originalSaleId: 'sale-1',
+          amount: '3.000',
+          method: 'cash',
+          reason: 'Return RTN-000001 against original sale',
+          createdAt: '2026-12-02T09:00:00.000Z',
+          saleInvoiceNo: 'RTN-000001',
+          originalSaleInvoiceNo: 'INV-000017',
+          processedByName: 'Cashier',
+        },
+      ],
+    })
+    renderWithIntl(<SalesInvoiceDetailPage />, { locale: 'ar' })
+
+    await waitFor(() =>
+      expect(screen.getByText('استرجاع الفاتورة RTN-000001')).toBeInTheDocument(),
+    )
+    expect(screen.getByText('استرجاع الفاتورة RTN-000001')).toBeInTheDocument()
+  })
+
+  it('offers the void of an invoice that has no return', async () => {
+    mockFetch()
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Void' })).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Void' })).not.toBeDisabled()
+  })
+})

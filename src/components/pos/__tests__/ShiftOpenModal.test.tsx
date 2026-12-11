@@ -7,8 +7,12 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'test-shop' }),
 }))
 
+// The role of the session is a variable of the suite: the screen of the
+// register tells the cashier and the manager different things (QA-029).
+let mockSessionRole = 'owner'
+
 jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { role: 'owner' } }, status: 'authenticated' }),
+  useSession: () => ({ data: { user: { role: mockSessionRole } }, status: 'authenticated' }),
 }))
 
 jest.mock('@/components/ui/toast', () => ({
@@ -70,6 +74,7 @@ describe('ShiftOpenModal', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
+    mockSessionRole = 'owner'
   })
 
   it('translates shift open labels in Arabic, keeps raw fallback tender, and submits raw paymentMethod codes', async () => {
@@ -117,6 +122,86 @@ describe('ShiftOpenModal', () => {
       ],
       notes: 'وردية الصباح',
     })
+  })
+
+  it('keeps the currency of the company clear of the opening balance digits', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: PROFILES }) })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const input = (await screen.findAllByRole('spinbutton'))[0]
+    const field = input.parentElement as HTMLElement
+    const prefix = field.querySelector('span') as HTMLElement
+    expect(prefix).toHaveTextContent('KWD')
+    // The prefix stands in the flow of the field, beside the digits, so a code
+    // of three letters never covers what the cashier types.
+    expect(prefix).not.toHaveClass('absolute')
+    expect(field).toHaveClass('flex', 'items-center')
+    // The digits take the rest of the field, so they start after the prefix.
+    expect(input).toHaveClass('flex-1', 'min-w-0')
+    expect(input.className).not.toMatch(/ps-/)
+  })
+
+  it('asks the cashier for a register and gives the manager the place where it is assigned (QA-029)', async () => {
+    // The API answers that the cashier has no register.
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ profile: null, profiles: [], needsSetup: true }),
+    })
+
+    mockSessionRole = 'cashier'
+    const cashier = render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    expect(
+      await screen.findByText('Ask your manager to assign you a POS profile'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    cashier.unmount()
+
+    mockSessionRole = 'owner'
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ profile: null, profiles: [], needsSetup: true }),
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const link = await screen.findByRole('link', { name: /Assign a POS profile/i })
+    expect(link).toHaveAttribute('href', '/c/test-shop/settings/pos-profiles')
+  })
+
+  it('asks the cashier for a register in Arabic too (QA-029)', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ profile: null, profiles: [], needsSetup: true }),
+    })
+
+    mockSessionRole = 'cashier'
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    expect(
+      await screen.findByText('اطلب من مديرك إسنادك إلى ملف نقطة بيع'),
+    ).toBeInTheDocument()
   })
 
   it('keeps the English shift open payment method labels intact', async () => {

@@ -75,6 +75,10 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
   const [loading, setLoading] = useState(false)
   const [loadingProfiles, setLoadingProfiles] = useState(true)
   const [profiles, setProfiles] = useState<POSProfile[]>([])
+  // QA-029: the register of the cashier. When it is missing, the screen says
+  // who has to give it: the manager of the cashier, or the cashier's
+  // manager themselves.
+  const [needsSetup, setNeedsSetup] = useState(false)
   const [selectedProfileId, setSelectedProfileId] = useState<string>('')
   const [openingBalances, setOpeningBalances] = useState<OpeningBalance[]>([])
   const [notes, setNotes] = useState('')
@@ -89,6 +93,9 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
         .then(data => {
           // API returns { profile, profiles, needsSetup } object, not an array
           const profileList: POSProfile[] = Array.isArray(data) ? data : (data?.profiles || [])
+          // QA-029: the flag of the API is the truth about the register of
+          // the cashier, not the length of the list.
+          setNeedsSetup(!Array.isArray(data) && data?.needsSetup === true)
           // Filter to only active profiles
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const activeProfiles = profileList.filter((p: any) => p.status !== 'inactive')
@@ -138,6 +145,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
     setOpeningBalances([])
     setNotes('')
     setError('')
+    setNeedsSetup(false)
     onClose()
   }
 
@@ -204,26 +212,32 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
         </div>
       ) : profiles.length === 0 ? (
         <div className="text-center py-8">
+          {/* QA-029: the cashier is told who gives them a register, and the
+              manager is given the place where the register is assigned. */}
           <p className="text-pp-fg-muted mb-2">
-            {isAdmin ? t('shiftOpen.noProfiles') : t('shiftOpen.notAssigned')}
+            {needsSetup
+              ? (isAdmin ? t('shiftOpen.notAssigned') : t('shiftOpen.askManager'))
+              : (isAdmin ? t('shiftOpen.noProfiles') : t('shiftOpen.notAssigned'))}
           </p>
           {isAdmin ? (
             <div>
               <p className="text-sm text-pp-fg-muted mb-4">
-                {t('shiftOpen.needProfileFirst')}
+                {needsSetup ? t('shiftOpen.assignProfileHint') : t('shiftOpen.needProfileFirst')}
               </p>
               <Link
                 href={`${basePath}/settings/pos-profiles`}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors text-sm font-medium"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors text-sm font-medium min-h-[44px]"
               >
                 <Settings size={16} />
-                {t('shiftOpen.setUpProfile')}
+                {needsSetup ? t('shiftOpen.assignProfile') : t('shiftOpen.setUpProfile')}
               </Link>
             </div>
           ) : (
-            <p className="text-sm text-pp-fg-muted">
-              {t('shiftOpen.askAdmin')}
-            </p>
+            // QA-029: the cashier without a register is told who gives it to
+            // him, once. The line above already says it.
+            !needsSetup && (
+              <p className="text-sm text-pp-fg-muted">{t('shiftOpen.askAdmin')}</p>
+            )
           )}
         </div>
       ) : (
@@ -272,13 +286,16 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
                           {methodLabel(balance.paymentMethod)}
                         </span>
                       </div>
-                      <div className="flex-1 relative">
-                        <span className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted">$</span>
+                      <div className="flex-1 flex items-center border rounded focus-within:ring-2 focus-within:ring-pp-ring">
+                        {/* The prefix of the opening balance is the currency of the company, not a dollar sign (QA-016).
+                            It stands in the flow of the field, beside the digits, so a code of three letters
+                            never covers what the cashier types. */}
+                        <span className="ps-3 pe-1.5 text-pp-fg-muted select-none shrink-0">{currency}</span>
                         <input
                           type="number"
                           value={balance.amount || ''}
                           onChange={(e) => updateBalance(index, parseFloat(e.target.value) || 0)}
-                          className="w-full ps-7 pe-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                          className="min-w-0 flex-1 py-2 pe-3 border-0 bg-transparent focus:outline-none focus:ring-0"
                           placeholder={moneyText(0, currency)}
                           min="0"
                           step={moneyInputStep(currency)}
