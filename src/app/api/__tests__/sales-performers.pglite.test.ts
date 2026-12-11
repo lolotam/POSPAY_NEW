@@ -924,43 +924,99 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
     })
 
     it('leaves a return line unassigned when the match by item and price is ambiguous, and copies the people when every candidate carries the same people', async () => {
+      // Station 4.5: the originals of this case are invoices of the historical
+      // side of the fence (epoch 0, no writer, no owner). A return of such an
+      // invoice keeps the item/name/price matching and the performer copying of
+      // station 4.3. An invoice of the live side of the fence requires the exact
+      // source link of every return line instead; that case is covered by
+      // salon-4-5-sale-posting.pglite.test.ts.
+      const seedHistoricalInvoice = async (
+        saleId: string,
+        invoiceNo: string,
+        lineIds: string[],
+        performersPerLine: Array<Array<{ userId: string; shareBps: number }>>,
+      ) => {
+        const total = `${(lineIds.length * 10).toFixed(3)}`
+        // The database guard of station 4.5 stamps every invoice of a company
+        // that carries an activation record with epoch 1, so the record is
+        // lifted while the historical invoice is written and put back at once.
+        await withoutTenant((tx) => tx
+          .delete(schema.salonCommissionActivations)
+          .where(eq(schema.salonCommissionActivations.tenantId, TENANT_ID)))
+        try {
+          await withoutTenant(async (tx) => {
+            await tx.insert(schema.sales).values({
+              id: saleId,
+              tenantId: TENANT_ID,
+              branchId: BRANCH_A,
+              warehouseId: WH_A,
+              customerId: CUSTOMER_ID,
+              invoiceNo,
+              subtotal: total,
+              discountAmount: '0.000',
+              taxAmount: '0.000',
+              total,
+              paidAmount: total,
+              paymentMethod: 'cash',
+              status: 'completed',
+              isReturn: false,
+              createdBy: USER_OWNER,
+            })
+            await tx.insert(schema.saleItems).values(lineIds.map((lineId) => ({
+              id: lineId,
+              tenantId: TENANT_ID,
+              saleId,
+              itemId: SERVICE_ITEM_ID,
+              itemName: 'Blowout',
+              quantity: '1.000',
+              unitPrice: '10.000',
+              total: '10.000',
+            })))
+            await tx.insert(schema.saleItemPerformers).values(performersPerLine.flatMap((people, index) =>
+              people.map((person) => ({
+                tenantId: TENANT_ID,
+                saleItemId: lineIds[index],
+                userId: person.userId,
+                shareBps: person.shareBps,
+              })),
+            ))
+            await tx.insert(schema.payments).values({
+              tenantId: TENANT_ID,
+              saleId,
+              branchId: BRANCH_A,
+              method: 'cash',
+              amount: total,
+            })
+          })
+        } finally {
+          await withoutTenant((tx) => tx.insert(schema.salonCommissionActivations).values({
+            tenantId: TENANT_ID,
+            epoch: 1,
+            activatedAt: new Date('2026-01-01T00:00:00.000Z'),
+            writerVersion: 'salon-4-5/1',
+            poolZone: 'Asia/Kuwait',
+          }))
+        }
+        return { id: saleId }
+      }
+
       // The original sale has two lines of the same service at the same price,
       // served by two different people.
-      const origRes = await createSale(
-        makeRequest(
-          'http://localhost/api/sales',
-          'POST',
-          salePayload({
-            subtotal: 20,
-            total: 20,
-            amountPaid: 20,
-            cartItems: [
-              {
-                itemId: SERVICE_ITEM_ID,
-                name: 'Blowout',
-                quantity: 1,
-                unitPrice: 10,
-                discount: 0,
-                performers: [{ userId: USER_OWNER, shareBps: 10000 }],
-              },
-              {
-                itemId: SERVICE_ITEM_ID,
-                name: 'Blowout',
-                quantity: 1,
-                unitPrice: 10,
-                discount: 0,
-                performers: [
-                  { userId: USER_BRANCH_GRANT, shareBps: 7000 },
-                  { userId: USER_ACT_GRANT, shareBps: 3000 },
-                ],
-              },
-            ],
-          }),
-          { 'Idempotency-Key': '11111111-1111-4111-8111-111111110010' },
-        ),
+      const origSale = await seedHistoricalInvoice(
+        '99999999-9999-4999-8999-111111114310',
+        'INV-HIST-AMBIGUOUS',
+        [
+          '99999999-9999-4999-8999-111111114311',
+          '99999999-9999-4999-8999-111111114312',
+        ],
+        [
+          [{ userId: USER_OWNER, shareBps: 10000 }],
+          [
+            { userId: USER_BRANCH_GRANT, shareBps: 7000 },
+            { userId: USER_ACT_GRANT, shareBps: 3000 },
+          ],
+        ],
       )
-      expect(origRes.status).toBe(200)
-      const origSale = (await origRes.json()) as { id: string }
 
       // The return names no line of the original sale: the server matches the
       // line by item and price and finds two lines served by two different
@@ -1027,30 +1083,12 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
 
       // The original sale of a single line: the match is unambiguous, so the
       // people of the line are copied onto the return line.
-      const singleRes = await createSale(
-        makeRequest(
-          'http://localhost/api/sales',
-          'POST',
-          salePayload({
-            subtotal: 10,
-            total: 10,
-            amountPaid: 10,
-            cartItems: [
-              {
-                itemId: SERVICE_ITEM_ID,
-                name: 'Blowout',
-                quantity: 1,
-                unitPrice: 10,
-                discount: 0,
-                performers: [{ userId: USER_OWNER, shareBps: 10000 }],
-              },
-            ],
-          }),
-          { 'Idempotency-Key': '11111111-1111-4111-8111-111111110012' },
-        ),
+      const singleSale = await seedHistoricalInvoice(
+        '99999999-9999-4999-8999-111111114320',
+        'INV-HIST-SINGLE',
+        ['99999999-9999-4999-8999-111111114321'],
+        [[{ userId: USER_OWNER, shareBps: 10000 }]],
       )
-      expect(singleRes.status).toBe(200)
-      const singleSale = (await singleRes.json()) as { id: string }
 
       const singleReturnRes = await createSale(
         makeRequest(
