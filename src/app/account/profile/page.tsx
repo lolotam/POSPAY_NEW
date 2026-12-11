@@ -220,7 +220,7 @@ export default function ProfilePage() {
         // clears the number, which an account without one (a Google account) has.
         body: JSON.stringify({
           fullName: formData.fullName,
-          ...(formData.phone !== (profile?.phone || '') ? { phone: formData.phone.trim() || null } : {}),
+          ...(profile && formData.phone !== (profile.phone || '') ? { phone: formData.phone.trim() || null } : {}),
         }),
       })
 
@@ -232,6 +232,8 @@ export default function ProfilePage() {
       }
 
       setProfile(data)
+      // Show what is stored now, so a following save compares against it.
+      setFormData((prev) => ({ ...prev, phone: data.phone || '' }))
       toast.success(t('profile.information.saved'))
     } catch {
       toast.error(t('common.failedToSaveProfile'))
