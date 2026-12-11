@@ -23,6 +23,28 @@ const taxBreakdownItemSchema = z.object({
   includedInPrice: z.boolean(),
 })
 
+/**
+ * The weight of a weighed line of the cart, in kilograms (QA-014).
+ *
+ * It is only the shape of the request: whether the item may be weighed at
+ * all is decided by the catalogue row of the item (`items.is_weighable`),
+ * which the server reads from the database. A weight on an item that is not
+ * weighed never changes the price the line must carry.
+ *
+ * The scale of the POS weighs at the gram: three decimals. A weight that
+ * carries more decimals is refused instead of being rounded silently, and
+ * the noise of a float (0.1 + 0.2) is not a fourth decimal.
+ */
+const weighedLineWeightSchema = z
+  .coerce.number()
+  .positive('Weight must be greater than zero')
+  .max(9999, 'Weight is too large')
+  .refine(
+    (value) => Math.abs(value - Number(value.toFixed(3))) < 1e-9,
+    'Weight accepts at most three decimals',
+  )
+  .optional()
+
 // POST /api/sales - cart item with sales-specific fields
 const saleCartItemSchema = cartItemSchema.extend({
   itemId: z.string().uuid().optional(), // Optional for returns of deleted items
@@ -50,6 +72,9 @@ const saleCartItemSchema = cartItemSchema.extend({
   // of a modifier is the price of the database, never a price of the
   // client.
   modifiers: z.array(z.object({ id: z.string().uuid() })).optional(),
+  // QA-014: the weight of a weighed line, in kilograms. The rules of the
+  // register read it together with the catalogue row of the item.
+  weight: weighedLineWeightSchema,
 })
 
 /**

@@ -36,6 +36,7 @@ import {
   sumMoney,
 } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
+import { computeWeightedLinePrice } from '@/lib/pos/cart-money'
 import { branchFilter, COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -174,6 +175,12 @@ export interface SaleRuleLine {
   /** The quantity of the line. */
   quantity: number
   /**
+   * The weight of a weighed line, in kilograms, when the request carries
+   * one. It is honoured only for an item the catalogue says may be
+   * weighed: a weight on an item that is not weighed changes nothing.
+   */
+  weight?: number | null
+  /**
    * The price the line must carry when it carries modifiers: the price of
    * the item plus the price of its modifiers.
    *
@@ -192,7 +199,10 @@ export type PosProfileRuleCheck =
  *
  * The rules:
  * - the price of a line is the price of the item in the catalogue, unless
- *   the register allows the cashier to change it (`RATE_CHANGE_NOT_ALLOWED`);
+ *   the register allows the cashier to change it (`RATE_CHANGE_NOT_ALLOWED`).
+ *   A line that carries a weight is a weighed line: the price it must carry
+ *   is the price of the item of the catalogue multiplied by the weight, and
+ *   the weight counts only for an item the catalogue says may be weighed;
  * - a discount, on a line or on the whole sale, needs the register to allow
  *   it (`DISCOUNT_NOT_ALLOWED`);
  * - no discount goes over the maximum of the register
@@ -203,6 +213,13 @@ export function checkPosProfileRules(input: {
   lines: readonly SaleRuleLine[]
   /** The price of the item in the catalogue, by id of the item. */
   cataloguePrices: ReadonlyMap<string, string>
+  /**
+   * The ids of the items of the catalogue that may be weighed
+   * (`items.is_weighable`), read from the database by the caller. It is
+   * never taken from the request: a client may not decide that an item is
+   * weighed to sell it at a price the catalogue does not have.
+   */
+  weighableItemIds?: ReadonlySet<string>
   /** The discount of the whole sale. */
   headerDiscount: string
   /** The subtotal the discount of the whole sale is measured against. */
@@ -221,7 +238,13 @@ export function checkPosProfileRules(input: {
       const cataloguePrice =
         line.cataloguePrice ?? input.cataloguePrices.get(line.itemId)
       if (cataloguePrice === undefined) continue
-      if (compareMoney(line.unitPrice, cataloguePrice, currency) !== 0) {
+      const expectedPrice = expectedLinePrice(
+        line,
+        cataloguePrice,
+        currency,
+        input.weighableItemIds,
+      )
+      if (compareMoney(line.unitPrice, expectedPrice, currency) !== 0) {
         return {
           ok: false,
           status: 403,
@@ -309,6 +332,41 @@ export function checkPosProfileRules(input: {
   }
 
   return { ok: true }
+}
+
+/**
+ * The price a line of the cart must carry when the register forbids a price
+ * change.
+ *
+ * A line that carries a weight is a weighed line: the POS sells it as one
+ * unit whose price is the price of the item of the catalogue multiplied by
+ * the weight. The price the line must carry is computed with the very helper
+ * the POS uses (`computeWeightedLinePrice`), so the rounding of the line is
+ * the same on both sides and a weighed line is never refused for a rounding
+ * of a thousandth.
+ *
+ * The weight is honoured only when the catalogue row of the item says the
+ * item may be weighed (`items.is_weighable`, read from the database by the
+ * caller). A weight on an item that is not weighed changes nothing: the line
+ * is compared with the price of the catalogue, exactly as a line without a
+ * weight. A line that carries modifiers is not a weighed line either: its
+ * price is the price of the item plus the price of its modifiers, and the
+ * comparison stays the normal one.
+ */
+function expectedLinePrice(
+  line: SaleRuleLine,
+  cataloguePrice: string,
+  currency: string,
+  weighableItemIds: ReadonlySet<string> | undefined,
+): string {
+  const weight = line.weight
+  if (weight === null || weight === undefined) return cataloguePrice
+  if (!line.itemId || !weighableItemIds?.has(line.itemId)) return cataloguePrice
+  if (line.cataloguePrice !== null && line.cataloguePrice !== undefined) {
+    return cataloguePrice
+  }
+  if (!Number.isFinite(weight) || weight <= 0) return cataloguePrice
+  return computeWeightedLinePrice(cataloguePrice, weight, currency)
 }
 
 /**

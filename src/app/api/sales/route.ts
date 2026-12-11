@@ -1346,6 +1346,15 @@ export async function POST(request: NextRequest) {
                 { status: 400 },
               )
             }
+            // QA-014: the items of the catalogue that may be weighed, read
+            // from the database. The request may carry a weight on any line;
+            // only an item the catalogue says may be weighed is priced by
+            // its weight.
+            const weighableItemIds = new Set(
+              tenantItems
+                .filter((item) => item.isWeighable === true)
+                .map((item) => item.id),
+            )
             const refusal = checkPosProfileRules({
               rules: profileRules,
               currency,
@@ -1356,8 +1365,12 @@ export async function POST(request: NextRequest) {
                 discount: moneyText(item.discount, currency),
                 quantity: item.quantity,
                 cataloguePrice: linePrices.get(item.cartIndex)?.price ?? null,
+                // QA-014: the weight the request carries on the line of the
+                // cart the item was expanded from.
+                weight: cartItems[item.cartIndex]?.weight ?? null,
               })),
               cataloguePrices,
+              weighableItemIds,
               headerDiscount: moneyText(finalDiscount, currency),
               subtotal: moneyText(finalSubtotal, currency),
             })

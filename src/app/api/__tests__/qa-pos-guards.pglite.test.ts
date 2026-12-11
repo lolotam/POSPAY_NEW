@@ -110,6 +110,10 @@ const MODIFIER_GROUP_ID = '12121212-1212-4121-8121-121212121212'
 const MODIFIER_ID = '13131313-1313-4131-8131-131313131313'
 // Fix round 9: the refusals of the modifiers of a line are never lost.
 const ITEM_B_ID = '77777777-7777-4777-8777-777777777772'
+// The finding of the review of PR #132: an item of the catalogue that may be
+// weighed, sold by the POS as one unit whose price is the price of the
+// kilogram multiplied by the weight.
+const WEIGHABLE_ITEM_ID = '77777777-7777-4777-8777-777777777773'
 const MODIFIER_GROUP_LIMITED_ID = '12121212-1212-4121-8121-121212121213'
 const MODIFIER_GROUP_OTHER_ID = '12121212-1212-4121-8121-121212121214'
 const MODIFIER_A_ID = '13131313-1313-4131-8131-131313131314'
@@ -359,6 +363,17 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       trackStock: false,
       trackSerialNumbers: false,
     })
+    await db.insert(schema.items).values({
+      id: WEIGHABLE_ITEM_ID,
+      tenantId: TENANT_ID,
+      name: 'Weighed Item',
+      sku: 'GRD-3',
+      sellingPrice: '10.000',
+      costPrice: '2.000',
+      trackStock: false,
+      trackSerialNumbers: false,
+      isWeighable: true,
+    })
     // Fix round 9: a group that allows one modifier, a modifier that is not
     // active, and a modifier of another item.
     await db.insert(schema.modifierGroups).values([
@@ -423,13 +438,22 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
         itemId: ITEM_B_ID,
       },
     ])
-    await db.insert(schema.warehouseStock).values({
-      tenantId: TENANT_ID,
-      warehouseId: WAREHOUSE_ID,
-      itemId: ITEM_ID,
-      currentStock: '100.000',
-      minStock: '0',
-    })
+    await db.insert(schema.warehouseStock).values([
+      {
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: ITEM_ID,
+        currentStock: '100.000',
+        minStock: '0',
+      },
+      {
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: WEIGHABLE_ITEM_ID,
+        currentStock: '100.000',
+        minStock: '0',
+      },
+    ])
 
     await seedLedger()
   }, 240_000)
@@ -1247,5 +1271,98 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     expect(body.code).toBe('MODIFIER_SELECTION_INVALID')
     // The refusal writes no sale.
     expect(await countSales()).toBe(salesBefore)
+  })
+
+  // ─── PR #132: a weighed line of a register that forbids a price change ──
+
+  /** The request of a sale of one weighed line. */
+  function weighedBody(options: {
+    itemId?: string
+    weight: number
+    unitPrice: number
+  }) {
+    return {
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: options.itemId ?? WEIGHABLE_ITEM_ID,
+          name: 'Weighed Item',
+          quantity: 1,
+          unitPrice: options.unitPrice,
+          discount: 0,
+          weight: options.weight,
+        },
+      ],
+      subtotal: options.unitPrice,
+      discount: 0,
+      tax: 0,
+      total: options.unitPrice,
+      payments: [{ method: 'cash', amount: options.unitPrice }],
+    }
+  }
+
+  it.each([
+    { weight: 0.5, unitPrice: 5 },
+    { weight: 1, unitPrice: 10 },
+    { weight: 1.25, unitPrice: 12.5 },
+  ])(
+    'sells $weight kg of a weighable item of 10.000 KWD when the register forbids a price change',
+    async ({ weight, unitPrice }) => {
+      await db
+        .update(schema.posProfiles)
+        .set({ allowRateChange: false })
+        .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+
+      const res = await createSale(salesRequest(weighedBody({ weight, unitPrice })))
+
+      expect(res.status).toBe(200)
+    },
+  )
+
+  it('refuses a weighed line whose price is not the weighted price of the catalogue', async () => {
+    await db
+      .update(schema.posProfiles)
+      .set({ allowRateChange: false })
+      .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+
+    // 0.5 kg of an item of 10.000 KWD is 5.000: 4.000 is a price change.
+    const res = await createSale(
+      salesRequest(weighedBody({ weight: 0.5, unitPrice: 4 })),
+    )
+
+    expect(res.status).toBe(403)
+    const body = await res.json()
+    expect(body.code).toBe('RATE_CHANGE_NOT_ALLOWED')
+  })
+
+  it('never lets a weight on an item that is not weighed bypass the check', async () => {
+    await db
+      .update(schema.posProfiles)
+      .set({ allowRateChange: false })
+      .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+
+    // The item of the catalogue is not weighed: the weight of the request
+    // changes nothing, and 5.000 is not the 10.000 of the catalogue.
+    const res = await createSale(
+      salesRequest(weighedBody({ itemId: ITEM_ID, weight: 0.5, unitPrice: 5 })),
+    )
+
+    expect(res.status).toBe(403)
+    const body = await res.json()
+    expect(body.code).toBe('RATE_CHANGE_NOT_ALLOWED')
+  })
+
+  it('refuses a weight that carries more than three decimals', async () => {
+    await db
+      .update(schema.posProfiles)
+      .set({ allowRateChange: false })
+      .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
+
+    const res = await createSale(
+      salesRequest(weighedBody({ weight: 0.5005, unitPrice: 5.005 })),
+    )
+
+    expect(res.status).toBe(400)
   })
 })
