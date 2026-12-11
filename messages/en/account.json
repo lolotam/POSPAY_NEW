@@ -32,10 +32,10 @@
     "subscriptionStatus": {
       "active": "active",
       "trial": "Free",
-      "pastDue": "past_due",
-      "cancelled": "cancelled",
+      "pastDue": "Past due",
+      "Cancelled": "cancelled",
       "locked": "Locked",
-      "suspended": "suspended"
+      "Suspended": "suspended"
     },
     "roles": {
       "owner": "owner",
@@ -495,7 +495,7 @@
     "currentPlan": "Current Plan",
     "status": {
       "active": "Active",
-      "past_due": "Past_due",
+      "past_due": "Past due",
       "cancelled": "Cancelled",
       "suspended": "Suspended"
     },
@@ -527,10 +527,10 @@
     "planActive": "Active subscription",
     "noSubscription": "No subscription",
     "status": {
-      "past_due": "past_due",
-      "cancelled": "cancelled",
-      "suspended": "suspended",
-      "locked": "locked"
+      "Past due": "past_due",
+      "Cancelled": "cancelled",
+      "Suspended": "suspended",
+      "Locked": "locked"
     },
     "databaseStorage": "Database Storage",
     "databaseStorageDescription": "Space used by your business data",

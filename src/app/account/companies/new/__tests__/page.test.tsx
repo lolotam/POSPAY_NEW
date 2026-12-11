@@ -44,7 +44,7 @@ beforeAll(() => {
 // Flow tests: fake timers so the 400 ms slug-check debounce costs no real time, no per-key delay, and the
 // business name is pasted instead of typed key by key (jsdom renders the heavy ui-sdk fields slowly).
 function setupUser() {
-  jest.useFakeTimers()
+  jest.useFakeTimers({ doNotFake: ['performance'] })
   return userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
 }
 
@@ -125,7 +125,7 @@ describe('new company page', () => {
 
   it('sends the chosen type and details when a first business is created', async () => {
     mockApi([], { trialUsed: false, hasUsableCredit: false })
-    const user = userEvent.setup()
+    const user = setupUser()
     renderWithIntl(<NewCompanyPage />)
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
@@ -151,7 +151,7 @@ describe('new company page', () => {
 
   it('sends no tier or billing cycle for an additional business', async () => {
     mockApi([{ id: 'existing' }], {})
-    const user = userEvent.setup()
+    const user = setupUser()
     renderWithIntl(<NewCompanyPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Continue' }))

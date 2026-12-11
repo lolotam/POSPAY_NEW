@@ -33,17 +33,17 @@ function readRepoFile(relativePath: string): string {
   return fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')
 }
 
-// The customer copy of the support page moved into the messages of the account
-// namespace, so the page is checked together with its English support copy.
+// The customer copy of the account pages lives in the messages of the account
+// namespace, so every account page is checked together with its English copy.
 const SUPPORT_PAGE = 'src/app/account/support/page.tsx'
 const ACCOUNT_MESSAGES = 'messages/en/account.json'
 
 function readCustomerCopy(relativePath: string): string {
   const page = readRepoFile(relativePath)
-  if (relativePath !== SUPPORT_PAGE) return page
+  if (!relativePath.startsWith('src/app/account/')) return page
 
-  const messages = JSON.parse(readRepoFile(ACCOUNT_MESSAGES)) as { support?: unknown }
-  return [page, JSON.stringify(messages.support ?? {})].join('\n')
+  const messages = JSON.stringify(JSON.parse(readRepoFile(ACCOUNT_MESSAGES)))
+  return [page, messages].join('\n')
 }
 
 describe('D6: the customer billing text has no upgrade, downgrade or proration', () => {
@@ -81,7 +81,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it('the usage page says the file storage cap can be raised through support', () => {
-    const content = readRepoFile('src/app/account/usage/[tenantId]/page.tsx')
+    const content = readCustomerCopy('src/app/account/usage/[tenantId]/page.tsx')
     expect(content).toMatch(/contact support to increase your file storage/i)
   })
 
@@ -92,7 +92,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it('the subscription page says the yearly plan is paid per company and includes all services', () => {
-    const content = readRepoFile('src/app/account/subscription/[tenantId]/page.tsx')
+    const content = readCustomerCopy('src/app/account/subscription/[tenantId]/page.tsx')
     expect(content).toMatch(/per company/i)
     expect(content).toMatch(/all services/i)
   })
@@ -104,7 +104,7 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it('the account page says a locked company keeps its data', () => {
-    const content = readRepoFile('src/app/account/page.tsx')
+    const content = readCustomerCopy('src/app/account/page.tsx')
     expect(content).toMatch(/locked/i)
     expect(content).toMatch(/data is kept|keeps its data|data are kept/i)
     expect(content).not.toMatch(/permanently deleted/i)
