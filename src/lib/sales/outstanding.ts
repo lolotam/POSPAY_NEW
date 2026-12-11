@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, ne, or, sql, type Column, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, ne, notInArray, or, sql, type Column, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -11,7 +11,11 @@ import {
 import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { isMoneyTenderMethod } from '@/lib/sales/tenders'
-import { branchFilter, type BranchScope } from '@/lib/branches/scope'
+import { branchFilter, COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
+import {
+  LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+  LEGACY_HEADER_REFERENCE,
+} from '@/lib/utils/pos-calculations'
 
 /**
  * What a sale has been paid, and what is still due.
@@ -81,6 +85,17 @@ export interface SalePaymentTotals {
  */
 export interface SalePaymentReadOptions {
   /**
+   * The returns that were already posted against the sales, when the caller
+   * read them itself (station 1.9c.ii, review round 2).
+   *
+   * A return that takes the receivable of a sale down may live in another
+   * branch than the sale, so a caller that already read the returns with the
+   * branch scope lifted hands them to the reading instead of letting it read
+   * them again under the scope of the person. The reading of many sales uses
+   * them; the reading of one sale always reads the returns itself.
+   */
+  returns?: readonly SaleReturnInputRow[] | null
+  /**
    * The day the reading is about.
    *
    * The money that arrived after that day is not money of the sale on that
@@ -90,6 +105,22 @@ export interface SalePaymentReadOptions {
    */
   asOfDate?: string | null
 }
+
+/**
+ * How the payments of a sale are read (station 1.9c.ii, R-B2).
+ *
+ * The caller names the mode; there is no default, so no read of the money of a
+ * sale is narrowed or widened by accident:
+ *
+ * - `{ elevated: true }`: the payments of the sale are read from every branch.
+ *   The write paths use it: the cap of an overpayment and the status of the
+ *   sale are computed on the real money. The caller lifts the branch scope of
+ *   its own transaction before the read; the `scope` argument is not used for
+ *   the payments in this mode.
+ * - `{ elevated: false }`: the payments of the sale are filtered by the scope
+ *   of the person. The read paths that answer a scoped person use it.
+ */
+export type SalePaymentReadMode = { elevated: true } | { elevated: false }
 
 /**
  * The wall clock of a moment, in the way the database holds it.
@@ -302,6 +333,22 @@ interface SaleAllocationRef {
   fromJournalEntry: boolean
 }
 
+/**
+ * One row of a return of a sale, as a caller that read the returns itself
+ * hands it to the reading of many sales.
+ *
+ * A return that carries several refunds is one row per refund, exactly like
+ * the rows the reading builds from its own query.
+ */
+export interface SaleReturnInputRow {
+  /** The sale the return was posted against. */
+  saleId: string | null
+  returnId: string
+  returnTotal: string
+  method: string | null
+  amount: string | null
+}
+
 /** One row of a return of a sale. */
 interface SaleReturnRow {
   returnId: string
@@ -323,6 +370,27 @@ interface SaleHeaderRow {
   createdAt: Date | string | null
 }
 
+/**
+ * The SQL condition that leaves the system rows of the header out of a read of
+ * the payments (station 1.9c.ii, review round 2).
+ *
+ * It is the SQL twin of `isLegacyHeaderPinRow`: a row is the money of the
+ * header when it carries one of the two reserved references AND no receiver,
+ * because the write path of the collection writes it with `receivedBy: null`.
+ * A receipt of a cashier that happens to carry the same free text has a
+ * receiver, so it is never left out.
+ */
+export function notLegacyHeaderPinRow(): SQL | undefined {
+  return or(
+    isNull(payments.reference),
+    notInArray(payments.reference, [
+      LEGACY_HEADER_REFERENCE,
+      LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+    ]),
+    isNotNull(payments.receivedBy),
+  )
+}
+
 /** Everything the money of one sale is computed from. */
 interface SalePaymentSource {
   header: SaleHeaderRow | null
@@ -337,8 +405,16 @@ interface SalePaymentSource {
  * payments by the branch they carry. The payment entries and the journal
  * entries carry no branch at all (they are the accounting of the company), so
  * there is nothing to filter on them.
+ *
+ * Station 1.9c.ii, R-B2: the mode is named by the caller. The header of the
+ * sale (`sales.paidAmount`) is the denormalised sum of every branch, so it is
+ * only read when the payments are read from every branch: a narrowed read
+ * never takes the money of another branch from the header. The rows that pin
+ * the money of the header (station 3.4, fix rounds 2 and 3) are that same
+ * money, so a narrowed read leaves them out as well.
  */
 export async function readSalePaymentAllocations(
+  mode: SalePaymentReadMode,
   scope: BranchScope,
   db: DbLike,
   tenantId: string,
@@ -349,12 +425,26 @@ export async function readSalePaymentAllocations(
   const asOfDate = options?.asOfDate ?? null
   const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
 
+  // Station 1.9c.ii (R-B2): the mode decides where the payments are read
+  // from. The elevated mode reads them from every branch, whatever scope
+  // the caller hands; the in-scope mode filters them by the branch of the
+  // person.
+  const paymentsScope: BranchScope = mode.elevated ? COMPANY_SCOPE : scope
+
   const paymentConditions: SQL[] = [
     eq(payments.saleId, saleId),
     eq(payments.tenantId, tenantId),
   ]
-  const scopedPayments = branchFilter(scope, payments.branchId)
+  const scopedPayments = branchFilter(paymentsScope, payments.branchId)
   if (scopedPayments) paymentConditions.push(scopedPayments)
+  // The money of the header of the sale is the sum of every branch, so an
+  // in-scope read never takes it. The write path pins that money as a row of
+  // its own in the branch of the invoice (station 3.4, fix rounds 2 and 3):
+  // the in-scope read leaves those rows out the way it leaves the header out,
+  // so a scoped person reads the money of their own branches only, before and
+  // after the first collection of an old sale.
+  const notHeaderMoney = notLegacyHeaderPinRow()
+  if (!mode.elevated && notHeaderMoney) paymentConditions.push(notHeaderMoney)
 
   // Every row of the sale is read, of every day: the header of the sale
   // carries the money of all of them, and the part of the header that
@@ -447,17 +537,25 @@ export async function readSalePaymentAllocations(
 
   // The header of the sale, with its moments read as the wall clock the
   // database holds (fix round 4, P1-B).
-  const [headerRow] = await db
-    .select({
-      paidAmount: sales.paidAmount,
-      status: sales.status,
-      voidedAt: wallClockColumn(sales.voidedAt),
-      createdAt: wallClockColumn(sales.createdAt),
-    })
-    .from(sales)
-    // The id of a sale is its primary key: the query answers at most one
-    // row.
-    .where(eq(sales.id, saleId))
+  //
+  // Station 1.9c.ii (R-B2): the header is the denormalised sum of every
+  // branch, so an in-scope read never takes the money of another branch
+  // from it. The header is read in the elevated mode only; the in-scope
+  // read carries no header at all, so the one computation below derives
+  // nothing from it.
+  const [headerRow] = mode.elevated
+    ? await db
+        .select({
+          paidAmount: sales.paidAmount,
+          status: sales.status,
+          voidedAt: wallClockColumn(sales.voidedAt),
+          createdAt: wallClockColumn(sales.createdAt),
+        })
+        .from(sales)
+        // The id of a sale is its primary key: the query answers at most one
+        // row.
+        .where(eq(sales.id, saleId))
+    : []
 
   return computeSalePaymentAllocations(
     {
@@ -508,11 +606,34 @@ export async function readSalePaymentAllocations(
 }
 
 /**
+ * The condition that restricts a query to the sales of a batch read.
+ *
+ * The ids travel as ONE `uuid[]` parameter (`= ANY($n::uuid[])`) and not as
+ * one parameter per id: a statement binds at most 65,535 parameters, so a
+ * report that hands every invoice of a large company to the batch reader
+ * would make the query fail to bind (station 1.9c.ii, review round 3, P1).
+ */
+function anySaleId(column: Column, saleIds: readonly string[]): SQL {
+  return sql`${column} = ANY(${sql.param([...saleIds])}::uuid[])`
+}
+
+/**
  * Reads the money of many sales at once (the aging report).
  *
  * The reading of one sale runs five queries. A report that walks thousands
  * of sales would run five queries per sale, so the money of all the sales of
  * the report is read in five queries and computed in memory instead.
+ *
+ * Station 1.9c.ii (payments lead): the scope is the scope of the PAYMENTS
+ * that are read. A caller that needs the money of the sale itself (the
+ * balance that is still due) reads it from every branch: it passes
+ * COMPANY_SCOPE and lifts the branch scope of its transaction for the time of
+ * the read. The balance counts every row of the sale: the rows that pin the
+ * money of the header (LEGACY_HEADER, LEGACY_HEADER_PRIOR_ROWS) and the
+ * payments that were taken in another branch as well. It is never worked out
+ * from the rows of the branches of the person: a balance that leaves one row
+ * out is a balance that is too big, and a cashier that works with it collects
+ * the same money twice.
  */
 export async function readSalePaymentAllocationsBatch(
   scope: BranchScope,
@@ -539,9 +660,53 @@ export async function readSalePaymentAllocationsBatch(
   const asOfDate = options?.asOfDate ?? null
   const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
 
-  const paymentConditions: SQL[] = [eq(payments.tenantId, tenantId)]
+  // The reading answers the sales it was handed and nothing else: every
+  // query is restricted to their ids (the rows of another sale were dropped
+  // in memory before, the restriction only keeps the queries of a list of a
+  // page from walking the whole table). The ids are bound as one `uuid[]`
+  // parameter per query, so the number of parameters of a statement never
+  // grows with the number of invoices of the report.
+  const saleIds = saleRows.map((row) => row.id)
+
+  const paymentConditions: SQL[] = [
+    eq(payments.tenantId, tenantId),
+    anySaleId(payments.saleId, saleIds),
+  ]
   const scopedPayments = branchFilter(scope, payments.branchId)
   if (scopedPayments) paymentConditions.push(scopedPayments)
+
+  // The returns: the caller may hand the rows it read itself (a return may
+  // live in another branch than the sale, and the caller read them with the
+  // branch scope lifted), otherwise they are read here.
+  const returnsRead = options?.returns
+    ? Promise.resolve([...options.returns])
+    : db
+        .select({
+          saleId: sales.returnAgainst,
+          returnId: sales.id,
+          returnTotal: sales.total,
+          method: refunds.method,
+          amount: refunds.amount,
+        })
+        .from(sales)
+        .leftJoin(
+          refunds,
+          and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
+        )
+        .where(and(
+          eq(sales.tenantId, tenantId),
+          eq(sales.isReturn, true),
+          anySaleId(sales.returnAgainst, saleIds),
+          ...(asOfEnd
+            ? [
+                // The border of the day goes into the query as a wall clock:
+                // the columns hold the wall clock of the moment, and an
+                // instant would be sent as the UTC time of the server.
+                or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
+                sql`${sales.createdAt} < ${asOfEnd}`,
+              ]
+            : [ne(sales.status, 'void')]),
+        ))
 
   const [paymentRows, peRows, jeRows, returnRows] = await Promise.all([
     db
@@ -575,6 +740,7 @@ export async function readSalePaymentAllocationsBatch(
         and(
           eq(paymentEntryReferences.tenantId, tenantId),
           eq(paymentEntryReferences.referenceType, 'sale'),
+          anySaleId(paymentEntryReferences.referenceId, saleIds),
         ),
       ),
     db
@@ -597,34 +763,10 @@ export async function readSalePaymentAllocationsBatch(
           eq(paymentEntryReferences.tenantId, tenantId),
           eq(paymentEntryReferences.referenceType, 'sale'),
           isNotNull(paymentEntryReferences.sourceJeItemId),
+          anySaleId(paymentEntryReferences.referenceId, saleIds),
         ),
       ),
-    db
-      .select({
-        saleId: sales.returnAgainst,
-        returnId: sales.id,
-        returnTotal: sales.total,
-        method: refunds.method,
-        amount: refunds.amount,
-      })
-      .from(sales)
-      .leftJoin(
-        refunds,
-        and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
-      )
-      .where(and(
-        eq(sales.tenantId, tenantId),
-        eq(sales.isReturn, true),
-        ...(asOfEnd
-          ? [
-              // The border of the day goes into the query as a wall clock:
-              // the columns hold the wall clock of the moment, and an
-              // instant would be sent as the UTC time of the server.
-              or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
-              sql`${sales.createdAt} < ${asOfEnd}`,
-            ]
-          : [ne(sales.status, 'void')]),
-      )),
+    returnsRead,
   ])
 
   const sources = new Map<string, SalePaymentSource>()

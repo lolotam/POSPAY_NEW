@@ -273,7 +273,14 @@ afterAll(async () => {
 
 describe('what a sale has been paid (PGlite)', () => {
   it('counts a journal entry that was submitted and ignores one that was cancelled', async () => {
-    const allocations = await readSalePaymentAllocations(COMPANY_SCOPE, getTestDb(), TENANT_A, SALE_A, 'KWD')
+    const allocations = await readSalePaymentAllocations(
+      { elevated: true },
+      COMPANY_SCOPE,
+      getTestDb(),
+      TENANT_A,
+      SALE_A,
+      'KWD',
+    )
 
     // The payment of the counter counts.
     expect(allocations.directPaid).toBe('40.000')
@@ -298,7 +305,14 @@ describe('what a sale has been paid (PGlite)', () => {
       .set({ voidedAt: new Date('2026-01-05T00:00:00Z') })
       .where(eq(schema.payments.saleId, SALE_A))
 
-    const allocations = await readSalePaymentAllocations(COMPANY_SCOPE, getTestDb(), TENANT_A, SALE_A, 'KWD')
+    const allocations = await readSalePaymentAllocations(
+      { elevated: true },
+      COMPANY_SCOPE,
+      getTestDb(),
+      TENANT_A,
+      SALE_A,
+      'KWD',
+    )
     expect(allocations.directPaid).toBe('0.000')
 
     const { outstanding } = saleOutstanding('100.000', allocations, 'KWD')
@@ -345,7 +359,14 @@ describe('what a sale has been paid (PGlite)', () => {
       allocatedAmount: '3.000',
     })
 
-    const allocations = await readSalePaymentAllocations(COMPANY_SCOPE, getTestDb(), TENANT_A, SALE_B, 'KWD')
+    const allocations = await readSalePaymentAllocations(
+      { elevated: true },
+      COMPANY_SCOPE,
+      getTestDb(),
+      TENANT_A,
+      SALE_B,
+      'KWD',
+    )
 
     // The journal entry was cancelled: it is not a payment of the sale.
     expect(allocations.jeAllocated).toBe('0.000')

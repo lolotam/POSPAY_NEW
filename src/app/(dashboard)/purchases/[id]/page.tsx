@@ -228,8 +228,15 @@ export default function PurchaseDetailPage() {
     entryNumber: string
     postingDate: string
     allocatedAmount: string
+    // Station 1.9c.ii (R-B7): the total of the voucher is answered to a
+    // company person only; a scoped person never receives it.
+    paidAmount?: string | null
     status: string
   }[]>([])
+
+  // Station 1.9c.ii: the answer of the server says that the person does not
+  // see the money of the whole company.
+  const [scopePartial, setScopePartial] = useState(false)
   // Journal entry allocations from payment reconciliation
   const [jeAllocationsData, setJeAllocationsData] = useState<{
     id: string
@@ -686,6 +693,7 @@ export default function PurchaseDetailPage() {
         const data = await res.json()
         setPaymentEntriesData(data.paymentEntries || [])
         setJeAllocationsData(data.journalEntryAllocations || [])
+        setScopePartial(data?.scope?.partial === true)
       }
     } catch {
       // ignore
@@ -1725,7 +1733,7 @@ export default function PurchaseDetailPage() {
                   </div>
                   <hr className="border-pp-border" />
                   <div className="flex justify-between text-sm">
-                    <span className="text-pp-fg-muted">{t('common.totalPaid')}</span>
+                    <span className="text-pp-fg-muted">{scopePartial ? t('common.totalPaidInYourBranches') : t('common.totalPaid')}</span>
                     <span className="font-medium text-pp-success"><bdi>{displayMoney(computedTotalPaid, currency)}</bdi></span>
                   </div>
                   <div className="flex justify-between">
@@ -1791,7 +1799,14 @@ export default function PurchaseDetailPage() {
                                 <bdi dir="ltr">{pe.entryNumber}</bdi>
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{displayMoney(parseFloat(pe.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap">
+                              <bdi>{displayMoney(parseFloat(pe.allocatedAmount), currency)}</bdi>
+                              {!scopePartial && pe.paidAmount != null && (
+                                <div className="text-xs font-normal text-pp-fg-muted">
+                                  {tSales('salesInvoice.voucherTotal')}: <bdi>{displayMoney(parseFloat(pe.paidAmount), currency)}</bdi>
+                                </div>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
                           </tr>
                         ))}

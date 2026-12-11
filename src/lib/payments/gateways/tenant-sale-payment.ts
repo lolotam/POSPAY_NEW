@@ -305,11 +305,18 @@ export async function applyTenantSalePayment(
       return { kind: 'needs_review' as const, reason }
     }
 
-    // The system (the webhook of the provider) sees every branch of the
-    // company, so it reads the money of the sale with the company scope. A
-    // person reads it with the scope of that person.
-    const scope = isSystemTenant(context) ? COMPANY_SCOPE : scopeOf(context)
-    const allocations = await readSalePaymentAllocations(scope, tx, tenantId, saleId, currency)
+    // Station 1.9c.ii (R-B2): the mode is named. The money of the sale is
+    // read from every branch the transaction can see: the system (the webhook
+    // of the provider) sees the whole company, and a person sees what the
+    // branch scope of the transaction allows.
+    const allocations = await readSalePaymentAllocations(
+      { elevated: true },
+      COMPANY_SCOPE,
+      tx,
+      tenantId,
+      saleId,
+      currency,
+    )
     const { outstanding } = saleOutstanding(moneyText(sale.total, currency), allocations, currency)
 
     // The sale is already paid in full: the money of this payment is a

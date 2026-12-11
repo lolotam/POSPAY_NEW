@@ -88,6 +88,17 @@ interface SaleData {
   payments: PaymentData[]
   /** The returns that are posted against the sale (station 3.4, decision D5). */
   returns?: { id: string; total: string }[]
+  /**
+   * Station 1.9c.ii (review round 2): what the server answered a scoped person
+   * on the money of the sale. The screen takes the figures of a scoped person
+   * from the latest answer of the detail, and never works them out.
+   */
+  totalPaid?: string
+  balanceDue?: string
+  settledOutsideScope?: boolean
+  /** Whether the sale has a return that is not voided. */
+  hasActiveReturn?: boolean
+  scope?: { mode: string; partial?: boolean }
 }
 
 interface RefundData {
@@ -182,8 +193,19 @@ export default function SalesInvoiceDetailPage() {
     entryNumber: string
     postingDate: string
     allocatedAmount: string
+    // Station 1.9c.ii (R-B7): the total of the voucher is answered to a
+    // company person only; a scoped person never receives it.
+    paidAmount?: string | null
     status: string
   }[]>([])
+
+  // Station 1.9c.ii: the answer of the server says that the figures are the
+  // money of the branches of the person and not the money of the company.
+  const [scopePartial, setScopePartial] = useState(false)
+  // Station 1.9c.ii (R-B7): the server says whether a part of the sale was
+  // settled with money the person does not see. The screen never works it out
+  // on its own: a return is not money that was paid.
+  const [settledOutsideScope, setSettledOutsideScope] = useState(false)
   // Journal entry allocations from payment reconciliation
   const [jeAllocationsData, setJeAllocationsData] = useState<{
     id: string
@@ -219,6 +241,15 @@ export default function SalesInvoiceDetailPage() {
       if (res.ok) {
         const data = await res.json()
         setSale(data)
+        // Station 1.9c.ii (review round 2): the answer of the detail carries
+        // the figures of a scoped person, so the screen takes them from here
+        // as well: the answer of `/payments` may be slow or fail, and a
+        // realtime refresh of the detail brings the figures of a collection
+        // that happened while the screen was open.
+        if (data?.scope?.partial === true) {
+          setScopePartial(true)
+          setSettledOutsideScope(data?.settledOutsideScope === true)
+        }
         // Fetch linked SO number if applicable
         if (data.salesOrderId) {
           const soRes = await fetch(`/api/sales-orders/${data.salesOrderId}`)
@@ -421,6 +452,8 @@ export default function SalesInvoiceDetailPage() {
         const data = await res.json()
         setPaymentEntriesData(data.paymentEntries || [])
         setJeAllocationsData(data.journalEntryAllocations || [])
+        setScopePartial(data?.scope?.partial === true)
+        setSettledOutsideScope(data?.settledOutsideScope === true)
         if (data.totalPaid !== undefined && data.balanceDue !== undefined) {
           setServerTotals({ totalPaid: String(data.totalPaid), balanceDue: String(data.balanceDue) })
         }
@@ -433,22 +466,6 @@ export default function SalesInvoiceDetailPage() {
   useEffect(() => {
     if (!isCreateMode) fetchPaymentEntries()
   }, [fetchPaymentEntries, isCreateMode])
-
-  // Build payment entry URL for navigation
-  function getPaymentEntryUrl() {
-    if (!sale) return ''
-    const params = new URLSearchParams({
-      paymentType: 'receive',
-      partyType: 'customer',
-      partyId: sale.customer?.id || sale.customerId || '',
-      partyName: sale.customerName || sale.customer?.name || '',
-      referenceType: 'sale',
-      referenceId: sale.id,
-      amount: String(Math.max(0, parseFloat(sale.total) - computedTotalPaid)),
-      returnUrl: `/c/${tenantSlug}/sales/${sale.id}`,
-    })
-    return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
-  }
 
   // Item handlers for create mode
   function handleAddRow() {
@@ -853,24 +870,82 @@ export default function SalesInvoiceDetailPage() {
   // out: the invoice was paid with what was left of the money.
   const changeAmount = parseFloat(sale.changeAmount ?? '0') || 0
   const cashTendered = parseFloat(sale.cashTendered ?? '0') || 0
-  const serverPaid = serverTotals ? parseFloat(serverTotals.totalPaid) : null
+  // Station 1.9c.ii (review round 2): a scoped person reads the money from the
+  // latest answer of the detail of the sale. The screen never falls back to a
+  // figure it worked out itself for a scoped person: the answer of
+  // `/payments` may be slow or may fail, and a realtime refresh of the detail
+  // carries figures a first answer of the payments cannot know.
+  const scopedDetail = sale.scope?.partial === true
+  const detailPaidText =
+    scopedDetail && sale.totalPaid !== undefined ? String(sale.totalPaid) : null
+  const detailDueText =
+    scopedDetail && sale.balanceDue !== undefined ? String(sale.balanceDue) : null
+  const serverPaid =
+    detailPaidText !== null
+      ? parseFloat(detailPaidText)
+      : serverTotals
+        ? parseFloat(serverTotals.totalPaid)
+        : null
   const serverCarriesChange =
     serverPaid !== null && changeAmount > 0 && Math.abs(serverPaid - grossPaid) < 0.0005
   const computedTotalPaid =
     serverPaid === null
-      ? Math.max(0, grossPaid - changeAmount)
+      ? scopedDetail
+        ? 0
+        : Math.max(0, grossPaid - changeAmount)
       : serverCarriesChange
         ? Math.max(0, serverPaid - changeAmount)
         : serverPaid
-  const balanceDue = serverTotals
-    ? parseFloat(serverTotals.balanceDue)
-    : parseFloat(sale.total) - computedTotalPaid
+  const balanceDue =
+    detailDueText !== null
+      ? parseFloat(detailDueText)
+      : serverTotals
+        ? parseFloat(serverTotals.balanceDue)
+        : scopedDetail
+          ? 0
+          : parseFloat(sale.total) - computedTotalPaid
+  // Station 1.9c.ii (R-B7): the amount that is still due is the real one, and
+  // the server says whether a part of the sale was settled with money the
+  // person does not see. The screen never computes it: the difference between
+  // the total of the sale, what was paid in the branches of the person and the
+  // real balance is not money that was paid elsewhere, it is also whatever a
+  // return took down, and a return is not a payment.
+  const paidElsewhere = scopedDetail
+    ? sale.settledOutsideScope === true
+    : scopePartial && settledOutsideScope
+
+  // Build payment entry URL for navigation.
+  // Station 1.9c.ii: the receipt opens with the balance of the server. The
+  // screen never works the amount out from the total of the sale and from what
+  // it can see of the payments: the money of the branches the person does not
+  // see paid the invoice too, and a return took the receivable down without
+  // being a payment.
+  function getPaymentEntryUrl() {
+    if (!sale) return ''
+    const amountDue = Number.isFinite(balanceDue) ? Math.max(0, balanceDue) : 0
+    const params = new URLSearchParams({
+      paymentType: 'receive',
+      partyType: 'customer',
+      partyId: sale.customer?.id || sale.customerId || '',
+      partyName: sale.customerName || sale.customer?.name || '',
+      referenceType: 'sale',
+      referenceId: sale.id,
+      amount: String(amountDue),
+      returnUrl: `/c/${tenantSlug}/sales/${sale.id}`,
+    })
+    return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
+  }
+
   const isVoid = sale.status === 'void'
   const canPay = !isVoid && !sale.isReturn && (sale.status === 'pending' || sale.status === 'partial')
   // Station 3.4 (decision D5): a sale that has an active return is not voided
   // (the mistake is corrected with a return, not with a void), so the action
   // is not offered and the reason is told (QA-047).
-  const hasActiveReturn = (sale.returns?.length ?? 0) > 0
+  // Station 1.9c.ii (review round 2): a person who may not process a return
+  // receives no returns, so the server says whether the sale has one: the void
+  // of such a sale is refused by the server.
+  const hasActiveReturn =
+    sale.hasActiveReturn ?? (sale.returns?.length ?? 0) > 0
   const canVoid = !isVoid && !sale.isReturn && !hasActiveReturn
   // The caption of a reason that the product knows: the reason that was
   // stored keeps the text of the tenant, a built-in reason is read in the
@@ -1078,7 +1153,7 @@ export default function SalesInvoiceDetailPage() {
                         <span>{displayMoney(parseFloat(sale.total), currency)}</span>
                       </div>
                       <div className="flex justify-between text-sm text-pp-success">
-                        <span>{t('salesInvoice.paid')}</span>
+                        <span>{scopePartial ? t('salesInvoice.paidInYourBranches') : t('salesInvoice.paid')}</span>
                         <span>{displayMoney(computedTotalPaid, currency)}</span>
                       </div>
                       {cashTendered > 0 && (
@@ -1092,6 +1167,9 @@ export default function SalesInvoiceDetailPage() {
                           <span>{t('salesInvoice.change')}</span>
                           <span>{displayMoney(changeAmount, currency)}</span>
                         </div>
+                      )}
+                      {paidElsewhere && (
+                        <p className="text-xs text-pp-fg-muted">{t('salesInvoice.paidElsewhereNote')}</p>
                       )}
                       {balanceDue > 0.01 && (
                         <div className="flex justify-between text-sm font-medium text-pp-warning">
@@ -1152,7 +1230,14 @@ export default function SalesInvoiceDetailPage() {
                         </Link>
                         <span className="text-xs text-pp-fg-muted">{formatDate(pe.postingDate)}</span>
                       </div>
-                      <span className="font-medium">{displayMoney(parseFloat(pe.allocatedAmount), currency)}</span>
+                      <div className="text-end">
+                        <span className="font-medium">{displayMoney(parseFloat(pe.allocatedAmount), currency)}</span>
+                        {!scopePartial && pe.paidAmount != null && (
+                          <div className="text-xs text-pp-fg-muted">
+                            {t('salesInvoice.voucherTotal')}: {displayMoney(parseFloat(pe.paidAmount), currency)}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                   {/* Journal entry allocations from payment reconciliation */}

@@ -29,7 +29,7 @@ import type { GatewayConnection } from '@/lib/payments/gateways/types'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { scopeOf, visibleRow } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 
 /**
  * POST /api/sales/[id]/payment-link - the link the customer pays on.
@@ -143,7 +143,23 @@ export async function POST(
         return { kind: 'error', status: 404, body: { error: 'Sale not found' } }
       }
 
-      const allocations = await readSalePaymentAllocations(scopeOf(session), db, tenantId, saleId, currency)
+      // Station 1.9c.ii (R-B5): the link is created for the money that is
+      // really still due on the sale, so the read runs with the branch scope
+      // of the transaction lifted and names the elevated mode. A link that
+      // carried the narrowed amount could ask the customer for money that
+      // another branch already collected.
+      const allocations = await withScopeElevated(
+        db as unknown as ScopeElevationClient,
+        async () =>
+          readSalePaymentAllocations(
+            { elevated: true },
+            COMPANY_SCOPE,
+            db,
+            tenantId,
+            saleId,
+            currency,
+          ),
+      )
       const { outstanding } = saleOutstanding(
         moneyText(sale.total, currency),
         allocations,

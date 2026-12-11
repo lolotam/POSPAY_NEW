@@ -856,9 +856,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // that is voided, which may live in another branch), plus the named
     // `pageReturns` read of the list (B12) and the reads of the manual
     // collection (the payments of the sale and the returns that were already
-    // posted against it, station 3.4, decision D4). No other path may lift
-    // the scope.
+    // posted against it, station 3.4, decision D4).
+    //
+    // Station 1.9c.ii, R-B5: the payment link of a sale is created for the
+    // money that is really still due, so the read of the money of the sale
+    // lifts the scope as well. The read writes nothing. No other path may
+    // lift the scope.
     expect(callers.sort()).toEqual([
+      'src/app/api/sales/[id]/payment-link/route.ts',
       'src/app/api/sales/[id]/payments/route.ts',
       'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',
@@ -866,7 +871,7 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     ])
   })
 
-  it('lifts the branch scope in the return path and in pageReturns of the sale route only', () => {
+  it('lifts the branch scope in the return path, in pageReturns and in the all-rows read of the sale route only', () => {
     const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/route.ts'), 'utf8')
     const calls = content.split('withScopeElevated(').length - 1
 
@@ -882,11 +887,26 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // were allocated to it). The blocks run one after the other and read
     // only.
     //
-    // The count is three in the merged code: the named read of the list
-    // (B12), the read of the origin of the return (station 1.9, K7) and the
-    // read of the plan of the return (station 3.4, D4). The three callers of
-    // the elevation are the three files of the list above.
-    expect(calls).toBe(3)
+    // Station 1.9c.ii (payments lead): the list lifts the scope for the read
+    // of the money of the sales as well, because the balance that is still
+    // due counts every row of the sale (the rows that pin the money of the
+    // header and the payments that were taken in another branch as well).
+    // That read reads only, and the money of the branches of the person
+    // stays a figure of its own.
+    //
+    // The count is four in the merged code: the named read of the list
+    // (B12), the read of the origin of the return (station 1.9, K7), the
+    // read of the plan of the return (station 3.4, D4) and the all-rows read
+    // of the money of the sales (station 1.9c.ii, payments lead). The
+    // callers of the elevation are the files of the list above.
+    expect(calls).toBe(4)
+    // The fourth lift is pinned by its call site: it wraps exactly the
+    // all-rows money read of the list, and only the balance it yields is kept.
+    expect(content).toMatch(
+      /const allocationsBySaleId = await withScopeElevated\([\s\S]{0,300}?readSalePaymentAllocationsBatch\([\s\S]{0,200}?COMPANY_SCOPE,/,
+    )
+    expect(content.split('allocationsBySaleId').length - 1).toBe(2)
+    expect(content).toMatch(/balanceDueBySaleId\.set\(\s*sale\.id,\s*saleOutstanding\([\s\S]{0,120}?allocations, currency\)\.outstanding,/)
     expect(content).toContain('if (isReturn && returnAgainst) {')
     expect(content).toContain('async function pageReturns(')
   })

@@ -537,6 +537,8 @@ describe('The drawer of a shift and the day of a reading (fix round 4, PGlite)',
 
     // The row still settles the invoice: the customer owes nothing.
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,
@@ -655,6 +657,8 @@ describe('The drawer of a shift and the day of a reading (fix round 4, PGlite)',
     // allocation was made at the very same instant: both are money of that
     // day, and the reading of the day counts both.
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,

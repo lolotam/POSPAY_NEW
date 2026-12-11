@@ -4,7 +4,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posProfileUsers, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
-import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
+import { eq, and, asc, desc, sql, or, ilike, inArray, isNull, ne, notInArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
@@ -36,7 +36,13 @@ import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import {
+  readSalePaymentAllocations,
+  readSalePaymentAllocationsBatch,
+  notLegacyHeaderPinRow,
+  saleOutstanding,
+  type SaleReturnInputRow,
+} from '@/lib/sales/outstanding'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
@@ -181,7 +187,115 @@ export async function GET(request: NextRequest) {
         .filter((s: { isReturn: boolean | null }) => !s.isReturn)
         .map((s: { id: string }) => s.id)
 
-      const returnsBySaleId = await pageReturns(db, originalSaleIds)
+      // Station 1.9c.ii (R-B9): the header of a sale is the denormalised sum of
+      // every branch, so it is never answered to a scoped person. The list
+      // answers the money of the branches of the person instead, the same way
+      // the detail routes do. A payment row can never belong to another branch
+      // than its sale, so this is the money of the sales the page already
+      // filtered by scope and nothing else.
+      const isScoped = scope.mode !== 'company'
+
+      const { bySaleId: returnsBySaleId, moneyRows: pageReturnRows } = await pageReturns(
+        db,
+        session.user.tenantId,
+        originalSaleIds,
+        // Station 1.9c.ii (review round 3): the refunds are the money of the
+        // answer of a scoped person. The answer of a company person is the
+        // answer of PR A, so it reads no refund at all.
+        { withRefundMoney: isScoped },
+      )
+
+      const paidInScopeBySaleId = new Map<string, string>()
+      const balanceDueBySaleId = new Map<string, string>()
+      if (isScoped && result.length > 0) {
+        const paymentConditions = [
+          eq(payments.tenantId, session.user.tenantId),
+          inArray(payments.saleId, result.map((s: { id: string }) => s.id)),
+        ]
+        const scopedPayments = branchFilter(scope, payments.branchId)
+        if (scopedPayments) paymentConditions.push(scopedPayments)
+        // The money of the header of a sale is the sum of every branch, so it
+        // is never part of the money of the branches of the person. The rows
+        // that pin that money (station 3.4, fix rounds 2 and 3) are the money
+        // of the header, so they are left out the same way the header is. A
+        // receipt of a cashier that carries the same free text has a receiver,
+        // so it is money of the branch like any other (station 1.9c.ii, review
+        // round 2).
+        const notHeaderMoney = notLegacyHeaderPinRow()
+        if (notHeaderMoney) paymentConditions.push(notHeaderMoney)
+
+        const paymentRows = await db
+          .select({
+            saleId: payments.saleId,
+            amount: payments.amount,
+            appliedAmount: payments.appliedAmount,
+            voidedAt: payments.voidedAt,
+          })
+          .from(payments)
+          .where(and(...paymentConditions))
+
+        const amountsBySaleId = new Map<string, string[]>()
+        for (const row of paymentRows) {
+          // A payment that was voided is not money of the sale.
+          if (row.voidedAt) continue
+          const amounts = amountsBySaleId.get(row.saleId) ?? []
+          // Station 3.4, fix round 7: a payment row carries what the invoice
+          // was paid with (applied_amount); the rest of the receipt is the
+          // change the cashier gave back or the money that was credited to the
+          // customer. A row that was written before the column existed settles
+          // the invoice with its whole amount.
+          amounts.push(moneyText(row.appliedAmount ?? row.amount, currency))
+          amountsBySaleId.set(row.saleId, amounts)
+        }
+        for (const [saleId, amounts] of amountsBySaleId) {
+          paidInScopeBySaleId.set(saleId, sumMoney(amounts, currency))
+        }
+
+        // Station 1.9c.ii (review round 2): the amount that is still due is a
+        // property of the sale and not of the branches of the person, so the
+        // server answers the real one and the screens never work it out from
+        // the total and the money of the branches. It is the reading of the
+        // money of the sale itself (the payment entries, the journal entries,
+        // the money of the header and the returns that took the receivable
+        // down), in one aggregate read. The returns were read with the branch
+        // scope lifted above: a return may live in another branch.
+        //
+        // Station 1.9c.ii (payments lead): the money of the sale is read from
+        // EVERY branch. The rows that pin the money of the header
+        // (LEGACY_HEADER, LEGACY_HEADER_PRIOR_ROWS) and the payments that were
+        // taken in another branch are money of the sale, so the balance counts
+        // every row of the sale and never the rows of the branches of the
+        // person. The read therefore runs with the branch scope of the
+        // transaction lifted and with the company scope: a balance that
+        // leaves one row out is a balance that is too big, and a cashier that
+        // works with it collects the same money twice. The money of the
+        // branches of the person is a figure of its own (paidAmountInScope,
+        // read above with the scope of the person), and it never feeds the
+        // balance.
+        // Scope lift (ratchet 3 -> 4, payments lead): balanceDue must count legacy pin rows and other-branch payments; only the balance number leaves this block.
+        const allocationsBySaleId = await withScopeElevated(
+          db as unknown as ScopeElevationClient,
+          async () =>
+            readSalePaymentAllocationsBatch(
+              // The scope of the company: the money of the sale is read from
+              // every branch, whatever the scope of the person is.
+              COMPANY_SCOPE,
+              db,
+              session.user.tenantId,
+              result,
+              currency,
+              { returns: pageReturnRows },
+            ),
+        )
+        for (const sale of result) {
+          const allocations = allocationsBySaleId.get(sale.id)
+          if (!allocations) continue
+          balanceDueBySaleId.set(
+            sale.id,
+            saleOutstanding(moneyText(sale.total, currency), allocations, currency).outstanding,
+          )
+        }
+      }
 
       // Add return information to each sale
       const salesWithReturnInfo = result.map((sale: typeof result[0]) => {
@@ -231,7 +345,7 @@ export async function GET(request: NextRequest) {
           }
         }
 
-        return {
+        const row = {
           ...sale,
           // Station 4.3: the performers of a line are answered as the person
           // and their share. The rows of the table (the tenant, the line and
@@ -243,6 +357,21 @@ export async function GET(request: NextRequest) {
           originalSale,
           returnStatus,
           linkedReturns,
+        }
+
+        // Station 1.9c.ii (R-B9): a scoped person reads the money of their own
+        // branches; the header of the sale is the sum of every branch, so it is
+        // not answered.
+        if (!isScoped) return row
+
+        const scopedRow: typeof row = { ...row }
+        delete (scopedRow as { paidAmount?: unknown }).paidAmount
+        return {
+          ...scopedRow,
+          paidAmountInScope: paidInScopeBySaleId.get(sale.id) ?? roundMoney('0', currency),
+          // Station 1.9c.ii (review round 2): the real amount that is still
+          // due, computed by the server.
+          balanceDue: balanceDueBySaleId.get(sale.id) ?? roundMoney('0', currency),
         }
       })
 
@@ -279,7 +408,11 @@ export async function GET(request: NextRequest) {
           pageSize,
           total: totalCount,
           totalPages: Math.ceil(totalCount / pageSize),
-        }
+        },
+        // Station 1.9c.ii (R-B9): the answer says that the money of the rows
+        // is the money of the branches of the person and not the money of the
+        // company.
+        ...(isScoped ? { scope: { mode: 'scoped', partial: true } } : {}),
       })
     })
   } catch (error) {
@@ -303,39 +436,109 @@ export async function GET(request: NextRequest) {
  * scope of the person is counted in `returnStatus` without being handed out
  * as a row.
  *
+ * Station 1.9c.ii (review round 3): the query of the returns is the query of
+ * PR A, unchanged. The refunds are read in a second query, for the answer of
+ * a scoped person only: a `LEFT JOIN refunds` inside the query of the returns
+ * changes the order the rows come back in, and the answer of a company person
+ * has to list the returns in the order PR A answered them.
+ *
  * This is the second allowed caller of the elevation; the ratchet pins it by
  * name.
  */
 async function pageReturns(
   db: TenantDb,
-  originalSaleIds: string[]
-): Promise<Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>> {
+  tenantId: string,
+  originalSaleIds: string[],
+  options: { withRefundMoney: boolean }
+): Promise<{
+  bySaleId: Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>
+  /**
+   * The rows of the money of the returns, one row per refund of a return (a
+   * return without a refund is one row with no refund).
+   *
+   * Station 1.9c.ii (review round 2): the amount that is still due on a sale
+   * is reduced by what the returns took down, and the part of a return that
+   * was paid back in money or credited to the customer is not the receivable.
+   * The rows are read here, with the branch scope lifted, because a return may
+   * live in another branch than the sale it answers. They stay empty for the
+   * answer of a company person, which reads no refund.
+   */
+  moneyRows: SaleReturnInputRow[]
+}> {
   const bySaleId = new Map<
     string,
     Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>
   >()
-  if (originalSaleIds.length === 0) return bySaleId
+  const moneyRows: SaleReturnInputRow[] = []
+  if (originalSaleIds.length === 0) return { bySaleId, moneyRows }
 
-  const rows = await withScopeElevated(db as unknown as ScopeElevationClient, () =>
-    db
-      .select({
-        id: sales.id,
-        invoiceNo: sales.invoiceNo,
-        total: sales.total,
-        returnAgainst: sales.returnAgainst,
-        branchId: sales.branchId,
-      })
-      .from(sales)
-      .where(and(
-        eq(sales.isReturn, true),
-        // A return that was voided took nothing back: it is not a return of
-        // the sale any more (station 3.4, decision D5). The list tells the
-        // same story as the screen of the sale and as the server that
-        // refuses the void of a sale that has an active return.
-        ne(sales.status, 'void'),
-        inArray(sales.returnAgainst, originalSaleIds),
-      ))
+  // One elevation for both reads: the returns of the page and, for the answer
+  // of a scoped person, the refunds of those returns.
+  const { rows, refundRows } = await withScopeElevated(
+    db as unknown as ScopeElevationClient,
+    async (): Promise<{
+      rows: Array<{
+        id: string
+        invoiceNo: string
+        total: string
+        returnAgainst: string | null
+        branchId: string | null
+      }>
+      refundRows: Array<{ saleId: string; method: string | null; amount: string | null }>
+    }> => {
+      const returnRows = await db
+        .select({
+          id: sales.id,
+          invoiceNo: sales.invoiceNo,
+          total: sales.total,
+          returnAgainst: sales.returnAgainst,
+          branchId: sales.branchId,
+        })
+        .from(sales)
+        .where(and(
+          eq(sales.isReturn, true),
+          // A return that was voided took nothing back: it is not a return of
+          // the sale any more (station 3.4, decision D5). The list tells the
+          // same story as the screen of the sale and as the server that
+          // refuses the void of a sale that has an active return.
+          ne(sales.status, 'void'),
+          inArray(sales.returnAgainst, originalSaleIds),
+        ))
+
+      const returnIds = returnRows.map((row) => row.id)
+      if (!options.withRefundMoney || returnIds.length === 0) {
+        return { rows: returnRows, refundRows: [] }
+      }
+
+      const refundsOfReturns = await db
+        .select({
+          saleId: refunds.saleId,
+          method: refunds.method,
+          amount: refunds.amount,
+        })
+        .from(refunds)
+        .where(and(
+          eq(refunds.tenantId, tenantId),
+          inArray(refunds.saleId, returnIds),
+        ))
+
+      return { rows: returnRows, refundRows: refundsOfReturns }
+    }
   )
+
+  // The refunds of every return, as the money of the return reads them.
+  const refundsByReturnId = new Map<
+    string,
+    Array<{ method: string | null; amount: string | null }>
+  >()
+  for (const row of refundRows) {
+    const existing = refundsByReturnId.get(row.saleId) ?? []
+    existing.push({
+      method: row.method ?? null,
+      amount: row.amount === null || row.amount === undefined ? null : String(row.amount),
+    })
+    refundsByReturnId.set(row.saleId, existing)
+  }
 
   for (const row of rows) {
     if (!row.returnAgainst) continue
@@ -347,9 +550,23 @@ async function pageReturns(
       branchId: row.branchId,
     })
     bySaleId.set(row.returnAgainst, existing)
+
+    // A return that carries several refunds is one row per refund: the list
+    // hands every return once, the money of the return keeps every row. A
+    // return without a refund is one row with no refund.
+    const refundsOfReturn = refundsByReturnId.get(row.id) ?? [{ method: null, amount: null }]
+    for (const refund of refundsOfReturn) {
+      moneyRows.push({
+        saleId: row.returnAgainst,
+        returnId: row.id,
+        returnTotal: String(row.total),
+        method: refund.method,
+        amount: refund.amount,
+      })
+    }
   }
 
-  return bySaleId
+  return { bySaleId, moneyRows }
 }
 
 // POST create new sale
@@ -2126,10 +2343,11 @@ export async function POST(request: NextRequest) {
                 // A sale that is settled owes nothing, and the rest of the
                 // return then goes to the store credit of the customer.
                 const allocations = await readSalePaymentAllocations(
-                  // The scope comes first (station 1.9b). This read runs
-                  // with the branch scope of the transaction lifted, so
-                  // the money of the original sale is read from every
+                  // Station 1.9c.ii (R-B2): the mode is named. This read
+                  // runs with the branch scope of the transaction lifted,
+                  // so the money of the original sale is read from every
                   // branch on purpose (station 3.4, decision D4).
+                  { elevated: true },
                   COMPANY_SCOPE,
                   tx,
                   session.user.tenantId,

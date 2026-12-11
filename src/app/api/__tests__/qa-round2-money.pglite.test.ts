@@ -418,6 +418,8 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
 
     // The reading of the sale never derives the money from the header again.
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,
@@ -538,6 +540,8 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
     expect(res.status).toBe(200)
 
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,
@@ -596,6 +600,8 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
     })
 
     const allocations = await readSalePaymentAllocations(
+      // Station 1.9c.ii (R-B2): the mode is named: the money of every branch.
+      { elevated: true },
       COMPANY_SCOPE,
       db,
       TENANT_ID,

@@ -41,6 +41,31 @@ export const LEGACY_HEADER_REFERENCE = 'LEGACY_HEADER'
  */
 export const LEGACY_HEADER_PRIOR_ROWS_REFERENCE = 'LEGACY_HEADER_PRIOR_ROWS'
 
+/**
+ * Whether a payment row is the system row that pins the money a sale carried
+ * on its header before the tenders existed.
+ *
+ * The reference is free text: a cashier may type the very same words on a
+ * receipt of their own, and that receipt is money of the branch like any
+ * other. The write path of the collection writes the row of the header
+ * with no receiver at all (`receivedBy: null`), which no receipt of a
+ * person ever carries, so the row of the system is recognised by its
+ * reference AND by the receiver it does not have.
+ *
+ * Every read that leaves the money of the header out of what a scoped
+ * person reads (the money of the sale, the rows of the sale and the list
+ * of the sales) uses this predicate, so no read hides a real receipt.
+ */
+export function isLegacyHeaderPinRow(row: {
+  reference?: string | null
+  receivedBy?: string | null
+}): boolean {
+  if (row.reference !== LEGACY_HEADER_REFERENCE && row.reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE) {
+    return false
+  }
+  return row.receivedBy === null || row.receivedBy === undefined
+}
+
 export interface ShiftPaymentRowInput {
   method: string
   amount: string
