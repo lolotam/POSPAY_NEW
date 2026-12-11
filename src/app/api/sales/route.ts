@@ -2264,9 +2264,6 @@ export async function POST(request: NextRequest) {
                   eq(saleItems.tenantId, session.user.tenantId),
                 ))
 
-              const coveredSource = isSalonReversalSource(originalSale)
-              if (coveredSource) validateSalonReturnLinks(originalSaleItems, cartItems)
-
               // Station 4.3: the gift cards of the original sale. The block on
               // a gift card applies to the line the return comes from, not only
               // to the item the request names: a request may name a service and
@@ -2285,6 +2282,31 @@ export async function POST(request: NextRequest) {
               const originalGiftCardItemIds = new Set(
                 originalGiftCards.filter((row) => row.isGiftCard).map((row) => row.id),
               )
+
+              // Station 4.3 keeps its precedence over station 4.5: the refusal
+              // of a gift card is answered before the source-link validation of
+              // the salon ledger runs. A return line that points at the line of
+              // a gift card is refused as a gift card, whatever the catalog item
+              // of the request says about the line it comes from.
+              if (originalGiftCardItemIds.size > 0) {
+                for (const cartItem of cartItems) {
+                  const sourceLine = cartItem.originalSaleItemId
+                    ? originalSaleItems.find((line) => line.id === cartItem.originalSaleItemId)
+                    : undefined
+                  const blockedItemId = sourceLine ? sourceLine.itemId : cartItem.itemId
+                  if (blockedItemId && originalGiftCardItemIds.has(blockedItemId)) {
+                    return {
+                      errorResponse: NextResponse.json({
+                        error: `Gift card item "${cartItem.name}" cannot be returned`,
+                        code: 'GIFT_CARD_NOT_RETURNABLE',
+                      }, { status: 400 }),
+                    }
+                  }
+                }
+              }
+
+              const coveredSource = isSalonReversalSource(originalSale)
+              if (coveredSource) validateSalonReturnLinks(originalSaleItems, cartItems)
 
               // Station 4.3: the performers of the original lines. A return
               // line copies the performers of the exact line it comes from,
