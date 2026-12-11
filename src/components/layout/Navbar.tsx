@@ -21,7 +21,13 @@ import { Logo } from '@/components/ui/logo'
 import { AlertBell } from './AlertBell'
 import { useChatStore } from '@/lib/stores/chat-store'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
-import { MODULE_TABS, getModuleFromPathname, isModuleTabVisible } from '@/lib/navigation/module-sidebar'
+import {
+  MODULE_TABS,
+  getModuleFromPathname,
+  getModuleTabHref,
+  isModuleTabVisible,
+  type ModuleTab,
+} from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
 import { getTerms } from '@/lib/terminology'
@@ -41,7 +47,11 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const company = useCompanyOptional()
   const { mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
-  const { scope } = useMyScope()
+  const { scope } = useMyScope({
+    userId: session?.user?.id,
+    tenantId: session?.user?.tenantId,
+    tenantSlug: session?.user?.tenantSlug ?? companySlug,
+  })
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)
   const [bugReportOpen, setBugReportOpen] = useState(false)
@@ -144,13 +154,15 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
   const userRole = session?.user?.role
 
-  // Filter tabs based on business type, permissions, and module access
-  const visibleTabs = MODULE_TABS.filter((tab) => {
-    return isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)
-  }).map((tab) => ({
-    ...tab,
-    label: moduleTabLabelOverrides[tab.key] || tab.label,
-  }))
+  // Filter tabs based on business type, permissions, module access and the
+  // scope; a tab whose landing screen is company-only leads to its first
+  // allowed item, and is dropped when it has none (station 1.9c, part C, R-C3).
+  const visibleTabs = MODULE_TABS.map((tab): (ModuleTab & { label: string }) | null => {
+    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)) return null
+    const href = getModuleTabHref(tab, businessType, userRole, isModuleEnabled, scope)
+    if (href === null) return null
+    return { ...tab, href, label: moduleTabLabelOverrides[tab.key] || tab.label }
+  }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
   // Current module label for the navbar
   const currentModuleLabel = visibleTabs.find(t => t.key === currentModule)?.label || 'Dashboard'

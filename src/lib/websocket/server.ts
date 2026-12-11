@@ -861,15 +861,37 @@ class WebSocketManager {
           this.closeConnection(ws, sse, 'User inactive')
           continue
         }
+        const prevWsScope = ws?.scope
+        const prevSseScope = sse?.scope
         if (ws) ws.scope = loaded.scope
         if (sse) sse.scope = loaded.scope
         // A narrowed scope drops the resource subscriptions it no longer allows.
         if (ws) await this.pruneResourceSubscriptions(ws, loaded.scope)
+        // Notify the client UI so any cached company-level scope is dropped immediately.
+        if (ws && this.isScopeNarrowed(prevWsScope, loaded.scope)) {
+          this.send(ws.ws, { type: 'scope-changed' })
+        }
+        if (sse && this.isScopeNarrowed(prevSseScope, loaded.scope)) {
+          const json = JSON.stringify({ type: 'scope-changed' })
+          if (!sse.write(`data: ${json}\n\n`)) {
+            this.sseClients.delete(sse.id)
+          }
+        }
       } catch (error) {
         console.error('[WebSocket] Scope refresh failed:', (error as Error)?.message || error)
         this.closeConnection(ws, sse, 'Scope unavailable')
       }
     }
+  }
+
+  /**
+   * True when the refreshed scope grants less access than the previous scope
+   * (company -> scoped, or one or more branch ids removed).
+   */
+  private isScopeNarrowed(prev: BranchScope | undefined, next: BranchScope): boolean {
+    if (next.mode === 'company') return false
+    if (!prev || prev.mode === 'company') return true
+    return prev.branchIds.some((branchId) => !next.branchIds.includes(branchId))
   }
 
   /**

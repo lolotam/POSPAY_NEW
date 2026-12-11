@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { displayMoney } from '@/lib/utils/money-values'
 import {
   Plus,
@@ -69,7 +70,7 @@ function DunningStatusBadge({ status, label }: { status: string; label: string }
   )
 }
 
-export default function DunningPage() {
+function DunningPageInner() {
   const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
@@ -321,5 +322,13 @@ export default function DunningPage() {
         </div>
       )}
     </ListPageLayout>
+  )
+}
+
+export default function DunningPage() {
+  return (
+    <CompanyScopeGuard>
+      <DunningPageInner />
+    </CompanyScopeGuard>
   )
 }

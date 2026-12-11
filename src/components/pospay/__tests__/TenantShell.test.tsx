@@ -8,6 +8,7 @@ const mockUsePathname = jest.fn<string, []>()
 const mockUseSearchParams = jest.fn<URLSearchParams, []>()
 const mockUseSession = jest.fn()
 const mockUseModuleAccess = jest.fn()
+const mockUseMyScope = jest.fn()
 const mockPush = jest.fn()
 
 jest.mock('next/server', () => ({
@@ -29,6 +30,10 @@ jest.mock('next-auth/react', () => ({
 
 jest.mock('@/hooks/useModuleAccess', () => ({
   useModuleAccess: () => mockUseModuleAccess(),
+}))
+
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => mockUseMyScope(),
 }))
 
 jest.mock('@/components/providers/ThemeProvider', () => ({
@@ -202,6 +207,7 @@ describe('TenantShell', () => {
       loaded: true,
       loadError: false,
     })
+    mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
   })
 
   afterEach(() => {
@@ -273,7 +279,9 @@ describe('TenantShell', () => {
   describe('sidebar /pos link', () => {
     it('renders the /pos sidebar link once with the label returned by getModuleSidebar', () => {
       mockUsePathname.mockReturnValue('/c/acme/selling')
-      const expectedLabel = getModuleSidebar('selling', 'retail', 'owner', () => true)
+      const expectedLabel = getModuleSidebar('selling', 'retail', 'owner', () => true, {
+        mode: 'company',
+      })
         .flatMap((section) => section.items)
         .find((item) => item.href === '/pos')?.label
 
@@ -366,6 +374,46 @@ describe('TenantShell', () => {
       expect(wrapper).not.toBeNull()
       expect(wrapper).toHaveClass('p-5')
       expect(wrapper?.parentElement?.tagName).toBe('MAIN')
+    })
+  })
+
+  describe('company-only navigation', () => {
+    it('a company person keeps every rail link to its own landing screen', () => {
+      const { container } = renderShell()
+
+      expect(container.querySelector('a[href="/c/acme/accounting"]')).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/stock"]')).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/hr"]')).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/items/bulk-price-update"]')).toBeInTheDocument()
+    })
+
+    it('a branch-limited person gets no link to a company-only screen', () => {
+      mockUseMyScope.mockReturnValue({ scope: { mode: 'scoped' }, loading: false })
+
+      const { container } = renderShell()
+
+      expect(container.querySelector('a[href="/c/acme/accounting"]')).toBeNull()
+      expect(container.querySelector('a[href="/c/acme/stock"]')).toBeNull()
+      expect(container.querySelector('a[href="/c/acme/hr"]')).toBeNull()
+      expect(container.querySelector('a[href="/c/acme/items/bulk-price-update"]')).toBeNull()
+      // The accounting tab leads to the first screen the person may open.
+      expect(
+        container.querySelector('a[href="/c/acme/accounting/reports/sales-summary"]'),
+      ).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/dashboard"]')).toBeInTheDocument()
+    })
+
+    it('no company-only link shows while the scope is loading or after it failed', () => {
+      for (const scope of [null, undefined]) {
+        mockUseMyScope.mockReturnValue({ scope, loading: scope === null })
+        const { container, unmount } = renderShell()
+
+        expect(container.querySelector('a[href="/c/acme/accounting"]')).toBeNull()
+        expect(container.querySelector('a[href="/c/acme/stock"]')).toBeNull()
+        expect(container.querySelector('a[href="/c/acme/hr"]')).toBeNull()
+        expect(container.querySelector('a[href="/c/acme/dashboard"]')).toBeInTheDocument()
+        unmount()
+      }
     })
   })
 

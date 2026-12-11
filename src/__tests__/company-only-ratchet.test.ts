@@ -5,20 +5,24 @@
  * list.
  *
  * The list of the screens a branch-limited person may not open is generated
- * from the manifest and from the fetch calls of the page files, and committed.
- * This ratchet proves that:
+ * from the manifest and from the fetch calls of the page files and of the
+ * components and hooks they import, and committed. This ratchet proves that:
  *   1. the committed list is what the generator produces right now;
- *   2. every company-only route of the manifest is either behind a listed
- *      screen (COMPANY_ONLY_API) or named in the explicit list below, so a new
- *      company-only route can never be added without a decision;
- *   3. every listed screen exists under src/app/c and its page mounts
- *      <CompanyScopeGuard>, so a screen can never be hidden without the guard
+ *   2. the generator reads the requests of imported components and hooks, and
+ *      tells a helper picker read from the primary data of a screen;
+ *   3. every company-only route of the manifest that is not named in the
+ *      explicit list below is called by a listed screen whose page renders
+ *      <CompanyScopeGuard> as its wrapper, so a new company-only route can
+ *      never be added without a decision and a guard;
+ *   4. every listed screen exists under src/app/c and its page renders the
+ *      guard as its wrapper, so a screen can never be hidden without the guard
  *      that tells the person why.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import * as ts from 'typescript'
 import { HANDLER_DISPOSITIONS } from '@/lib/branches/scope-coverage'
 import {
   COMPANY_ONLY_API,
@@ -29,6 +33,7 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const PAGES_ROOT = path.join(REPO_ROOT, 'src', 'app', 'c', '[slug]')
 const GENERATOR = path.join(REPO_ROOT, 'scripts', 'generate-company-only.mjs')
+const GUARD_MODULE = '@/components/pospay/CompanyScopeGuard'
 
 /**
  * The company-only route files that no fully company-only screen calls.
@@ -37,31 +42,21 @@ const GENERATOR = path.join(REPO_ROOT, 'scripts', 'generate-company-only.mjs')
  *   - it has no screen of its own (an API-only family: `bug-reports`,
  *     `cancellation-reasons`, `estimate-templates`, `print-settings`,
  *     `tenant`, `items/[id]/image`, `dealers/[id]/statement`, ...);
- *   - its screen also calls a route the person may use, so the screen stays
- *     visible and the refused action keeps its 403 (R-C7): `/items`,
+ *   - the screens that read it also read a route the person may use, so they
+ *     stay visible and the refused action keeps its 403 (R-C7): `/items`,
  *     `/customers`, `/suppliers`, `/settings/staff`, ...
+ *
+ * A route that a listed screen reads as its primary data does not belong here:
+ * the tests below fail when one is named.
  */
 const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
-  'src/app/api/accounting/bank-accounts/[id]/match-candidates/route.ts',
-  'src/app/api/accounting/bank-accounts/[id]/transactions/[txnId]/match/route.ts',
-  'src/app/api/accounting/dunnings/[id]/route.ts',
-  'src/app/api/accounting/dunnings/route.ts',
-  'src/app/api/accounting/payment-entries/outstanding-invoices/route.ts',
   'src/app/api/accounting/payment-entries/unallocated-payments/route.ts',
-  'src/app/api/accounting/payment-reconciliation/allocate/route.ts',
-  'src/app/api/accounting/payment-reconciliation/reconcile/route.ts',
-  'src/app/api/accounting/payment-reconciliation/route.ts',
-  'src/app/api/accounting/payment-reconciliation/supplier-options/route.ts',
   'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts',
-  'src/app/api/accounting/recurring-entries/[id]/generate/route.ts',
-  'src/app/api/accounting/recurring-entries/[id]/route.ts',
   'src/app/api/activity-logs/route.ts',
-  'src/app/api/ai/alerts/route.ts',
   'src/app/api/ai/chat/route.ts',
   'src/app/api/ai/insights/route.ts',
   'src/app/api/ai/rewrite-bug-report/route.ts',
   'src/app/api/ai/validate-action/route.ts',
-  'src/app/api/audit/route.ts',
   'src/app/api/branches/[id]/assignments/route.ts',
   'src/app/api/branches/[id]/route.ts',
   'src/app/api/branches/route.ts',
@@ -71,8 +66,6 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/categories/[id]/route.ts',
   'src/app/api/categories/route.ts',
   'src/app/api/collections/[id]/files/route.ts',
-  'src/app/api/collections/[id]/route.ts',
-  'src/app/api/collections/route.ts',
   'src/app/api/commission-payouts/[id]/route.ts',
   'src/app/api/commission-payouts/options/route.ts',
   'src/app/api/commission-payouts/route.ts',
@@ -89,19 +82,12 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/dealers/[id]/balance/route.ts',
   'src/app/api/dealers/[id]/route.ts',
   'src/app/api/dealers/[id]/statement/route.ts',
-  'src/app/api/employee-profiles/[id]/route.ts',
   'src/app/api/estimate-templates/[id]/route.ts',
   'src/app/api/estimate-templates/route.ts',
-  'src/app/api/files/[id]/audit/route.ts',
-  'src/app/api/files/[id]/versions/route.ts',
   'src/app/api/files/folder/route.ts',
   'src/app/api/files/search/route.ts',
   'src/app/api/financing-options/[id]/route.ts',
   'src/app/api/financing-options/route.ts',
-  'src/app/api/gift-cards/[id]/activate/route.ts',
-  'src/app/api/gift-cards/[id]/reload/route.ts',
-  'src/app/api/gift-cards/[id]/route.ts',
-  'src/app/api/gift-cards/route.ts',
   'src/app/api/import/execute/route.ts',
   'src/app/api/import/preview/route.ts',
   'src/app/api/inspection-templates/[id]/categories/route.ts',
@@ -134,7 +120,6 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/modifier-groups/[id]/modifiers/route.ts',
   'src/app/api/modifier-groups/[id]/route.ts',
   'src/app/api/modifier-groups/route.ts',
-  'src/app/api/notification-logs/route.ts',
   'src/app/api/notification-templates/[id]/route.ts',
   'src/app/api/notification-templates/route.ts',
   'src/app/api/pos-profiles/route.ts',
@@ -142,36 +127,17 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/print-templates/[id]/route.ts',
   'src/app/api/print-templates/[id]/set-default/route.ts',
   'src/app/api/print-templates/route.ts',
-  'src/app/api/purchase-requisitions/[id]/approve/route.ts',
   'src/app/api/purchase-requisitions/[id]/attachments/route.ts',
-  'src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts',
-  'src/app/api/purchase-requisitions/[id]/items/route.ts',
-  'src/app/api/purchase-requisitions/[id]/reject/route.ts',
-  'src/app/api/purchase-requisitions/[id]/route.ts',
-  'src/app/api/purchase-requisitions/[id]/submit/route.ts',
   'src/app/api/recipes/[id]/ingredients/[ingredientId]/route.ts',
   'src/app/api/recipes/[id]/ingredients/route.ts',
   'src/app/api/recipes/[id]/route.ts',
   'src/app/api/recipes/route.ts',
   'src/app/api/saved-reports/[id]/route.ts',
-  'src/app/api/saved-reports/route.ts',
-  'src/app/api/send-notification/route.ts',
   'src/app/api/service-type-groups/[id]/route.ts',
   'src/app/api/service-type-groups/route.ts',
   'src/app/api/service-types/[id]/route.ts',
   'src/app/api/service-types/route.ts',
-  'src/app/api/settings/logo/route.ts',
-  'src/app/api/settings/payment-connectors/[id]/credentials/route.ts',
-  'src/app/api/settings/payment-connectors/[id]/mode/route.ts',
-  'src/app/api/settings/payment-connectors/[id]/route.ts',
-  'src/app/api/settings/payment-connectors/[id]/test/route.ts',
-  'src/app/api/settings/payment-connectors/route.ts',
-  'src/app/api/sms-settings/test/route.ts',
   'src/app/api/supplier-quotations/[id]/attachments/route.ts',
-  'src/app/api/supplier-quotations/[id]/convert-to-po/route.ts',
-  'src/app/api/supplier-quotations/[id]/items/route.ts',
-  'src/app/api/supplier-quotations/[id]/route.ts',
-  'src/app/api/supplier-quotations/route.ts',
   'src/app/api/suppliers/[id]/balance-history/route.ts',
   'src/app/api/suppliers/[id]/item-costs/route.ts',
   'src/app/api/suppliers/[id]/route.ts',
@@ -182,25 +148,19 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/users/invites/[id]/resend/route.ts',
   'src/app/api/users/invites/route.ts',
   'src/app/api/users/route.ts',
-  'src/app/api/vehicle-imports/[id]/calculate-tax/route.ts',
-  'src/app/api/vehicle-imports/[id]/route.ts',
   'src/app/api/vehicle-makes/[id]/route.ts',
   'src/app/api/vehicle-makes/route.ts',
   'src/app/api/vehicle-models/[id]/route.ts',
   'src/app/api/vehicle-models/route.ts',
-  'src/app/api/vehicles/[id]/route.ts',
-  'src/app/api/vehicles/route.ts',
-  'src/app/api/vehicle-types/[id]/diagram/route.ts',
   'src/app/api/vehicle-types/[id]/diagram-views/route.ts',
+  'src/app/api/vehicle-types/[id]/diagram/route.ts',
   'src/app/api/vehicle-types/[id]/route.ts',
   'src/app/api/vehicle-types/route.ts',
+  'src/app/api/vehicles/[id]/route.ts',
+  'src/app/api/vehicles/route.ts',
   'src/app/api/warehouses/route.ts',
   'src/app/api/waste-log/route.ts',
   'src/app/api/waste-log/summary/route.ts',
-  'src/app/api/workspace/[key]/route.ts',
-  'src/app/api/workspace/chart-data/route.ts',
-  'src/app/api/workspace/number-card/route.ts',
-  'src/app/api/workspace/quick-list/route.ts',
 ]
 
 /** The route files of the manifest that carry at least one C handler. */
@@ -213,13 +173,146 @@ function companyOnlyRouteFiles(): string[] {
   return [...files].sort()
 }
 
+interface Generated {
+  screens: string[]
+  api: string[]
+  partly: string[]
+  /** The primary company-only routes of each listed screen. */
+  routesByScreen: Record<string, string[]>
+  /** Every screen whose primary data reads a route. */
+  primaryCallers: Record<string, string[]>
+}
+
 /** What the generator produces right now. */
-function generated(): { screens: string[]; api: string[]; partly: string[] } {
+function generated(): Generated {
   const output = execFileSync(process.execPath, [GENERATOR, '--print'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
   })
-  return JSON.parse(output) as { screens: string[]; api: string[]; partly: string[] }
+  return JSON.parse(output) as Generated
+}
+
+function pageSource(screen: string): string {
+  return fs.readFileSync(path.join(PAGES_ROOT, screen, 'page.tsx'), 'utf8')
+}
+
+function unwrap(expression: ts.Expression): ts.Expression {
+  let current = expression
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current)
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+function isJsx(node: ts.Node): node is ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment {
+  return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)
+}
+
+/** True when the node is <GuardName>…</GuardName> with something inside it. */
+function isGuardWrapper(node: ts.Node, guardName: string): boolean {
+  if (!ts.isJsxElement(node)) return false
+  if (!ts.isIdentifier(node.openingElement.tagName)) return false
+  if (node.openingElement.tagName.text !== guardName) return false
+  return node.children.some((child) => !ts.isJsxText(child) || child.text.trim() !== '')
+}
+
+/** The function the default export of a page renders from. */
+function defaultExportComponent(file: ts.SourceFile): ts.FunctionLikeDeclaration | null {
+  const declarationOf = (name: string): ts.FunctionLikeDeclaration | null => {
+    for (const statement of file.statements) {
+      if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement
+      if (ts.isVariableStatement(statement)) {
+        for (const declarator of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declarator.name) && declarator.name.text === name) {
+            const initializer = declarator.initializer
+            if (initializer && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))) {
+              return initializer
+            }
+          }
+        }
+      }
+    }
+    return null
+  }
+
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement)) {
+      const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined
+      const isDefault = modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)
+      if (isDefault) return statement
+      continue
+    }
+    if (!ts.isExportAssignment(statement)) continue
+    const expression = unwrap(statement.expression)
+    if (ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)) return expression
+    if (ts.isIdentifier(expression)) return declarationOf(expression.text)
+  }
+  return null
+}
+
+/** What a component returns, not what functions declared inside it return. */
+function returnedExpressions(component: ts.FunctionLikeDeclaration): ts.Expression[] {
+  const body = component.body
+  if (!body) return []
+  // An arrow function with a concise body returns its body.
+  if (!ts.isBlock(body)) return [body]
+
+  const returns: ts.Expression[] = []
+  const visit = (node: ts.Node): void => {
+    if (node !== component && ts.isFunctionLike(node)) return
+    if (ts.isReturnStatement(node)) {
+      if (node.expression) returns.push(node.expression)
+      return
+    }
+    node.forEachChild(visit)
+  }
+  visit(body)
+  return returns
+}
+
+/**
+ * True when the default export of a page renders <CompanyScopeGuard> as the
+ * wrapper of what it returns: the name is imported from the guard module, and
+ * every JSX the component returns has the guard element at its root with
+ * children. An import, a comment, a name or a guard that wraps nothing is not
+ * a wrapper.
+ */
+function pageRendersScopeGuard(source: string, fileName = 'page.tsx'): boolean {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+
+  let guardName: string | null = null
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    if (!ts.isStringLiteral(statement.moduleSpecifier)) continue
+    if (statement.moduleSpecifier.text !== GUARD_MODULE) continue
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || !ts.isNamedImports(bindings)) continue
+    for (const element of bindings.elements) {
+      if ((element.propertyName ?? element.name).text === 'CompanyScopeGuard') {
+        guardName = element.name.text
+      }
+    }
+  }
+  if (!guardName) return false
+
+  const component = defaultExportComponent(file)
+  if (!component) return false
+
+  let guarded = 0
+  for (const returned of returnedExpressions(component)) {
+    const expression = unwrap(returned)
+    // `return null` renders nothing and needs no guard.
+    if (expression.kind === ts.SyntaxKind.NullKeyword) continue
+    if (!isJsx(expression)) return false
+    if (!isGuardWrapper(expression, guardName)) return false
+    guarded += 1
+  }
+  return guarded > 0
 }
 
 describe('Station 1.9c part C: the company-only list is generated and complete', () => {
@@ -234,6 +327,51 @@ describe('Station 1.9c part C: the company-only list is generated and complete',
   it('the generator lists at least one screen and one route', () => {
     expect(COMPANY_ONLY_SCREENS.length).toBeGreaterThan(0)
     expect(COMPANY_ONLY_API.length).toBeGreaterThan(0)
+  })
+
+  it('the generator reads the requests of the components and hooks a page imports', () => {
+    const now = generated()
+
+    // The page mounts <NotificationLogTable />, which requests the logs.
+    expect(now.screens).toContain('/settings/notifications/logs')
+    expect(now.routesByScreen['/settings/notifications/logs']).toContain(
+      'src/app/api/notification-logs/route.ts',
+    )
+  })
+
+  it('a helper picker read does not downgrade a screen whose primary data is company-only', () => {
+    const now = generated()
+
+    // The form loads the accounts and the cost centers and saves a journal
+    // entry; the customer search is a helper read of the party picker.
+    expect(pageSource('/accounting/journal-entries/new')).toContain('/api/customers')
+    expect(now.screens).toContain('/accounting/journal-entries/new')
+    expect(now.partly).not.toContain('/accounting/journal-entries/new')
+    expect(now.routesByScreen['/accounting/journal-entries/new']).toEqual(
+      expect.arrayContaining([
+        'src/app/api/accounting/accounts/route.ts',
+        'src/app/api/accounting/cost-centers/route.ts',
+        'src/app/api/accounting/journal-entries/route.ts',
+      ]),
+    )
+    expect(now.routesByScreen['/accounting/journal-entries/new']).not.toContain(
+      'src/app/api/customers/route.ts',
+    )
+  })
+
+  it('every company-only route outside the explicit list is read by a guarded screen', () => {
+    const now = generated()
+    const explicit = new Set(C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN)
+    const behindGuarded = new Set<string>()
+    for (const screen of COMPANY_ONLY_SCREENS) {
+      if (!pageRendersScopeGuard(pageSource(screen), `${screen}/page.tsx`)) continue
+      for (const route of now.routesByScreen[screen] ?? []) behindGuarded.add(route)
+    }
+
+    const unguarded = companyOnlyRouteFiles().filter(
+      (file) => !explicit.has(file) && !behindGuarded.has(file),
+    )
+    expect(unguarded).toEqual([])
   })
 
   it('every company-only route is behind a listed screen or named in the explicit list', () => {
@@ -264,16 +402,109 @@ describe('Station 1.9c part C: the company-only list is generated and complete',
     expect(missing).toEqual([])
   })
 
-  it('the page of every listed screen mounts the guard', () => {
-    const unguarded = COMPANY_ONLY_SCREENS.filter((screen) => {
-      const source = fs.readFileSync(path.join(PAGES_ROOT, screen, 'page.tsx'), 'utf8')
-      return !source.includes('CompanyScopeGuard')
-    })
+  it('the page of every listed screen renders the guard as its wrapper', () => {
+    const unguarded = COMPANY_ONLY_SCREENS.filter(
+      (screen) => !pageRendersScopeGuard(pageSource(screen), `${screen}/page.tsx`)
+    )
     expect(unguarded).toEqual([])
   })
 
   it('no listed screen is also a partly company-only screen', () => {
     const overlap = COMPANY_ONLY_SCREENS.filter((screen) => PARTLY_COMPANY_SCREENS.includes(screen))
     expect(overlap).toEqual([])
+  })
+})
+
+describe('Station 1.9c part C: the guard check reads the render path, not the text', () => {
+  const IMPORT = "import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'\n"
+
+  it('accepts a page that returns the guard as the wrapper of its content', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}
+function Inner() { return <div>ledger</div> }
+export default function Page() {
+  return (
+    <CompanyScopeGuard>
+      <Inner />
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(true)
+  })
+
+  it('accepts a page whose default export is a named component', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}
+const Page = () => (
+  <CompanyScopeGuard>
+    <div>ledger</div>
+  </CompanyScopeGuard>
+)
+export default Page`,
+      ),
+    ).toBe(true)
+  })
+
+  it('rejects a page that only imports the guard', () => {
+    expect(
+      pageRendersScopeGuard(`${IMPORT}export default function Page() { return <div>ledger</div> }`),
+    ).toBe(false)
+  })
+
+  it('rejects a page that only mentions the guard in a comment', () => {
+    expect(
+      pageRendersScopeGuard(
+        "export default function Page() {\n  // <CompanyScopeGuard> wraps this one day\n  return <div>ledger</div>\n}",
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects a page that renders the guard next to the content instead of around it', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}export default function Page() {
+  return (
+    <div>
+      <CompanyScopeGuard>
+        <span>rule</span>
+      </CompanyScopeGuard>
+      <div>ledger</div>
+    </div>
+  )
+}`,
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects a guard that wraps nothing', () => {
+    expect(
+      pageRendersScopeGuard(`${IMPORT}export default function Page() { return <CompanyScopeGuard /> }`),
+    ).toBe(false)
+  })
+
+  it('rejects a page that returns the content before the guard', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}export default function Page({ ready }: { ready: boolean }) {
+  if (!ready) return <div>loading</div>
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects a name of the same shape that is not the guard module', () => {
+    expect(
+      pageRendersScopeGuard(
+        "function CompanyScopeGuard({ children }: { children: React.ReactNode }) { return <>{children}</> }\nexport default function Page() { return <CompanyScopeGuard><div>ledger</div></CompanyScopeGuard> }",
+      ),
+    ).toBe(false)
   })
 })

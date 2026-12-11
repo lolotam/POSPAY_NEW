@@ -21,9 +21,10 @@ export interface ShortcutCatalogGroup {
 
 /**
  * Build a catalog of all available pages grouped by module,
- * filtered by business type, role, module access config and, for a
- * branch-limited person, the scope: a company-only screen is not offered as a
- * shortcut (station 1.9c, part C, R-C3).
+ * filtered by business type, role, module access config and the scope: a
+ * company-only screen is offered as a shortcut only to a person known to be
+ * at company level, so nothing company-only is offered while the scope is
+ * loading or could not be read (station 1.9c, part C, R-C3).
  */
 export function buildShortcutCatalog(
   businessType?: string,

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -32,7 +33,7 @@ interface Supplier {
   name: string
 }
 
-export default function SupplierQuotationsPage() {
+function SupplierQuotationsPageInner() {
   const t = useTranslations('purchasing')
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
@@ -269,5 +270,13 @@ export default function SupplierQuotationsPage() {
         />
       </div>
     </div>
+  )
+}
+
+export default function SupplierQuotationsPage() {
+  return (
+    <CompanyScopeGuard>
+      <SupplierQuotationsPageInner />
+    </CompanyScopeGuard>
   )
 }

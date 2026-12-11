@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
@@ -15,7 +16,7 @@ interface Receiver {
 
 type SendToType = '' | 'All Customer' | 'All Supplier' | 'All Contact' | 'Manual Entry'
 
-export default function SmsCenterPage() {
+function SmsCenterPageInner() {
   const router = useRouter()
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
@@ -347,5 +348,13 @@ export default function SmsCenterPage() {
         </div>
       </Card>
     </div>
+  )
+}
+
+export default function SmsCenterPage() {
+  return (
+    <CompanyScopeGuard>
+      <SmsCenterPageInner />
+    </CompanyScopeGuard>
   )
 }

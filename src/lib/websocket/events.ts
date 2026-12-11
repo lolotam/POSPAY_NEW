@@ -261,6 +261,10 @@ export interface AuthenticateMessage {
   token: string
 }
 
+export interface ScopeChangedMessage {
+  type: 'scope-changed'
+}
+
 export type ClientMessage = SubscribeMessage | UnsubscribeMessage | PingMessage | AuthenticateMessage
 
 export type ServerMessage =
@@ -269,6 +273,7 @@ export type ServerMessage =
   | PongMessage
   | ErrorMessage
   | AuthenticatedMessage
+  | ScopeChangedMessage
 
 // Map database table names to entity types
 export const tableToEntityMap: Record<string, EntityType> = {

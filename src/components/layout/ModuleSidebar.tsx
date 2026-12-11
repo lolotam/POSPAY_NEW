@@ -23,7 +23,11 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   const company = useCompanyOptional()
   const { mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
-  const { scope } = useMyScope()
+  const { scope } = useMyScope({
+    userId: session?.user?.id,
+    tenantId: session?.user?.tenantId,
+    tenantSlug: session?.user?.tenantSlug ?? companySlug,
+  })
 
   const businessType = company?.businessType || session?.user?.businessType
   const userRole = session?.user?.role

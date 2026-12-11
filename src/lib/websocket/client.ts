@@ -12,10 +12,13 @@ import type {
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
 export type TransportType = 'websocket' | 'sse' | 'polling'
 
+export const SCOPE_CHANGED_EVENT = 'pospay:scope-changed'
+
 export type MessageHandler = (message: ServerMessage) => void
 export type DataChangeHandler = (event: DataChangeEvent) => void
 export type PresenceHandler = (event: PresenceEvent) => void
 export type StatusChangeHandler = (status: ConnectionStatus) => void
+export type ScopeChangeHandler = () => void
 
 interface WebSocketClientOptions {
   /** Token for authentication */
@@ -54,6 +57,7 @@ class WebSocketClient {
   private dataChangeHandlers: Map<EntityType | '*', Set<DataChangeHandler>> = new Map()
   private presenceHandlers: Map<string, Set<PresenceHandler>> = new Map()
   private statusChangeHandlers: Set<StatusChangeHandler> = new Set()
+  private scopeChangeHandlers: Set<ScopeChangeHandler> = new Set()
 
   constructor(options: WebSocketClientOptions) {
     this.options = {
@@ -152,6 +156,7 @@ class WebSocketClient {
       // Don't reconnect on auth failures — trigger token refresh instead
       if (event.code === 4002) {
         console.warn('[WebSocket] Authentication failed — will refresh token before reconnecting')
+        this.notifyScopeChanged()
       }
 
       if (this.options.autoReconnect && this.reconnectAttempts < this.options.maxReconnectAttempts) {
@@ -335,6 +340,14 @@ class WebSocketClient {
   }
 
   /**
+   * Add a handler invoked when the server narrows scope or closes with 4002
+   */
+  onScopeChange(handler: ScopeChangeHandler): () => void {
+    this.scopeChangeHandlers.add(handler)
+    return () => this.scopeChangeHandlers.delete(handler)
+  }
+
+  /**
    * Get current connection status
    */
   getStatus(): ConnectionStatus {
@@ -405,6 +418,10 @@ class WebSocketClient {
         }, 5000)
         break
 
+      case 'scope-changed':
+        this.notifyScopeChanged()
+        break
+
       case 'presence':
         // Notify presence handlers
         const presenceHandlers = this.presenceHandlers.get(message.resource)
@@ -436,6 +453,13 @@ class WebSocketClient {
   private send(message: ClientMessage): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(message))
+    }
+  }
+
+  private notifyScopeChanged(): void {
+    this.scopeChangeHandlers.forEach((handler) => handler())
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(SCOPE_CHANGED_EVENT))
     }
   }
 

@@ -51,8 +51,10 @@ import {
   MODULE_TABS,
   getModuleFromPathname,
   getModuleSidebar,
+  getModuleTabHref,
   isDetailPage,
   isModuleTabVisible,
+  type ModuleTab,
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
@@ -132,7 +134,11 @@ export function TenantShell({
 
   // The branch scope of the person: a branch-limited person is not offered
   // the company-only screens (station 1.9c, part C, R-C3).
-  const { scope } = useMyScope()
+  const { scope } = useMyScope({
+    userId: session?.user?.id,
+    tenantId: session?.user?.tenantId,
+    tenantSlug: session?.user?.tenantSlug ?? companySlug,
+  })
 
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
@@ -186,13 +192,15 @@ export function TenantShell({
     selling: t.sellingModule,
   }
 
-  // The visible modules, in the order the rail and the drawer show them.
-  const visibleTabs = MODULE_TABS.filter((tab) =>
-    isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope),
-  ).map((tab) => ({
-    ...tab,
-    label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label),
-  }))
+  // The visible modules, in the order the rail and the drawer show them. A tab
+  // whose landing screen is company-only leads to its first allowed item, and
+  // is dropped when it has none (station 1.9c, part C, R-C3).
+  const visibleTabs = MODULE_TABS.map((tab): (ModuleTab & { label: string }) | null => {
+    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)) return null
+    const href = getModuleTabHref(tab, businessType, userRole, isModuleEnabled, scope)
+    if (href === null) return null
+    return { ...tab, href, label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label) }
+  }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
   const currentModule = getModuleFromPathname(pathname, businessType)
 

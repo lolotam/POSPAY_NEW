@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -64,7 +65,7 @@ interface Warehouse {
   name: string
 }
 
-export default function SupplierQuotationDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+function SupplierQuotationDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
   const t = useTranslations('purchasing')
   const tUi = useTranslations('ui')
@@ -613,5 +614,13 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         processing={processing}
       />
     </div>
+  )
+}
+
+export default function SupplierQuotationDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  return (
+    <CompanyScopeGuard>
+      <SupplierQuotationDetailPageInner params={params} />
+    </CompanyScopeGuard>
   )
 }

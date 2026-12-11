@@ -145,6 +145,7 @@ async function CompanyLayoutContent({
 
   // Build company context for client components
   const companyContext = {
+    userId: session.user.id,
     tenantId: tenant.id,
     tenantSlug: tenant.slug,
     tenantName: tenant.name,

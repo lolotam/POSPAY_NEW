@@ -7,6 +7,7 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 import { WorkspaceRenderer } from '@/components/workspace/WorkspaceRenderer'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { useRealtimeData, useDateFormat } from '@/hooks'
+import { useMyScope } from '@/hooks/useMyScope'
 import { AlertTriangle, Clock } from 'lucide-react'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
 
@@ -153,6 +154,18 @@ export default function DashboardPage() {
   const role = session?.user?.role
   const businessType = company?.businessType || session?.user?.businessType
 
+  // The workspace blocks and the AI insights read company-only routes, so they
+  // are mounted only once the person is known to be at company level: a
+  // branch-limited person never starts a request the server refuses, and
+  // nothing is mounted while the scope is still being read (station 1.9c, part
+  // C, R-C3). The rest of the dashboard stays as it is.
+  const { scope } = useMyScope({
+    userId: session?.user?.id,
+    tenantId: session?.user?.tenantId,
+    tenantSlug: session?.user?.tenantSlug ?? slug,
+  })
+  const isCompany = scope?.mode === 'company'
+
   useEffect(() => {
     // Chef in restaurant -> redirect to kitchen display
     if (role === 'chef' && businessType === 'restaurant') {
@@ -162,13 +175,17 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-3 min-w-0">
-      <ErrorBoundary>
-        <WorkspaceRenderer workspaceKey="dashboard" />
-      </ErrorBoundary>
-      <div className={`grid grid-cols-1 gap-3 min-w-0 ${businessType === 'supermarket' ? 'lg:grid-cols-2' : ''}`}>
-        <AIInsightsWidget />
-        {businessType === 'supermarket' && <ExpiringItemsWidget />}
-      </div>
+      {isCompany && (
+        <ErrorBoundary>
+          <WorkspaceRenderer workspaceKey="dashboard" />
+        </ErrorBoundary>
+      )}
+      {(isCompany || businessType === 'supermarket') && (
+        <div className={`grid grid-cols-1 gap-3 min-w-0 ${businessType === 'supermarket' ? 'lg:grid-cols-2' : ''}`}>
+          {isCompany && <AIInsightsWidget />}
+          {businessType === 'supermarket' && <ExpiringItemsWidget />}
+        </div>
+      )}
     </div>
   )
 }

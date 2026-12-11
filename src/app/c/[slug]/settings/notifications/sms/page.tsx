@@ -1,11 +1,12 @@
 'use client'
 
 import { useRouter, useParams } from 'next/navigation'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
 import { SmsSettingsForm } from '@/components/notifications'
 
-export default function SmsSettingsPage() {
+function SmsSettingsPageInner() {
   const router = useRouter()
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
@@ -46,5 +47,13 @@ export default function SmsSettingsPage() {
         <SmsSettingsForm onSave={() => {}} />
       </Card>
     </div>
+  )
+}
+
+export default function SmsSettingsPage() {
+  return (
+    <CompanyScopeGuard>
+      <SmsSettingsPageInner />
+    </CompanyScopeGuard>
   )
 }

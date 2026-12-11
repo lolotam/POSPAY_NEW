@@ -143,11 +143,16 @@ describe('Station 1.9b.ii (B20-B23): live scope refresh, disconnect, and token e
     const token = signWsToken('account-id-1', { uid })
     const ws = await connectFakeWs(token)
     const sseEvents: string[] = []
+    const sseRawMessages: Array<Record<string, unknown>> = []
     let sseEnded = false
     const sseId = await wsManager.addSSEClient(
       token,
       (chunk) => {
-        if (chunk.startsWith('data: ')) sseEvents.push(JSON.parse(chunk.slice(6)).id)
+        if (chunk.startsWith('data: ')) {
+          const parsed = JSON.parse(chunk.slice(6)) as Record<string, unknown>
+          sseRawMessages.push(parsed)
+          if (typeof parsed.id === 'string') sseEvents.push(parsed.id)
+        }
         return true
       },
       () => {
@@ -165,9 +170,13 @@ describe('Station 1.9b.ii (B20-B23): live scope refresh, disconnect, and token e
 
     // Narrow to Branch A only and refresh in place
     activeScope = { mode: 'scoped', branchIds: [BRANCH_A] }
+    ws.sent = []
+    sseRawMessages.length = 0
     await wsManager.refreshUserScope(TENANT_ID, uid)
     expect(ws.closedWith).toBeNull()
     expect(sseEnded).toBe(false)
+    expect(ws.sent).toContainEqual({ type: 'scope-changed' })
+    expect(sseRawMessages).toContainEqual({ type: 'scope-changed' })
 
     ws.sent = []
     sseEvents.length = 0

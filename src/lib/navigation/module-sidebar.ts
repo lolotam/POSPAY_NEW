@@ -827,7 +827,11 @@ const LABEL_OVERRIDES: Record<string, string> = {
 
 /**
  * The branch scope of the person, as the client knows it (station 1.9c, part
- * C, R-C3). `null` and `undefined` mean "not known yet": nothing is hidden.
+ * C, R-C3). `null` and `undefined` mean "not known yet" (still loading, or
+ * the read failed): a company-only screen is offered only to a person known to
+ * be at company level, so nothing company-only shows while the scope is
+ * unknown, and a caller that does not pass a scope offers nothing company-only
+ * either.
  */
 export type NavScope = { mode: 'company' | 'scoped' } | null | undefined
 
@@ -838,13 +842,26 @@ function isCompanyOnlyItem(href: string): boolean {
   return COMPANY_ONLY_PATHS.has(href.split('?')[0])
 }
 
+/** True when the person is known to be at company level. */
+function isCompanyScope(scope: NavScope): boolean {
+  return scope?.mode === 'company'
+}
+
+/** The scope of a person known to be at company level. */
+const COMPANY_SCOPE: NavScope = { mode: 'company' }
+
 /**
  * Check if a module tab should be visible based on business type, permissions,
- * module access config and, for a branch-limited person, the scope.
+ * module access config and the scope.
  *
- * A scoped person loses the tab only when every item of its sidebar is a
- * company-only screen (R-C3); a module whose sidebar has no item at all keeps
- * its tab, exactly as today.
+ * For a person who is not known to be at company level (branch-limited, still
+ * loading, or the read failed):
+ *   - a tab whose landing screen is company-only is kept only when its sidebar
+ *     keeps at least one item, and then leads to that first item
+ *     (getModuleTabHref);
+ *   - a tab whose every sidebar item is company-only offers nothing and goes;
+ *   - a module whose sidebar has no item at all keeps its tab, exactly as
+ *     today.
  */
 export function isModuleTabVisible(
   tab: ModuleTab,
@@ -859,14 +876,12 @@ export function isModuleTabVisible(
   if (tab.permission && role && !hasModulePermission(role, tab)) return false
   if (isModuleEnabled && role && !isModuleEnabled(tab.key, role)) return false
 
-  if (scope?.mode === 'scoped') {
-    const items = getModuleSidebar(tab.key, businessType, role, isModuleEnabled).flatMap(
-      (section) => section.items
-    )
-    if (items.length > 0) {
-      const kept = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope)
-      if (kept.length === 0) return false
-    }
+  if (!isCompanyScope(scope)) {
+    const kept = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope)
+    if (isCompanyOnlyItem(tab.href)) return kept.length > 0
+
+    const today = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, COMPANY_SCOPE)
+    if (today.length > 0 && kept.length === 0) return false
   }
 
   return true
@@ -898,9 +913,29 @@ function restrictedEntryPermissions(moduleKey: string, role?: string): Permissio
 }
 
 /**
+ * Where a module tab leads for this scope: its own landing screen when the
+ * person may open it, otherwise the first item of its sidebar the person may
+ * open, or null when the tab has nothing left to offer (R-C3).
+ */
+export function getModuleTabHref(
+  tab: ModuleTab,
+  businessType?: string,
+  role?: string,
+  isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
+  scope?: NavScope
+): string | null {
+  if (isCompanyScope(scope) || !isCompanyOnlyItem(tab.href)) return tab.href
+
+  const first = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope).flatMap(
+    (section) => section.items
+  )[0]
+  return first ? first.href : null
+}
+
+/**
  * Get sidebar sections for a given module, filtered by business type, user role,
- * optional module access configuration and, for a branch-limited person, the
- * scope: an item whose screen is company-only is dropped (R-C3).
+ * optional module access configuration and the scope: an item whose screen is
+ * company-only is kept only for a person known to be at company level (R-C3).
  */
 export function getModuleSidebar(
   moduleKey: string,
@@ -939,7 +974,7 @@ export function getModuleSidebar(
           // The restricted view keeps only the entries the opening permission
           // governs.
           if (restrictedPermissions && (!item.permission || !restrictedPermissions.includes(item.permission))) return false
-          if (scope?.mode === 'scoped' && isCompanyOnlyItem(item.href)) return false
+          if (!isCompanyScope(scope) && isCompanyOnlyItem(item.href)) return false
           return true
         })
         .map((item) => {

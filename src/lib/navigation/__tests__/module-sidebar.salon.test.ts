@@ -8,13 +8,18 @@ import {
 
 const SALON = 'salon'
 
+// The scope is passed explicitly: the navigation is read for a company person.
+const COMPANY_SCOPE = { mode: 'company' } as const
+
 function visibleTabKeys(businessType: string): string[] {
-  return MODULE_TABS.filter((tab) => isModuleTabVisible(tab, businessType)).map((tab) => tab.key)
+  return MODULE_TABS.filter((tab) =>
+    isModuleTabVisible(tab, businessType, undefined, undefined, COMPANY_SCOPE),
+  ).map((tab) => tab.key)
 }
 
 function sidebarLabels(moduleKey: string, businessType: string): string[] {
-  return getModuleSidebar(moduleKey, businessType).flatMap((section) =>
-    section.items.map((item) => item.label)
+  return getModuleSidebar(moduleKey, businessType, undefined, undefined, COMPANY_SCOPE).flatMap(
+    (section) => section.items.map((item) => item.label),
   )
 }
 

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
 import PaymentConnectorsClient from '../PaymentConnectorsClient'
 import PaymentConnectorsSettingsPage from '../page'
 
@@ -43,6 +44,10 @@ jest.mock('@/components/ui/toast', () => ({
 // The module of the session and the module of the permissions bring the
 // server of Next with it, and the server of Next asks for the Request of the
 // network, which jsdom does not know.
+jest.mock('next/navigation', () => ({
+  usePathname: () => '/c/acme/settings/payment-connectors',
+}))
+
 jest.mock('@/lib/auth', () => ({
   authWithCompany: jest.fn(),
 }))
@@ -96,11 +101,21 @@ function connectionOf(overrides?: Partial<ProviderEntry['connection']>): NonNull
 }
 
 function stubFetch(providers: ProviderEntry[]) {
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ providers, visibilityUnknown: false }),
-  })) as unknown as typeof fetch
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString()
+    if (url.startsWith('/api/my/scope')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ mode: 'company' }),
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ providers, visibilityUnknown: false }),
+    }
+  }) as unknown as typeof fetch
 }
 
 describe('the page of the payment connectors of a company', () => {
@@ -113,6 +128,7 @@ describe('the page of the payment connectors of a company', () => {
   })
 
   beforeEach(() => {
+    __resetMyScopeCacheForTests()
     ;(authWithCompany as jest.Mock).mockResolvedValue({
       user: {
         id: '11111111-1111-4111-8111-111111111111',

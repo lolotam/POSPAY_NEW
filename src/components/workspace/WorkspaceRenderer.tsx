@@ -53,7 +53,11 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const role = session?.user?.role
   const { isModuleEnabled } = useModuleAccess()
   // A branch-limited person is not offered the company-only screens.
-  const { scope } = useMyScope()
+  const { scope } = useMyScope({
+    userId: session?.user?.id,
+    tenantId: session?.user?.tenantId,
+    tenantSlug: session?.user?.tenantSlug ?? slug,
+  })
 
   // Fetch workspace config
   const fetchConfig = useCallback(async () => {
