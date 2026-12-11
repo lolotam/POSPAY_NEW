@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -208,23 +208,30 @@ function NewPaymentEntryPageInner() {
           allocatedAmount: 0,
         }))
 
-        // If a specific referenceId was provided, auto-allocate to it
+        // If a specific referenceId was provided, the entry is prefilled from the
+        // invoice that was opened. The amount in the address may be older than the
+        // money that is still owed (a payment was taken in another branch, a return
+        // reduced the debt), so the received amount and the allocation of the invoice
+        // move together to the fresh balance: an entry never asks for more than the
+        // customer owes, and an invoice that owes nothing takes nothing.
         if (qReferenceId) {
-          const amount = parseFloat(qAmount || '0')
-          const allocated = refs.map((ref) => {
-            if (ref.referenceId === qReferenceId && amount > 0) {
-              return { ...ref, allocatedAmount: Math.min(amount, ref.outstandingAmount) }
-            }
-            return ref
-          })
-          setReferences(allocated)
+          const target = refs.find((ref) => ref.referenceId === qReferenceId)
+          const freshAmount = target ? moneyText(target.outstandingAmount, currency) : ''
+          setForm((prev) => ({ ...prev, paidAmount: freshAmount }))
+          setReferences(
+            refs.map((ref) =>
+              ref.referenceId === qReferenceId && target
+                ? { ...ref, allocatedAmount: moneyNumber(target.outstandingAmount, currency) }
+                : { ...ref, allocatedAmount: 0 },
+            ),
+          )
         } else {
           setReferences(refs)
         }
       })
       .catch(() => {})
       .finally(() => setLoadingInvoices(false))
-  }, [settings, qPartyId, qPartyType, qReferenceId, qAmount])
+  }, [settings, qPartyId, qPartyType, qReferenceId, currency])
 
   // Async search functions for party dropdown
   const searchCustomers = useCallback(async (search: string): Promise<AsyncSelectOption[]> => {
@@ -415,7 +422,9 @@ function NewPaymentEntryPageInner() {
             toast.success(t('newPaymentEntry.createdAndSubmitted'))
           } else {
             const err = await submitRes.json()
-            toast.error(err.error || t('newPaymentEntry.createdButSubmitFailed'))
+            toast.error(err.code === 'SALE_NOT_PAYABLE'
+              ? t('paymentEntryDetail.saleNotPayable')
+              : err.error || t('newPaymentEntry.createdButSubmitFailed'))
           }
         } else {
           toast.success(t('newPaymentEntry.createdAsDraft'))

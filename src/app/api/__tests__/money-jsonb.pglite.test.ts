@@ -56,6 +56,10 @@ const CASH_ACCOUNT_ID = '13131313-1313-4131-8131-131313131313'
 const TAX_ACCOUNT_ID = '14141414-1414-4414-8414-141414141414'
 const FISCAL_YEAR_ID = '15151515-1515-4515-8515-151515151515'
 const LEDGER_VOUCHER_ID = '16161616-1616-4616-8616-161616161616'
+// Owner decision A of 2026-12-11: the register and the shift the cashier
+// works in.
+const KWD_POS_PROFILE_ID = '48484848-4848-4484-8484-848484848484'
+const KWD_SHIFT_ID = '49494949-4949-4494-8494-949494949494'
 
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
@@ -182,6 +186,44 @@ function breakdownOf(
 /** The ledger rows of one voucher, read back from the database. */
 async function ledgerRows(voucherId: string) {
   return testDb.select().from(schema.glEntries).where(eq(schema.glEntries.voucherId, voucherId))
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): a sale that
+ * takes cash needs an open shift of the cashier. The helper opens the
+ * register of the branch and the shift the cashier works in, with the cash
+ * the drawer holds when the shift opens.
+ */
+async function openShiftForCashier() {
+  await testDb.insert(schema.posProfiles).values({
+    id: KWD_POS_PROFILE_ID,
+    tenantId: KWD_TENANT_ID,
+    branchId: KWD_BRANCH_ID,
+    name: 'Main POS',
+    warehouseId: KWD_WAREHOUSE_ID,
+  })
+  await testDb.insert(schema.posProfileUsers).values({
+    tenantId: KWD_TENANT_ID,
+    posProfileId: KWD_POS_PROFILE_ID,
+    userId: USER_ID,
+  })
+  await testDb.insert(schema.posOpeningEntries).values({
+    id: KWD_SHIFT_ID,
+    tenantId: KWD_TENANT_ID,
+    branchId: KWD_BRANCH_ID,
+    entryNumber: 'OPEN-000001',
+    posProfileId: KWD_POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: KWD_WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date(),
+  })
+  await testDb.insert(schema.posOpeningBalances).values({
+    tenantId: KWD_TENANT_ID,
+    openingEntryId: KWD_SHIFT_ID,
+    paymentMethod: 'cash',
+    openingAmount: '100.000',
+  })
 }
 
 /**
@@ -484,6 +526,10 @@ describe('the money inside a JSONB column (PGlite)', () => {
       originalAmount: '1.235',
       status: 'pending',
     })
+
+    // The cashier works in an open shift: a sale that takes cash needs one
+    // (owner decision A of 2026-12-11).
+    await openShiftForCashier()
   }, 240_000)
 
   afterAll(async () => {

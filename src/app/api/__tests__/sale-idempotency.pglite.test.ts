@@ -77,6 +77,8 @@ const ACCOUNT_ONLY_ID = '22222222-2222-4222-8222-222222222299'
 const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
+const POS_PROFILE_ID = '66666666-6666-4666-8666-666666666666'
+const SHIFT_ID = '77777777-7777-4777-8777-777777777777'
 const KEY_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
 const KEY_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
 const KEY_3 = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3'
@@ -232,6 +234,33 @@ describe('POST /api/sales idempotency (PGlite)', () => {
       name: 'Main',
       code: 'MAIN',
       isDefault: true,
+    })
+
+    // Owner decision A (2026-12-11): a sale that takes cash needs an open
+    // shift of the cashier. The fixture opens one for the cashier of these
+    // tests, with the register and the stock location of the branch, and
+    // the assignment of the cashier on that register.
+    await db.insert(schema.posProfiles).values({
+      id: POS_PROFILE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      name: 'Main POS',
+      warehouseId: WAREHOUSE_ID,
+    })
+    await db.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
+    })
+    await db.insert(schema.posOpeningEntries).values({
+      id: SHIFT_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      entryNumber: 'OPEN-000001',
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
+      warehouseId: WAREHOUSE_ID,
+      status: 'open',
     })
 
     await db.insert(schema.customers).values({

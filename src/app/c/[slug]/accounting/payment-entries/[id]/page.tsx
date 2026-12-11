@@ -165,7 +165,9 @@ function PaymentEntryDetailPageInner({ params }: { params: Promise<{ id: string 
       fetchEntry()
     } else {
       const err = await res.json()
-      toast.error(err.error || t('paymentEntryDetail.submitFailed'))
+      toast.error(err.code === 'SALE_NOT_PAYABLE'
+        ? t('paymentEntryDetail.saleNotPayable')
+        : err.error || t('paymentEntryDetail.submitFailed'))
     }
   }
 

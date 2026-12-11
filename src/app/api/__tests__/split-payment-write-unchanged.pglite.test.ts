@@ -89,6 +89,9 @@ const ENTRY_1 = '88888888-8888-4888-8888-8888888888d1'
 const ENTRY_2 = '88888888-8888-4888-8888-8888888888d2'
 const FISCAL_YEAR_ID = '99999999-9999-4999-8999-9999999999d1'
 const SETTINGS_ID = '99999999-9999-4999-8999-9999999999d2'
+const POS_PROFILE_ID = '99999999-9999-4999-8999-9999999999d3'
+const SHIFT_OWNER_ID = '99999999-9999-4999-8999-9999999999d4'
+const SHIFT_USER_A_ID = '99999999-9999-4999-8999-9999999999d5'
 
 const ACCOUNTS = {
   receivable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaad01',
@@ -213,6 +216,45 @@ describe('Station 1.9c.ii: the write path of a payment of a sale (PGlite)', () =
         name: 'Customer',
         balance: '0.000',
       })
+
+      // Owner decision B (2026-12-11): a cash collection taken later is
+      // refused unless the collector has an open shift in the branch of the
+      // invoice, and the money lands in the drawer of that shift. Both
+      // collectors of this suite work in branch A, where every invoice of the
+      // fixture lives, so each of them has a shift that is open there. What
+      // the suite checks is the write path of the payment itself, so the
+      // shift is the state the rule asks for and nothing else changes.
+      await tx.insert(schema.posProfiles).values({
+        id: POS_PROFILE_ID,
+        tenantId: TENANT_ID,
+        branchId: BRANCH_A,
+        name: 'Branch A POS',
+        warehouseId: WH_A,
+      })
+      await tx.insert(schema.posOpeningEntries).values([
+        {
+          id: SHIFT_OWNER_ID,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_A,
+          warehouseId: WH_A,
+          posProfileId: POS_PROFILE_ID,
+          userId: OWNER_ID,
+          entryNumber: 'OPEN-W-1',
+          status: 'open',
+          openingTime: new Date('2026-12-10T08:00:00Z'),
+        },
+        {
+          id: SHIFT_USER_A_ID,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_A,
+          warehouseId: WH_A,
+          posProfileId: POS_PROFILE_ID,
+          userId: USER_A,
+          entryNumber: 'OPEN-W-2',
+          status: 'open',
+          openingTime: new Date('2026-12-10T08:00:00Z'),
+        },
+      ])
 
       await tx.insert(schema.fiscalYears).values({
         id: FISCAL_YEAR_ID,

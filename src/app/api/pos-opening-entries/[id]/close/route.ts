@@ -19,7 +19,7 @@ import {
   resolveReconciledMethods,
   resolveShiftOpeningBalances,
 } from '@/lib/utils/pos-calculations'
-import { computeShiftDrawerSummary } from '@/lib/pos/shift-drawer-cash'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
@@ -27,7 +27,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { absMoney, addMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
+import { absMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { posClosingEntryInsert } from '@/lib/branches/inserts'
@@ -104,7 +104,10 @@ export async function POST(
         }, { status: 409 })
       }
 
-      // Get the opening entry with optimistic locking check
+      // Get the opening entry with optimistic locking check. The sales of
+      // the shift are NOT read here: they are read by the reader of the
+      // drawer, so the close, the refund capacity and the reconciliation all
+      // read the money of the shift the same way (owner decision B).
       const openingEntry = await db.query.posOpeningEntries.findFirst({
         where: and(
           eq(posOpeningEntries.id, id),
@@ -114,11 +117,6 @@ export async function POST(
           posProfile: true,
           warehouse: true,
           balances: true,
-          sales: {
-            with: {
-              payments: true,
-            },
-          },
         },
       })
 
@@ -143,7 +141,6 @@ export async function POST(
       // shifts with no opening balances reconcile cash alone with opening 0.
       const {
         methods: openingPaymentMethods,
-        textMap: openingBalanceTextMap,
         numberMap: openingBalanceMap,
       } = resolveShiftOpeningBalances(openingEntry.balances, currency)
 
@@ -207,10 +204,17 @@ export async function POST(
       // path reads the drawer through the same module, so the figure the shift
       // is closed with and the figure a cash refund is checked against can
       // never drift.
+      const drawerEntry = await loadShiftDrawerEntry(db, session.user.tenantId, id)
+      if (!drawerEntry) {
+        return NextResponse.json({
+          error: 'Opening entry not found or already closed'
+        }, { status: 404 })
+      }
+
       const shiftResult = await computeShiftDrawerSummary({
         db,
         tenantId: session.user.tenantId,
-        entry: openingEntry,
+        entry: drawerEntry,
         currency,
       })
 
@@ -265,9 +269,8 @@ export async function POST(
       // Calculate expected amounts and variances for opening payment methods
       const zeroText = roundMoney('0', currency)
       const reconciliationValues = reconciledPaymentMethods.map(method => {
-        const openingText = openingBalanceTextMap[method] ?? zeroText
-        const keptText = shiftResult.keptByMethod[method] ?? zeroText
-        const expectedText = addMoney(openingText, keptText, currency)
+        const openingText = shiftResult.openingByMethod[method] ?? zeroText
+        const expectedText = shiftResult.expectedByMethod[method] ?? openingText
         const actualText = actualAmountsTextMap[method] ?? zeroText
 
         return {

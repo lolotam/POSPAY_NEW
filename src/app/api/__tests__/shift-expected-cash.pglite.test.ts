@@ -33,6 +33,8 @@ const USER_ID = '22222222-2222-4222-8222-222222222222'
 const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444444'
 const OPENING_ENTRY_ID = '55555555-5555-4555-8555-555555555555'
+/** The second shift of the cashier: the drawer of the collector. */
+const COLLECTOR_SHIFT_ID = '55555555-5555-4555-8555-555555555556'
 const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
 const ITEM_IDS = [
   '77777777-7777-4777-8777-777777777771',
@@ -226,6 +228,26 @@ async function seedOpeningEntry(
       }))
     )
   }
+}
+
+/**
+ * A second open shift of the cashier: the drawer of the collector.
+ *
+ * Owner decision B (2026-12-11): the cash of a later collection counts in
+ * the drawer of the collector, so a shift that was closed cannot take it.
+ */
+async function seedCollectorShift() {
+  await testDb.insert(schema.posOpeningEntries).values({
+    id: COLLECTOR_SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000002',
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date(2026, 2, 15, 16, 0, 0, 0),
+  })
 }
 
 interface CartLineInput {
@@ -1064,6 +1086,41 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     expect(closeRes.body.reconciliation?.[0].expectedAmount).toBe('15.000')
   })
 
+  it('shows the same expected cash as close for both the invoice and collector shifts', async () => {
+    await seedOpeningEntry([{ paymentMethod: 'cash', openingAmount: '10.000' }])
+    const sale = await submitSale(buildSalePayload({
+      customerId: CUSTOMER_ID,
+      cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 8 }],
+      total: 8,
+      paymentMethod: 'cash',
+      amountPaid: 3,
+    }))
+    expect(sale.status).toBe(200)
+
+    const firstDetail = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(firstDetail.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(13)
+    const firstClose = await closeShift(OPENING_ENTRY_ID, [{ paymentMethod: 'cash', amount: 13 }])
+    expect(firstClose.status).toBe(200)
+    expect(firstClose.body.reconciliation?.[0].expectedAmount).toBe('13.000')
+
+    await seedCollectorShift()
+    const collection = await submitLaterPayment(sale.id!, 5, 'cash')
+    expect(collection.status).toBe(200)
+
+    const collectorDetail = await fetchShiftScreen(COLLECTOR_SHIFT_ID)
+    expect(collectorDetail.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(5)
+    const collectorClose = await closeShift(COLLECTOR_SHIFT_ID, [{ paymentMethod: 'cash', amount: 5 }])
+    expect(collectorClose.status).toBe(200)
+    expect(collectorClose.body.reconciliation?.[0].expectedAmount).toBe('5.000')
+
+    const closedInvoiceDetail = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(closedInvoiceDetail.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(13)
+    expect(closedInvoiceDetail.body.paymentMethodBreakdown.salesByMethod.cash.netSales).toBe(3)
+    const closedCollectorDetail = await fetchShiftScreen(COLLECTOR_SHIFT_ID)
+    expect(closedCollectorDetail.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(5)
+    expect(closedCollectorDetail.body.paymentMethodBreakdown.salesByMethod.cash.netSales).toBe(5)
+  })
+
   it('freezes closed shift screen across later payments and picks the active closing entry after cancel-and-reclose', async () => {
     await seedOpeningEntry([
       { paymentMethod: 'cash', openingAmount: '10.000' },
@@ -1339,6 +1396,11 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     expect(closeRes.status).toBe(200)
 
     await new Promise((resolve) => setTimeout(resolve, 10))
+
+    // The collector opens a second shift: the cash of a later collection
+    // belongs to the drawer of the collector (owner decision B of
+    // 2026-12-11), and the shift that was closed cannot take it.
+    await seedCollectorShift()
 
     // Add a later cash payment after closing; closed snapshot breakdown must not include it
     const laterPayment = await submitLaterPayment(creditSale.id!, 2, 'cash')

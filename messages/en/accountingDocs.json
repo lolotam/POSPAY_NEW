@@ -208,6 +208,7 @@
     "notFound": "Payment entry not found",
     "submitted": "Payment entry submitted",
     "submitFailed": "Failed to submit",
+    "saleNotPayable": "This invoice cannot receive a payment.",
     "cancelled": "Payment entry cancelled",
     "cancelFailed": "Failed to cancel",
     "cancelError": "Error cancelling payment entry",

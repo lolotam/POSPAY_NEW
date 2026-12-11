@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { moneyInputStep } from '@/lib/money'
+import { compareMoney, moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Search, ChevronDown, ChevronUp, Plus, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
@@ -58,9 +58,10 @@ interface Sale {
   // branches takes its place.
   paidAmount?: string
   paidAmountInScope?: string
-  // Station 1.9c.ii (review round 2): the real amount that is still due, as
-  // the server computed it for a scoped person. A company person does not
-  // receive it: the screen keeps working it out from the header of the sale.
+  // Station 1.9c.ii (review round 2) and station QA (shift prefill): the real
+  // amount that is still due, as the server computed it: every payment row,
+  // every allocation of a payment entry and every return that reduces the
+  // debt. It travels as exact decimal text at the decimals of the currency.
   balanceDue?: string
   paymentMethod: string
   status: string
@@ -100,14 +101,26 @@ function isScopedSale(sale: Sale): boolean {
   return sale.paidAmountInScope !== undefined
 }
 
-// Station 1.9c.ii (review round 2): what a row shows as still due. A scoped
-// person reads the real balance the server computed: the money of the branches
-// of the person is not what settles the invoice, and a return that took the
-// receivable down is not a payment either. A company person keeps the figure
-// of today.
+// Station 1.9c.ii (review round 2): what a row shows as still due. The server
+// answers the real balance (a return that took the receivable down is not a
+// payment), and a row that carries none keeps the figure of today.
 function dueOf(sale: Sale): number {
   if (sale.balanceDue !== undefined) return parseFloat(sale.balanceDue) || 0
   return parseFloat(sale.total) - paidOf(sale)
+}
+
+/**
+ * Whether the customer still owes something on this invoice.
+ *
+ * The amount is the authorised balance of the invoice when the server
+ * answered one, and the figure of today otherwise: a partly paid invoice is
+ * due whatever its status says, and a single fil is an amount that can be
+ * collected.
+ */
+function hasBalanceDue(sale: Sale, currency: string): boolean {
+  return sale.balanceDue !== undefined
+    ? compareMoney(sale.balanceDue, '0', currency) > 0
+    : dueOf(sale) > 0
 }
 
 export default function SalesPage() {
@@ -466,7 +479,7 @@ export default function SalesPage() {
                         <div className={`font-bold text-lg ${sale.isReturn ? 'text-red-600' : ''}`}>
                           {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(Math.abs(parseFloat(sale.total)), currencyCode)}
                         </div>
-                        {!sale.isReturn && sale.status === 'pending' && (
+                        {!sale.isReturn && hasBalanceDue(sale, currencyCode) && (
                           <div className="text-sm text-orange-600 font-medium">
                             Due: {currencyCode} {displayMoney(dueOf(sale), currencyCode)}
                           </div>
@@ -487,7 +500,7 @@ export default function SalesPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        {!sale.isReturn && sale.status === 'pending' && (
+                        {!sale.isReturn && sale.status !== 'void' && hasBalanceDue(sale, currencyCode) && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
@@ -568,7 +581,7 @@ export default function SalesPage() {
                           <td colSpan={3} className="text-right">{isScopedSale(sale) ? 'Paid in your branches:' : 'Paid:'}</td>
                           <td className="text-right">{displayMoney(paidOf(sale), currencyCode)}</td>
                         </tr>
-                        {sale.status === 'pending' && (
+                        {!sale.isReturn && hasBalanceDue(sale, currencyCode) && (
                           <tr className="text-orange-600 font-medium">
                             <td colSpan={3} className="text-right">Balance Due:</td>
                             <td className="text-right">{displayMoney(dueOf(sale), currencyCode)}</td>

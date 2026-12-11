@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
 import { SUPPORTED_CURRENCY_CODES } from '@/lib/money/currencies'
+import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
+
+export const salePaymentReferenceSchema = z.string().refine(
+  (reference) => reference !== LEGACY_HEADER_REFERENCE && reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+  'Payment reference is reserved',
+)
 
 // ==================== ATOMIC FIELD SCHEMAS ====================
 

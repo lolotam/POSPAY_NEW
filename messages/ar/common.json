@@ -37,6 +37,15 @@
     "linkReady": "رابط الدفع جاهز",
     "createFailed": "تعذّر إنشاء رابط الدفع",
     "providerUnreachable": "تعذّر سؤال المزوّد",
+    "errors": {
+      "amountOverOutstanding": "الحد الأقصى لمبلغ الدفع هو {amount}.",
+      "saleNotPayable": "لا يمكن تحصيل دفعة إلكترونية لهذه الفاتورة.",
+      "invalidAmount": "أدخل مبلغًا صالحًا أكبر من صفر.",
+      "paymentInProgress": "يوجد رابط دفع مفتوح لهذه الفاتورة بالفعل.",
+      "connectorNotReady": "مزوّد الدفع هذا غير متصل بهذه الشركة.",
+      "currencyMismatch": "عملة المزوّد ليست عملة الشركة.",
+      "linkClosed": "أُغلق رابط الدفع هذا أثناء إنشائه."
+    },
     "reviewTitle": "مدفوعات تنتظر شخصًا",
     "status": {
       "pending": "بانتظار العميل",

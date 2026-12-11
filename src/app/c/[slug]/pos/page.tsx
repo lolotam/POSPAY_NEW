@@ -27,6 +27,7 @@ import {
   SaleSuccessModal,
   PendingAttemptDialog,
 } from '@/components/pos'
+import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
@@ -90,7 +91,7 @@ import { PERFORMER_SHARE_TOTAL_BPS, performersSignature, sortPerformersForDispla
 import { describePerformerError } from '@/lib/sales/performer-error'
 import { labelWithValue } from '@/lib/utils/label'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
-import { useLocale, useTranslations } from 'next-intl'
+import { useFormatter, useLocale, useTranslations } from 'next-intl'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -210,6 +211,9 @@ export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
   const t = useTranslations('posCheckout')
   const locale = useLocale()
+  // The receipt prints the date of the sale with the app formatter, in the language
+  // of the screen: an Arabic screen does not print an English date.
+  const format = useFormatter()
 
   // An unknown tender keeps its raw code as its caption.
   const receiptTenderLabel = (method: string) =>
@@ -323,6 +327,10 @@ export default function POSPage() {
   const [activeShift, setActiveShift] = useState<ActiveShift | null>(null)
   const [shiftLoading, setShiftLoading] = useState(true)
   const [showShiftOpenModal, setShowShiftOpenModal] = useState(false)
+  // While the cash of a checkout was refused for want of an open shift, the register
+  // stays on screen under the dialog that opens a shift: the cart, the tenders and the
+  // credit of the cashier must not be unmounted while the shift is opened.
+  const [shiftRecovery, setShiftRecovery] = useState(false)
   const [showShiftCloseModal, setShowShiftCloseModal] = useState(false)
 
   // Vehicle mismatch
@@ -627,6 +635,31 @@ export default function POSPage() {
       setShiftLoading(false)
     }
   }, [])
+
+  /**
+   * The server refused the cash of this checkout because the shift it named is not
+   * open for this cashier any more. The refusal is definitive: nothing was written.
+   *
+   * Nothing is lost and nothing is sent again by itself: the cart, the tenders and the
+   * credit stay exactly as the cashier left them, the state of the shift is read again,
+   * and the register offers to open a shift. After the shift is opened the cashier
+   * confirms the payment.
+   */
+  async function handleShiftRefusal(reason?: string) {
+    setShiftRecovery(true)
+    setShowShiftOpenModal(true)
+    toast.error(
+      reason === 'SHIFT_NOT_OPEN'
+        ? t('errors.shiftNotOpen')
+        : reason === 'OPEN_SHIFT_REQUIRED'
+          ? t('errors.openShiftRequired')
+          // A reason the screen does not know is answered in the words of the
+          // screen, never with the English sentence of the server (fix round 2,
+          // P2-11).
+          : t('errors.shiftRefusalGeneric')
+    )
+    await fetchActiveShift()
+  }
 
   const fetchTenantInfo = useCallback(async () => {
     try {
@@ -2656,19 +2689,32 @@ export default function POSPage() {
         setConflictNotice({ open: true, kind: 'sale' })
         toast.error(t('posPage.conflictDifferentContent'))
       } else {
-        const error = result.json as { error?: string } | null
-        // R2: the hold was changed by another cashier. The cart stays, the cashier has to
-        // recall the hold again before it is paid.
-        // Station 4.3: a refused line of performers has a message of its own, in
-        // the language of the cashier and in percent.
-        const performersError = performersErrorMessage(result.json)
-        toast.error(
-          performersError
-            ? performersError
-            : result.status === 409 && error?.error === 'Held sale was changed by another cashier'
-              ? t('posPage.holdChangedBeforePaying')
-              : error?.error || t('posPage.failedToCompleteSale')
-        )
+        const error = result.json as { error?: string; code?: string; reason?: string } | null
+        const refusalCode = readRefusalCode(error)
+        if (isShiftRefusalCode(refusalCode)) {
+          // Station QA (shift prefill): the cash of this checkout was refused because
+          // the shift it named is not open for this cashier. The cart and the tenders
+          // stay, the shift is read again and the register offers to open one.
+          await handleShiftRefusal(refusalCode)
+        } else {
+          // R2: the hold was changed by another cashier. The cart stays, the cashier has to
+          // recall the hold again before it is paid.
+          // Station 4.3: a refused line of performers has a message of its own, in
+          // the language of the cashier and in percent.
+          const performersError = performersErrorMessage(result.json)
+          toast.error(
+            performersError
+              ? performersError
+              : result.status === 409 && error?.error === 'Held sale was changed by another cashier'
+                ? t('posPage.holdChangedBeforePaying')
+                // A refusal the screen does not know is answered in the words of the
+                // screen, never with the English sentence of the server (fix round 2,
+                // P2-11).
+                : refusalCode
+                  ? t('errors.refusalGeneric')
+                  : error?.error || t('posPage.failedToCompleteSale')
+          )
+        }
       }
     } catch (error) {
       console.error('Error completing sale:', error)
@@ -2786,7 +2832,7 @@ export default function POSPage() {
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${new Date(saleData.createdAt).toLocaleString()}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(format.dateTime(new Date(saleData.createdAt), { dateStyle: 'medium', timeStyle: 'short' }))}</span></div>
           ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
@@ -2855,7 +2901,7 @@ export default function POSPage() {
     )
   }
 
-  if (!shiftLoading && !activeShift) {
+  if (!shiftLoading && !activeShift && !shiftRecovery) {
     return (
       <div className="flex items-center justify-center h-dvh bg-gradient-to-br from-pp-surface-2 to-pp-surface-2">
         <div className="bg-pp-surface rounded-3xl shadow-pp-lg w-full max-w-md p-8 m-4 text-center">
@@ -3172,6 +3218,23 @@ export default function POSPage() {
         message={t('posPage.startReturnMessage')}
         confirmText={t('posPage.continue')}
         variant="warning"
+      />
+
+      {/* The register is never left without a way to open a shift: after a refusal
+          for want of an open shift the dialog opens over the cart that was kept. */}
+      <ShiftOpenModal
+        isOpen={showShiftOpenModal}
+        onClose={() => setShowShiftOpenModal(false)}
+        onShiftOpened={(shift) => {
+          setActiveShift(shift)
+          setShowShiftOpenModal(false)
+          if (shiftRecovery) {
+            setShiftRecovery(false)
+            // The saved split and the credit stay as they were: the cashier confirms
+            // the payment again instead of it being sent for them.
+            toast.success(t('posPage.shiftOpenedReconfirm'))
+          }
+        }}
       />
 
       <ShiftCloseModal

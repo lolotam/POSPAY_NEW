@@ -148,6 +148,12 @@ export async function POST(
       // of the transaction lifted and names the elevated mode. A link that
       // carried the narrowed amount could ask the customer for money that
       // another branch already collected.
+      //
+      // Stage 3 critique, item 2: the invoice is authorised above, so the money
+      // of the invoice is read at COMPANY scope, the way the screen of the
+      // invoice and the settlement of the provider read it. A collection that
+      // was taken in another branch counts here too, so the maximum of the
+      // link can never be higher than what the customer still owes.
       const allocations = await withScopeElevated(
         db as unknown as ScopeElevationClient,
         async () =>

@@ -10,24 +10,25 @@
  * to the credit of a customer. The expected cash of a method is its opening
  * balance plus the money the shift kept.
  *
- * The close route and the return path read the drawer through this module, so
- * the figure a return is checked against is the figure the shift is closed
- * with: the two numbers can never drift.
+ * The detail route, close route and return path read the drawer through this
+ * module. Closed details can restrict the calculation to the closing time.
  *
  * Every amount is an exact decimal text at the decimals of the currency of the
  * company, and every operation is one of the operations of `@/lib/money`. No
  * amount is ever carried as a JS float.
  */
 
-import { and, eq, inArray } from 'drizzle-orm'
-import { customerCreditTransactions, posOpeningEntries, refunds } from '@/lib/db/schema'
+import { and, eq, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
+import { customerCreditTransactions, payments, posClosingEntries, posOpeningEntries, refunds, sales as saleTable } from '@/lib/db/schema'
 import type { PaymentMethod } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { addMoney, roundMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
+import { withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import {
   computeShiftKeptByMethod,
   groupRefundsBySaleId,
+  resolveShiftBreakdownMethods,
   resolveShiftOpeningBalances,
   sumCreditedOverpaymentsBySaleId,
   type ShiftMethodTotals,
@@ -48,6 +49,12 @@ export interface ShiftDrawerPaymentRow {
    * drawer.
    */
   reference: string | null
+  /**
+   * The shift whose drawer holds this row (owner decision B). NULL means the
+   * row was written before the column existed: such a row is read through its
+   * sale, the way every row was read before.
+   */
+  posOpeningEntryId?: string | null
 }
 
 /** One sale of the shift, with its payment rows. */
@@ -69,13 +76,19 @@ export interface ShiftDrawerSaleRow {
 export interface ShiftDrawerEntry {
   balances: ReadonlyArray<{ paymentMethod: string | null; openingAmount: string | number }>
   sales: readonly ShiftDrawerSaleRow[]
+  /**
+   * The payment rows of sales that do NOT belong to this shift but whose money
+   * was collected in it (owner decision B).
+   */
+  extraPayments?: readonly ShiftDrawerPaymentRow[]
+  closingTime?: SQL
 }
 
 /** The drawer of a shift: what is expected in it, per method. */
 export interface ShiftDrawerSummary {
   /** The opening balance of every method of the shift, in exact decimal text. */
   openingByMethod: Record<string, string>
-  /** The methods that are reconciled when the shift is closed. */
+  /** The methods shown in the shift breakdown. */
   methods: PaymentMethod[]
   /** The money the shift kept, per method. */
   keptByMethod: Record<string, string>
@@ -106,7 +119,13 @@ export async function loadShiftDrawerEntry(
   db: TenantDb,
   tenantId: string,
   openingEntryId: string,
+  closingEntryId?: string,
 ): Promise<ShiftDrawerEntry | null> {
+  // Keep timestamp-without-timezone comparisons in SQL. Qualify the inner
+  // columns here so Drizzle's relational aliases only apply to the outer rows.
+  const closingTime = closingEntryId
+    ? sql`(SELECT closing.closing_time FROM ${posClosingEntries} AS closing WHERE closing.id = ${closingEntryId})`
+    : undefined
   const entry = await db.query.posOpeningEntries.findFirst({
     where: and(
       eq(posOpeningEntries.id, openingEntryId),
@@ -115,8 +134,13 @@ export async function loadShiftDrawerEntry(
     with: {
       balances: true,
       sales: {
+        where: closingTime ? (sale) => lte(sale.createdAt, closingTime) : undefined,
         with: {
-          payments: true,
+          payments: {
+            extras: (payment) => ({
+              withinShiftSnapshot: sql<boolean>`${closingTime ? lte(payment.createdAt, closingTime) : sql`true`}`.as('within_shift_snapshot'),
+            }),
+          },
         },
       },
     },
@@ -124,25 +148,78 @@ export async function loadShiftDrawerEntry(
 
   if (!entry) return null
 
+  // Owner decision B: a payment counts in this shift when it names this shift,
+  // or, for a row written before the column existed (NULL), when its sale
+  // belongs to this shift. A row of a sale of this shift that names ANOTHER
+  // shift was collected in that other drawer, so it is left out here.
+  const belongsToThisShift = (payment: { posOpeningEntryId?: string | null }): boolean =>
+    payment.posOpeningEntryId == null || payment.posOpeningEntryId === openingEntryId
+
+  // The money that was collected in this shift against a sale of another
+  // shift: the drawer holds it, the sale is not a sale of this shift.
+  //
+  // The row of such a collection carries the branch of the INVOICE (station
+  // 1.8), which may be a branch the person who closes this shift may not see,
+  // and the money tables hide the rows of the other branches. The read
+  // therefore runs with the branch scope lifted for the time of the read: the
+  // drawer of a shift holds every payment that names it, wherever the invoice
+  // lives. The read writes nothing and the scope of the transaction is
+  // restored right after it.
+  const foreignRows = await withScopeElevated(db as unknown as ScopeElevationClient, async () =>
+    db
+      .select({
+        method: payments.method,
+        amount: payments.amount,
+        voidedAt: payments.voidedAt,
+        reference: payments.reference,
+        posOpeningEntryId: payments.posOpeningEntryId,
+      })
+      .from(payments)
+      .innerJoin(saleTable, and(eq(saleTable.id, payments.saleId), eq(saleTable.tenantId, tenantId)))
+      .where(
+        and(
+          eq(payments.tenantId, tenantId),
+          eq(payments.posOpeningEntryId, openingEntryId),
+          or(isNull(saleTable.posOpeningEntryId), ne(saleTable.posOpeningEntryId, openingEntryId)),
+          closingTime ? lte(payments.createdAt, closingTime) : undefined,
+        ),
+      ),
+  )
+
   return {
+    closingTime,
     balances: entry.balances.map((balance) => ({
       paymentMethod: balance.paymentMethod,
       openingAmount: balance.openingAmount,
     })),
-    sales: entry.sales.map((sale) => ({
-      id: sale.id,
-      customerId: sale.customerId ?? null,
-      status: sale.status,
-      isReturn: sale.isReturn,
-      total: sale.total,
-      paidAmount: sale.paidAmount,
-      paymentMethod: sale.paymentMethod,
-      payments: (sale.payments ?? []).map((payment) => ({
-        method: payment.method,
-        amount: payment.amount,
-        voidedAt: payment.voidedAt,
-        reference: payment.reference ?? null,
-      })),
+    sales: entry.sales.map((sale) => {
+      const rows = sale.payments ?? []
+      const mine = rows.filter((payment) => payment.withinShiftSnapshot && belongsToThisShift(payment))
+      return {
+        id: sale.id,
+        customerId: sale.customerId ?? null,
+        status: sale.status,
+        isReturn: sale.isReturn,
+        total: sale.total,
+        // A later receipt can update the header. Once there are rows, only
+        // receipts of this drawer and within its closing snapshot count.
+        paidAmount: rows.length > 0 && mine.length === 0 ? '0' : sale.paidAmount,
+        paymentMethod: sale.paymentMethod,
+        payments: mine.map((payment) => ({
+          method: payment.method,
+          amount: payment.amount,
+          voidedAt: payment.voidedAt,
+          reference: payment.reference ?? null,
+          posOpeningEntryId: payment.posOpeningEntryId ?? null,
+        })),
+      }
+    }),
+    extraPayments: foreignRows.map((row) => ({
+      method: row.method,
+      amount: row.amount,
+      voidedAt: row.voidedAt,
+      reference: row.reference ?? null,
+      posOpeningEntryId: row.posOpeningEntryId ?? null,
     })),
   }
 }
@@ -190,6 +267,7 @@ export async function computeShiftDrawerSummary(input: {
           .where(and(
             eq(refunds.tenantId, tenantId),
             inArray(refunds.saleId, returnSaleIds),
+            entry.closingTime ? lte(refunds.createdAt, entry.closingTime) : undefined,
           ))
       : Promise.resolve([]),
     saleIds.length > 0
@@ -205,6 +283,7 @@ export async function computeShiftDrawerSummary(input: {
             eq(customerCreditTransactions.type, 'overpayment'),
             eq(customerCreditTransactions.referenceType, 'sale'),
             inArray(customerCreditTransactions.referenceId, saleIds),
+            entry.closingTime ? lte(customerCreditTransactions.createdAt, entry.closingTime) : undefined,
           ))
       : Promise.resolve([]),
   ])
@@ -219,6 +298,12 @@ export async function computeShiftDrawerSummary(input: {
 
   const shiftResult = computeShiftKeptByMethod({
     currency,
+    extraPayments: (input.entry.extraPayments ?? []).map((payment) => ({
+      method: payment.method,
+      amount: toAmountText(payment.amount),
+      voidedAt: payment.voidedAt,
+      reference: payment.reference ?? null,
+    })),
     sales: sales.map((sale) => ({
       status: sale.status,
       isReturn: sale.isReturn,
@@ -236,7 +321,16 @@ export async function computeShiftDrawerSummary(input: {
     })),
   })
 
-  const { methods, textMap: openingByMethod } = resolveShiftOpeningBalances(entry.balances, currency)
+  const { textMap: openingByMethod } = resolveShiftOpeningBalances(entry.balances, currency)
+  const methods = resolveShiftBreakdownMethods([
+    ...entry.balances.flatMap((balance) => balance.paymentMethod ? [balance.paymentMethod] : []),
+    ...sales.flatMap((sale) => sale.payments.map((payment) => payment.method)),
+    ...(entry.extraPayments ?? []).map((payment) => payment.method),
+    ...refundRows.flatMap((row) => row.method ? [row.method] : []),
+    ...Object.entries(shiftResult.methodTotals)
+      .filter(([, totals]) => totals.transactionCount > 0)
+      .map(([method]) => method),
+  ])
 
   const expectedByMethod: Record<string, string> = {}
   for (const method of methods) {
@@ -247,22 +341,12 @@ export async function computeShiftDrawerSummary(input: {
     )
   }
 
-  // The cash of the drawer: the opening cash of the shift plus the cash the
-  // shift kept. A shift that was opened without a cash balance starts at zero,
-  // and a shift that was opened with a card balance only still holds the cash
-  // its sales brought in.
-  const expectedCash = addMoney(
-    openingByMethod['cash'] ?? zero,
-    shiftResult.keptByMethod['cash'] ?? zero,
-    currency,
-  )
-
   return {
     openingByMethod,
     methods,
     keptByMethod: shiftResult.keptByMethod,
     expectedByMethod,
-    expectedCash,
+    expectedCash: expectedByMethod.cash,
     totalSales: shiftResult.totalSales,
     totalReturns: shiftResult.totalReturns,
     netSales: shiftResult.netSales,

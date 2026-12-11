@@ -7,18 +7,15 @@ import {
   posClosingEntries,
   posClosingReconciliation,
   sales,
-  payments,
-  refunds,
-  customerCreditTransactions,
 } from '@/lib/db/schema'
-import { eq, and, ne, desc, gt, lte, sql, inArray } from 'drizzle-orm'
+import { eq, and, ne, desc, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import type { PaymentMethod } from '@/lib/db/schema'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePosOpeningEntrySchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { addMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
@@ -26,14 +23,8 @@ import {
 } from '@/lib/branches'
 import { scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import {
-  computeShiftKeptByMethod,
-  groupPaymentsBySaleId,
-  groupRefundsBySaleId,
-  resolveShiftBreakdownMethods,
-  resolveShiftOpeningBalances,
-  sumCreditedOverpaymentsBySaleId,
-} from '@/lib/utils/pos-calculations'
+import { resolveShiftBreakdownMethods } from '@/lib/utils/pos-calculations'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 
 // GET a single opening entry
 export async function GET(
@@ -97,11 +88,6 @@ export async function GET(
 
       const zeroText = roundMoney('0', currency)
 
-      // Get opening balances by payment method (summing duplicate rows of the same method);
-      // shifts with no opening balances reconcile cash alone with opening 0.
-      const { textMap: openingBalanceTextMap, numberMap: openingBalances } =
-        resolveShiftOpeningBalances(visible.balances, currency)
-
       const paymentMethodBreakdown: Record<string, {
         sales: number
         returns: number
@@ -120,130 +106,19 @@ export async function GET(
           ? activeClosingEntry
           : null
 
-      // Compare timestamps directly in SQL against the active closing entry's closing_time
-      // so timestamp-without-timezone values are never shifted by JS Date timezone parsing.
-      const closingTimeExpr = closedSnapshot
-        ? sql<Date>`(SELECT ${posClosingEntries.closingTime} FROM ${posClosingEntries} WHERE ${posClosingEntries.id} = ${closedSnapshot.id})`
-        : null
-
-      const snapshotSaleIdRows = closingTimeExpr && visible.sales.length > 0
-        ? await db
-            .select({ id: sales.id })
-            .from(sales)
-            .where(and(
-              eq(sales.tenantId, session.user.tenantId),
-              eq(sales.posOpeningEntryId, id),
-              lte(sales.createdAt, closingTimeExpr),
-            ))
-        : null
-
-      const snapshotSaleIds = snapshotSaleIdRows
-        ? new Set(snapshotSaleIdRows.map((r) => r.id))
-        : null
-      const scopedSales = snapshotSaleIds
-        ? visible.sales.filter((s) => snapshotSaleIds.has(s.id))
-        : visible.sales
-
-      const saleIds = scopedSales.map((s) => s.id)
-      const returnSaleIds = scopedSales
-        .filter((s) => s.isReturn && s.status !== 'void')
-        .map((s) => s.id)
-
-      const [paymentRows, postCutoffPaymentRows, refundRows, overpaymentRows] = await Promise.all([
-        saleIds.length > 0
-          ? db
-              .select({
-                saleId: payments.saleId,
-                method: payments.method,
-                amount: payments.amount,
-                voidedAt: payments.voidedAt,
-                // The reference of the row: the engine of the shift leaves
-                // a legacy row that pins the money of the header of a sale
-                // that already carried rows (LEGACY_HEADER_PRIOR_ROWS) out
-                // of the money of the drawer.
-                reference: payments.reference,
-              })
-              .from(payments)
-              .where(and(
-                eq(payments.tenantId, session.user.tenantId),
-                inArray(payments.saleId, saleIds),
-                ...(closingTimeExpr ? [lte(payments.createdAt, closingTimeExpr)] : []),
-              ))
-          : Promise.resolve([]),
-        closingTimeExpr && saleIds.length > 0
-          ? db
-              .select({ saleId: payments.saleId })
-              .from(payments)
-              .where(and(
-                eq(payments.tenantId, session.user.tenantId),
-                inArray(payments.saleId, saleIds),
-                gt(payments.createdAt, closingTimeExpr),
-              ))
-          : Promise.resolve([]),
-        returnSaleIds.length > 0
-          ? db
-              .select({
-                saleId: refunds.saleId,
-                method: refunds.method,
-                amount: refunds.amount,
-              })
-              .from(refunds)
-              .where(and(
-                eq(refunds.tenantId, session.user.tenantId),
-                inArray(refunds.saleId, returnSaleIds),
-                ...(closingTimeExpr ? [lte(refunds.createdAt, closingTimeExpr)] : []),
-              ))
-          : Promise.resolve([]),
-        saleIds.length > 0
-          ? db
-              .select({
-                referenceId: customerCreditTransactions.referenceId,
-                customerId: customerCreditTransactions.customerId,
-                amount: customerCreditTransactions.amount,
-              })
-              .from(customerCreditTransactions)
-              .where(and(
-                eq(customerCreditTransactions.tenantId, session.user.tenantId),
-                eq(customerCreditTransactions.type, 'overpayment'),
-                eq(customerCreditTransactions.referenceType, 'sale'),
-                inArray(customerCreditTransactions.referenceId, saleIds),
-                ...(closingTimeExpr ? [lte(customerCreditTransactions.createdAt, closingTimeExpr)] : []),
-              ))
-          : Promise.resolve([]),
-      ])
-
-      const paymentsBySaleId = groupPaymentsBySaleId(paymentRows)
-      const postCutoffPaymentSaleIds = new Set(postCutoffPaymentRows.map((p) => p.saleId))
-      const refundsBySaleId = groupRefundsBySaleId(refundRows)
-      const saleCustomerById = new Map(scopedSales.map((s) => [s.id, s.customerId ?? null]))
-      const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(
-        overpaymentRows,
+      const drawerEntry = await loadShiftDrawerEntry(db, session.user.tenantId, id, closedSnapshot?.id)
+      if (!drawerEntry) {
+        return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
+      }
+      const shiftResult = await computeShiftDrawerSummary({
+        db,
+        tenantId: session.user.tenantId,
+        entry: drawerEntry,
         currency,
-        saleCustomerById,
-      )
-
-      const shiftResult = computeShiftKeptByMethod({
-        currency,
-        sales: scopedSales.map((sale) => {
-          const salePayments = paymentsBySaleId.get(sale.id) ?? []
-          // If a sale has no payment rows at/before cutoff only because its payments arrived
-          // after cutoff, do not fall back to the mutated sale.paidAmount header.
-          const effectivePaidAmount =
-            closingTimeExpr && salePayments.length === 0 && postCutoffPaymentSaleIds.has(sale.id)
-              ? zeroText
-              : toAmountText(sale.paidAmount)
-          return {
-            status: sale.status,
-            isReturn: sale.isReturn,
-            total: toAmountText(sale.total),
-            paidAmount: effectivePaidAmount,
-            paymentMethod: sale.paymentMethod,
-            payments: salePayments,
-            refunds: refundsBySaleId.get(sale.id) ?? [],
-            creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,
-          }
-        }),
       })
+      const openingBalances = Object.fromEntries(
+        Object.entries(shiftResult.openingByMethod).map(([method, amount]) => [method, Number(amount)]),
+      )
 
       // The reconciliation of a closed shift: the methods the cashier
       // counted are part of what the shift knows.
@@ -261,9 +136,7 @@ export async function GET(
       // methods of the drawer, and the methods the shift was actually paid
       // with (KNET, for example).
       const allPaymentMethods: PaymentMethod[] = resolveShiftBreakdownMethods([
-        ...entry.balances.map((balance) => balance.paymentMethod),
-        ...paymentRows.map((row) => row.method),
-        ...refundRows.map((row) => row.method),
+        ...shiftResult.methods,
         ...reconciliationRows.map((row) => row.paymentMethod),
       ])
 
@@ -320,9 +193,7 @@ export async function GET(
         }
       } else {
         allPaymentMethods.forEach((method) => {
-          const openingText = openingBalanceTextMap[method] ?? zeroText
-          const keptText = shiftResult.keptByMethod[method] ?? zeroText
-          expectedAmounts[method] = Number(addMoney(openingText, keptText, currency))
+          expectedAmounts[method] = Number(shiftResult.expectedByMethod[method] ?? zeroText)
           variances[method] = 0
         })
 

@@ -26,6 +26,8 @@ import {
 import { posOpeningEntryInsert } from '@/lib/branches/inserts'
 import { assertRowInScope, branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET list of opening entries (shifts)
 export async function GET(request: NextRequest) {
@@ -311,13 +313,16 @@ export async function POST(request: NextRequest) {
         notes: notes || null,
       })).returning()
 
-      // Create opening balances
+      // Create opening balances. The amount is an exact decimal text at the
+      // decimals of the currency of the company: it is never carried as a
+      // float on the way to the drawer.
       if (openingBalances.length > 0) {
+        const currency = await getTenantCurrency(db, session.user.tenantId)
         const balanceValues = openingBalances.map((balance) => ({
           tenantId: session.user.tenantId,
           openingEntryId: openingEntry.id,
           paymentMethod: balance.paymentMethod,
-          openingAmount: String(balance.amount || 0),
+          openingAmount: toDbAmount(balance.amount, currency, { integerDigits: 13 }),
         }))
         await db.insert(posOpeningBalances).values(balanceValues)
       }

@@ -21,6 +21,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -154,6 +155,38 @@ export async function PUT(
       }
 
       const result = await db.transaction(async (tx) => {
+        // ── The shift of the cash of this invoice (owner decision A) ─────────
+        // A completion that invoices the order writes a CASH payment row: that
+        // money has to land in the drawer of the open shift of the cashier.
+        //
+        // The shift is the FIRST lock of this write (shift -> order -> ...), the
+        // order the sale takes, so two writers cannot deadlock. The branch of
+        // the order is read without a lock here: this read locks nothing, and
+        // the order itself is locked right after. The refusal itself waits for
+        // the amount of the invoice, which is known only once the order is read.
+        let invoiceShiftCheck: OpenShiftCheck | null = null
+        let previewBranchId: string | null = null
+        if (status === 'completed') {
+          const [orderPreview] = await tx
+            .select({ branchId: restaurantOrders.branchId })
+            .from(restaurantOrders)
+            .where(and(
+              eq(restaurantOrders.id, id),
+              eq(restaurantOrders.tenantId, session.user.tenantId),
+            ))
+            .limit(1)
+          if (orderPreview) {
+            previewBranchId = orderPreview.branchId
+            invoiceShiftCheck = await checkOpenShiftForCash({
+              db: tx,
+              tenantId: session.user.tenantId,
+              branchId: orderPreview.branchId,
+              userId,
+              hasCashTender: true,
+            })
+          }
+        }
+
         // Lock and get current order (WSR-012: the tenant is filtered explicitly)
         const [currentOrder] = await tx
           .select()
@@ -182,6 +215,19 @@ export async function PUT(
         // the stamp of the site the order was taken at. The invoice of the
         // order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
+
+        // The shift was resolved against the branch the order carried before
+        // the lock. When the locked row carries another branch, the shift is
+        // resolved again against the branch of the locked row.
+        if (invoiceShiftCheck && previewBranchId !== orderBranchId) {
+          invoiceShiftCheck = await checkOpenShiftForCash({
+            db: tx,
+            tenantId: session.user.tenantId,
+            branchId: orderBranchId,
+            userId,
+            hasCashTender: true,
+          })
+        }
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
         // The POS pays the sale and completes the order afterwards. The totals of the
@@ -423,6 +469,14 @@ export async function PUT(
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
               //
+              // Owner decision A: the cash of this invoice needs the open shift
+              // of the cashier. The refusal comes before the counter, so a
+              // refused invoice never burns a number.
+              const invoiceShiftId = invoiceShiftCheck?.ok ? invoiceShiftCheck.shiftId : null
+              if (compareMoney(totalStr, '0', currency) > 0 && !invoiceShiftId) {
+                throw new Error('OPEN_SHIFT_REQUIRED')
+              }
+
               // Lock order (station 1.10, F4): restaurant order -> customer ->
               // nextCounterNumber -> the insert of the sale. The customer row is locked before the
               // counter, so an invoice that waits for the counter cannot block a return that
@@ -464,6 +518,9 @@ export async function PUT(
                 // Station 1.8: the invoice of the order carries the branch
                 // of the order.
                 branchId: orderBranchId,
+                // Owner decision A: the money of this invoice belongs to the
+                // drawer of the shift of the cashier.
+                posOpeningEntryId: invoiceShiftId,
               })).returning()
               const sale = (saleResult as typeof sales.$inferSelect[])[0]
 
@@ -503,6 +560,8 @@ export async function PUT(
                 amount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
                 method: 'cash',
                 receivedBy: userId,
+                // The cash of this row is money of the drawer of that shift.
+                posOpeningEntryId: invoiceShiftId,
               }))
 
               // Update order with sale reference and final totals
@@ -688,6 +747,14 @@ export async function PUT(
         error: 'This order was modified by another user. Please refresh and try again.',
         code: 'CONFLICT'
       }, { status: 409 })
+    }
+    // Owner decision A: the cash of the invoice needs the open shift of the
+    // cashier (fix round 2, P0-1).
+    if (message === 'OPEN_SHIFT_REQUIRED') {
+      return NextResponse.json({
+        error: 'A cash sale needs an open shift: open a shift before you sell',
+        code: 'OPEN_SHIFT_REQUIRED',
+      }, { status: 400 })
     }
     if (message.startsWith('INVALID_TRANSITION:')) {
       return NextResponse.json({ error: message.replace('INVALID_TRANSITION:', '') }, { status: 400 })

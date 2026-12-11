@@ -84,6 +84,8 @@ interface TenantFixture {
   itemId: string
   ingredientItemId: string
   branchId: string
+  posProfileId: string
+  shiftId: string
 }
 
 const TENANT_A: TenantFixture = {
@@ -97,6 +99,8 @@ const TENANT_A: TenantFixture = {
   customerId: '44444444-4444-4444-8444-444444444441',
   itemId: '55555555-5555-4555-8555-555555555551',
   ingredientItemId: '55555555-5555-4555-8555-555555555561',
+  posProfileId: '44444444-4444-4444-8444-444444444431',
+  shiftId: '55555555-5555-4555-8555-555555555531',
 }
 
 const TENANT_B: TenantFixture = {
@@ -110,6 +114,8 @@ const TENANT_B: TenantFixture = {
   customerId: '44444444-4444-4444-8444-444444444442',
   itemId: '55555555-5555-4555-8555-555555555552',
   ingredientItemId: '55555555-5555-4555-8555-555555555562',
+  posProfileId: '44444444-4444-4444-8444-444444444432',
+  shiftId: '55555555-5555-4555-8555-555555555532',
 }
 
 const KEY_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
@@ -337,11 +343,63 @@ function putOrderRequest(orderId: string, body: Record<string, unknown>): NextRe
   })
 }
 
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11).
+ *
+ * A cash sale needs an open shift of the cashier, and the cash of the sale
+ * belongs to the drawer of that shift. The fixture opens one shift for the
+ * cashier of the company, with the register of the branch and a cash opening
+ * balance.
+ */
+async function openShiftFor(tenant: TenantFixture) {
+  await db.insert(schema.posProfiles).values({
+    id: tenant.posProfileId,
+    tenantId: tenant.tenantId,
+    branchId: tenant.branchId,
+    warehouseId: tenant.warehouseId,
+    name: 'Main POS',
+    status: 'active',
+    allowRateChange: true,
+    allowDiscountChange: true,
+    maxDiscountPercent: '100',
+  })
+
+  await db.insert(schema.posProfileUsers).values({
+    tenantId: tenant.tenantId,
+    posProfileId: tenant.posProfileId,
+    userId: tenant.userId,
+    isDefault: true,
+  })
+
+  await db.insert(schema.posOpeningEntries).values({
+    id: tenant.shiftId,
+    tenantId: tenant.tenantId,
+    branchId: tenant.branchId,
+    entryNumber: 'OPEN-000001',
+    posProfileId: tenant.posProfileId,
+    userId: tenant.userId,
+    warehouseId: tenant.warehouseId,
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+
+  await db.insert(schema.posOpeningBalances).values({
+    tenantId: tenant.tenantId,
+    openingEntryId: tenant.shiftId,
+    paymentMethod: 'cash',
+    openingAmount: '100.000',
+  })
+}
+
 describe('restaurant order and sale link (F3, PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     await seedTenant(TENANT_A)
     await seedTenant(TENANT_B)
+    // The cashier of each company opens a shift before the sale: the cash of
+    // the sale belongs to the drawer of that shift.
+    await openShiftFor(TENANT_A)
+    await openShiftFor(TENANT_B)
   }, 240_000)
 
   beforeEach(async () => {

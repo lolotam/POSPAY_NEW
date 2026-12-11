@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { COMPANY_SCOPE, setRequestScope } from '@/lib/branches/scope'
-import { sales, customers, customerCreditTransactions, warehouses, branches, activities } from '@/lib/db/schema'
+import { sales, customers, customerCreditTransactions, warehouses, branches, activities, posOpeningEntries, posProfiles, posProfileUsers } from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -155,9 +155,12 @@ function applyWithTenantMock(dbHandle: unknown) {
 }
 
 describe('Sales and payment store-credit guards', () => {
+  /** The session of the test: its user is the cashier of the tests. */
+  let session: ReturnType<typeof buildSession>
+
   beforeEach(() => {
     jest.clearAllMocks()
-    const session = buildSession()
+    session = buildSession()
     mockAuthWithCompany.mockResolvedValue(session)
     mockResolveUserIdRequired.mockResolvedValue(session.user.id)
     mockRequireAccountingConfig.mockResolvedValue(null)
@@ -388,12 +391,40 @@ describe('Sales and payment store-credit guards', () => {
       const customerId = crypto.randomUUID()
       const saleId = crypto.randomUUID()
 
+      // Owner decision A (2026-12-11): the cashier opens a shift before he
+      // sells, so the mock answers the shift, its register and the
+      // assignment of the cashier on that register.
+      const shiftId = crypto.randomUUID()
+      const profileId = crypto.randomUUID()
+
       const selectChain = makeSelectChain((table) => {
         if (table === warehouses) return [{ id: warehouseId, branchId: BRANCH_ID }]
         if (table === branches) {
           return [{ id: BRANCH_ID, activityId: ACTIVITY_ID, isActive: true }]
         }
         if (table === activities) return [{ isActive: true }]
+        if (table === posOpeningEntries) {
+          return [
+            {
+              id: shiftId,
+              userId: session.user.id,
+              posProfileId: profileId,
+              warehouseId,
+              branchId: BRANCH_ID,
+              status: 'open',
+              // The rules of the register, read from the same row by the join
+              // of the rules of the sale.
+              name: 'Test POS',
+              allowRateChange: true,
+              allowDiscountChange: true,
+              maxDiscountPercent: '100',
+            },
+          ]
+        }
+        if (table === posProfiles) {
+          return [{ id: profileId, branchId: BRANCH_ID, warehouseId, status: 'active' }]
+        }
+        if (table === posProfileUsers) return [{ id: crypto.randomUUID() }]
         return []
       })
 
@@ -413,6 +444,13 @@ describe('Sales and payment store-credit guards', () => {
           warehouses: {
             findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
           },
+          // The shift of the sale and the register of that shift.
+          posOpeningEntries: {
+            findFirst: jest.fn().mockResolvedValue({ id: shiftId, posProfileId: profileId }),
+          },
+          posProfiles: {
+            findFirst: jest.fn().mockResolvedValue({ id: profileId, costCenterId: null }),
+          },
           customers: {
             // Pre-transaction unlocked read passes with balance 100.00 >= 50
             findFirst: jest.fn().mockResolvedValue({
@@ -423,7 +461,10 @@ describe('Sales and payment store-credit guards', () => {
           },
           items: {
             findMany: jest.fn().mockResolvedValue([
-              { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
+              // The catalogue row carries the price of the catalogue: the
+              // rules of the register read it when the register rules the
+              // sale (QA-014).
+              { id: itemId, name: 'Test Item', costPrice: '50', sellingPrice: '100', trackStock: false },
             ]),
             findFirst: jest.fn().mockResolvedValue({
               id: itemId,

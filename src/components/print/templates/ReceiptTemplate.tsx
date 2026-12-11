@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatter } from 'next-intl'
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -71,6 +72,10 @@ export function ReceiptTemplate({
   receiptHeader,
   receiptFooter,
 }: ReceiptTemplateProps) {
+  // The date of the sale is written by the app formatter, in the language of the
+  // reader: a receipt printed in Arabic does not carry an English month, and a
+  // receipt printed on an English browser does not carry an Arabic one.
+  const format = useFormatter()
   const currency = currencyCode || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
 
@@ -80,13 +85,7 @@ export function ReceiptTemplate({
   }
 
   const formatDateTime = (date: string) => {
-    return new Date(date).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
+    return format.dateTime(new Date(date), { dateStyle: 'medium', timeStyle: 'short' })
   }
 
   const getPaymentMethodLabel = (method: string) => {

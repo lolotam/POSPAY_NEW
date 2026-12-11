@@ -106,6 +106,8 @@ const LEGACY_HEADER_SALE_ID = '99999999-9999-4999-8999-999999999995'
 const BRANCH_B_ID = 'b0000000-0000-4000-8000-000000000002'
 const WAREHOUSE_B_ID = '33333333-3333-4333-8333-333333333334'
 const PROFILE_B_ID = '44444444-4444-4444-8444-444444444445'
+// A second register of the first branch, on the same stock location.
+const PROFILE_OTHER_ID = '44444444-4444-4444-8444-444444444446'
 const MODIFIER_GROUP_ID = '12121212-1212-4121-8121-121212121212'
 const MODIFIER_ID = '13131313-1313-4131-8131-131313131313'
 // Fix round 9: the refusals of the modifiers of a line are never lost.
@@ -270,6 +272,76 @@ async function countSales() {
     .from(schema.sales)
     .where(eq(schema.sales.tenantId, TENANT_ID))
   return rows.length
+}
+
+/** The number of rows of a table of the tenant. */
+async function countRows(
+  table:
+    | typeof schema.sales
+    | typeof schema.payments
+    | typeof schema.stockMovements
+    | typeof schema.glEntries
+) {
+  const rows = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(eq(table.tenantId, TENANT_ID))
+  return rows.length
+}
+
+/**
+ * The sales, the tenders, the movements of the stock and the lines of the
+ * ledger of the tenant: a refusal writes none of them.
+ */
+async function countEffects() {
+  return {
+    sales: await countRows(schema.sales),
+    payments: await countRows(schema.payments),
+    stockMovements: await countRows(schema.stockMovements),
+    glEntries: await countRows(schema.glEntries),
+  }
+}
+
+/** The number of the shifts the tests open, so every shift has its own id. */
+let shiftNumber = 0
+
+/**
+ * An open shift of the cashier: the cash of a sale needs a drawer (owner
+ * decision A of 2026-12-11) and the cash of a later collection needs the
+ * drawer of the collector (owner decision B of 2026-12-11).
+ *
+ * The shift carries the register and the stock location of its branch: a
+ * shift is the register the sale happens at.
+ */
+async function openShiftFor(
+  options: {
+    userId?: string
+    branchId?: string
+    posProfileId?: string
+    warehouseId?: string
+  } = {},
+): Promise<string> {
+  const branchId = options.branchId ?? BRANCH_ID
+  shiftNumber += 1
+  const id = `55555555-5555-4555-8555-5555555555${shiftNumber
+    .toString(16)
+    .padStart(2, '0')}`
+  await db.insert(schema.posOpeningEntries).values({
+    id,
+    tenantId: TENANT_ID,
+    branchId,
+    entryNumber: `OPEN-${String(shiftNumber).padStart(6, '0')}`,
+    posProfileId:
+      options.posProfileId ??
+      (branchId === BRANCH_ID ? POS_PROFILE_ID : PROFILE_B_ID),
+    userId: options.userId ?? USER_ID,
+    warehouseId:
+      options.warehouseId ??
+      (branchId === BRANCH_ID ? WAREHOUSE_ID : WAREHOUSE_B_ID),
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+  return id
 }
 
 describe('The guards of the register and the money of a legacy sale (PGlite)', () => {
@@ -489,6 +561,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   // â”€â”€â”€ QA-014: the rules of the register â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   it('refuses a price the register does not allow (QA-014)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     await db
       .update(schema.posProfiles)
       .set({ allowRateChange: false })
@@ -504,6 +580,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('accepts the price of the catalogue when the register allows the change (QA-014)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     await db
       .update(schema.posProfiles)
       .set({ allowRateChange: false })
@@ -517,6 +597,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('refuses a discount the register does not allow (QA-014)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     await db
       .update(schema.posProfiles)
       .set({ allowDiscountChange: false })
@@ -532,6 +616,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('refuses a discount over the maximum of the register (QA-014)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     await db
       .update(schema.posProfiles)
       .set({ allowDiscountChange: true, maxDiscountPercent: '0' })
@@ -589,12 +677,23 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
     expect(res.status).toBe(200)
   })
 
-  it('lets a cash sale of a company without shifts through (QA-015)', async () => {
+  it('refuses a cash sale of a company that never opened a shift (QA-015, decision A)', async () => {
+    // The company never opened a shift: the cash of the sale has no drawer
+    // to land in, and the branch that never opened one is not an exception
+    // any more (owner decision A of 2026-12-11).
+    const before = await countEffects()
+
     const res = await createSale(
       salesRequest(saleBody({ unitPrice: 10, total: 10 })),
     )
 
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('OPEN_SHIFT_REQUIRED')
+
+    // The refusal writes no sale, no tender, no movement of the stock and
+    // no line of the ledger.
+    expect(await countEffects()).toEqual(before)
   })
 
   // â”€â”€â”€ QA-028: the shifts of the colleagues â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -645,6 +744,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   // â”€â”€â”€ Station 3.4, fix round 7: the money of a legacy sale â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   it('does not let a legacy sale be collected twice (fix round 7)', async () => {
+    // The collector opens a shift: the cash of the collection needs a
+    // drawer (owner decision B of 2026-12-11).
+    await openShiftFor()
+
     // A sale that was paid before the tenders existed: the money of the
     // customer is on the header of the sale, and there is no payment row.
     await db.insert(schema.sales).values({
@@ -699,6 +802,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('counts only the part of a receipt that settled the invoice (fix round 7)', async () => {
+    // The collector opens a shift: the cash of the collection needs a
+    // drawer (owner decision B of 2026-12-11).
+    await openShiftFor()
+
     // An invoice of 4.000 that is collected with 6.000: the 2.000 that are
     // over are credited to the credit of the customer, so they settle
     // nothing of the invoice.
@@ -770,6 +877,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   // ─── Fix round 8: one order of the allocation everywhere ─────────────
 
   it('settles the invoice with the store credit of the customer first (fix round 8)', async () => {
+    // The collector opens a shift: the cash of the collection needs a
+    // drawer (owner decision B of 2026-12-11).
+    await openShiftFor()
+
     // An invoice of 6.000 that the customer pays with 5.000 in cash and
     // 3.000 of the store credit of the customer. The store credit settles
     // the invoice first: 3.000 of it, and 3.000 of the cash. The 2.000 of
@@ -982,10 +1093,19 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       isDefault: true,
     })
 
+    // The cashier opens a shift in each branch: the cash of a sale needs
+    // a drawer (owner decision A of 2026-12-11), and every sale names
+    // the shift it happens at.
+    const shiftA = await openShiftFor({ branchId: BRANCH_ID })
+    const shiftB = await openShiftFor({ branchId: BRANCH_B_ID })
+
     // The sale happens in the first branch: the register of that branch
     // rules it, and it allows the cashier to change the price.
     const res = await createSale(
-      salesRequest(saleBody({ unitPrice: 12, total: 12 })),
+      salesRequest({
+        ...saleBody({ unitPrice: 12, total: 12 }),
+        posOpeningEntryId: shiftA,
+      }),
     )
     expect(res.status).toBe(200)
 
@@ -995,6 +1115,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       salesRequest({
         ...saleBody({ unitPrice: 12, total: 12 }),
         warehouseId: WAREHOUSE_B_ID,
+        posOpeningEntryId: shiftB,
       }),
     )
     expect(other.status).toBe(403)
@@ -1051,12 +1172,22 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       openingTime: new Date('2026-12-01T08:00:00Z'),
     })
 
+    // The cashier opens a shift in the first branch: the cash of a sale
+    // needs a drawer (owner decision A of 2026-12-11).
+    const shiftA = await openShiftFor({ branchId: BRANCH_ID })
+
     // The sale happens in the first branch: the shift of the second branch
     // does not rule it.
     const res = await createSale(
       salesRequest(saleBody({ unitPrice: 10, total: 10 })),
     )
     expect(res.status).toBe(200)
+
+    // The cashier closes the shift of the first branch.
+    await db
+      .update(schema.posOpeningEntries)
+      .set({ status: 'closed' })
+      .where(eq(schema.posOpeningEntries.id, shiftA))
 
     // The sale happens in the second branch: the shift of that branch rules
     // it, and the cashier has no open shift there.
@@ -1080,6 +1211,26 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
       .set({ status: 'inactive', allowRateChange: false })
       .where(eq(schema.posProfiles.id, POS_PROFILE_ID))
 
+    // The cashier works on a second register of the branch, and the shift
+    // of the sale is on that one: a shift needs a register that is active
+    // (owner decision A of 2026-12-11).
+    await db.insert(schema.posProfiles).values({
+      id: PROFILE_OTHER_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      name: 'Other POS',
+      warehouseId: WAREHOUSE_ID,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await db.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: PROFILE_OTHER_ID,
+      userId: USER_ID,
+    })
+    await openShiftFor({ posProfileId: PROFILE_OTHER_ID })
+
     const res = await createSale(
       salesRequest(saleBody({ unitPrice: 12, total: 12 })),
     )
@@ -1092,6 +1243,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('lets a restaurant sale pay for its modifiers when the register forbids a price change (fix round 8)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     // The register of the cashier forbids the price change.
     await db
       .update(schema.posProfiles)
@@ -1176,6 +1331,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   // lost, and it writes no sale.
 
   it('refuses a cart line with too many modifiers of the same group (fix round 9)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     // The group allows one modifier, and the line sends two of them: the
     // refusal of the line is kept, and the line is not sold.
     const salesBefore = await countSales()
@@ -1210,6 +1369,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('refuses a cart line with a modifier that does not belong to the item of the line (fix round 9)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     // The modifier belongs to the group of another item: the line may not
     // carry it, and it is refused instead of being dropped silently.
     const salesBefore = await countSales()
@@ -1244,6 +1407,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('refuses a cart line with a modifier that is not active (fix round 9)', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     // The modifier is not active: the cashier may not choose it, and the
     // line that carries it is refused.
     const salesBefore = await countSales()
@@ -1313,6 +1480,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   ])(
     'sells $weight kg of a weighable item of 10.000 KWD when the register forbids a price change',
     async ({ weight, unitPrice }) => {
+      // The cashier opens a shift: the cash of the sale needs a drawer
+      // (owner decision A of 2026-12-11).
+      await openShiftFor()
+
       await db
         .update(schema.posProfiles)
         .set({ allowRateChange: false })
@@ -1325,6 +1496,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   )
 
   it('refuses a weighed line whose price is not the weighted price of the catalogue', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     await db
       .update(schema.posProfiles)
       .set({ allowRateChange: false })
@@ -1341,6 +1516,10 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
   })
 
   it('never lets a weight on an item that is not weighed bypass the check', async () => {
+    // The cashier opens a shift: the cash of the sale needs a drawer
+    // (owner decision A of 2026-12-11).
+    await openShiftFor()
+
     await db
       .update(schema.posProfiles)
       .set({ allowRateChange: false })

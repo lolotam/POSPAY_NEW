@@ -106,6 +106,8 @@ const WH_B = 'cccc2222-2222-4222-8222-222222222221'
 
 const PROFILE_A = 'dddd1111-1111-4111-8111-111111111111'
 const PROFILE_B = 'dddd2222-2222-4222-8222-222222222221'
+/** The shift the collector opens for a later cash collection. */
+const COLLECTOR_SHIFT_ID = 'eeee2222-2222-4222-8222-222222222222'
 
 type TestRole = 'owner' | 'manager' | 'system_manager' | 'cashier'
 
@@ -187,6 +189,37 @@ async function openShiftViaApi(posProfileId: string, openingCash = 100) {
   )
   expect(res.status).toBe(200)
   return (await res.json()) as { id: string; branchId: string | null; warehouseId: string }
+}
+
+/**
+ * An open shift of the collector: the cash of a later collection counts in
+ * the drawer of the collector and not in the drawer of the shift of the
+ * invoice (owner decision B of 2026-12-11).
+ */
+async function openCollectorShift(
+  userId: string,
+  posProfileId: string,
+  warehouseId: string,
+  branchId: string
+) {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId,
+      userId,
+      isDefault: true,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: COLLECTOR_SHIFT_ID,
+      tenantId: TENANT_ID,
+      branchId,
+      entryNumber: 'OPEN-COLLECTOR-000001',
+      posProfileId,
+      userId,
+      warehouseId,
+      status: 'open',
+    })
+  })
 }
 
 async function seedBaseline() {
@@ -740,6 +773,11 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         })
       )
       expect(returnRes.status).toBe(200)
+
+      // The collector opens a shift of his own: the cash of the collection
+      // belongs to the drawer of the collector (owner decision B of
+      // 2026-12-11).
+      await openCollectorShift(USER_CASHIER, PROFILE_A, WH_A, BRANCH_A)
 
       // The collection of 12.000: the sale still owes 10.000 (20.000 of the
       // sale, 4.000 that were paid and 6.000 that the return took down), so

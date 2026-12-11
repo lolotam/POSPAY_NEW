@@ -10,7 +10,11 @@ export const posOpeningListSchema = z.object({
 
 const openingBalanceSchema = z.object({
   paymentMethod: recordablePaymentMethodSchema,
-  amount: z.coerce.number().min(0),
+  // The opening balance is money: it travels as an exact decimal text, so a
+  // third decimal of a Kuwaiti dinar survives the trip from the screen to the
+  // drawer. A client that still sends a JSON number is accepted as well, as
+  // long as that number can be read exactly (station QA).
+  amount: currencyAmountSchema,
 })
 
 // POST /api/pos-opening-entries

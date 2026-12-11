@@ -461,6 +461,33 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('KWD 9.500')
   })
 
+  it('prints the sale date with the formatter of the app in both languages', async () => {
+    // The date of the receipt is read through next-intl, so the language of
+    // the screen decides it and the locale of the browser never does.
+    const dateOf = (locale: string) =>
+      new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kuwait',
+      }).format(new Date(SALE.createdAt))
+
+    const english = await completeSale('en', makeShift())
+    await english.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const englishHtml = lastPrintCall().html
+    expect(englishHtml).toContain(dateOf('en'))
+    // The browser-default rendering of the old code carried the seconds; it is gone.
+    expect(englishHtml).not.toContain(new Date(SALE.createdAt).toLocaleString())
+
+    cleanup()
+    ;(quickPrint as jest.Mock).mockClear()
+
+    const arabic = await completeSale('ar', makeShift())
+    await arabic.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    expect(lastPrintCall().html).toContain(dateOf('ar'))
+  })
+
   it('keeps the tenant receipt footer', async () => {
     const user = await completeSale('en', makeShift({ receiptFooter: 'Tenant footer' }))
     await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))

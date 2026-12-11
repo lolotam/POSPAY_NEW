@@ -90,6 +90,8 @@ const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444444'
 const SHIFT_1_ID = '55555555-5555-4555-8555-555555555551'
 const SHIFT_2_ID = '55555555-5555-4555-8555-555555555552'
+/** The shift the cashier of the suite works in (owner decision A of 2026-12-11). */
+const CASHIER_SHIFT_ID = '55555555-5555-4555-8555-555555555553'
 const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
 const ITEM_ID = '77777777-7777-4777-8777-777777777771'
 const GIFT_CARD_ITEM_ID = '77777777-7777-4777-8777-777777777772'
@@ -261,6 +263,22 @@ async function seedOpenShift(
       })),
     )
   }
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): a sale that
+ * takes cash needs an open shift of the cashier, and a branch that never
+ * opened a shift is not an exception any more.
+ *
+ * The helper opens the shift the cashier of the suite works in, on the
+ * register and the stock location of the branch, with the cash the drawer
+ * holds when the shift opens. A test that names a shift of its own is not
+ * touched by this one: a named shift is never substituted.
+ */
+async function openShiftForCashier() {
+  await seedOpenShift(CASHIER_SHIFT_ID, 'OPEN-000003', [
+    { paymentMethod: 'cash', openingAmount: '100.000' },
+  ])
 }
 
 function postSalesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
@@ -541,6 +559,9 @@ describe('Station 3.4 split payment (PGlite)', () => {
     await db.delete(schema.modesOfPayment)
     await seedModesOfPayment()
     await seedGiftCards()
+    // The cashier works in an open shift: a sale that takes cash needs one
+    // (owner decision A of 2026-12-11).
+    await openShiftForCashier()
     await db.update(schema.chartOfAccounts).set({ balance: '0.000' })
     await db.update(schema.customers).set({ balance: '0.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
     await db
@@ -1024,7 +1045,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
     })
 
     it('rejects refund when cash share exceeds shift drawer (REFUND_CASH_EXCEEDS_DRAWER) and writes nothing', async () => {
-      // Original sale made outside Shift 2: 20.000 (cash 10.000 + card 10.000)
+      // Original sale made in the shift of the cashier: 20.000 (cash 10.000 + card 10.000)
       const saleRes = await createSplitSale(
         '20.000',
         [
@@ -1697,8 +1718,10 @@ describe('Station 3.4 split payment (PGlite)', () => {
         { method: 'cash', amount: '4.000', refunded: '0.000', refundable: '4.000' },
       ])
       expect(detail.refundableMoneyTotal).toBe('4.000')
-      // The customer still owes the part that was put on the account.
-      expect(detail.balanceDue).toBe('6')
+      // The customer still owes the part that was put on the account. The
+      // money of the invoice travels as exact decimal text at the decimals of
+      // the currency (station QA, shift prefill), so it is 6.000 and not 6.
+      expect(detail.balanceDue).toBe('6.000')
 
       const receivableBefore = await receivableBalance()
 
@@ -2155,7 +2178,9 @@ describe('Station 3.4 split payment (PGlite)', () => {
       })
       expect(detailRes.status).toBe(200)
       const detail = (await detailRes.json()) as { balanceDue: string }
-      expect(detail.balanceDue).toBe('0')
+      // The money of the invoice travels as exact decimal text at the decimals
+      // of the currency (station QA, shift prefill), so it is 0.000 and not 0.
+      expect(detail.balanceDue).toBe('0.000')
     })
 
 

@@ -1,0 +1,395 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import { toast } from '@/components/ui/toast'
+import POSPage from '../page'
+
+jest.mock('next/navigation', () => ({
+  useParams: () => ({ slug: 'test-shop' }),
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), prefetch: jest.fn() }),
+  usePathname: () => '/c/test-shop/pos',
+  useSearchParams: () => new URLSearchParams(),
+}))
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({ data: { user: { id: 'user-1' } }, status: 'authenticated' }),
+}))
+
+jest.mock('@/hooks/usePrint', () => ({
+  quickPrint: jest.fn(async () => true),
+}))
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
+}))
+
+jest.mock('@/components/modals', () => ({
+  CustomerFormModal: () => null,
+  VehicleModal: () => null,
+}))
+
+// The register panes are not what this suite exercises: the recovery of a
+// refused cash checkout is. The dialog that opens a shift stands in for the real
+// one so that the suite can answer it.
+jest.mock('@/components/pos', () => {
+  const { CartPanel } = jest.requireActual('@/components/pos/CartPanel')
+  const { POSPaymentModal } = jest.requireActual('@/components/pos/POSPaymentModal')
+  // The real dialog of the shift is a modal of its own: it stacks over the
+  // payment screen, which stays open under it.
+  const { Modal } = jest.requireActual('@/components/ui/modal')
+  return {
+    ShiftOpenModal: ({
+      isOpen,
+      onShiftOpened,
+    }: {
+      isOpen: boolean
+      onShiftOpened: (shift: unknown) => void
+    }) => (
+      <Modal isOpen={isOpen} onClose={() => {}} title="Open shift">
+        <button type="button" onClick={() => onShiftOpened(OPENED_SHIFT)}>
+          confirm-shift-opened
+        </button>
+      </Modal>
+    ),
+    ShiftCloseModal: () => null,
+    DiscountModal: () => null,
+    HeldSalesModal: () => null,
+    ReturnLookupModal: () => null,
+    VehicleMismatchDialog: () => null,
+    PendingAttemptDialog: () => null,
+    ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
+      <button
+        type="button"
+        onClick={() =>
+          onAddToCart({
+            id: 'item-1',
+            name: 'Espresso Beans',
+            sku: null,
+            barcode: null,
+            sellingPrice: '10.000',
+            currentStock: '100.000',
+            reservedStock: '0',
+            availableStock: '100.000',
+            trackStock: true,
+            alternatePartNumbers: null,
+            categoryId: null,
+          })
+        }
+      >
+        add-item
+      </button>
+    ),
+    CartPanel,
+    POSPaymentModal,
+    SaleSuccessModal: () => null,
+  }
+})
+
+const OPENED_SHIFT = {
+  id: 'shift-2',
+  entryNumber: 'POS-OPEN-2',
+  openingTime: '2026-12-05T08:00:00.000Z',
+  status: 'open',
+  warehouse: { id: 'wh-1', name: 'Main Warehouse' },
+  posProfile: {
+    id: 'profile-1',
+    name: 'Main Profile',
+    costCenterId: null,
+    applyDiscountOn: 'subtotal',
+    allowDiscountChange: true,
+    maxDiscountPercent: '100',
+    allowRateChange: false,
+    printReceiptOnComplete: false,
+    skipPrintPreview: true,
+    receiptPrintFormat: '80mm',
+    receiptHeader: null,
+    receiptFooter: null,
+    showLogoOnReceipt: false,
+    paymentMethods: [
+      { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+      { paymentMethod: 'card', isDefault: false, allowInReturns: true, sortOrder: 2 },
+    ],
+  },
+}
+
+const KWD_COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'test-shop',
+  tenantName: 'Test Shop',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+describe('the register recovers from a cash checkout the server refused for want of an open shift', () => {
+  const fetchMock = jest.fn()
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    Element.prototype.scrollIntoView = jest.fn()
+    HTMLElement.prototype.checkVisibility = function checkVisibility() {
+      if (this.closest('[hidden]')) return false
+      const style = getComputedStyle(this)
+      return style.display !== 'none' && style.visibility !== 'hidden'
+    }
+    global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }))
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+    let shiftReads = 0
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
+      // The register waits for the branch scope of the caller before it opens
+      // the payment (station 1.9c.iii): a company person reads the accounting
+      // rows, and an unknown scope keeps the payment closed.
+      if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
+      if (url.startsWith('/api/pos-opening-entries?current=true')) {
+        shiftReads += 1
+        // The first read answers with the shift the checkout named. Every read
+        // after the refusal answers with nothing: the cashier has no shift any
+        // more, and the register must still not throw the cart away.
+        return ok({ shift: shiftReads === 1 ? OPENED_SHIFT : null })
+      }
+      if (url === '/api/sales' && method === 'POST') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({
+            code: 'OPEN_SHIFT_REQUIRED',
+            error: 'no open shift of the cashier matches this checkout',
+          }),
+        }
+      }
+      if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
+      if (url.startsWith('/api/categories')) return ok([])
+      if (url.startsWith('/api/customers')) return ok([])
+      if (url.startsWith('/api/held-sales')) return ok([])
+      if (url.startsWith('/api/tenant')) {
+        return ok({ name: 'Test Shop', currency: 'KWD', taxRate: '0', taxInclusive: false })
+      }
+      if (url.startsWith('/api/loyalty-programs')) return ok(null)
+      if (url.startsWith('/api/accounting/cost-centers')) return ok([])
+      if (url.startsWith('/api/accounting/tax-templates')) return ok([])
+      if (url.startsWith('/api/accounting/settings')) return ok({})
+      if (url.startsWith('/api/print-settings')) return ok({})
+      return ok([])
+    })
+  })
+
+  it('keeps the cart and the tenders, offers to open a shift and sends nothing again by itself', async () => {
+    const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
+    const successSpy = jest.spyOn(toast, 'success').mockImplementation(() => '')
+
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'Pay Now' }))
+
+      // A split: 4.000 on the card, the rest on a second tender.
+      const payment = await screen.findByRole('dialog')
+      await user.click(within(payment).getByRole('button', { name: 'Card' }))
+      const amount = within(payment).getByRole('spinbutton')
+      await user.clear(amount)
+      await user.type(amount, '4')
+      await user.click(within(payment).getByRole('button', { name: 'Add another payment method' }))
+
+      const rows = await within(payment).findAllByRole('listitem')
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toHaveTextContent('4.000')
+      expect(rows[1]).toHaveTextContent('6.000')
+
+      await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
+
+      // The cashier is told why, in the words of the screen and not in the
+      // sentence of the server.
+      await waitFor(() => {
+        expect(errorSpy).toHaveBeenCalledWith('Open a shift on this register to accept cash.')
+      })
+
+      // The register offers to open a shift...
+      expect(await screen.findByRole('dialog', { name: 'Open shift' })).toBeInTheDocument()
+
+      // ...and the cart and the tenders of the refused checkout are still there.
+      expect(screen.getByText('Espresso Beans')).toBeInTheDocument()
+      const keptRows = within(payment).getAllByRole('listitem')
+      expect(keptRows).toHaveLength(2)
+      expect(keptRows[0]).toHaveTextContent('4.000')
+      expect(keptRows[1]).toHaveTextContent('6.000')
+
+      const salePosts = () =>
+        fetchMock.mock.calls.filter(
+          ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
+        )
+      expect(salePosts()).toHaveLength(1)
+
+      // The shift is opened: the payment is confirmed again by the cashier, it
+      // is never sent for them.
+      await user.click(screen.getByRole('button', { name: 'confirm-shift-opened' }))
+
+      await waitFor(() => {
+        expect(successSpy).toHaveBeenCalledWith('Shift opened. Confirm the payment again.')
+      })
+      const afterRows = within(payment).getAllByRole('listitem')
+      expect(afterRows).toHaveLength(2)
+      expect(afterRows[0]).toHaveTextContent('4.000')
+      expect(afterRows[1]).toHaveTextContent('6.000')
+      expect(salePosts()).toHaveLength(1)
+    } finally {
+      errorSpy.mockRestore()
+      successSpy.mockRestore()
+    }
+  }, 20000)
+})
+
+describe('the register answers a refusal it does not know in the words of the screen', () => {
+  const fetchMock = jest.fn()
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    Element.prototype.scrollIntoView = jest.fn()
+    HTMLElement.prototype.checkVisibility = function checkVisibility() {
+      if (this.closest('[hidden]')) return false
+      const style = getComputedStyle(this)
+      return style.display !== 'none' && style.visibility !== 'hidden'
+    }
+    global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }))
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
+      // The register waits for the branch scope of the caller before it opens
+      // the payment (station 1.9c.iii).
+      if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
+      if (url.startsWith('/api/pos-opening-entries?current=true')) return ok({ shift: OPENED_SHIFT })
+      if (url === '/api/sales' && method === 'POST') {
+        // A refusal the screen does not know: a machine code of its own and
+        // the English sentence of the server.
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            code: 'SHIFT_REQUIRED_LATER',
+            reason: 'SHIFT_REQUIRED_LATER',
+            error: 'The register refused this payment because of its shift state',
+          }),
+        }
+      }
+      if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
+      if (url.startsWith('/api/categories')) return ok([])
+      if (url.startsWith('/api/customers')) return ok([])
+      if (url.startsWith('/api/held-sales')) return ok([])
+      if (url.startsWith('/api/tenant')) {
+        return ok({ name: 'Test Shop', currency: 'KWD', taxRate: '0', taxInclusive: false })
+      }
+      if (url.startsWith('/api/loyalty-programs')) return ok(null)
+      if (url.startsWith('/api/accounting/cost-centers')) return ok([])
+      if (url.startsWith('/api/accounting/tax-templates')) return ok([])
+      if (url.startsWith('/api/accounting/settings')) return ok({})
+      if (url.startsWith('/api/print-settings')) return ok({})
+      return ok([])
+    })
+  })
+
+  it('never shows the English sentence of the server for an unknown reason (fix round 2, P2-11)', async () => {
+    const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
+    const successSpy = jest.spyOn(toast, 'success').mockImplementation(() => '')
+
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'Pay Now' }))
+      const payment = await screen.findByRole('dialog')
+      await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
+
+      await waitFor(() => {
+        expect(errorSpy).toHaveBeenCalled()
+      })
+
+      const messages = errorSpy.mock.calls.map((call) => call[0])
+      // The words of the screen...
+      expect(messages).toContain('The server refused this payment. Check the last sale and try again.')
+      // ...and never the sentence the server sent.
+      expect(messages).not.toContain('The register refused this payment because of its shift state')
+    } finally {
+      errorSpy.mockRestore()
+      successSpy.mockRestore()
+    }
+  }, 20000)
+})

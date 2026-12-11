@@ -100,9 +100,13 @@ describe('ShiftOpenModal', () => {
     expect(screen.getByText('رصيد المتجر')).toBeInTheDocument()
     expect(screen.getByText('custom_pos')).toBeInTheDocument()
 
-    const inputs = screen.getAllByRole('spinbutton')
-    fireEvent.change(inputs[0], { target: { value: '50' } })
-    fireEvent.change(inputs[2], { target: { value: '15' } })
+    // The opening amounts are typed as exact decimal text: a third decimal of a
+    // Kuwaiti dinar is never rounded on the way to the drawer. Every field is
+    // named by the method it belongs to.
+    const cashInput = await screen.findByLabelText('نقداً')
+    const transferInput = await screen.findByLabelText('تحويل بنكي')
+    fireEvent.change(cashInput, { target: { value: '50' } })
+    fireEvent.change(transferInput, { target: { value: '15' } })
     fireEvent.change(screen.getByPlaceholderText('أي ملاحظات حول هذه الوردية...'), {
       target: { value: 'وردية الصباح' },
     })
@@ -117,8 +121,8 @@ describe('ShiftOpenModal', () => {
     expect(JSON.parse(String((postCall as [string, RequestInit])[1].body))).toEqual({
       posProfileId: 'prof-1',
       openingBalances: [
-        { paymentMethod: 'cash', amount: 50 },
-        { paymentMethod: 'bank_transfer', amount: 15 },
+        { paymentMethod: 'cash', amount: '50.000' },
+        { paymentMethod: 'bank_transfer', amount: '15.000' },
       ],
       notes: 'وردية الصباح',
     })
@@ -134,17 +138,52 @@ describe('ShiftOpenModal', () => {
       { locale: 'en' },
     )
 
-    const input = (await screen.findAllByRole('spinbutton'))[0]
+    // The amount is an editable decimal text, not a number field: a fil typed
+    // as 0.001 has to reach the drawer as it was typed.
+    const input = (await screen.findByLabelText('Cash')) as HTMLInputElement
+    expect(input.type).toBe('text')
+    expect(input).toHaveAttribute('inputmode', 'decimal')
+
+    // The prefix is the SYMBOL of the currency of the company, not a dollar
+    // sign and not the code.
     const field = input.parentElement as HTMLElement
     const prefix = field.querySelector('span') as HTMLElement
-    expect(prefix).toHaveTextContent('KWD')
-    // The prefix stands in the flow of the field, beside the digits, so a code
-    // of three letters never covers what the cashier types.
+    expect(prefix).toHaveTextContent('د.ك')
+    // The prefix stands in the flow of the field, beside the digits, so it
+    // never covers what the cashier types.
     expect(prefix).not.toHaveClass('absolute')
     expect(field).toHaveClass('flex', 'items-center')
     // The digits take the rest of the field, so they start after the prefix.
     expect(input).toHaveClass('flex-1', 'min-w-0')
     expect(input.className).not.toMatch(/ps-/)
+
+    // A single fil survives the field.
+    fireEvent.change(input, { target: { value: '0.001' } })
+    expect(input.value).toBe('0.001')
+  })
+
+  it('keeps the currency of a second company beside the opening balance too', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: PROFILES }) })
+
+    // The symbol and the decimals come from the company, never from a fixed
+    // dinar or a dollar sign.
+    render(
+      <CompanyContextProvider value={{ ...KWD_COMPANY, currency: 'SAR' }}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const input = (await screen.findByLabelText('Cash')) as HTMLInputElement
+    expect(input.type).toBe('text')
+
+    const prefix = (input.parentElement as HTMLElement).querySelector('span') as HTMLElement
+    expect(prefix).toHaveTextContent('﷼')
+    // Two decimals, the minor unit of the riyal.
+    expect(input).toHaveAttribute('placeholder', '0.00')
+
+    fireEvent.change(input, { target: { value: '12.50' } })
+    expect(input.value).toBe('12.50')
   })
 
   it('asks the cashier for a register and gives the manager the place where it is assigned (QA-029)', async () => {
@@ -202,6 +241,36 @@ describe('ShiftOpenModal', () => {
     expect(
       await screen.findByText('اطلب من مديرك إسنادك إلى ملف نقطة بيع'),
     ).toBeInTheDocument()
+  })
+
+  it('blocks the submit while an opening amount is not money (fix round 2, P1-5)', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: PROFILES }) })
+
+    const onShiftOpened = jest.fn()
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={onShiftOpened} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    // Four decimals: the money module refuses it for a three-decimal currency.
+    const cashInput = await screen.findByLabelText('Cash')
+    fireEvent.change(cashInput, { target: { value: '12.3456' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open Shift' }))
+
+    // The cashier is told, on the field and on the form, and nothing is sent:
+    // the amount is never dropped in silence.
+    await waitFor(() => {
+      expect(screen.getAllByText('Enter a valid amount.')).toHaveLength(2)
+    })
+    expect(onShiftOpened).not.toHaveBeenCalled()
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        url === '/api/pos-opening-entries' &&
+        (init as RequestInit | undefined)?.method === 'POST',
+    )
+    expect(postCall).toBeUndefined()
   })
 
   it('keeps the English shift open payment method labels intact', async () => {
