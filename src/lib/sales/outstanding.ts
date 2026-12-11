@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, ne, notInArray, or, sql, type Column, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql, type Column, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -84,6 +84,17 @@ export interface SalePaymentTotals {
  * The options of a reading of the money of a sale.
  */
 export interface SalePaymentReadOptions {
+  /**
+   * The returns that were already posted against the sales, when the caller
+   * read them itself (station 1.9c.ii, review round 2).
+   *
+   * A return that takes the receivable of a sale down may live in another
+   * branch than the sale, so a caller that already read the returns with the
+   * branch scope lifted hands them to the reading instead of letting it read
+   * them again under the scope of the person. The reading of many sales uses
+   * them; the reading of one sale always reads the returns itself.
+   */
+  returns?: readonly SaleReturnInputRow[] | null
   /**
    * The day the reading is about.
    *
@@ -322,6 +333,22 @@ interface SaleAllocationRef {
   fromJournalEntry: boolean
 }
 
+/**
+ * One row of a return of a sale, as a caller that read the returns itself
+ * hands it to the reading of many sales.
+ *
+ * A return that carries several refunds is one row per refund, exactly like
+ * the rows the reading builds from its own query.
+ */
+export interface SaleReturnInputRow {
+  /** The sale the return was posted against. */
+  saleId: string | null
+  returnId: string
+  returnTotal: string
+  method: string | null
+  amount: string | null
+}
+
 /** One row of a return of a sale. */
 interface SaleReturnRow {
   returnId: string
@@ -341,6 +368,27 @@ interface SaleHeaderRow {
    */
   voidedAt: Date | string | null
   createdAt: Date | string | null
+}
+
+/**
+ * The SQL condition that leaves the system rows of the header out of a read of
+ * the payments (station 1.9c.ii, review round 2).
+ *
+ * It is the SQL twin of `isLegacyHeaderPinRow`: a row is the money of the
+ * header when it carries one of the two reserved references AND no receiver,
+ * because the write path of the collection writes it with `receivedBy: null`.
+ * A receipt of a cashier that happens to carry the same free text has a
+ * receiver, so it is never left out.
+ */
+export function notLegacyHeaderPinRow(): SQL | undefined {
+  return or(
+    isNull(payments.reference),
+    notInArray(payments.reference, [
+      LEGACY_HEADER_REFERENCE,
+      LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+    ]),
+    isNotNull(payments.receivedBy),
+  )
 }
 
 /** Everything the money of one sale is computed from. */
@@ -395,13 +443,7 @@ export async function readSalePaymentAllocations(
   // the in-scope read leaves those rows out the way it leaves the header out,
   // so a scoped person reads the money of their own branches only, before and
   // after the first collection of an old sale.
-  const notHeaderMoney = or(
-    isNull(payments.reference),
-    notInArray(payments.reference, [
-      LEGACY_HEADER_REFERENCE,
-      LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
-    ]),
-  )
+  const notHeaderMoney = notLegacyHeaderPinRow()
   if (!mode.elevated && notHeaderMoney) paymentConditions.push(notHeaderMoney)
 
   // Every row of the sale is read, of every day: the header of the sale
@@ -595,9 +637,51 @@ export async function readSalePaymentAllocationsBatch(
   const asOfDate = options?.asOfDate ?? null
   const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
 
-  const paymentConditions: SQL[] = [eq(payments.tenantId, tenantId)]
+  // The reading answers the sales it was handed and nothing else: every
+  // query is restricted to their ids (the rows of another sale were dropped
+  // in memory before, the restriction only keeps the queries of a list of a
+  // page from walking the whole table).
+  const saleIds = saleRows.map((row) => row.id)
+
+  const paymentConditions: SQL[] = [
+    eq(payments.tenantId, tenantId),
+    inArray(payments.saleId, saleIds),
+  ]
   const scopedPayments = branchFilter(scope, payments.branchId)
   if (scopedPayments) paymentConditions.push(scopedPayments)
+
+  // The returns: the caller may hand the rows it read itself (a return may
+  // live in another branch than the sale, and the caller read them with the
+  // branch scope lifted), otherwise they are read here.
+  const returnsRead = options?.returns
+    ? Promise.resolve([...options.returns])
+    : db
+        .select({
+          saleId: sales.returnAgainst,
+          returnId: sales.id,
+          returnTotal: sales.total,
+          method: refunds.method,
+          amount: refunds.amount,
+        })
+        .from(sales)
+        .leftJoin(
+          refunds,
+          and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
+        )
+        .where(and(
+          eq(sales.tenantId, tenantId),
+          eq(sales.isReturn, true),
+          inArray(sales.returnAgainst, saleIds),
+          ...(asOfEnd
+            ? [
+                // The border of the day goes into the query as a wall clock:
+                // the columns hold the wall clock of the moment, and an
+                // instant would be sent as the UTC time of the server.
+                or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
+                sql`${sales.createdAt} < ${asOfEnd}`,
+              ]
+            : [ne(sales.status, 'void')]),
+        ))
 
   const [paymentRows, peRows, jeRows, returnRows] = await Promise.all([
     db
@@ -631,6 +715,7 @@ export async function readSalePaymentAllocationsBatch(
         and(
           eq(paymentEntryReferences.tenantId, tenantId),
           eq(paymentEntryReferences.referenceType, 'sale'),
+          inArray(paymentEntryReferences.referenceId, saleIds),
         ),
       ),
     db
@@ -653,34 +738,10 @@ export async function readSalePaymentAllocationsBatch(
           eq(paymentEntryReferences.tenantId, tenantId),
           eq(paymentEntryReferences.referenceType, 'sale'),
           isNotNull(paymentEntryReferences.sourceJeItemId),
+          inArray(paymentEntryReferences.referenceId, saleIds),
         ),
       ),
-    db
-      .select({
-        saleId: sales.returnAgainst,
-        returnId: sales.id,
-        returnTotal: sales.total,
-        method: refunds.method,
-        amount: refunds.amount,
-      })
-      .from(sales)
-      .leftJoin(
-        refunds,
-        and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
-      )
-      .where(and(
-        eq(sales.tenantId, tenantId),
-        eq(sales.isReturn, true),
-        ...(asOfEnd
-          ? [
-              // The border of the day goes into the query as a wall clock:
-              // the columns hold the wall clock of the moment, and an
-              // instant would be sent as the UTC time of the server.
-              or(ne(sales.status, 'void'), sql`${sales.voidedAt} >= ${asOfEnd}`),
-              sql`${sales.createdAt} < ${asOfEnd}`,
-            ]
-          : [ne(sales.status, 'void')]),
-      )),
+    returnsRead,
   ])
 
   const sources = new Map<string, SalePaymentSource>()

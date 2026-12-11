@@ -21,7 +21,7 @@ import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
-import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
+import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -229,6 +229,15 @@ export async function GET(
       // true, whatever branch posted it.
       const settledOutsideScope = compareMoney(totalPaid, paidInScope, currency) > 0
 
+      // Station 1.9c.ii (review round 2): the row that pins the money of the
+      // header of an old sale is written on the branch of the invoice, so the
+      // scope lets it through; it is the money of every branch, so it is
+      // answered the way the header is: not at all. A receipt of a cashier
+      // that carries the same free text is a real receipt and stays.
+      const scopedPaymentRows = salePayments.filter(
+        (p) => !isLegacyHeaderPinRow({ reference: p.reference, receivedBy: p.receivedBy }),
+      )
+
       return NextResponse.json({
         sale: {
           id: sale.id,
@@ -239,7 +248,7 @@ export async function GET(
           // answered; the sum of the rows the person may see takes its place.
           paidAmountInScope: String(moneyNumber(inScopeAllocations.directPaid, currency)),
         },
-        payments: salePayments.map(p => {
+        payments: scopedPaymentRows.map(p => {
           const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
           return {
             id: p.id,

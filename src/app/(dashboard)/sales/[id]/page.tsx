@@ -88,6 +88,17 @@ interface SaleData {
   payments: PaymentData[]
   /** The returns that are posted against the sale (station 3.4, decision D5). */
   returns?: { id: string; total: string }[]
+  /**
+   * Station 1.9c.ii (review round 2): what the server answered a scoped person
+   * on the money of the sale. The screen takes the figures of a scoped person
+   * from the latest answer of the detail, and never works them out.
+   */
+  totalPaid?: string
+  balanceDue?: string
+  settledOutsideScope?: boolean
+  /** Whether the sale has a return that is not voided. */
+  hasActiveReturn?: boolean
+  scope?: { mode: string; partial?: boolean }
 }
 
 interface RefundData {
@@ -230,6 +241,15 @@ export default function SalesInvoiceDetailPage() {
       if (res.ok) {
         const data = await res.json()
         setSale(data)
+        // Station 1.9c.ii (review round 2): the answer of the detail carries
+        // the figures of a scoped person, so the screen takes them from here
+        // as well: the answer of `/payments` may be slow or fail, and a
+        // realtime refresh of the detail brings the figures of a collection
+        // that happened while the screen was open.
+        if (data?.scope?.partial === true) {
+          setScopePartial(true)
+          setSettledOutsideScope(data?.settledOutsideScope === true)
+        }
         // Fetch linked SO number if applicable
         if (data.salesOrderId) {
           const soRes = await fetch(`/api/sales-orders/${data.salesOrderId}`)
@@ -866,31 +886,59 @@ export default function SalesInvoiceDetailPage() {
   // out: the invoice was paid with what was left of the money.
   const changeAmount = parseFloat(sale.changeAmount ?? '0') || 0
   const cashTendered = parseFloat(sale.cashTendered ?? '0') || 0
-  const serverPaid = serverTotals ? parseFloat(serverTotals.totalPaid) : null
+  // Station 1.9c.ii (review round 2): a scoped person reads the money from the
+  // latest answer of the detail of the sale. The screen never falls back to a
+  // figure it worked out itself for a scoped person: the answer of
+  // `/payments` may be slow or may fail, and a realtime refresh of the detail
+  // carries figures a first answer of the payments cannot know.
+  const scopedDetail = sale.scope?.partial === true
+  const detailPaidText =
+    scopedDetail && sale.totalPaid !== undefined ? String(sale.totalPaid) : null
+  const detailDueText =
+    scopedDetail && sale.balanceDue !== undefined ? String(sale.balanceDue) : null
+  const serverPaid =
+    detailPaidText !== null
+      ? parseFloat(detailPaidText)
+      : serverTotals
+        ? parseFloat(serverTotals.totalPaid)
+        : null
   const serverCarriesChange =
     serverPaid !== null && changeAmount > 0 && Math.abs(serverPaid - grossPaid) < 0.0005
   const computedTotalPaid =
     serverPaid === null
-      ? Math.max(0, grossPaid - changeAmount)
+      ? scopedDetail
+        ? 0
+        : Math.max(0, grossPaid - changeAmount)
       : serverCarriesChange
         ? Math.max(0, serverPaid - changeAmount)
         : serverPaid
-  const balanceDue = serverTotals
-    ? parseFloat(serverTotals.balanceDue)
-    : parseFloat(sale.total) - computedTotalPaid
+  const balanceDue =
+    detailDueText !== null
+      ? parseFloat(detailDueText)
+      : serverTotals
+        ? parseFloat(serverTotals.balanceDue)
+        : scopedDetail
+          ? 0
+          : parseFloat(sale.total) - computedTotalPaid
   // Station 1.9c.ii (R-B7): the amount that is still due is the real one, and
   // the server says whether a part of the sale was settled with money the
   // person does not see. The screen never computes it: the difference between
   // the total of the sale, what was paid in the branches of the person and the
   // real balance is not money that was paid elsewhere, it is also whatever a
   // return took down, and a return is not a payment.
-  const paidElsewhere = scopePartial && settledOutsideScope
+  const paidElsewhere = scopedDetail
+    ? sale.settledOutsideScope === true
+    : scopePartial && settledOutsideScope
   const isVoid = sale.status === 'void'
   const canPay = !isVoid && !sale.isReturn && (sale.status === 'pending' || sale.status === 'partial')
   // Station 3.4 (decision D5): a sale that has an active return is not voided
   // (the mistake is corrected with a return, not with a void), so the action
   // is not offered and the reason is told (QA-047).
-  const hasActiveReturn = (sale.returns?.length ?? 0) > 0
+  // Station 1.9c.ii (review round 2): a person who may not process a return
+  // receives no returns, so the server says whether the sale has one: the void
+  // of such a sale is refused by the server.
+  const hasActiveReturn =
+    sale.hasActiveReturn ?? (sale.returns?.length ?? 0) > 0
   const canVoid = !isVoid && !sale.isReturn && !hasActiveReturn
   // The caption of a reason that the product knows: the reason that was
   // stored keeps the text of the tenant, a built-in reason is read in the

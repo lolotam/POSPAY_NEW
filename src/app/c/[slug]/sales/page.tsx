@@ -56,6 +56,10 @@ interface Sale {
   // branches takes its place.
   paidAmount?: string
   paidAmountInScope?: string
+  // Station 1.9c.ii (review round 2): the real amount that is still due, as
+  // the server computed it for a scoped person. A company person does not
+  // receive it: the screen keeps working it out from the header of the sale.
+  balanceDue?: string
   paymentMethod: string
   status: string
   createdAt: string
@@ -99,6 +103,16 @@ function paidOf(sale: Sale): number {
 
 function isScopedSale(sale: Sale): boolean {
   return sale.paidAmountInScope !== undefined
+}
+
+// Station 1.9c.ii (review round 2): what a row shows as still due. A scoped
+// person reads the real balance the server computed: the money of the branches
+// of the person is not what settles the invoice, and a return that took the
+// receivable down is not a payment either. A company person keeps the figure
+// of today.
+function dueOf(sale: Sale): number {
+  if (sale.balanceDue !== undefined) return parseFloat(sale.balanceDue) || 0
+  return parseFloat(sale.total) - paidOf(sale)
 }
 
 export default function SalesPage() {
@@ -454,7 +468,7 @@ export default function SalesPage() {
                         </div>
                         {!sale.isReturn && sale.status === 'pending' && (
                           <div className="text-sm text-pp-warning font-medium">
-                            {t('salesList.due')} {currencyCode} {displayMoney((parseFloat(sale.total) - paidOf(sale)), currencyCode)}
+                            {t('salesList.due')} {currencyCode} {displayMoney(dueOf(sale), currencyCode)}
                           </div>
                         )}
                         {sale.isReturn && (
@@ -588,7 +602,7 @@ export default function SalesPage() {
                         {sale.status === 'pending' && (
                           <tr className="text-pp-warning font-medium">
                             <td colSpan={3} className="text-end">{t('salesList.balanceDueLabel')}</td>
-                            <td className="text-end">{displayMoney((parseFloat(sale.total) - paidOf(sale)), currencyCode)}</td>
+                            <td className="text-end">{displayMoney(dueOf(sale), currencyCode)}</td>
                           </tr>
                         )}
                       </tfoot>

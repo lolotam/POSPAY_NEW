@@ -12,10 +12,6 @@ import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
-import {
-  LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
-  LEGACY_HEADER_REFERENCE,
-} from '@/lib/utils/pos-calculations'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
@@ -40,7 +36,13 @@ import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import {
+  readSalePaymentAllocations,
+  readSalePaymentAllocationsBatch,
+  notLegacyHeaderPinRow,
+  saleOutstanding,
+  type SaleReturnInputRow,
+} from '@/lib/sales/outstanding'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
@@ -185,7 +187,11 @@ export async function GET(request: NextRequest) {
         .filter((s: { isReturn: boolean | null }) => !s.isReturn)
         .map((s: { id: string }) => s.id)
 
-      const returnsBySaleId = await pageReturns(db, originalSaleIds)
+      const { bySaleId: returnsBySaleId, moneyRows: pageReturnRows } = await pageReturns(
+        db,
+        session.user.tenantId,
+        originalSaleIds,
+      )
 
       // Station 1.9c.ii (R-B9): the header of a sale is the denormalised sum of
       // every branch, so it is never answered to a scoped person. The list
@@ -195,6 +201,7 @@ export async function GET(request: NextRequest) {
       // filtered by scope and nothing else.
       const isScoped = scope.mode !== 'company'
       const paidInScopeBySaleId = new Map<string, string>()
+      const balanceDueBySaleId = new Map<string, string>()
       if (isScoped && result.length > 0) {
         const paymentConditions = [
           eq(payments.tenantId, session.user.tenantId),
@@ -205,20 +212,18 @@ export async function GET(request: NextRequest) {
         // The money of the header of a sale is the sum of every branch, so it
         // is never part of the money of the branches of the person. The rows
         // that pin that money (station 3.4, fix rounds 2 and 3) are the money
-        // of the header, so they are left out the same way the header is.
-        const notHeaderMoney = or(
-          isNull(payments.reference),
-          notInArray(payments.reference, [
-            LEGACY_HEADER_REFERENCE,
-            LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
-          ]),
-        )
+        // of the header, so they are left out the same way the header is. A
+        // receipt of a cashier that carries the same free text has a receiver,
+        // so it is money of the branch like any other (station 1.9c.ii, review
+        // round 2).
+        const notHeaderMoney = notLegacyHeaderPinRow()
         if (notHeaderMoney) paymentConditions.push(notHeaderMoney)
 
         const paymentRows = await db
           .select({
             saleId: payments.saleId,
             amount: payments.amount,
+            appliedAmount: payments.appliedAmount,
             voidedAt: payments.voidedAt,
           })
           .from(payments)
@@ -229,11 +234,41 @@ export async function GET(request: NextRequest) {
           // A payment that was voided is not money of the sale.
           if (row.voidedAt) continue
           const amounts = amountsBySaleId.get(row.saleId) ?? []
-          amounts.push(moneyText(row.amount, currency))
+          // Station 3.4, fix round 7: a payment row carries what the invoice
+          // was paid with (applied_amount); the rest of the receipt is the
+          // change the cashier gave back or the money that was credited to the
+          // customer. A row that was written before the column existed settles
+          // the invoice with its whole amount.
+          amounts.push(moneyText(row.appliedAmount ?? row.amount, currency))
           amountsBySaleId.set(row.saleId, amounts)
         }
         for (const [saleId, amounts] of amountsBySaleId) {
           paidInScopeBySaleId.set(saleId, sumMoney(amounts, currency))
+        }
+
+        // Station 1.9c.ii (review round 2): the amount that is still due is a
+        // property of the sale and not of the branches of the person, so the
+        // server answers the real one and the screens never work it out from
+        // the total and the money of the branches. It is the reading of the
+        // money of the sale itself (the payment entries, the journal entries,
+        // the money of the header and the returns that took the receivable
+        // down), in one aggregate read. The returns were read with the branch
+        // scope lifted above: a return may live in another branch.
+        const allocationsBySaleId = await readSalePaymentAllocationsBatch(
+          scope,
+          db,
+          session.user.tenantId,
+          result,
+          currency,
+          { returns: pageReturnRows },
+        )
+        for (const sale of result) {
+          const allocations = allocationsBySaleId.get(sale.id)
+          if (!allocations) continue
+          balanceDueBySaleId.set(
+            sale.id,
+            saleOutstanding(moneyText(sale.total, currency), allocations, currency).outstanding,
+          )
         }
       }
 
@@ -309,6 +344,9 @@ export async function GET(request: NextRequest) {
         return {
           ...scopedRow,
           paidAmountInScope: paidInScopeBySaleId.get(sale.id) ?? roundMoney('0', currency),
+          // Station 1.9c.ii (review round 2): the real amount that is still
+          // due, computed by the server.
+          balanceDue: balanceDueBySaleId.get(sale.id) ?? roundMoney('0', currency),
         }
       })
 
@@ -378,13 +416,28 @@ export async function GET(request: NextRequest) {
  */
 async function pageReturns(
   db: TenantDb,
+  tenantId: string,
   originalSaleIds: string[]
-): Promise<Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>> {
+): Promise<{
+  bySaleId: Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>
+  /**
+   * The rows of the money of the returns, one row per refund of a return (a
+   * return without a refund is one row with no refund).
+   *
+   * Station 1.9c.ii (review round 2): the amount that is still due on a sale
+   * is reduced by what the returns took down, and the part of a return that
+   * was paid back in money or credited to the customer is not the receivable.
+   * The rows are read here, with the branch scope lifted, because a return may
+   * live in another branch than the sale it answers.
+   */
+  moneyRows: SaleReturnInputRow[]
+}> {
   const bySaleId = new Map<
     string,
     Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>
   >()
-  if (originalSaleIds.length === 0) return bySaleId
+  const moneyRows: SaleReturnInputRow[] = []
+  if (originalSaleIds.length === 0) return { bySaleId, moneyRows }
 
   const rows = await withScopeElevated(db as unknown as ScopeElevationClient, () =>
     db
@@ -394,8 +447,14 @@ async function pageReturns(
         total: sales.total,
         returnAgainst: sales.returnAgainst,
         branchId: sales.branchId,
+        refundMethod: refunds.method,
+        refundAmount: refunds.amount,
       })
       .from(sales)
+      .leftJoin(
+        refunds,
+        and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
+      )
       .where(and(
         eq(sales.isReturn, true),
         // A return that was voided took nothing back: it is not a return of
@@ -407,19 +466,35 @@ async function pageReturns(
       ))
   )
 
+  // A return that carries several refunds is one row per refund: the list
+  // hands every return once, the money of the return keeps every row.
+  const seen = new Set<string>()
   for (const row of rows) {
     if (!row.returnAgainst) continue
-    const existing = bySaleId.get(row.returnAgainst) ?? []
-    existing.push({
-      id: row.id,
-      invoiceNo: row.invoiceNo,
-      total: row.total,
-      branchId: row.branchId,
+    if (!seen.has(row.id)) {
+      seen.add(row.id)
+      const existing = bySaleId.get(row.returnAgainst) ?? []
+      existing.push({
+        id: row.id,
+        invoiceNo: row.invoiceNo,
+        total: row.total,
+        branchId: row.branchId,
+      })
+      bySaleId.set(row.returnAgainst, existing)
+    }
+    moneyRows.push({
+      saleId: row.returnAgainst,
+      returnId: row.id,
+      returnTotal: String(row.total),
+      method: row.refundMethod ?? null,
+      amount:
+        row.refundAmount === null || row.refundAmount === undefined
+          ? null
+          : String(row.refundAmount),
     })
-    bySaleId.set(row.returnAgainst, existing)
   }
 
-  return bySaleId
+  return { bySaleId, moneyRows }
 }
 
 // POST create new sale

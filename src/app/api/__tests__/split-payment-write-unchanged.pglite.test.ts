@@ -64,6 +64,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { GET as getSalePayments, POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
+import { GET as getSale } from '@/app/api/sales/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -83,6 +84,7 @@ const RETURN_1 = '77777777-7777-4777-8777-7777777777d3'
 const RETURN_2 = '77777777-7777-4777-8777-7777777777d4'
 const SALE_3 = '77777777-7777-4777-8777-7777777777d5'
 const SALE_4 = '77777777-7777-4777-8777-7777777777d6'
+const SALE_5 = '77777777-7777-4777-8777-7777777777d7'
 const ENTRY_1 = '88888888-8888-4888-8888-8888888888d1'
 const ENTRY_2 = '88888888-8888-4888-8888-8888888888d2'
 const FISCAL_YEAR_ID = '99999999-9999-4999-8999-9999999999d1'
@@ -127,6 +129,10 @@ function postReq(id: string, body: Record<string, unknown>): NextRequest {
 
 function getReq(id: string): NextRequest {
   return new NextRequest(`http://localhost/api/sales/${id}/payments`, { method: 'GET' })
+}
+
+function detailReq(id: string): NextRequest {
+  return new NextRequest(`http://localhost/api/sales/${id}`, { method: 'GET' })
 }
 
 /** The rows of the ledger a payment of the sale wrote. */
@@ -318,6 +324,7 @@ describe('Station 1.9c.ii: the write path of a payment of a sale (PGlite)', () =
       for (const [saleId, invoiceNo] of [
         [SALE_3, 'INV-W-3'],
         [SALE_4, 'INV-W-4'],
+        [SALE_5, 'INV-W-5'],
       ] as const) {
         await tx.insert(schema.sales).values({
           id: saleId,
@@ -461,5 +468,76 @@ describe('Station 1.9c.ii: the write path of a payment of a sale (PGlite)', () =
     expect(readBody.scope).toEqual({ mode: 'scoped', partial: true })
     expect(Number(readBody.totalPaid)).toBe(70)
     expect(Number(readBody.balanceDue)).toBe(0)
+  })
+
+  it('answers a scoped person no row of the header money after the first collection', async () => {
+    // The first collection of an old sale pins the money of its header as a
+    // payment row of the branch of the invoice, so the scope lets the row
+    // through. It is the money of every branch: the answer of a scoped person
+    // leaves it out of the money of their branches, so it leaves it out of the
+    // rows as well.
+    actAs(USER_A, 'manager')
+    const res = await addSalePayment(postReq(SALE_5, { amount: 20, method: 'cash' }), {
+      params: Promise.resolve({ id: SALE_5 }),
+    })
+    expect(res.status).toBe(200)
+
+    // The write path wrote the row of the header: the reserved reference and
+    // no receiver, which no receipt of a person carries.
+    const written = await withoutTenant(async (tx) =>
+      tx.select().from(schema.payments).where(eq(schema.payments.saleId, SALE_5)),
+    )
+    const pinRow = written.find((row) => row.reference === 'LEGACY_HEADER')
+    expect(pinRow).toBeDefined()
+    expect(pinRow!.receivedBy).toBeNull()
+
+    const paymentsRes = await getSalePayments(getReq(SALE_5), { params: Promise.resolve({ id: SALE_5 }) })
+    expect(paymentsRes.status).toBe(200)
+    const paymentsBody = (await paymentsRes.json()) as {
+      sale: Record<string, unknown>
+      payments: Array<{ amount: string; reference: string | null }>
+      totalPaid: string
+      balanceDue: string
+    }
+    expect(paymentsBody.payments).toHaveLength(1)
+    expect(Number(paymentsBody.payments[0].amount)).toBe(20)
+    expect(paymentsBody.payments.some((row) => row.reference === 'LEGACY_HEADER')).toBe(false)
+    expect(Number(paymentsBody.sale.paidAmountInScope)).toBe(20)
+    expect(Number(paymentsBody.totalPaid)).toBe(20)
+    // The real amount that is still due: 100 - 60 - 20.
+    expect(Number(paymentsBody.balanceDue)).toBe(20)
+
+    const detailRes = await getSale(detailReq(SALE_5), { params: Promise.resolve({ id: SALE_5 }) })
+    expect(detailRes.status).toBe(200)
+    const detailBody = (await detailRes.json()) as {
+      payments: Array<{ amount: string; reference: string | null }>
+      paidAmountInScope: string
+      balanceDue: string
+    }
+    expect(detailBody.payments).toHaveLength(1)
+    expect(detailBody.payments[0].reference).toBeNull()
+    expect(Number(detailBody.paidAmountInScope)).toBe(20)
+    expect(Number(detailBody.balanceDue)).toBe(20)
+
+    // The company person reads the answer of today: both rows and the same
+    // real balance.
+    actAs(OWNER_ID, 'owner')
+    const companyPayments = await getSalePayments(getReq(SALE_5), { params: Promise.resolve({ id: SALE_5 }) })
+    const companyPaymentsBody = (await companyPayments.json()) as {
+      payments: Array<{ amount: string }>
+      totalPaid: string
+      balanceDue: string
+    }
+    expect(companyPaymentsBody.payments).toHaveLength(2)
+    expect(Number(companyPaymentsBody.totalPaid)).toBe(80)
+    expect(Number(companyPaymentsBody.balanceDue)).toBe(20)
+
+    const companyDetail = await getSale(detailReq(SALE_5), { params: Promise.resolve({ id: SALE_5 }) })
+    const companyDetailBody = (await companyDetail.json()) as {
+      payments: Array<{ amount: string }>
+      balanceDue: string
+    }
+    expect(companyDetailBody.payments).toHaveLength(2)
+    expect(Number(companyDetailBody.balanceDue)).toBe(20)
   })
 })

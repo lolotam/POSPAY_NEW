@@ -26,6 +26,7 @@ import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { publicPerformers } from '@/lib/sales/performers'
+import { isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
 
 // GET single sale
 export async function GET(
@@ -371,10 +372,17 @@ export async function GET(
       const saleWithoutHeader = { ...(sale as unknown as Record<string, unknown>) }
       delete saleWithoutHeader.paidAmount
 
+      // Station 1.9c.ii (review round 2): the row that pins the money of the
+      // header of an old sale is written on the branch of the invoice, so the
+      // scope lets it through; it is the money of every branch, so it is
+      // answered the way the header is: not at all. A receipt of a cashier
+      // that carries the same free text is a real receipt and stays.
+      const scopedPayments = filteredPayments.filter((payment) => !isLegacyHeaderPinRow(payment))
+
       return NextResponse.json({
         ...saleWithoutHeader,
         items: publicItems,
-        payments: filteredPayments,
+        payments: scopedPayments,
         ...(mayPostReturn
           ? {
               refundableTenders: refundable.ok ? refundable.plan.tenders : [],
@@ -387,6 +395,11 @@ export async function GET(
         ...(mayPostReturn ? { returns: publicReturns } : {}),
         paidAmountInScope: String(moneyNumber(inScopeAllocations.directPaid, currency)),
         settledOutsideScope,
+        // Station 1.9c.ii (review round 2): a person who may not process a
+        // return never receives the returns themselves, but the void of an
+        // invoice that has an active return is refused by the server: the
+        // screen has to know it, so the answer says it without the details.
+        hasActiveReturn: earlierReturns.length > 0,
         scope: { mode: 'scoped', partial: true },
       })
     })

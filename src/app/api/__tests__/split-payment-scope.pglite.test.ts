@@ -92,6 +92,11 @@ const RETURN_B = '77777777-7777-4777-8777-7777777777b3'
 const SALE_C = '77777777-7777-4777-8777-7777777777b4'
 const RETURN_A = '77777777-7777-4777-8777-7777777777b5'
 const SALE_LEGACY = '77777777-7777-4777-8777-7777777777b6'
+const SALE_PINNED = '77777777-7777-4777-8777-7777777777b7'
+const SALE_REFERENCE_TEXT = '77777777-7777-4777-8777-7777777777b8'
+const SALE_APPLIED = '77777777-7777-4777-8777-7777777777b9'
+const SALE_CREDIT = '77777777-7777-4777-8777-7777777777ba'
+const RETURN_CREDIT = '77777777-7777-4777-8777-7777777777bb'
 const PAYMENT_ENTRY = '88888888-8888-4888-8888-8888888888b1'
 
 function actAs(userId: string, role: 'owner' | 'manager' | 'cashier') {
@@ -275,6 +280,80 @@ describe('Station 1.9c.ii: the money of a sale for a scoped person (PGlite)', ()
         },
       ])
 
+      // The fixtures of the review round 2 of station 1.9c.ii.
+      //
+      // A sale whose header money was pinned as a row by the first collection
+      // (the row carries the reserved reference and no receiver), a sale with
+      // a receipt of a cashier whose free reference is the reserved text, a
+      // receipt of 6.000 of which 4.000 settled the invoice, and a credit
+      // invoice of 100.000 that a return of 30.000 posted in branch B took
+      // down.
+      await tx.insert(schema.sales).values([
+        {
+          id: SALE_PINNED,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_A,
+          warehouseId: WH_A,
+          invoiceNo: 'INV-A-4',
+          subtotal: '100.000',
+          total: '100.000',
+          paidAmount: '60.000',
+          status: 'partial',
+          customerId: CUSTOMER_ID,
+        },
+        {
+          id: SALE_REFERENCE_TEXT,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_A,
+          warehouseId: WH_A,
+          invoiceNo: 'INV-A-5',
+          subtotal: '50.000',
+          total: '50.000',
+          paidAmount: '10.000',
+          status: 'partial',
+          customerId: CUSTOMER_ID,
+        },
+        {
+          id: SALE_APPLIED,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_A,
+          warehouseId: WH_A,
+          invoiceNo: 'INV-A-6',
+          subtotal: '10.000',
+          total: '10.000',
+          paidAmount: '4.000',
+          status: 'partial',
+          customerId: CUSTOMER_ID,
+        },
+        {
+          id: SALE_CREDIT,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_A,
+          warehouseId: WH_A,
+          invoiceNo: 'INV-A-7',
+          subtotal: '100.000',
+          total: '100.000',
+          paidAmount: '0.000',
+          status: 'pending',
+          customerId: CUSTOMER_ID,
+        },
+        {
+          id: RETURN_CREDIT,
+          tenantId: TENANT_ID,
+          branchId: BRANCH_B,
+          warehouseId: WH_B,
+          invoiceNo: 'RET-B-2',
+          subtotal: '-30.000',
+          total: '-30.000',
+          paidAmount: '0.000',
+          status: 'completed',
+          isReturn: true,
+          returnAgainst: SALE_CREDIT,
+          originalBranchId: BRANCH_A,
+          customerId: CUSTOMER_ID,
+        },
+      ])
+
       await tx.insert(schema.payments).values([
         {
           tenantId: TENANT_ID,
@@ -289,6 +368,51 @@ describe('Station 1.9c.ii: the money of a sale for a scoped person (PGlite)', ()
           saleId: SALE_C,
           branchId: BRANCH_A,
           amount: '40.000',
+          method: 'cash',
+          receivedBy: USER_A,
+        },
+        // The row the first collection of an old sale writes: the money of the
+        // header of the sale, with the reserved reference and no receiver.
+        {
+          tenantId: TENANT_ID,
+          saleId: SALE_PINNED,
+          branchId: BRANCH_A,
+          amount: '60.000',
+          appliedAmount: '60.000',
+          method: 'cash',
+          reference: 'LEGACY_HEADER',
+          receivedBy: null,
+        },
+        // The receipt that was collected with it.
+        {
+          tenantId: TENANT_ID,
+          saleId: SALE_PINNED,
+          branchId: BRANCH_A,
+          amount: '20.000',
+          appliedAmount: '20.000',
+          method: 'cash',
+          reference: null,
+          receivedBy: USER_A,
+        },
+        // A receipt of a cashier whose free reference is the reserved text: it
+        // is money of the branch like any other.
+        {
+          tenantId: TENANT_ID,
+          saleId: SALE_REFERENCE_TEXT,
+          branchId: BRANCH_A,
+          amount: '10.000',
+          appliedAmount: null,
+          method: 'cash',
+          reference: 'LEGACY_HEADER',
+          receivedBy: USER_A,
+        },
+        // A receipt of 6.000 of which 4.000 settled the invoice.
+        {
+          tenantId: TENANT_ID,
+          saleId: SALE_APPLIED,
+          branchId: BRANCH_A,
+          amount: '6.000',
+          appliedAmount: '4.000',
           method: 'cash',
           receivedBy: USER_A,
         },
@@ -509,5 +633,147 @@ describe('Station 1.9c.ii: the money of a sale for a scoped person (PGlite)', ()
     expect(Number(body.balanceDue)).toBe(20)
     expect(body.refundBasis).toBeDefined()
     expect(body.returns).toBeDefined()
+  })
+
+  it('never answers a scoped person the row that pins the money of the header', async () => {
+    // The first collection of an old sale pins the money of its header as a
+    // payment row of the branch of the invoice, so the scope lets the row
+    // through. It is the money of every branch: the money of the branches of
+    // the person leaves it out, so the rows of the answer leave it out too.
+    actAs(USER_A, 'manager')
+
+    const paymentsRes = await getSalePayments(paymentsReq(SALE_PINNED), {
+      params: Promise.resolve({ id: SALE_PINNED }),
+    })
+    expect(paymentsRes.status).toBe(200)
+    const paymentsBody = (await paymentsRes.json()) as {
+      sale: Record<string, unknown>
+      payments: Array<{ amount: string; reference: string | null }>
+      totalPaid: string
+      balanceDue: string
+    }
+    expect(paymentsBody.payments).toHaveLength(1)
+    expect(Number(paymentsBody.payments[0].amount)).toBe(20)
+    expect(paymentsBody.payments.some((row) => row.reference === 'LEGACY_HEADER')).toBe(false)
+    expect(Number(paymentsBody.sale.paidAmountInScope)).toBe(20)
+    expect(Number(paymentsBody.totalPaid)).toBe(20)
+    // The amount that is still due is the real one: 100 - 60 - 20.
+    expect(Number(paymentsBody.balanceDue)).toBe(20)
+
+    const detailRes = await getSale(detailReq(SALE_PINNED), {
+      params: Promise.resolve({ id: SALE_PINNED }),
+    })
+    expect(detailRes.status).toBe(200)
+    const detailBody = (await detailRes.json()) as {
+      payments: Array<{ amount: string; reference: string | null }>
+      paidAmountInScope: string
+      totalPaid: string
+      balanceDue: string
+    }
+    expect(detailBody.payments).toHaveLength(1)
+    expect(detailBody.payments[0].reference).toBeNull()
+    expect(Number(detailBody.paidAmountInScope)).toBe(20)
+    expect(Number(detailBody.totalPaid)).toBe(20)
+    expect(Number(detailBody.balanceDue)).toBe(20)
+
+    // The company person reads the answer of today: both rows, the money of
+    // the company and the same real balance.
+    actAs(OWNER_ID, 'owner')
+    const companyPayments = await getSalePayments(paymentsReq(SALE_PINNED), {
+      params: Promise.resolve({ id: SALE_PINNED }),
+    })
+    const companyPaymentsBody = (await companyPayments.json()) as {
+      payments: Array<{ amount: string }>
+      totalPaid: string
+      balanceDue: string
+    }
+    expect(companyPaymentsBody.payments).toHaveLength(2)
+    expect(Number(companyPaymentsBody.totalPaid)).toBe(80)
+    expect(Number(companyPaymentsBody.balanceDue)).toBe(20)
+
+    const companyDetail = await getSale(detailReq(SALE_PINNED), {
+      params: Promise.resolve({ id: SALE_PINNED }),
+    })
+    const companyDetailBody = (await companyDetail.json()) as {
+      payments: Array<{ amount: string }>
+      totalPaid: string
+      balanceDue: string
+    }
+    expect(companyDetailBody.payments).toHaveLength(2)
+    expect(Number(companyDetailBody.totalPaid)).toBe(80)
+    expect(Number(companyDetailBody.balanceDue)).toBe(20)
+  })
+
+  it('keeps the receipt of a cashier whose free reference is the reserved text', async () => {
+    // The reference is free text: a receipt of a cashier that carries the
+    // reserved words is a receipt of the branch and is never hidden.
+    actAs(USER_A, 'manager')
+
+    const res = await getSalePayments(paymentsReq(SALE_REFERENCE_TEXT), {
+      params: Promise.resolve({ id: SALE_REFERENCE_TEXT }),
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      sale: Record<string, unknown>
+      payments: Array<{ amount: string; reference: string | null }>
+      totalPaid: string
+      balanceDue: string
+      settledOutsideScope?: boolean
+    }
+    expect(body.payments).toHaveLength(1)
+    expect(body.payments[0].reference).toBe('LEGACY_HEADER')
+    expect(Number(body.sale.paidAmountInScope)).toBe(10)
+    expect(Number(body.totalPaid)).toBe(10)
+    expect(Number(body.balanceDue)).toBe(40)
+    expect(body.settledOutsideScope).toBe(false)
+  })
+
+  it('answers the list the applied money of the branches and the real balance', async () => {
+    actAs(USER_A, 'manager')
+
+    const res = await listSales(new NextRequest('http://localhost/api/sales?all=true'))
+    expect(res.status).toBe(200)
+    const rows = (await res.json()) as Array<Record<string, unknown>>
+
+    // The receipt is 6.000, of which 4.000 settled the invoice.
+    const applied = rows.find((row) => row.id === SALE_APPLIED)
+    expect(applied).toBeDefined()
+    expect(Number(applied!.paidAmountInScope)).toBe(4)
+    expect(Number(applied!.balanceDue)).toBe(6)
+
+    // The credit invoice of 100.000 that a return of 30.000 took down: what is
+    // still due is 70.000, whatever the branches of the person are.
+    const credit = rows.find((row) => row.id === SALE_CREDIT)
+    expect(credit).toBeDefined()
+    expect(Number(credit!.paidAmountInScope)).toBe(0)
+    expect(Number(credit!.balanceDue)).toBe(70)
+
+    // A company person reads the answer of today: the header of the sale and
+    // no balance from the server.
+    actAs(OWNER_ID, 'owner')
+    const companyRes = await listSales(new NextRequest('http://localhost/api/sales?all=true'))
+    const companyRows = (await companyRes.json()) as Array<Record<string, unknown>>
+    const companyApplied = companyRows.find((row) => row.id === SALE_APPLIED)
+    expect(companyApplied!.paidAmount).toBe('4.000')
+    expect(companyApplied!.paidAmountInScope).toBeUndefined()
+    expect(companyApplied!.balanceDue).toBeUndefined()
+  })
+
+  it('says that a sale has an active return without handing the returns to a cashier', async () => {
+    // A person who may not process a return never receives the returns, but
+    // the server refuses the void of a sale that has one: the answer says it.
+    actAs(USER_A, 'cashier')
+    const res = await getSale(detailReq(SALE_A), { params: Promise.resolve({ id: SALE_A }) })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body.returns).toBeUndefined()
+    expect(body.hasActiveReturn).toBe(true)
+
+    // The answer of a company person is the answer of PR A, unchanged.
+    actAs(OWNER_ID, 'owner')
+    const companyRes = await getSale(detailReq(SALE_A), { params: Promise.resolve({ id: SALE_A }) })
+    const companyBody = (await companyRes.json()) as Record<string, unknown>
+    expect(companyBody.returns).toBeDefined()
+    expect(companyBody.hasActiveReturn).toBeUndefined()
   })
 })

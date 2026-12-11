@@ -298,7 +298,7 @@
     "tendered": "Cash tendered",
     "change": "Change",
     "paidInYourBranches": "Paid in your branches",
-    "paidElsewhereNote": "Part of this invoice was settled in another branch.",
+    "paidElsewhereNote": "Part of the settlement of this invoice is outside the amount shown as paid.",
     "voucherTotal": "Voucher total",
     "costCenter": "Cost Center",
     "createdBy": "Created by",

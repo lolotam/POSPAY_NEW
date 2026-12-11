@@ -186,6 +186,22 @@ const SCOPED_PAYMENTS_OUTSIDE = {
   settledOutsideScope: true,
 }
 
+/** The answer of the detail route to a person scoped to branch A. */
+const SCOPED_SALE = {
+  ...SALE,
+  // The header of the sale is the sum of every branch, so a scoped person
+  // never receives it.
+  paidAmount: undefined,
+  paidAmountInScope: '40.000',
+  totalPaid: '50.000',
+  balanceDue: '20.000',
+  settledOutsideScope: false,
+  // The person may not process a return, so the returns themselves are not
+  // answered; the server says the sale has one.
+  hasActiveReturn: true,
+  scope: { mode: 'scoped', partial: true },
+}
+
 /** The answer of the payments route to a company person. */
 const COMPANY_PAYMENTS = {
   sale: { id: 'sale-1', invoiceNo: 'INV-1', total: '100.000', status: 'partial', paidAmount: '40.000' },
@@ -214,11 +230,15 @@ function answer(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as unknown as Response
 }
 
-function mockFetch(paymentsAnswer: unknown) {
+function mockFetch(paymentsAnswer: unknown, detailAnswer: unknown = SALE) {
   fetchMock.mockImplementation(async (input: unknown) => {
     const url = typeof input === 'string' ? input : String(input)
-    if (url.startsWith('/api/sales/sale-1/payments')) return answer(paymentsAnswer)
-    if (url.startsWith('/api/sales/sale-1')) return answer(SALE)
+    if (url.startsWith('/api/sales/sale-1/payments')) {
+      // The answer of the payments may be slow or may fail.
+      if (paymentsAnswer === 'fail') throw new Error('network')
+      return answer(paymentsAnswer)
+    }
+    if (url.startsWith('/api/sales/sale-1')) return answer(detailAnswer)
     if (url.startsWith('/api/refunds')) return answer({ data: [] })
     // The comments and the activity of the document are lists.
     return answer([])
@@ -251,7 +271,9 @@ describe('Station 1.9c.ii: the money of a sale on the screen of the sale', () =>
     // the screen says nothing about another branch, whatever the difference
     // between the total, the money of the branches of the person and the real
     // balance is.
-    expect(screen.queryByText('Part of this invoice was settled in another branch.')).toBeNull()
+    expect(
+      screen.queryByText('Part of the settlement of this invoice is outside the amount shown as paid.'),
+    ).toBeNull()
 
     // The figures come from the server: 50.000 paid in the branches of the
     // person and 20.000 still due (the balance is shown in the summary and in
@@ -268,7 +290,43 @@ describe('Station 1.9c.ii: the money of a sale on the screen of the sale', () =>
     renderPage()
 
     expect(await screen.findByText('Paid in your branches')).toBeInTheDocument()
-    expect(screen.getByText('Part of this invoice was settled in another branch.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Part of the settlement of this invoice is outside the amount shown as paid.'),
+    ).toBeInTheDocument()
+  })
+
+  it('takes the figures of a scoped person from the answer of the detail when the payments fail', async () => {
+    mockFetch('fail', SCOPED_SALE)
+    renderPage()
+
+    // The screen never works the figures of a scoped person out on its own:
+    // the answer of the detail carries them.
+    expect(await screen.findByText('Paid in your branches')).toBeInTheDocument()
+    expect(screen.getByText('50.000')).toBeInTheDocument()
+    expect(screen.getAllByText('20.000').length).toBeGreaterThan(0)
+  })
+
+  it('takes the figures of a scoped person from the latest answer of the detail', async () => {
+    // The answer of the payments is the one of before the collection; the
+    // refresh of the detail carries the money of today.
+    mockFetch({ ...SCOPED_PAYMENTS, totalPaid: '10', balanceDue: '90' }, SCOPED_SALE)
+    renderPage()
+
+    expect(await screen.findByText('Paid in your branches')).toBeInTheDocument()
+    expect(screen.getByText('50.000')).toBeInTheDocument()
+    expect(screen.getAllByText('20.000').length).toBeGreaterThan(0)
+    expect(screen.queryByText('90.000')).toBeNull()
+  })
+
+  it('does not offer the void of a sale the server says has an active return', async () => {
+    // A person who may not process a return receives no returns, so the
+    // screen reads the flag of the server: the void is refused by the server.
+    mockFetch(SCOPED_PAYMENTS, SCOPED_SALE)
+    renderPage()
+
+    expect(await screen.findByText('Active return')).toBeInTheDocument()
+    const voidControl = screen.getByLabelText('Void')
+    expect(voidControl).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('shows a company person the label and the total of the voucher of today', async () => {
