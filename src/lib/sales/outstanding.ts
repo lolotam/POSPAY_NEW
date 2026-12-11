@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, ne, or, sql, type Column, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -94,16 +94,26 @@ export interface SalePaymentReadOptions {
 /**
  * The wall clock of a moment, in the way the database holds it.
  *
- * The columns of the database hold the wall clock of the moment: the driver
- * writes the local time of the server and reads it back the same way. A day
- * of the report is therefore a range of wall clocks and not a range of
- * instants, and the border of a day is a wall clock too.
+ * A column of the database holds the wall clock of the moment and not an
+ * instant, and a day of a report is a range of wall clocks. The driver hands
+ * the column back as the text it holds, and the ORM builds the Date of that
+ * text with an offset of zero (`new Date(text + '+0000')`), so the wall
+ * clock of a column is the UTC wall clock of the Date it is read as: the
+ * local getters of the server would move the moment by the offset of the
+ * time zone of the server (fix round 4, P1-B).
+ *
+ * The text is the one `wallClockColumn` reads in SQL
+ * (`YYYY-MM-DD HH24:MI:SS.US`), so the code and the SQL of a report compare
+ * the very same text: a payment row and an allocation that were made at the
+ * same instant land on the same day of the report.
  */
-export function wallClock(value: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
+export function wallClock(value: Date | string): string {
+  if (typeof value === 'string') return value.trim()
+  const pad = (n: number, width = 2) => String(n).padStart(width, '0')
   return (
-    `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ` +
-    `${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`
+    `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())} ` +
+    `${pad(value.getUTCHours())}:${pad(value.getUTCMinutes())}:${pad(value.getUTCSeconds())}` +
+    `.${pad(value.getUTCMilliseconds(), 3)}000`
   )
 }
 
@@ -119,8 +129,8 @@ export function wallClock(value: Date): string {
  * comparisons of the code read the same day in the same way.
  */
 export function startOfNextDay(asOfDate: string): string {
-  const start = new Date(`${asOfDate}T00:00:00`)
-  start.setDate(start.getDate() + 1)
+  const start = new Date(`${asOfDate}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() + 1)
   return wallClock(start)
 }
 
@@ -130,10 +140,57 @@ export function startOfNextDay(asOfDate: string): string {
  * A moment that is not known counts as before the border: a row without a
  * date belongs to no day of its own, and the reading of the day keeps it.
  */
-function beforeBorder(value: Date | null | undefined, border: string | null): boolean {
+function beforeBorder(value: Date | string | null | undefined, border: string | null): boolean {
   if (!value) return true
   if (!border) return true
   return wallClock(value) < border
+}
+
+/**
+ * The wall clock of a column of the database, as the database holds it.
+ *
+ * The columns hold a wall clock and not an instant, so the reading of a
+ * column has to be the wall clock itself and not the wall clock of the
+ * server: a JavaScript Date is read in the time zone of the server, and the
+ * value it carries then is not the value the column holds (fix round 3,
+ * P1-NEW-2).
+ *
+ * The expression is the one the reports of the codebase already use
+ * (`TO_CHAR`), so the SQL that compares the column and the code that
+ * compares the text of the column read the same value.
+ */
+export function wallClockColumn(column: Column): SQL<string> {
+  return sql<string>`to_char(${column}, 'YYYY-MM-DD HH24:MI:SS.US')`
+}
+
+/**
+ * The Date whose UTC wall clock is the wall clock of the database.
+ *
+ * A row that copies the moment of another row has to carry the very same
+ * wall clock: the driver writes the UTC wall clock of the Date it is given,
+ * so a Date built from the wall clock of the column is written back as that
+ * column, and no time zone of the server can move it (fix round 3,
+ * P1-NEW-2).
+ */
+export function wallClockDate(wallClockText: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(
+    wallClockText.trim(),
+  )
+  if (!match) {
+    throw new Error(`Not a wall clock: ${wallClockText}`)
+  }
+  const milliseconds = match[7] ? Math.round(Number(`0.${match[7]}`) * 1000) : 0
+  return new Date(
+    Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      Number(match[6]),
+      milliseconds,
+    ),
+  )
 }
 
 /**
@@ -142,7 +199,7 @@ function beforeBorder(value: Date | null | undefined, border: string | null): bo
  * A row that was voided after the day of the reading was still a payment of
  * the sale on that day.
  */
-function voidedOn(voidedAt: Date | null | undefined, asOfEnd: string | null): boolean {
+function voidedOn(voidedAt: Date | string | null | undefined, asOfEnd: string | null): boolean {
   if (!voidedAt) return false
   if (!asOfEnd) return true
   return wallClock(voidedAt) < asOfEnd
@@ -156,7 +213,7 @@ function voidedOn(voidedAt: Date | null | undefined, asOfEnd: string | null): bo
  */
 function submittedOn(
   status: string,
-  cancelledAt: Date | null | undefined,
+  cancelledAt: string | null | undefined,
   postingDate: string | null | undefined,
   asOfDate: string | null,
   asOfEnd: string | null,
@@ -166,7 +223,10 @@ function submittedOn(
   if (asOfDate && postingDate && postingDate > asOfDate) return false
   if (status === 'submitted') return true
   if (status === 'cancelled' && asOfEnd && cancelledAt) {
-    return wallClock(cancelledAt) >= asOfEnd
+    // The moment of the cancellation is the wall clock of the database, and
+    // the border of the day is a wall clock too: they are compared as the
+    // texts they are (fix round 3, P1-NEW-2).
+    return cancelledAt >= asOfEnd
   }
   return false
 }
@@ -191,7 +251,11 @@ function allocatedOn(
   asOfDate: string | null,
   asOfEnd: string | null,
 ): boolean {
-  if (asOfEnd && ref.createdAt !== null && wallClock(ref.createdAt) >= asOfEnd) {
+  // The moment of the allocation is the wall clock of the database and the
+  // border of the day is a wall clock too: they are compared as the texts
+  // they are, so the code reads exactly what the SQL of the report reads
+  // (fix round 3, P1-NEW-2).
+  if (asOfEnd && ref.createdAt !== null && ref.createdAt >= asOfEnd) {
     return false
   }
   return submittedOn(ref.status, ref.cancelledAt, ref.postingDate, asOfDate, asOfEnd)
@@ -201,9 +265,13 @@ function allocatedOn(
 interface SalePaymentRow {
   amount: string
   appliedAmount: string | null
-  voidedAt: Date | null
-  /** The moment the receipt was taken. */
-  createdAt: Date | null
+  /**
+   * When the receipt was voided, if it was: the wall clock of the database,
+   * as the text it is held by (fix round 4, P1-B).
+   */
+  voidedAt: string | null
+  /** The moment the receipt was taken: the wall clock of the database, as text. */
+  createdAt: string | null
 }
 
 /** One reference of a payment entry or a journal entry against a sale. */
@@ -211,8 +279,11 @@ interface SaleAllocationRef {
   allocatedAmount: string
   /** The status of the entry: submitted, cancelled or draft. */
   status: string
-  /** When the entry was cancelled, if it was. */
-  cancelledAt: Date | null
+  /**
+   * When the entry was cancelled, if it was: the wall clock of the
+   * database, as the text it is held by (fix round 3, P1-NEW-2).
+   */
+  cancelledAt: string | null
   /** The day the entry was posted. */
   postingDate: string | null
   /**
@@ -221,8 +292,12 @@ interface SaleAllocationRef {
    * It is the moment the money of the entry reached the invoice, and not the
    * day the entry was posted: an entry of day 1 that is reconciled with an
    * invoice on day 5 settled that invoice on day 5 (fix round 2, P1-4).
+   *
+   * The moment is the wall clock of the database, as the text it is held by
+   * (fix round 3, P1-NEW-2): the border of the day is a wall clock too, and
+   * the SQL of the reports compares the column itself.
    */
-  createdAt: Date | null
+  createdAt: string | null
   /** Whether the reference points at a journal entry item. */
   fromJournalEntry: boolean
 }
@@ -239,8 +314,13 @@ interface SaleReturnRow {
 interface SaleHeaderRow {
   paidAmount: string | null
   status: string | null
-  voidedAt: Date | null
-  createdAt: Date | null
+  /**
+   * When the sale was voided and when it was made: the wall clock of the
+   * database, as the text it is held by (fix round 4, P1-B). A caller that
+   * hands a Date is read with the UTC getters of the Date.
+   */
+  voidedAt: Date | string | null
+  createdAt: Date | string | null
 }
 
 /** Everything the money of one sale is computed from. */
@@ -279,18 +359,29 @@ export async function readSalePaymentAllocations(
   // Every row of the sale is read, of every day: the header of the sale
   // carries the money of all of them, and the part of the header that
   // no row carries is the same on every day.
-  const salePayments = await db.query.payments.findMany({
-    where: and(...paymentConditions),
-  })
+  //
+  // The moments of the rows are read as the wall clock the database holds
+  // (fix round 4, P1-B): the code then compares the very same text the SQL
+  // of a report compares, and the time zone of the server cannot move a
+  // payment row to another day than the allocation that was made with it.
+  const salePayments = await db
+    .select({
+      amount: payments.amount,
+      appliedAmount: payments.appliedAmount,
+      voidedAt: wallClockColumn(payments.voidedAt),
+      createdAt: wallClockColumn(payments.createdAt),
+    })
+    .from(payments)
+    .where(and(...paymentConditions))
 
   const peRows = await db
     .select({
       allocatedAmount: paymentEntryReferences.allocatedAmount,
       sourceJeItemId: paymentEntryReferences.sourceJeItemId,
       status: paymentEntries.status,
-      cancelledAt: paymentEntries.cancelledAt,
+      cancelledAt: wallClockColumn(paymentEntries.cancelledAt),
       postingDate: paymentEntries.postingDate,
-      createdAt: paymentEntryReferences.createdAt,
+      createdAt: wallClockColumn(paymentEntryReferences.createdAt),
     })
     .from(paymentEntryReferences)
     .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
@@ -306,9 +397,9 @@ export async function readSalePaymentAllocations(
     .select({
       allocatedAmount: paymentEntryReferences.allocatedAmount,
       status: journalEntries.status,
-      cancelledAt: journalEntries.cancelledAt,
+      cancelledAt: wallClockColumn(journalEntries.cancelledAt),
       postingDate: journalEntries.postingDate,
-      createdAt: paymentEntryReferences.createdAt,
+      createdAt: wallClockColumn(paymentEntryReferences.createdAt),
     })
     .from(paymentEntryReferences)
     .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))
@@ -354,10 +445,19 @@ export async function readSalePaymentAllocations(
         : [ne(sales.status, 'void')]),
     ))
 
-  const headerRow = await db.query.sales.findFirst({
-    where: eq(sales.id, saleId),
-    columns: { paidAmount: true, status: true, voidedAt: true, createdAt: true },
-  })
+  // The header of the sale, with its moments read as the wall clock the
+  // database holds (fix round 4, P1-B).
+  const [headerRow] = await db
+    .select({
+      paidAmount: sales.paidAmount,
+      status: sales.status,
+      voidedAt: wallClockColumn(sales.voidedAt),
+      createdAt: wallClockColumn(sales.createdAt),
+    })
+    .from(sales)
+    // The id of a sale is its primary key: the query answers at most one
+    // row.
+    .where(eq(sales.id, saleId))
 
   return computeSalePaymentAllocations(
     {
@@ -378,7 +478,7 @@ export async function readSalePaymentAllocations(
         voidedAt: payment.voidedAt ?? null,
         createdAt: payment.createdAt ?? null,
       })),
-      peRefs: peRows.map((row: { allocatedAmount: string; sourceJeItemId: string | null; status: string; cancelledAt: Date | null; postingDate: string | null; createdAt: Date | null }) => ({
+      peRefs: peRows.map((row: { allocatedAmount: string; sourceJeItemId: string | null; status: string; cancelledAt: string | null; postingDate: string | null; createdAt: string | null }) => ({
         allocatedAmount: String(row.allocatedAmount),
         status: row.status,
         cancelledAt: row.cancelledAt ?? null,
@@ -386,7 +486,7 @@ export async function readSalePaymentAllocations(
         createdAt: row.createdAt ?? null,
         fromJournalEntry: row.sourceJeItemId !== null,
       })),
-      jeRefs: jeRows.map((row: { allocatedAmount: string; status: string; cancelledAt: Date | null; postingDate: string | null; createdAt: Date | null }) => ({
+      jeRefs: jeRows.map((row: { allocatedAmount: string; status: string; cancelledAt: string | null; postingDate: string | null; createdAt: string | null }) => ({
         allocatedAmount: String(row.allocatedAmount),
         status: row.status,
         cancelledAt: row.cancelledAt ?? null,
@@ -422,8 +522,13 @@ export async function readSalePaymentAllocationsBatch(
     id: string
     paidAmount?: string | null
     status?: string | null
-    voidedAt?: Date | null
-    createdAt?: Date | null
+    /**
+     * When the sale was voided and when it was made: the wall clock of the
+     * database, as the text `wallClockColumn` reads it. A caller that hands
+     * a Date is read with the UTC getters of the Date (fix round 4, P1-B).
+     */
+    voidedAt?: Date | string | null
+    createdAt?: Date | string | null
   }[],
   currency: string,
   options?: SalePaymentReadOptions,
@@ -444,8 +549,10 @@ export async function readSalePaymentAllocationsBatch(
         saleId: payments.saleId,
         amount: payments.amount,
         appliedAmount: payments.appliedAmount,
-        voidedAt: payments.voidedAt,
-        createdAt: payments.createdAt,
+        // The moments of the rows, as the wall clock the database holds
+        // (fix round 4, P1-B).
+        voidedAt: wallClockColumn(payments.voidedAt),
+        createdAt: wallClockColumn(payments.createdAt),
       })
       .from(payments)
       .where(and(...paymentConditions)),
@@ -455,11 +562,12 @@ export async function readSalePaymentAllocationsBatch(
         allocatedAmount: paymentEntryReferences.allocatedAmount,
         sourceJeItemId: paymentEntryReferences.sourceJeItemId,
         status: paymentEntries.status,
-        cancelledAt: paymentEntries.cancelledAt,
+        cancelledAt: wallClockColumn(paymentEntries.cancelledAt),
         postingDate: paymentEntries.postingDate,
         // When the allocation was made: the moment the money of the entry
-        // reached the invoice (fix round 2, P1-4).
-        createdAt: paymentEntryReferences.createdAt,
+        // reached the invoice (fix round 2, P1-4). The moment is the wall
+        // clock of the database (fix round 3, P1-NEW-2).
+        createdAt: wallClockColumn(paymentEntryReferences.createdAt),
       })
       .from(paymentEntryReferences)
       .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
@@ -474,11 +582,12 @@ export async function readSalePaymentAllocationsBatch(
         saleId: paymentEntryReferences.referenceId,
         allocatedAmount: paymentEntryReferences.allocatedAmount,
         status: journalEntries.status,
-        cancelledAt: journalEntries.cancelledAt,
+        cancelledAt: wallClockColumn(journalEntries.cancelledAt),
         postingDate: journalEntries.postingDate,
         // When the allocation was made: the moment the money of the entry
-        // reached the invoice (fix round 2, P1-4).
-        createdAt: paymentEntryReferences.createdAt,
+        // reached the invoice (fix round 2, P1-4). The moment is the wall
+        // clock of the database (fix round 3, P1-NEW-2).
+        createdAt: wallClockColumn(paymentEntryReferences.createdAt),
       })
       .from(paymentEntryReferences)
       .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))

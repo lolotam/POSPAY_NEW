@@ -25,7 +25,7 @@
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
@@ -375,7 +375,17 @@ describe('The receivables of the company (PGlite)', () => {
     const created = await createSale(request)
     expect(created.status).toBe(200)
 
-    const response = await accountsReceivable(reportRequest())
+    // The report is asked about the day the return was posted, as the
+    // database holds it: the return took the receivable of the invoice down
+    // on that day. A report of an older day still shows what was owed on
+    // that day (the case of the point in time below), so the day of the
+    // report cannot be a day that is written in the test.
+    const [returnRow] = await db
+      .select({ day: sql<string>`to_char(${schema.sales.createdAt}, 'YYYY-MM-DD')` })
+      .from(schema.sales)
+      .where(eq(schema.sales.returnAgainst, SALE_ID))
+
+    const response = await accountsReceivable(reportRequest(returnRow.day))
     expect(response.status).toBe(200)
 
     const body = await response.json()
@@ -437,8 +447,8 @@ describe('The receivables of the company (PGlite)', () => {
         .outstanding,
     ).toBe(4)
 
-    // The invoice of 8.000 was returned on the 10th: on the 3rd the return
-    // had not happened yet, so it was still owed what was not paid.
+    // The invoice of 8.000 was returned after the 3rd: on the 3rd the
+    // return had not happened yet, so it was still owed what was not paid.
     expect(invoices).toContain('INV-000017')
     expect(
       row.invoices.find((invoice: { invoiceNo: string }) => invoice.invoiceNo === 'INV-000017')

@@ -311,6 +311,10 @@ describe('The receivables of the company on the day of the report (PGlite)', () 
       partyType: 'customer',
       partyId: CUSTOMER_ID,
       partyName: 'Edge Customer',
+      // The paid amount is the base of the free balance of the entry (fix
+      // round 3, P1-NEW-3), the way the entry is created: paid - allocated
+      // - deductions.
+      paidAmount: '10.000',
       receivedAmount: '10.000',
       totalAllocatedAmount: '10.000',
       // The column carries the money of today: the entry is fully allocated

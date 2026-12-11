@@ -3,13 +3,13 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
-import { eq, and, isNotNull } from 'drizzle-orm'
+import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocations, saleOutstanding, wallClockColumn, wallClockDate } from '@/lib/sales/outstanding'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -21,6 +21,7 @@ import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -315,7 +316,13 @@ export async function POST(
             // The sale is locked first, then the customer: the online payment
             // of a provider takes the same locks in the same order.
             const [sale] = await tx
-              .select()
+              .select({
+                ...getTableColumns(sales),
+                // The moment of the sale, as the wall clock of the database
+                // (fix round 3, P1-NEW-2): the legacy row copies it
+                // exactly, and the time zone of the server cannot move it.
+                createdAtWallClock: wallClockColumn(sales.createdAt),
+              })
               .from(sales)
               .where(and(
                 eq(sales.id, saleId),
@@ -394,9 +401,34 @@ export async function POST(
             // is not posted to the general ledger: that money was posted
             // when it was paid.
             const legacyShare = allocations.legacyHeaderPaid
-            const materialisesLegacy =
-              compareMoney(legacyShare, '0', currency) > 0 &&
+            // The share of the header that no row carries is pinned as a row
+            // of its own, whether the sale already carries rows or not (fix
+            // round 3, R2-01).
+            //
+            // Every collection rewrites the header of the sale, and a header
+            // that is rewritten without its historical part loses it: the
+            // money that was paid before the tenders existed is then paid
+            // again by the customer. A sale that already carries rows (a
+            // collection that was made before, or a receipt that was
+            // cancelled) is in the same case: the part of the header that no
+            // row carries is money that was paid, and it has to survive the
+            // next collection.
+            const materialisesLegacy = compareMoney(legacyShare, '0', currency) > 0
+            // The reference of the row that pins the legacy money (fix
+            // round 4, P1-A). A sale that carried NO payment row when the
+            // row is written gets `LEGACY_HEADER`: the row replaces exactly
+            // the money the engine of the shift was already counting through
+            // the header of the sale, so it stays money of the drawer. A
+            // sale that already carried rows (a receipt, a voided row)
+            // gets `LEGACY_HEADER_PRIOR_ROWS`: the engine of the shift
+            // never counted that money, because a sale that carries rows is
+            // read from its rows, so the row must not add cash to the
+            // drawer. Every other reading of the money of the sale treats
+            // the two references the same way.
+            const legacyReference =
               allocations.paymentRowCount === 0
+                ? LEGACY_HEADER_REFERENCE
+                : LEGACY_HEADER_PRIOR_ROWS_REFERENCE
             // The allocations once the legacy money is a row of its own: the
             // money of the sale does not change, it only stops being read
             // from the header.
@@ -536,9 +568,15 @@ export async function POST(
                 .values([
                   // The legacy money of the sale becomes a row of its own,
                   // so that the header of the sale never has to carry it
-                  // again. The money of the drawer does not change: the row
-                  // carries the method of the header, and the shift engine
-                  // counted that money through the header until now.
+                  // again. The row carries the method of the header.
+                  //
+                  // The money of the drawer changes only when the sale
+                  // already carried rows: the engine of the shift reads a
+                  // sale that carries rows from its rows and never counted
+                  // the part of the header that no row carries. The
+                  // reference of the row says which case it is
+                  // (`legacyReference` above), so the engine keeps the
+                  // money of the drawer exactly as it was.
                   ...(materialisesLegacy
                     ? [
                         paymentInsert({
@@ -550,21 +588,18 @@ export async function POST(
                           // money that was already paid.
                           appliedAmount: toDbAmount(legacyShare, currency, { integerDigits: 11 }),
                           method: sale.paymentMethod ?? 'cash',
-                          reference: 'LEGACY_HEADER',
+                          reference: legacyReference,
                           receivedBy: null,
                           // The money was paid on the day of the sale, not
                           // on the day of this collection.
                           //
-                          // The column keeps the wall clock of the moment
-                          // and the driver writes the wall clock of UTC, so
-                          // the moment is moved back by the offset of the
-                          // server: the row then carries the very same wall
-                          // clock as the sale it belongs to, and a report of
-                          // that day counts the money.
-                          createdAt: new Date(
-                            sale.createdAt.getTime() -
-                              sale.createdAt.getTimezoneOffset() * 60_000,
-                          ),
+                          // The row copies the moment of the sale exactly
+                          // (fix round 3, P1-NEW-2): the wall clock of the
+                          // sale is copied as it is, and no offset of the
+                          // time zone of the server can move it. A report of
+                          // the day of the sale counts the money, and a
+                          // report of an older day does not.
+                          createdAt: wallClockDate(sale.createdAtWallClock),
                         }),
                       ]
                     : []),

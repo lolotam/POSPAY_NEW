@@ -551,6 +551,10 @@ export async function POST(request: NextRequest) {
           // every shift.
           let effectiveShiftId: string | null = posOpeningEntryId ?? null
           if (!effectiveShiftId) {
+            // The search takes the lock of the shift FOR UPDATE (fix round 3,
+            // P1-NEW-1): the shift is the first lock of this write, and a
+            // lock that is taken weakly here and upgraded later deadlocks
+            // two writers of the same shift.
             const openShift = await findOpenShiftOfCashier(
               db,
               session.user.tenantId,
@@ -568,10 +572,14 @@ export async function POST(request: NextRequest) {
             // locked FOR UPDATE before anything else is locked. The lock is
             // taken here, at the place where every write of a sale locks the
             // shift, so the order of the locks stays "shift -> customer" and
-            // two writers of the same shift cannot deadlock. It is taken
-            // BEFORE the resolver locks the row FOR SHARE: a share lock that
-            // is upgraded to an update lock later deadlocks two returns of
-            // the same shift.
+            // two writers of the same shift cannot deadlock.
+            //
+            // The shift that the search found is already locked FOR UPDATE
+            // (fix round 3, P1-NEW-1); this lock is the one of the shift
+            // that the REQUEST named, which the search did not read. It is
+            // taken BEFORE the resolver locks the row FOR SHARE: a share
+            // lock that is upgraded to an update lock later deadlocks two
+            // returns of the same shift.
             if (isReturn) {
               await db
                 .select({ id: posOpeningEntries.id })
@@ -1038,6 +1046,29 @@ export async function POST(request: NextRequest) {
                 { error: shiftCheck.error, code: shiftCheck.code },
                 { status: shiftCheck.status },
               )
+            }
+            // The check may find an open shift that the first search did
+            // not see: the shift was opened between the two reads, or it
+            // belongs to the branch of the operation while the search of
+            // the cashier looked wider. The sale belongs to THAT shift
+            // (fix round 3, P2-1 and R2-02): the sale carries its id, so
+            // the cash of the sale lands in the drawer of that shift and
+            // the reconciliation of that shift sees it. The id of the
+            // first search is stale and is dropped here.
+            if (shiftCheck.shiftId && shiftCheck.shiftId !== effectiveShiftId) {
+              effectiveShiftId = shiftCheck.shiftId
+              // A hold is bound to a shift (K7): the hold of another shift
+              // is refused with its own reason, and the hold of THIS shift
+              // is collected here.
+              if (holdOpeningEntryId && holdOpeningEntryId !== effectiveShiftId) {
+                return NextResponse.json(
+                  {
+                    error: 'The held cart belongs to another shift.',
+                    reason: 'HELD_SHIFT_MISMATCH',
+                  },
+                  { status: 409 }
+                )
+              }
             }
           }
 

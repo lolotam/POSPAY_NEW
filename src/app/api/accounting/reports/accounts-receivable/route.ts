@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { sales, customers, journalEntryItems, journalEntries, paymentEntryReferences, paymentEntries } from '@/lib/db/schema'
-import { and, sql, ne, eq, lte, or, inArray } from 'drizzle-orm'
+import { and, sql, ne, eq, lte, or } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -12,7 +12,7 @@ import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
-import { readSalePaymentAllocationsBatch, saleOutstanding, startOfNextDay } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocationsBatch, saleOutstanding, startOfNextDay, wallClockColumn } from '@/lib/sales/outstanding'
 
 export async function GET(request: NextRequest) {
   try {
@@ -53,6 +53,15 @@ export async function GET(request: NextRequest) {
         saleId: sales.id,
         invoiceNo: sales.invoiceNo,
         saleDate: sales.createdAt,
+        // The day of the sale, as the wall clock of the database holds it
+        // (fix round 3, P1-NEW-2): the filter of the report compares that
+        // wall clock, so the day the report shows is the same day.
+        saleDay: sql<string>`to_char(${sales.createdAt}, 'YYYY-MM-DD')`,
+        // The moments of the sale, as the wall clock the database holds
+        // (fix round 4, P1-B): the reading of the money of a sale compares
+        // the very same text the filters above compare in SQL.
+        createdAtWallClock: wallClockColumn(sales.createdAt),
+        voidedAtWallClock: wallClockColumn(sales.voidedAt),
         customerId: sales.customerId,
         customerName: sales.customerName,
         total: sales.total,
@@ -133,8 +142,8 @@ export async function GET(request: NextRequest) {
           id: sale.saleId,
           paidAmount: sale.paidAmount,
           status: sale.status,
-          voidedAt: sale.voidedAt,
-          createdAt: sale.saleDate,
+          voidedAt: sale.voidedAtWallClock,
+          createdAt: sale.createdAtWallClock,
         })),
         currency,
         { asOfDate },
@@ -201,7 +210,7 @@ export async function GET(request: NextRequest) {
         customerAging[key].invoices.push({
           id: sale.saleId,
           invoiceNo: sale.invoiceNo,
-          date: saleDate.toISOString().split('T')[0],
+          date: sale.saleDay,
           total: saleTotal,
           paidAmount: salePaid,
           outstanding,
@@ -315,16 +324,50 @@ export async function GET(request: NextRequest) {
       // --- Merge Unallocated Payments into customer rows (as credits) ---
 
       // 1. Payment entries with unallocated amounts for customers
-      const unallocatedPEs = await db.select({
-        id: paymentEntries.id,
-        entryNumber: paymentEntries.entryNumber,
-        postingDate: paymentEntries.postingDate,
-        partyId: paymentEntries.partyId,
-        partyName: paymentEntries.partyName,
-        receivedAmount: paymentEntries.receivedAmount,
-        writeOffAmount: paymentEntries.writeOffAmount,
-      })
+      //
+      // The allocations of the entries are aggregated IN the database (fix
+      // round 3, P1-NEW-4): a list of every eligible entry in one inArray
+      // grows with the size of the company, and a company with many entries
+      // breaks the limit of the parameters of PostgreSQL (65.536), so the
+      // report fails as a whole even when the free balance of the entries is
+      // small.
+      //
+      // The free balance starts at the PAID amount of the entry, the same
+      // basis the entry itself was created with (fix round 3, P1-NEW-3:
+      // paid - allocated - deductions): the received amount is the money of
+      // the bank, and the difference between the two is a deduction, which
+      // the free balance already carries. An entry of 10.000 that received
+      // 8.000 in the bank, allocated 5.000 and deducted 1.000, has 4.000
+      // free and not 2.000.
+      //
+      // The limit of this reading: the reversal of a reconciliation DELETES
+      // the reference of the allocation, so the moment of the reversal is
+      // lost. A report of a day that is older than the reversal therefore
+      // shows the money of the entry as unallocated, even when it was
+      // allocated on that day.
+      const unallocatedPEs = await db
+        .select({
+          id: paymentEntries.id,
+          entryNumber: paymentEntries.entryNumber,
+          postingDate: paymentEntries.postingDate,
+          partyId: paymentEntries.partyId,
+          partyName: paymentEntries.partyName,
+          paidAmount: paymentEntries.paidAmount,
+          writeOffAmount: paymentEntries.writeOffAmount,
+          // The money of the entry that was allocated on the day of the
+          // report.
+          allocated: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
+        })
         .from(paymentEntries)
+        .leftJoin(
+          paymentEntryReferences,
+          and(
+            eq(paymentEntryReferences.paymentEntryId, paymentEntries.id),
+            eq(paymentEntryReferences.tenantId, session.user.tenantId),
+            // Only the allocations that were made on the day of the report.
+            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
+          ),
+        )
         .where(and(
           eq(paymentEntries.tenantId, session.user.tenantId),
           eq(paymentEntries.partyType, 'customer'),
@@ -339,56 +382,17 @@ export async function GET(request: NextRequest) {
           ),
           sql`${paymentEntries.postingDate} <= ${asOfDate}`,
         ))
-
-      // The allocations of the payment entries that were made on the day of
-      // the report (fix round 2, P1-4).
-      //
-      // The unallocated amount of the column is the amount of TODAY: the
-      // report of an older day has to know what was still unallocated on
-      // that day, and the allocations that were made after it do not count.
-      //
-      // The limit of this reading: the reversal of a reconciliation DELETES
-      // the reference of the allocation, so the moment of the reversal is
-      // lost. A report of a day that is older than the reversal therefore
-      // shows the money of the entry as unallocated, even when it was
-      // allocated on that day.
-      const allocatedByPe = new Map<string, string>()
-      if (unallocatedPEs.length > 0) {
-        const referenceRows = await db
-          .select({
-            paymentEntryId: paymentEntryReferences.paymentEntryId,
-            allocatedAmount: paymentEntryReferences.allocatedAmount,
-          })
-          .from(paymentEntryReferences)
-          .where(and(
-            eq(paymentEntryReferences.tenantId, session.user.tenantId),
-            inArray(
-              paymentEntryReferences.paymentEntryId,
-              unallocatedPEs.map((pe) => pe.id),
-            ),
-            // Only the allocations that were made on the day of the report.
-            sql`${paymentEntryReferences.createdAt} < ${asOfEnd}`,
-          ))
-        for (const row of referenceRows) {
-          if (!row.paymentEntryId) continue
-          const previous = allocatedByPe.get(row.paymentEntryId)
-          allocatedByPe.set(
-            row.paymentEntryId,
-            previous
-              ? addMoney(previous, moneyText(row.allocatedAmount, currency), currency)
-              : moneyText(row.allocatedAmount, currency),
-          )
-        }
-      }
+        .groupBy(paymentEntries.id)
 
       for (const pe of unallocatedPEs) {
-        const receivedAmount = moneyText(pe.receivedAmount ?? 0, currency)
-        // The money of the entry that was allocated on the day of the
-        // report, and the money that was still free on that day.
-        const allocatedAmount = allocatedByPe.get(pe.id) ?? '0'
+        // The money of the entry that was paid, the money of it that was
+        // allocated on the day of the report, and the money that was still
+        // free on that day.
+        const paidAmount = moneyText(pe.paidAmount ?? 0, currency)
+        const allocatedAmount = moneyText(pe.allocated ?? 0, currency)
         const writeOff = moneyText(pe.writeOffAmount ?? 0, currency)
         const unallocatedRaw = subMoney(
-          subMoney(receivedAmount, allocatedAmount, currency),
+          subMoney(paidAmount, allocatedAmount, currency),
           writeOff,
           currency,
         )
@@ -427,7 +431,10 @@ export async function GET(request: NextRequest) {
           entryNumber: pe.entryNumber,
           sourceType: 'payment_entry',
           date: pe.postingDate,
-          totalAmount: receivedAmount,
+          // The paid amount of the entry: it is the base of the free
+          // balance of the row (fix round 3, P1-NEW-3), so the row adds up
+          // (total - allocated - deductions = free).
+          totalAmount: paidAmount,
           allocatedAmount,
           unallocated,
           agingBucket,

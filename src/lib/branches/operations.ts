@@ -689,11 +689,22 @@ export async function lockBoundShift(
 }
 
 /**
- * The open shift of a cashier, locked FOR SHARE.
+ * The open shift of a cashier, locked FOR UPDATE.
  *
  * The POS path needs the explicit id of the shift it works in (K2): a request
  * that names no shift while the cashier has one open is refused, instead of
  * the branch being taken from a shift that was found by a search.
+ *
+ * The lock is taken ONCE and it is an update lock (fix round 3, P1-NEW-1):
+ *
+ * - A share lock that is upgraded to an update lock later deadlocks two
+ *   writers of the same shift: both hold the share lock and both wait for
+ *   the other one. PostgreSQL then cancels one of the two transactions and
+ *   the write answers with a 500.
+ * - The shift is the FIRST lock of the write (station 1.10, F5/F6/F7), so
+ *   the row is taken exclusively right here and every later read of it (the
+ *   resolver of the branch, the drawer of the shift) reuses that lock
+ *   instead of taking a weaker one and asking for a stronger one later.
  */
 export async function findOpenShiftOfCashier(
   tx: TenantDb,
@@ -711,7 +722,7 @@ export async function findOpenShiftOfCashier(
       )
     )
     .limit(1)
-    .for('share')
+    .for('update')
   return rows[0] ?? null
 }
 

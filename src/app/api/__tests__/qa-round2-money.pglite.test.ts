@@ -473,7 +473,10 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
 
     // The drawer holds the 4.000 of the legacy sale and the 6.000 of the
     // collection: the legacy money is counted once, and the row that
-    // carries it does not count it a second time.
+    // carries it does not count it a second time. The sale carried no
+    // payment row when the row was written, so the row (reference
+    // LEGACY_HEADER) replaces exactly the money the engine was already
+    // counting through the header of the sale.
     expect(await drawerCashOf(SHIFT_ID)).toBe('10.000')
   })
 

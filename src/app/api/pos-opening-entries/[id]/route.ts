@@ -157,6 +157,11 @@ export async function GET(
                 method: payments.method,
                 amount: payments.amount,
                 voidedAt: payments.voidedAt,
+                // The reference of the row: the engine of the shift leaves
+                // a legacy row that pins the money of the header of a sale
+                // that already carried rows (LEGACY_HEADER_PRIOR_ROWS) out
+                // of the money of the drawer.
+                reference: payments.reference,
               })
               .from(payments)
               .where(and(
