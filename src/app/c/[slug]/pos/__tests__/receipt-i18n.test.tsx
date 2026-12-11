@@ -319,6 +319,9 @@ describe('POS receipt i18n', () => {
         status: 200,
         json: async () => data,
       })
+      // Station 1.9c, part C: the payment stays closed until the scope of the
+      // caller is known, so the read is answered here.
+      if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
       if (url.startsWith('/api/pos-opening-entries?current=true')) return ok({ shift })
       if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
       if (url.startsWith('/api/categories')) return ok([])

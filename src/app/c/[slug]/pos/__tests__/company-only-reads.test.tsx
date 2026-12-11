@@ -1,10 +1,11 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
+import { toast } from '@/components/ui/toast'
 import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
 
 jest.mock('next/navigation', () => ({
@@ -164,26 +165,58 @@ function ok(body: unknown): Response {
   return { ok: true, status: 200, json: async () => body } as Response
 }
 
+/** An answer whose body records the url it was read for: that read is over. */
+function okTracked(url: string, body: unknown, read: string[]): Response {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => {
+      read.push(url)
+      return body
+    },
+  } as Response
+}
+
 describe('POSPage company-only reads', () => {
   const originalFetch = global.fetch
   let urls: string[] = []
   let posts: string[] = []
+  /** The accounting reads whose body was read: those reads are over. */
+  let bodies: string[] = []
 
   function mockFetch(
     scope: unknown,
-    options: { hold?: Promise<void>; failAccounting?: boolean } = {},
+    options: {
+      hold?: Promise<void>
+      holdScope?: Promise<void>
+      holdCostCenters?: Promise<void>
+      failAccounting?: boolean
+      costCenters?: unknown
+    } = {},
   ): void {
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
       if ((init?.method || 'GET').toUpperCase() === 'POST') posts.push(url)
-      if (url.startsWith('/api/my/scope')) return ok(scope)
+      if (url.startsWith('/api/my/scope')) {
+        // The scope is still on its way.
+        if (options.holdScope) await options.holdScope
+        return ok(scope)
+      }
       if (url.startsWith('/api/pos-opening-entries')) return ok({ shift: SHIFT })
+      if (url.startsWith('/api/accounting/cost-centers')) {
+        // The read is still on its way.
+        if (options.holdCostCenters) await options.holdCostCenters
+        // The read fails: the network is down.
+        if (options.failAccounting) throw new Error('accounting read failed')
+        return ok(options.costCenters ?? { data: [] })
+      }
       if (url.startsWith('/api/accounting')) {
         // The read is still on its way.
         if (options.hold) await options.hold
         // The read fails: the network is down.
         if (options.failAccounting) throw new Error('accounting read failed')
+        return okTracked(url, { data: [] }, bodies)
       }
       return ok({ data: [] })
     }) as unknown as typeof fetch
@@ -193,6 +226,7 @@ describe('POSPage company-only reads', () => {
     jest.clearAllMocks()
     urls = []
     posts = []
+    bodies = []
     __resetMyScopeCacheForTests()
   })
 
@@ -295,11 +329,97 @@ describe('POSPage company-only reads', () => {
       renderPage()
 
       await user.click(await screen.findByTestId('add-item'))
-      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false')
+      // The payment opens once the scope is confirmed as branch-limited: that
+      // person starts no accounting read, so there is nothing to wait for.
+      await waitFor(() =>
+        expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+      )
 
       await user.click(screen.getByTestId('open-payment'))
       expect(await screen.findByTestId('complete-sale')).toBeInTheDocument()
       expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+    })
+
+    it('keeps the payment closed while the scope is unknown, until the reads of a company person finish', async () => {
+      let releaseScope!: () => void
+      const heldScope = new Promise<void>((resolve) => {
+        releaseScope = resolve
+      })
+      let releaseAccounting!: () => void
+      const heldAccounting = new Promise<void>((resolve) => {
+        releaseAccounting = resolve
+      })
+      mockFetch({ mode: 'company' }, { holdScope: heldScope, hold: heldAccounting })
+      const user = userEvent.setup({ delay: null })
+
+      renderPage()
+
+      await user.click(await screen.findByTestId('add-item'))
+
+      // The scope is not known yet: the page cannot tell a company person from a
+      // branch-limited one, so the payment stays closed and no sale is sent.
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'true')
+      await user.click(screen.getByTestId('force-complete'))
+      await act(async () => {})
+      expect(posts).toEqual([])
+
+      // The scope comes back as company: the accounting reads start, and the
+      // payment waits for them.
+      releaseScope()
+      await waitFor(() => expect(urls).toContain('/api/accounting/tax-templates?all=true'))
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'true')
+
+      // The reads come back: the payment may start.
+      releaseAccounting()
+      await waitFor(() =>
+        expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+      )
+    })
+
+    it('keeps the payment closed until the cost centers have resolved, then requires the cost center', async () => {
+      let releaseCostCenters!: () => void
+      const heldCostCenters = new Promise<void>((resolve) => {
+        releaseCostCenters = resolve
+      })
+      mockFetch(
+        { mode: 'company' },
+        {
+          holdCostCenters: heldCostCenters,
+          costCenters: { data: [{ id: 'cc-1', name: 'Main', isGroup: false }] },
+        },
+      )
+      const user = userEvent.setup({ delay: null })
+
+      renderPage()
+
+      await user.click(await screen.findByTestId('add-item'))
+      // The tax templates and the accounting settings are over; the cost centers
+      // are still on their way.
+      await waitFor(() => {
+        expect(bodies).toContain('/api/accounting/tax-templates?all=true')
+        expect(bodies).toContain('/api/accounting/settings')
+      })
+      await act(async () => {})
+
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'true')
+      await user.click(screen.getByTestId('force-complete'))
+      await act(async () => {})
+      expect(posts).toEqual([])
+
+      // The cost centers come back: the payment may start...
+      releaseCostCenters()
+      await waitFor(() =>
+        expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+      )
+
+      // ...and the cost center of the POS profile is required before the sale.
+      await user.click(screen.getByTestId('force-complete'))
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          'Cost Center is required. Please configure a Cost Center in your POS Profile settings.',
+        ),
+      )
+      expect(posts).toEqual([])
     })
   })
 })

@@ -358,10 +358,12 @@ export default function POSPage() {
   const [lastSaleId, setLastSaleId] = useState<string | null>(null)
 
   // Tax template state
-  // Station 1.9c, part C: true once the accounting reads (the tax templates
-  // and the accounting settings) have resolved, answered or refused. A sale
-  // started before they do would be priced with zero tax, and the server
-  // refuses it with a tax mismatch.
+  // Station 1.9c, part C: true once the three accounting reads (the tax
+  // templates, the accounting settings and the cost centers) have resolved,
+  // answered or refused. A sale started before the tax templates are known
+  // would be priced with zero tax, and the server refuses it with a tax
+  // mismatch; a sale started before the cost centers are known would skip the
+  // cost center the POS profile requires.
   const [accountingReadsSettled, setAccountingReadsSettled] = useState(false)
   const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
   const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
@@ -647,15 +649,20 @@ export default function POSPage() {
   }, [])
 
   const fetchTaxTemplates = useCallback(async () => {
-    try {
-      const [ttRes, settingsRes] = await Promise.all([
-        fetch('/api/accounting/tax-templates?all=true'),
-        fetch('/api/accounting/settings'),
-      ])
-      if (ttRes.ok) {
+    // The two reads are awaited side by side, each with its own failure: a
+    // read that fails must not end the wait for the other one, because the
+    // payment opens only when the tax templates, the accounting settings and
+    // the cost centers are all over.
+    const [ttRes, settingsRes] = await Promise.all([
+      fetch('/api/accounting/tax-templates?all=true').catch(() => null),
+      fetch('/api/accounting/settings').catch(() => null),
+    ])
+
+    const map = new Map<string, ResolvedTaxTemplate>()
+    if (ttRes?.ok) {
+      try {
         const data = await ttRes.json()
         const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
-        const map = new Map<string, ResolvedTaxTemplate>()
         for (const t of list) {
           if (t.isActive) {
             map.set(t.id, {
@@ -670,21 +677,22 @@ export default function POSPage() {
             })
           }
         }
-        setTaxTemplatesMap(map)
-
-        // Set default template from accounting settings
-        if (settingsRes.ok) {
-          const settings = await settingsRes.json()
-          if (settings.defaultTaxTemplateId && map.has(settings.defaultTaxTemplateId)) {
-            setDefaultTaxTemplate(map.get(settings.defaultTaxTemplateId)!)
-          }
-        }
+      } catch {
+        // Tax templates are optional: a body that cannot be read leaves the map empty.
       }
-    } catch {
-      // Tax templates are optional
-    } finally {
-      // The read is over, answered or not: the payment may start.
-      setAccountingReadsSettled(true)
+    }
+    setTaxTemplatesMap(map)
+
+    // Set default template from accounting settings
+    if (settingsRes?.ok) {
+      try {
+        const settings = await settingsRes.json()
+        if (settings.defaultTaxTemplateId && map.has(settings.defaultTaxTemplateId)) {
+          setDefaultTaxTemplate(map.get(settings.defaultTaxTemplateId)!)
+        }
+      } catch {
+        // The default template is optional too.
+      }
     }
   }, [])
 
@@ -725,11 +733,15 @@ export default function POSPage() {
   // part C).
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
-  // The payment stays closed until the accounting reads of a company-level
-  // cashier have resolved, so a sale is never sent with a total that was
-  // computed before the tax templates were known. A branch-limited person
-  // never starts those reads, and the server decides for them.
-  const paymentBlocked = isCompanyScope && !accountingReadsSettled
+  // The payment stays closed until the scope is known and, for a company-level
+  // cashier, until the accounting reads have resolved, so a sale is never sent
+  // with a total that was computed before the tax templates were known. An
+  // unknown scope (the read is on its way, or it failed) keeps the payment
+  // closed as well: the page cannot tell a company person from a branch-limited
+  // one, and a company person who pays before the reads are over is refused by
+  // the server. Only a scope that is confirmed as branch-limited skips the
+  // reads, and the server decides for that person.
+  const paymentBlocked = scope === null || (isCompanyScope && !accountingReadsSettled)
 
   const fetchCostCenters = useCallback(async () => {
     try {
@@ -746,8 +758,21 @@ export default function POSPage() {
   useEffect(() => {
     if (!isCompanyScope) return
     setAccountingReadsSettled(false)
-    void fetchTaxTemplates()
-    void fetchCostCenters()
+    let cancelled = false
+    // The payment opens when the three reads are over, answered or refused:
+    // the tax templates and the accounting settings (both inside
+    // fetchTaxTemplates) and the cost centers. A cost center read that is
+    // still on its way would let a sale skip the cost center the profile
+    // requires, so the payment waits for it too.
+    void Promise.all([
+      fetchTaxTemplates().catch(() => {}),
+      fetchCostCenters().catch(() => {}),
+    ]).then(() => {
+      if (!cancelled) setAccountingReadsSettled(true)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [isCompanyScope, fetchTaxTemplates, fetchCostCenters])
 
   useEffect(() => {

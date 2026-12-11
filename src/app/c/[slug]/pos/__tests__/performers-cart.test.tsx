@@ -159,6 +159,9 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : String(input)
       const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
+      // Station 1.9c, part C: the payment stays closed until the scope of the
+      // caller is known, so the read is answered here.
+      if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
       if (url.startsWith('/api/pos-opening-entries?current=true')) {
         return ok({
           shift: {
