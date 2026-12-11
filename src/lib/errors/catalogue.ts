@@ -188,6 +188,76 @@ export const ERROR_CATALOGUE = {
   // state of that record.
   INVITE_NOT_FOUND: { params: {} },
   INVITE_ALREADY_ACCEPTED: { params: {} },
+
+  // The import of station 2.6g-rest: the file, the type of data and the rows.
+  IMPORT_FILE_REQUIRED: { params: {} },
+  IMPORT_ENTITY_UNKNOWN: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  IMPORT_ENTITY_NOT_SUPPORTED: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  IMPORT_FILE_TYPE_UNSUPPORTED: { params: {} },
+  IMPORT_FILE_EMPTY: { params: {} },
+  IMPORT_FILE_PARSE_FAILED: { params: {} },
+  IMPORT_FILE_TOO_LARGE: { params: {} },
+  IMPORT_LEGACY_XLS_UNSUPPORTED: { params: {} },
+  IMPORT_COLUMN_MAPPING_INVALID: { params: {} },
+  IMPORT_ROWS_INVALID: { params: { count: { kind: 'integer', min: 0 } } },
+  IMPORT_NO_VALID_ROWS: { params: {} },
+  IMPORT_FAILED: { params: {} },
+  IMPORT_JOB_NOT_FOUND: { params: {} },
+
+  // The export of station 2.6g-rest: the type of data and the file itself.
+  EXPORT_ENTITY_REQUIRED: { params: {} },
+  EXPORT_ENTITY_UNKNOWN: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  EXPORT_ENTITY_NOT_SUPPORTED: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  EXPORT_FAILED: { params: {} },
+
+  // The sales of station 2.6g-rest: the invoice, its void and its payments.
+  SALE_NOT_FOUND: { params: {} },
+  SALE_ALREADY_VOIDED: { params: {} },
+  RETURN_CANNOT_BE_VOIDED: { params: {} },
+  SALE_HAS_ACTIVE_RETURN: { params: {} },
+  SALE_OVERPAYMENT_SPENT: { params: {} },
+  SALE_ALREADY_PAID: { params: {} },
+  SALE_VOIDED_CANNOT_TAKE_PAYMENT: { params: {} },
+  SALE_PAYMENT_REQUIRES_CUSTOMER: { params: {} },
+  OVERPAYMENT: { params: { remaining: { kind: 'string', maxLength: 64 } } },
+  SALE_PAYMENT_AMOUNT_REQUIRED: { params: {} },
+  SALE_INSUFFICIENT_CREDIT: { params: {} },
+  SALE_PAYMENT_FAILED: { params: {} },
+  SALE_VOID_FAILED: { params: {} },
+
+  // The stock transfers of station 2.6g-rest: the two ends, the items and
+  // the stock of the source.
+  STOCK_TRANSFER_SOURCE_NOT_FOUND: { params: {} },
+  STOCK_TRANSFER_DESTINATION_NOT_FOUND: { params: {} },
+  STOCK_TRANSFER_INVALID_SOURCE: { params: {} },
+  STOCK_TRANSFER_ITEM_NOT_FOUND: { params: { itemId: { kind: 'string', maxLength: 64 } } },
+  SERVICE_ITEM: { params: { name: { kind: 'string', maxLength: 120 } } },
+  STOCK_TRANSFER_INSUFFICIENT_STOCK: {
+    params: {
+      itemName: { kind: 'string', maxLength: 200 },
+      available: { kind: 'number' },
+      requested: { kind: 'number' },
+    },
+  },
+  STOCK_TRANSFER_CREATE_FAILED: { params: {} },
+  STOCK_TRANSFER_FETCH_FAILED: { params: {} },
+
+  // The opening balances of station 2.6g-rest: the posting of the entries of
+  // the company.
+  OPENING_BALANCES_ALREADY_POSTED: { params: {} },
+  OPENING_BALANCE_OUTSIDE_FISCAL_YEAR: { params: {} },
+  OPENING_BALANCE_ENTRY_REQUIRED: { params: {} },
+  OPENING_BALANCE_AMOUNT_PRECISION: { params: {} },
+  OPENING_BALANCE_UNBALANCED: { params: { difference: { kind: 'string', maxLength: 64 } } },
+  ACCOUNTING_SETTINGS_NOT_FOUND: { params: {} },
+  OPENING_BALANCE_NO_BALANCES: { params: {} },
+  OPENING_BALANCE_NO_EQUITY_ACCOUNT: { params: {} },
+  OPENING_BALANCE_LOAD_FAILED: { params: {} },
+  OPENING_BALANCE_CREATE_FAILED: { params: {} },
+
+  // The person whose session writes: the session names a user the company of
+  // the session does not have.
+  TENANT_USER_NOT_FOUND: { params: {} },
 } as const satisfies Record<string, ErrorCodeSpec>
 
 /** The name of a public error code. */

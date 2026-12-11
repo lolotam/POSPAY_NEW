@@ -4,7 +4,7 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import {
   Upload, FileSpreadsheet, FileText, Check,
-  AlertCircle, CheckCircle, ChevronLeft, ChevronRight, Loader2,
+  AlertCircle, CheckCircle, ChevronLeft, ChevronRight, ChevronDown, Loader2,
   ArrowRight, Link2Off,
 } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
@@ -12,6 +12,19 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { getEntityConfig, getImportableEntities, getImportFields } from '@/lib/import-export/entity-config'
 import { useDataChange } from '@/hooks/useWebSocket'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 
 interface ImportWizardProps {
   isOpen: boolean
@@ -66,12 +79,23 @@ interface ImportProgress {
   warnings: { row: number; message: string }[]
   status: 'processing' | 'done' | 'error'
   errorMessage?: string
+  /** The descriptor of the failure of the job (station 2.6g-rest). */
+  issue?: { code: string }
 }
 
 type Step = 'select' | 'upload' | 'mapping' | 'preview' | 'importing' | 'result'
 
+/**
+ * The value of the option that leaves a column of the file unmapped.
+ *
+ * The list of ui-sdk carries no empty value, so the column that is not
+ * mapped holds this marker instead.
+ */
+const SKIP_COLUMN = '__skip__'
+
 export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: ImportWizardProps) {
   const t = useTranslations('importExport')
+  const { describe, describeNetwork } = useErrorDisplay()
   const [step, setStep] = useState<Step>('select')
   const [entity, setEntity] = useState(defaultEntity || '')
   const [mode, setMode] = useState<'insert' | 'update'>('insert')
@@ -103,6 +127,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
   const importableEntities = getImportableEntities()
   const entityConfig = entity ? getEntityConfig(entity) : null
+  // The options of the type of data, each with the label of the screen.
+  const entityItems = importableEntities.map((e) => {
+    const key = `entities.${e.name}` as Parameters<typeof t.has>[0]
+    return { value: e.name, label: t.has(key) ? t(key) : e.label }
+  })
 
   // WebSocket listener for import progress
   useDataChange('import-job', (event) => {
@@ -117,6 +146,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       errors: { row: number; message: string }[]
       warnings?: { row: number; message: string }[]
       errorMessage?: string
+      issue?: { code: string }
     }
     if (!d) return
 
@@ -130,6 +160,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       warnings: d.warnings ?? [],
       status: d.status,
       errorMessage: d.errorMessage,
+      issue: d.issue,
     })
 
     if (d.status === 'done' || d.status === 'error') {
@@ -145,7 +176,9 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     pollIntervalRef.current = setInterval(async () => {
       if (jobCompleteHandled.current) return
       try {
-        const res = await fetch(`/api/import/jobs/${jobId}`)
+        const res = await fetch(`/api/import/jobs/${jobId}`, {
+          headers: errorContractHeaders(),
+        })
         if (!res.ok) return
         const d = await res.json()
         setImportProgress({
@@ -158,6 +191,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           warnings: d.warnings ?? [],
           status: d.status,
           errorMessage: d.errorMessage,
+          issue: d.issue,
         })
         if (d.status === 'done' || d.status === 'error') {
           handleJobComplete(d)
@@ -184,6 +218,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     errors?: { row: number; message: string }[]
     warnings?: { row: number; message: string }[]
     errorMessage?: string
+    issue?: { code: string }
   }) {
     // Guard against double-completion from WS + polling firing simultaneously
     if (jobCompleteHandled.current) return
@@ -196,7 +231,10 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     setLoading(false)
 
     if (d.status === 'error') {
-      toast.error(d.errorMessage || t('wizard.errors.importFailed'))
+      // The prose of the server stays in the job for the log; the screen
+      // shows the outcome of the contract, in the language of the screen.
+      const descriptor = resolveErrorDescriptor(d)
+      toast.error(descriptor ? describe(descriptor) : t('wizard.errors.importFailed'))
       setStep('preview')
       return
     }
@@ -300,10 +338,15 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       formData.append('file', file)
       formData.append('entity', entity)
 
-      const res = await fetch('/api/import/parse-headers', { method: 'POST', body: formData })
+      const res = await fetch('/api/import/parse-headers', {
+        method: 'POST',
+        headers: errorContractHeaders(),
+        body: formData,
+      })
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: t('wizard.errors.parseFileFailed') }))
-        toast.error(err.error || t('wizard.errors.parseFileFailed'))
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        toast.error(descriptor ? describe(descriptor) : t('wizard.errors.parseFileFailed'))
         return
       }
 
@@ -318,11 +361,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       setColumnMapping(initialMapping)
       setStep('mapping')
     } catch {
-      toast.error(t('wizard.errors.parseHeadersFailed'))
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [file, entity, t])
+  }, [file, entity, t, describeNetwork, describe])
 
   const handlePreview = useCallback(async () => {
     if (!file || !entity) return
@@ -340,10 +383,15 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       }
       formData.append('columnMapping', JSON.stringify(activeMapping))
 
-      const res = await fetch('/api/import/preview', { method: 'POST', body: formData })
+      const res = await fetch('/api/import/preview', {
+        method: 'POST',
+        headers: errorContractHeaders(),
+        body: formData,
+      })
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: t('wizard.errors.previewFailed') }))
-        toast.error(err.error || t('wizard.errors.previewFailed'))
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        toast.error(descriptor ? describe(descriptor) : t('wizard.errors.previewFailed'))
         return
       }
 
@@ -351,11 +399,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       setPreviewData(data)
       setStep('preview')
     } catch {
-      toast.error(t('wizard.errors.previewFailed'))
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [file, entity, mode, columnMapping, t])
+  }, [file, entity, mode, columnMapping, t, describeNetwork, describe])
 
   async function handleImport() {
     if (!file || !entity) return
@@ -374,11 +422,16 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       }
       formData.append('columnMapping', JSON.stringify(activeMapping))
 
-      const res = await fetch('/api/import/execute', { method: 'POST', body: formData })
+      const res = await fetch('/api/import/execute', {
+        method: 'POST',
+        headers: errorContractHeaders(),
+        body: formData,
+      })
       const data = await res.json()
 
       if (!res.ok) {
-        toast.error(data.error || t('wizard.errors.startFailed'))
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : t('wizard.errors.startFailed'))
         setLoading(false)
         return
       }
@@ -398,7 +451,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       setStep('importing')
       // Loading stays true — will be cleared by handleJobComplete
     } catch {
-      toast.error(t('wizard.errors.startFailedRetry'))
+      toast.error(describeNetwork())
       setLoading(false)
     }
   }
@@ -482,36 +535,61 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {!defaultEntity && (
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">{t('wizard.setup.dataType')}</label>
-            <select
+            <Select<string>
+              items={entityItems}
               value={entity}
-              onChange={(e) => setEntity(e.target.value)}
-              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              onValueChange={(value) => setEntity(value ?? '')}
             >
-              <option value="">{t('wizard.setup.selectDataType')}</option>
-              {importableEntities.map(e => {
-                const key = `entities.${e.name}` as Parameters<typeof t.has>[0]
-                return (
-                  <option key={e.name} value={e.name}>{t.has(key) ? t(key) : e.label}</option>
-                )
-              })}
-            </select>
+              <SelectTrigger
+                aria-label={t('wizard.setup.dataType')}
+                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border bg-pp-surface text-pp-fg rounded flex items-center justify-between gap-2"
+              >
+                <SelectValue placeholder={t('wizard.setup.selectDataType')} className="truncate" />
+                <ChevronDown size={16} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent
+                side="bottom"
+                align="start"
+                sideOffset={4}
+                className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,15rem),15rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg"
+              >
+                {entityItems.map(item => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className="w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors data-highlighted:bg-pp-surface-2"
+                  >
+                    <span className="w-4 flex-shrink-0">
+                      <SelectItemIndicator className="text-pp-accent">
+                        <Check size={16} aria-hidden="true" />
+                      </SelectItemIndicator>
+                    </span>
+                    <span className="flex-1 truncate">{item.label}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         )}
 
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">{t('wizard.setup.importMode')}</label>
-          <div className="space-y-2">
+          <RadioGroup
+            value={mode}
+            onValueChange={(value) => {
+              if (value === 'insert' || value === 'update') setMode(value)
+            }}
+            className="space-y-2"
+          >
             <label className={`flex items-start gap-3 p-3 rounded border-2 cursor-pointer transition-all ${
               mode === 'insert'
                 ? 'border-pp-primary bg-pp-info-soft'
                 : 'border-pp-border hover:border-pp-border'
             }`}>
-              <input
-                type="radio"
-                checked={mode === 'insert'}
-                onChange={() => setMode('insert')}
-                className="mt-0.5"
-              />
+              <Radio value="insert" aria-label={t('wizard.setup.insertTitle')} className="mt-0.5 text-pp-primary">
+                <RadioIndicator />
+              </Radio>
               <div>
                 <div className="text-sm font-medium text-pp-fg">{t('wizard.setup.insertTitle')}</div>
                 <div className="text-xs text-pp-fg-muted">{t('wizard.setup.insertDesc')}</div>
@@ -522,12 +600,9 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 ? 'border-pp-primary bg-pp-info-soft'
                 : 'border-pp-border hover:border-pp-border'
             }`}>
-              <input
-                type="radio"
-                checked={mode === 'update'}
-                onChange={() => setMode('update')}
-                className="mt-0.5"
-              />
+              <Radio value="update" aria-label={t('wizard.setup.updateTitle')} className="mt-0.5 text-pp-primary">
+                <RadioIndicator />
+              </Radio>
               <div>
                 <div className="text-sm font-medium text-pp-fg">{t('wizard.setup.updateTitle')}</div>
                 <div className="text-xs text-pp-fg-muted">
@@ -537,7 +612,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 </div>
               </div>
             </label>
-          </div>
+          </RadioGroup>
         </div>
 
         {entity && (
@@ -637,6 +712,26 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     if (!headerData) return null
 
     const mappedKeys = getMappedFieldKeys()
+
+    /**
+     * The options of the mapping of one column of the file.
+     *
+     * A field that another column already takes is offered, but disabled,
+     * and it says so in its label.
+     */
+    const mappingItemsFor = (currentFieldKey: string) => [
+      { value: SKIP_COLUMN, label: t('wizard.mapping.skipOption'), disabled: false },
+      ...headerData.fields.map(f => {
+        const isAlreadyMapped = mappedKeys.has(f.key) && currentFieldKey !== f.key
+        return {
+          value: f.key,
+          label: `${f.label}${f.required ? ' *' : ''} (${f.type})${
+            isAlreadyMapped ? ` ${t('wizard.mapping.mappedTag')}` : ''
+          }`,
+          disabled: isAlreadyMapped,
+        }
+      }),
+    ]
     const unmappedRequired = getUnmappedRequiredFields()
     const duplicates = getDuplicateMappings()
     const mappedCount = Object.values(columnMapping).filter(v => v !== '').length
@@ -737,31 +832,49 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                         )}
                       </td>
                       <td className="px-3 py-2">
-                        <select
-                          value={fieldKey}
-                          onChange={(e) => updateMapping(header, e.target.value)}
-                          className={`min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-xs border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring ${
-                            isDuplicate
-                              ? 'border-pp-danger bg-pp-danger-soft'
-                              : isSkipped
-                              ? 'border-pp-border text-pp-fg-muted bg-pp-surface'
-                              : 'border-pp-border bg-pp-surface'
-                          }`}
+                        <Select<string>
+                          items={mappingItemsFor(fieldKey)}
+                          value={fieldKey === '' ? SKIP_COLUMN : fieldKey}
+                          onValueChange={(value) =>
+                            updateMapping(header, !value || value === SKIP_COLUMN ? '' : value)
+                          }
                         >
-                          <option value="">{t('wizard.mapping.skipOption')}</option>
-                          {headerData.fields.map(f => {
-                            const isAlreadyMapped = mappedKeys.has(f.key) && fieldKey !== f.key
-                            return (
-                              <option
-                                key={f.key}
-                                value={f.key}
-                                disabled={isAlreadyMapped}
+                          <SelectTrigger
+                            aria-label={t('wizard.mapping.mapsTo')}
+                            className={`min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-xs border rounded flex items-center justify-between gap-2 ${
+                              isDuplicate
+                                ? 'border-pp-danger bg-pp-danger-soft'
+                                : isSkipped
+                                ? 'border-pp-border text-pp-fg-muted bg-pp-surface'
+                                : 'border-pp-border bg-pp-surface'
+                            }`}
+                          >
+                            <SelectValue className="truncate" />
+                            <ChevronDown size={14} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+                          </SelectTrigger>
+                          <SelectContent
+                            side="bottom"
+                            align="start"
+                            sideOffset={4}
+                            className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,15rem),15rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg"
+                          >
+                            {mappingItemsFor(fieldKey).map(item => (
+                              <SelectItem
+                                key={item.value}
+                                value={item.value}
+                                disabled={item.disabled}
+                                className="w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors data-highlighted:bg-pp-surface-2"
                               >
-                                {f.label}{f.required ? ' *' : ''} ({f.type}){isAlreadyMapped ? ` ${t('wizard.mapping.mappedTag')}` : ''}
-                              </option>
-                            )
-                          })}
-                        </select>
+                                <span className="w-4 flex-shrink-0">
+                                  <SelectItemIndicator className="text-pp-accent">
+                                    <Check size={14} aria-hidden="true" />
+                                  </SelectItemIndicator>
+                                </span>
+                                <span className="flex-1 truncate">{item.label}</span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </td>
                     </tr>
                   )
@@ -879,13 +992,17 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {/* Skip errors option */}
         {previewData.errorRows > 0 && (
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
+          <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0 cursor-pointer">
+            <Checkbox
               checked={skipErrors}
-              onChange={(e) => setSkipErrors(e.target.checked)}
-              className="w-4 h-4 rounded border-pp-border text-pp-primary"
-            />
+              onCheckedChange={(checked) => setSkipErrors(checked === true)}
+              aria-label={t('wizard.preview.skipErrors')}
+              className="w-4 h-4 flex-shrink-0 rounded border-pp-border text-pp-primary"
+            >
+              <CheckboxIndicator>
+                <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
             <span className="text-sm text-pp-fg-soft">
               {t('wizard.preview.skipErrors')}
             </span>

@@ -1,6 +1,8 @@
 // In-memory import job store using globalThis pattern
 // Jobs are ephemeral — lost on server restart (acceptable for import progress tracking)
 
+import type { ErrorCode, ErrorParams } from '@/lib/errors/catalogue'
+
 export type ImportJobStatus = 'processing' | 'done' | 'error'
 
 export interface ImportJob {
@@ -17,6 +19,11 @@ export interface ImportJob {
   errors: { row: number; message: string }[]
   warnings: { row: number; message: string }[]
   errorMessage?: string
+  /**
+   * The descriptor of the failure of the job (station 2.6g-rest). The
+   * wizard translates it, so the prose of the server is never shown.
+   */
+  issue?: { code: ErrorCode; params?: ErrorParams }
   startedAt: number
   completedAt?: number
 }
