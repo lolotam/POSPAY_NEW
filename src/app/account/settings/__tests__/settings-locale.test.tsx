@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import SettingsPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -45,7 +46,7 @@ function languageSelect(): HTMLSelectElement {
 
 /** The preferences tab of the page. */
 async function openPreferencesTab() {
-  render(<SettingsPage />)
+  renderWithIntl(<SettingsPage />)
   const tab = await screen.findByRole('tab', { name: 'Preferences' })
   fireEvent.click(tab)
   await waitFor(() => expect(screen.getByText('Display Preferences')).toBeInTheDocument())

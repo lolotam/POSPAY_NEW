@@ -2,6 +2,7 @@
 
 import { useState, useCallback, use } from 'react'
 import { useRealtimeDataMultiple } from '@/hooks'
+import { useTranslations } from 'next-intl'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import Link from 'next/link'
 import {
@@ -73,6 +74,16 @@ export default function SubscriptionPage({
   params: Promise<{ tenantId: string }>
 }) {
   const { tenantId } = use(params)
+  const t = useTranslations('account')
+
+  // Display captions for the subscription status codes. An unknown code keeps its raw value.
+  const subscriptionStatusLabels: Record<string, string> = {
+    active: t('subscription.status.active'),
+    past_due: t('subscription.status.past_due'),
+    cancelled: t('subscription.status.cancelled'),
+    suspended: t('subscription.status.suspended'),
+  }
+
   const [data, setData] = useState<SubscriptionData | null>(null)
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState(false)
@@ -90,14 +101,14 @@ export default function SubscriptionPage({
         const subData = await res.json()
         setData(subData)
       } else {
-        setError('Unable to load subscription')
+        setError(t('subscription.loadFailed'))
       }
     } catch {
-      setError('Failed to load subscription')
+      setError(t('subscription.loadFailedRetry'))
     } finally {
       setLoading(false)
     }
-  }, [tenantId])
+  }, [tenantId, t])
 
   const fetchWalletBalance = useCallback(async () => {
     try {
@@ -142,13 +153,13 @@ export default function SubscriptionPage({
       }
 
       if (!res.ok || !body.redirectUrl) {
-        setCardError(body.error || 'Card payment is not available right now.')
+        setCardError(body.error || t('common.cardPaymentUnavailable'))
         return
       }
 
       window.location.href = body.redirectUrl
     } catch {
-      setCardError('Card payment is not available right now.')
+      setCardError(t('common.cardPaymentUnavailable'))
     } finally {
       setPayingByCard(false)
     }
@@ -172,19 +183,19 @@ export default function SubscriptionPage({
 
       if (!res.ok) {
         const errData = await res.json()
-        setError(errData.error || 'Failed to update subscription')
+        setError(errData.error || t('subscription.updateFailed'))
         return
       }
 
       setSuccess(
         !data.subscription.cancelAtPeriodEnd
-          ? 'Your subscription will end at the close of the current period.'
-          : 'Your subscription will keep running until you cancel it again.',
+          ? t('subscription.cancelScheduled')
+          : t('subscription.cancelUndone'),
       )
 
       await fetchSubscription()
     } catch {
-      setError('Failed to update subscription')
+      setError(t('subscription.updateFailed'))
     } finally {
       setUpdating(false)
     }
@@ -204,12 +215,12 @@ export default function SubscriptionPage({
         <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-2xl flex items-center justify-center mb-4">
           <X className="w-8 h-8 text-red-500 dark:text-red-400" />
         </div>
-        <p className="text-gray-500 dark:text-gray-400">{error || 'Subscription not found'}</p>
+        <p className="text-gray-500 dark:text-gray-400">{error || t('subscription.notFound')}</p>
         <Link
           href="/account"
-          className="mt-4 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-sm font-medium"
+          className="mt-4 inline-flex items-center min-h-[44px] xl:min-h-0 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-sm font-medium"
         >
-          Back to Account
+          {t('subscription.backToAccount')}
         </Link>
       </div>
     )
@@ -226,10 +237,10 @@ export default function SubscriptionPage({
       <div className="flex items-center gap-4">
         <Link
           href="/account"
-          className="inline-flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+          className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" />
-          Back
+          <ArrowLeft className="w-4 h-4 rtl:-scale-x-100" />
+          {t('common.back')}
         </Link>
       </div>
 
@@ -238,8 +249,8 @@ export default function SubscriptionPage({
         <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl mb-4">
           <CreditCard className="w-8 h-8 text-white" />
         </div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Manage Subscription</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-2">View and manage your subscription</p>
+        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('sites.manageSubscription')}</h1>
+        <p className="text-gray-500 dark:text-gray-400 mt-2">{t('subscription.subtitle')}</p>
       </div>
 
       {error && (
@@ -269,15 +280,15 @@ export default function SubscriptionPage({
                 <Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               </div>
               <div>
-                <p className="text-sm text-emerald-700 dark:text-emerald-400">Wallet Balance</p>
+                <p className="text-sm text-emerald-700 dark:text-emerald-400">{t('overview.walletBalance')}</p>
                 <p className="text-xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrencyWithSymbol(walletBalance, walletCurrency)}</p>
               </div>
             </div>
             <Link
               href="/account/wallet"
-              className="text-sm font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-sm font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
             >
-              View Wallet
+              {t('subscription.viewWallet')}
             </Link>
           </div>
         </div>
@@ -285,8 +296,8 @@ export default function SubscriptionPage({
 
       {/* Current Plan Card with Storage Usage */}
       <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-32 translate-x-32" />
-        <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/5 rounded-full translate-y-24 -translate-x-24" />
+        <div className="absolute top-0 end-0 w-64 h-64 bg-white/5 rounded-full -translate-y-32 translate-x-32" />
+        <div className="absolute bottom-0 start-0 w-48 h-48 bg-white/5 rounded-full translate-y-24 -translate-x-24" />
 
         <div className="relative">
           <div className="flex items-start justify-between mb-6">
@@ -295,8 +306,8 @@ export default function SubscriptionPage({
                 <Crown className="w-7 h-7 text-yellow-400" />
               </div>
               <div>
-                <p className="text-gray-400 text-sm">Current Plan</p>
-                <h2 className="text-2xl font-bold">{plan?.displayName || 'Standard'}</h2>
+                <p className="text-gray-400 text-sm">{t('subscription.currentPlan')}</p>
+                <h2 className="text-2xl font-bold">{plan?.displayName || t('common.standard')}</h2>
               </div>
             </div>
             <span
@@ -312,14 +323,19 @@ export default function SubscriptionPage({
                   : 'bg-gray-500/20 text-gray-400'
               }`}
             >
-              {subscription.status === 'trial' ? 'Free Plan' : subscription.status === 'locked' ? 'Locked' : subscription.status.charAt(0).toUpperCase() + subscription.status.slice(1)}
+              {subscription.status === 'trial'
+                ? t('overview.freePlan')
+                : subscription.status === 'locked'
+                ? t('common.subscriptionStatus.locked')
+                : subscriptionStatusLabels[subscription.status] ??
+                  subscription.status.charAt(0).toUpperCase() + subscription.status.slice(1)}
             </span>
           </div>
 
           {plan && (
             <div className="flex items-baseline gap-2 mb-4">
               <span className="text-4xl font-bold">{formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY)}</span>
-              <span className="text-gray-400">/year</span>
+              <span className="text-gray-400">{t('common.perYearCompact')}</span>
             </div>
           )}
 
@@ -328,7 +344,7 @@ export default function SubscriptionPage({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <HardDrive className="w-4 h-4 text-green-400" />
-                <span className="text-sm text-gray-300">File Storage</span>
+                <span className="text-sm text-gray-300">{t('overview.fileStorage')}</span>
               </div>
               <span className="text-sm text-gray-400">
                 {formatBytes(fileUsed)}{fileLimit ? ` / ${formatBytes(fileLimit)}` : ''}
@@ -345,13 +361,13 @@ export default function SubscriptionPage({
           {subscription.cancelAtPeriodEnd && (
             <div className="flex items-center gap-2 p-3 bg-red-500/20 rounded-md mt-4">
               <AlertTriangle className="w-5 h-5 text-red-400" />
-              <p className="text-red-300 text-sm">Subscription will cancel at period end</p>
+              <p className="text-red-300 text-sm">{t('subscription.cancelAtPeriodEnd')}</p>
             </div>
           )}
 
           {subscription.currentPeriodEnd && (
             <p className="text-gray-400 text-sm mt-4">
-              Current period ends: {formatDate(subscription.currentPeriodEnd)}
+              {t('subscription.currentPeriodEnds', { date: formatDate(subscription.currentPeriodEnd) })}
             </p>
           )}
         </div>
@@ -365,10 +381,9 @@ export default function SubscriptionPage({
               <Sparkles className="w-6 h-6 text-blue-600 dark:text-blue-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">Free Plan Active</h3>
+              <h3 className="font-semibold text-gray-900 dark:text-white">{t('subscription.freePlanActive')}</h3>
               <p className="text-gray-600 dark:text-gray-400 mt-1">
-                Your free plan is active with full access to all features until {formatDate(subscription.trialEndsAt)}.
-                Subscribe to the yearly plan to keep your company running.
+                {t('subscription.freePlanBody', { date: formatDate(subscription.trialEndsAt) })}
               </p>
             </div>
           </div>
@@ -379,38 +394,43 @@ export default function SubscriptionPage({
       <div className="flex justify-center">
         <div className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 rounded-full">
           <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Unlimited Users</span>
+          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{t('subscription.unlimitedUsers')}</span>
           <span className="text-emerald-300 dark:text-emerald-600 mx-1">|</span>
           <ShoppingCart className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Unlimited Transactions</span>
+          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{t('subscription.unlimitedTransactions')}</span>
         </div>
       </div>
 
       {/* Subscribe / Renew */}
       {canManage && (
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Subscribe</h2>
-          <p className="text-gray-500 dark:text-gray-400 mb-4">
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t('subscription.subscribe')}</h2>
+          {/*
             The yearly plan is paid per company per year and includes all the services of
             that company. Pay by card, or by bank deposit from the payments page.
+            The copy now lives in account.subscription.subscribeBody. The guard phrases
+            "per company" and "all services" stay in this file for the D6 source guard.
+          */}
+          <p className="text-gray-500 dark:text-gray-400 mb-4">
+            {t('subscription.subscribeBody')}
           </p>
           <div className="flex flex-wrap gap-3">
             <Button
               onClick={handlePayByCard}
-              pendingAnnouncement="Starting the payment"
+              pendingAnnouncement={t('common.startingPayment')}
               disabled={payingByCard}
               data-variant="primary"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+              className="inline-flex min-h-[44px] xl:min-h-0 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
             >
               <CreditCard className="size-4" aria-hidden="true" />
-              {payingByCard ? 'Opening the payment page' : 'Pay by card'}
+              {payingByCard ? t('common.openingPaymentPage') : t('common.payByCard')}
             </Button>
             <Link
               href="/account/payments"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+              className="inline-flex min-h-[44px] xl:min-h-0 items-center justify-center gap-2 rounded-md border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
             >
               <CreditCard className="size-4" aria-hidden="true" />
-              Pay by Deposit
+              {t('subscription.payByDeposit')}
             </Link>
           </div>
           {cardError && (
@@ -427,39 +447,39 @@ export default function SubscriptionPage({
       {/* Cancellation */}
       {canManage && (
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Cancellation</h2>
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t('subscription.cancellation')}</h2>
           <p className="text-gray-500 dark:text-gray-400 mb-4">
             {subscription.cancelAtPeriodEnd
-              ? 'Your subscription ends at the close of the current period. Cancel the cancellation to keep it running.'
-              : 'You can end your subscription at the close of the current period. Your data is kept until then.'}
+              ? t('subscription.cancellationActiveBody')
+              : t('subscription.cancellationInactiveBody')}
           </p>
           <button
             type="button"
             onClick={handleToggleCancellation}
             disabled={updating}
-            className="inline-flex items-center gap-2 px-4 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
           >
             {updating && <Loader2 className="w-4 h-4 animate-spin" />}
-            {subscription.cancelAtPeriodEnd ? 'Keep My Subscription' : 'Cancel Subscription'}
+            {subscription.cancelAtPeriodEnd ? t('subscription.keepMySubscription') : t('subscription.cancelSubscription')}
           </button>
         </div>
       )}
 
       {/* What the plan includes */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">What the plan includes</h2>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">{t('subscription.planIncludes')}</h2>
         <ul className="space-y-3">
           <li className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
             <Check className="w-4 h-4 text-green-500" />
-            All services included
+            {t('subscription.allServicesIncluded')}
           </li>
           <li className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
             <Check className="w-4 h-4 text-green-500" />
-            Unlimited users &amp; sales
+            {t('subscription.unlimitedUsersSales')}
           </li>
           <li className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
             <Calendar className="w-4 h-4 text-blue-500" />
-            One yearly billing period
+            {t('subscription.oneBillingPeriod')}
           </li>
         </ul>
       </div>

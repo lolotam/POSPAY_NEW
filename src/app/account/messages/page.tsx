@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import {
   MessageSquare,
   Plus,
@@ -38,18 +39,8 @@ const priorityColors: Record<string, string> = {
   urgent: 'text-red-600',
 }
 
-function formatRelativeTime(date: string) {
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-  if (diff < 60000) return 'Just now'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
-  if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`
-  return d.toLocaleDateString()
-}
-
 export default function MessagesPage() {
+  const t = useTranslations('account')
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'open' | 'closed'>('all')
@@ -77,13 +68,58 @@ export default function MessagesPage() {
 
   const unreadCount = conversations.filter(c => c.unreadByAccount).length
 
+  const formatRelativeTime = (date: string) => {
+    const d = new Date(date)
+    const now = new Date()
+    const diff = now.getTime() - d.getTime()
+    if (diff < 60000) return t('common.time.justNow')
+    if (diff < 3600000) {
+      const minutes = Math.floor(diff / 60000)
+      return t('common.time.minutesAgo', { count: minutes, countText: String(minutes) })
+    }
+    if (diff < 86400000) {
+      const hours = Math.floor(diff / 3600000)
+      return t('common.time.hoursAgo', { count: hours, countText: String(hours) })
+    }
+    if (diff < 604800000) {
+      const days = Math.floor(diff / 86400000)
+      return t('common.time.daysAgo', { count: days, countText: String(days) })
+    }
+    return d.toLocaleDateString()
+  }
+
+  // The status, the category and the priority arrive as codes; the caption is
+  // translated, and an unknown code keeps its raw value.
+  const statusLabels: Record<string, string> = {
+    open: t('messages.status.open'),
+    closed: t('messages.status.closed'),
+    archived: t('messages.status.archived'),
+  }
+  const categoryLabels: Record<string, string> = {
+    general: t('messages.conversation.categories.general'),
+    billing: t('messages.conversation.categories.billing'),
+    technical: t('messages.conversation.categories.technical'),
+    account: t('messages.conversation.categories.account'),
+  }
+  const priorityLabels: Record<string, string> = {
+    low: t('messages.conversation.priorities.low'),
+    normal: t('messages.conversation.priorities.normal'),
+    high: t('messages.conversation.priorities.high'),
+    urgent: t('messages.conversation.priorities.urgent'),
+  }
+  const filterLabels: Record<'all' | 'open' | 'closed', string> = {
+    all: t('messages.list.filters.all'),
+    open: t('messages.list.filters.open'),
+    closed: t('messages.list.filters.closed'),
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Messages</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('messages.title')}</h1>
             {unreadCount > 0 && (
               <span className="inline-flex items-center justify-center w-6 h-6 text-xs font-bold text-white bg-blue-500 rounded-full">
                 {unreadCount}
@@ -91,31 +127,31 @@ export default function MessagesPage() {
             )}
           </div>
           <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Contact our support team
+            {t('messages.list.subtitle')}
           </p>
         </div>
         <button
           onClick={() => setShowNewModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded hover:bg-gray-800 dark:hover:bg-gray-100 font-medium text-sm"
+          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded hover:bg-gray-800 dark:hover:bg-gray-100 font-medium text-sm"
         >
           <Plus className="w-4 h-4" />
-          New Message
+          {t('messages.newMessage')}
         </button>
       </div>
 
       {/* Filters */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {(['all', 'open', 'closed'] as const).map((status) => (
           <button
             key={status}
             onClick={() => setFilter(status)}
-            className={`px-4 py-2 rounded text-sm font-medium transition-colors ${
+            className={`px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded text-sm font-medium transition-colors ${
               filter === status
                 ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
                 : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700'
             }`}
           >
-            {status.charAt(0).toUpperCase() + status.slice(1)}
+            {filterLabels[status]}
           </button>
         ))}
       </div>
@@ -129,8 +165,8 @@ export default function MessagesPage() {
         ) : conversations.length === 0 ? (
           <div className="py-12 text-center">
             <MessageSquare className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-            <p className="text-gray-500 dark:text-gray-400 font-medium">No conversations yet</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">Start a new message to contact support</p>
+            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('messages.list.emptyTitle')}</p>
+            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('messages.list.emptyHint')}</p>
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -162,14 +198,14 @@ export default function MessagesPage() {
                       <div className="flex items-center gap-3 mt-2">
                         <span className={`inline-flex items-center gap-1 text-xs ${conv.status === 'open' ? 'text-green-600' : 'text-gray-500'}`}>
                           <StatusIcon className="w-3 h-3" />
-                          {conv.status}
+                          {statusLabels[conv.status] ?? conv.status}
                         </span>
                         {conv.category && (
-                          <span className="text-xs text-gray-400 capitalize">{conv.category}</span>
+                          <span className="text-xs text-gray-400 capitalize">{categoryLabels[conv.category] ?? conv.category}</span>
                         )}
                         {conv.priority !== 'normal' && (
                           <span className={`text-xs font-medium capitalize ${priorityColors[conv.priority] || ''}`}>
-                            {conv.priority}
+                            {priorityLabels[conv.priority] ?? conv.priority}
                           </span>
                         )}
                       </div>

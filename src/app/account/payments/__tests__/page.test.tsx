@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 import PaymentsPage from '../page'
 
 let mockSearchParams = new URLSearchParams()
@@ -98,7 +99,7 @@ describe('Account PaymentsPage', () => {
     const fetchMock = installFetchMock()
     const user = userEvent.setup()
 
-    render(<PaymentsPage />)
+    renderWithIntl(<PaymentsPage />)
 
     const openBtn = await screen.findByRole('button', { name: /Submit Payment/i })
     await user.click(openBtn)
@@ -131,7 +132,7 @@ describe('Account PaymentsPage', () => {
     const fetchMock = installFetchMock()
     const user = userEvent.setup()
 
-    render(<PaymentsPage />)
+    renderWithIntl(<PaymentsPage />)
 
     await waitFor(() => {
       const amountInput = screen.getByPlaceholderText('0.000') as HTMLInputElement
@@ -171,7 +172,7 @@ describe('Account PaymentsPage', () => {
     })
     const user = userEvent.setup()
 
-    render(<PaymentsPage />)
+    renderWithIntl(<PaymentsPage />)
     const openBtn = await screen.findByRole('button', { name: /Submit Payment/i })
     await user.click(openBtn)
 

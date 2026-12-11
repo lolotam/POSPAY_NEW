@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
@@ -83,25 +84,6 @@ interface FAQ {
   question: string
   answer: string
 }
-
-const faqs: FAQ[] = [
-  {
-    question: 'What does the plan cost?',
-    answer: 'There is one yearly plan. Its price and your file storage limit are shown on the subscription page of each company.',
-  },
-  {
-    question: 'What happens when my subscription ends?',
-    answer: 'Your first company gets a one-month free trial with full access to all features; after it, the company is locked until you subscribe. Additional companies require a paid plan. If a paid subscription expires, your company will be locked. A locked company keeps its data, so you can return to it once the payment is settled.',
-  },
-  {
-    question: 'What happens if my company gets locked?',
-    answer: 'When locked (subscription expired or storage exceeded), you cannot access your company data. The data is kept, not deleted: settle the payment or ask support for more file storage and the company opens again.',
-  },
-  {
-    question: 'Are all features really included?',
-    answer: 'Yes! The plan includes all features, unlimited users, and unlimited transactions. Only the file storage limit applies.',
-  },
-]
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
@@ -197,6 +179,9 @@ function CompanyCard({
   onDelete: (company: Company) => void
   currentTime: number
 }) {
+  const t = useTranslations('account')
+  const tSettings = useTranslations('settings')
+
   const [menuOpen, setMenuOpen] = useState(false)
   const [opening, setOpening] = useState(false)
 
@@ -213,6 +198,24 @@ function CompanyCard({
     cancelled: 'bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700',
     locked: 'bg-red-50 text-red-700 border-red-200',
   }[company.subscription?.status || 'cancelled'] || 'bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
+
+  // Display captions for the API codes. An unknown code keeps its raw value.
+  const businessTypeLabels: Record<string, string> = {
+    retail: tSettings('businessTypes.retail'),
+    restaurant: tSettings('businessTypes.restaurant'),
+    supermarket: tSettings('businessTypes.supermarket'),
+    auto_service: tSettings('businessTypes.auto_service'),
+    dealership: tSettings('businessTypes.dealership'),
+    salon: tSettings('businessTypes.salon'),
+  }
+  const subscriptionStatusLabels: Record<string, string> = {
+    active: t('common.subscriptionStatus.active'),
+    trial: t('common.subscriptionStatus.trial'),
+    past_due: t('common.subscriptionStatus.pastDue'),
+    cancelled: t('common.subscriptionStatus.cancelled'),
+    locked: t('common.subscriptionStatus.locked'),
+    suspended: t('common.subscriptionStatus.suspended'),
+  }
 
   return (
     <div className="group bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 hover:border-gray-200 hover:shadow-lg transition-all duration-200">
@@ -255,7 +258,7 @@ function CompanyCard({
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} aria-hidden />
                 <div
-                  className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg border border-gray-100 dark:border-gray-700 py-2 z-20"
+                  className="absolute end-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg border border-gray-100 dark:border-gray-700 py-2 z-20"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <Link
@@ -264,7 +267,7 @@ function CompanyCard({
                     className="flex items-center gap-3 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <Settings className="w-4 h-4" />
-                    Manage Plan
+                    {t('overview.managePlan')}
                   </Link>
                   <Link
                     href={`/account/usage/${company.id}`}
@@ -272,7 +275,7 @@ function CompanyCard({
                     className="flex items-center gap-3 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <Database className="w-4 h-4" />
-                    View Usage
+                    {t('overview.viewUsage')}
                   </Link>
                   {company.isOwner && (
                     <button
@@ -285,7 +288,7 @@ function CompanyCard({
                       className="flex items-center gap-3 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
                     >
                       <Trash2 className="w-4 h-4" />
-                      Delete Site
+                      {t('common.deleteSite.title')}
                     </button>
                   )}
                 </div>
@@ -297,7 +300,7 @@ function CompanyCard({
         {/* Badges */}
         <div className="flex flex-wrap items-center gap-2 mb-5">
           <span className="text-xs text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-3 py-1.5 rounded-full font-medium">
-            {getBusinessTypeLabel(company.businessType)}
+            {businessTypeLabels[company.businessType] ?? getBusinessTypeLabel(company.businessType)}
           </span>
           {company.subscription && (
             <span className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full font-medium border ${statusColor}`}>
@@ -306,11 +309,7 @@ function CompanyCard({
                 company.subscription.status === 'trial' ? 'bg-green-500' :
                 company.subscription.status === 'past_due' ? 'bg-red-500' : 'bg-gray-500'
               }`} />
-              {company.subscription.status === 'trial'
-                ? 'Free'
-                : company.subscription.status === 'locked'
-                ? 'Locked'
-                : company.subscription.status}
+              {subscriptionStatusLabels[company.subscription.status] ?? company.subscription.status}
             </span>
           )}
         </div>
@@ -323,7 +322,7 @@ function CompanyCard({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">Database</span>
+                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">{t('common.database')}</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   {formatBytes(company.usage?.databaseBytes || 0)}
                 </span>
@@ -341,7 +340,7 @@ function CompanyCard({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">File Storage</span>
+                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">{t('overview.fileStorage')}</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   {formatBytes(company.usage?.fileStorageBytes || 0)}
                   {company.limits.maxFileStorageBytes && (
@@ -365,13 +364,13 @@ function CompanyCard({
               <AlertTriangle className="w-5 h-5 text-red-600" />
               <div className="flex-1">
                 <p className="text-sm font-medium text-red-800">
-                  Company access is locked
+                  {t('overview.accessLocked')}
                 </p>
                 <Link
                   href={`/account/subscription/${company.id}`}
                   className="text-sm font-medium text-red-700 hover:text-red-900 underline underline-offset-2"
                 >
-                  Settle the payment to restore access
+                  {t('overview.settlePayment')}
                 </Link>
               </div>
             </div>
@@ -443,12 +442,12 @@ function CompanyCard({
           {opening ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              Opening...
+              {t('overview.opening')}
             </>
           ) : (
             <>
-              {company.setupCompletedAt ? 'Open Dashboard' : 'Complete Setup'}
-              <ArrowUpRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              {company.setupCompletedAt ? t('overview.openDashboard') : t('overview.completeSetup')}
+              <ArrowUpRight className="w-4 h-4 rtl:-scale-x-100 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </>
           )}
         </button>
@@ -459,18 +458,20 @@ function CompanyCard({
 
 // Plan Card Component — there is one yearly plan only
 function PlanCard({ plan }: { plan: Plan }) {
+  const t = useTranslations('account')
+
   return (
     <div className="relative bg-white dark:bg-gray-800 rounded-2xl border-2 border-blue-500 shadow-lg p-6 transition-all hover:shadow-xl max-w-md mx-auto w-full">
-      <div className="absolute -top-4 left-1/2 -translate-x-1/2">
+      <div className="absolute -top-4 start-1/2 -translate-x-1/2 rtl:translate-x-1/2">
         <span className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold rounded-full shadow-lg">
           <Star className="w-3.5 h-3.5" />
-          Standard Plan
+          {t('common.standardPlan')}
         </span>
       </div>
 
       <div className="text-center mb-6">
-        <h3 className="text-xl font-bold text-gray-900 dark:text-white">Standard</h3>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Everything your business needs</p>
+        <h3 className="text-xl font-bold text-gray-900 dark:text-white">{t('common.standard')}</h3>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t('overview.everythingYouNeed')}</p>
       </div>
 
       <div className="text-center mb-6">
@@ -478,7 +479,7 @@ function PlanCard({ plan }: { plan: Plan }) {
           <span className="text-3xl font-bold text-gray-900 dark:text-white">
             {formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency)}
           </span>
-          <span className="text-gray-500 dark:text-gray-400">/ year</span>
+          <span className="text-gray-500 dark:text-gray-400">{t('common.perYear')}</span>
         </div>
       </div>
 
@@ -487,7 +488,7 @@ function PlanCard({ plan }: { plan: Plan }) {
         <div className="flex items-center gap-2 text-sm">
           <HardDrive className="w-4 h-4 text-green-500" />
           <span className="font-medium text-gray-900 dark:text-white">
-            {formatBytes(plan.fileStorageCapBytes)} file storage
+            {t('overview.fileStorageCapacity', { size: formatBytes(plan.fileStorageCapBytes) })}
           </span>
         </div>
       </div>
@@ -497,13 +498,13 @@ function PlanCard({ plan }: { plan: Plan }) {
           <div className="w-5 h-5 rounded-full bg-green-100 flex items-center justify-center">
             <Users className="w-3 h-3 text-green-600" />
           </div>
-          <span className="text-gray-700 dark:text-gray-300">Unlimited Users & Sales</span>
+          <span className="text-gray-700 dark:text-gray-300">{t('overview.unlimitedUsersSales')}</span>
         </li>
         <li className="flex items-center gap-3 text-sm">
           <div className="w-5 h-5 rounded-full bg-green-100 flex items-center justify-center">
             <Check className="w-3 h-3 text-green-600" />
           </div>
-          <span className="text-gray-700 dark:text-gray-300">All features included</span>
+          <span className="text-gray-700 dark:text-gray-300">{t('overview.allFeaturesIncluded')}</span>
         </li>
       </ul>
 
@@ -511,7 +512,7 @@ function PlanCard({ plan }: { plan: Plan }) {
         href="/account/billing"
         className="block w-full min-h-[44px] xl:min-h-0 py-3 px-4 rounded-md font-medium text-center transition-all bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-md hover:shadow-lg"
       >
-        View Subscription
+        {t('overview.viewSubscription')}
       </Link>
     </div>
   )
@@ -526,7 +527,7 @@ function FAQItem({ faq, isOpen, onToggle, id }: { faq: FAQ; isOpen: boolean; onT
         aria-expanded={isOpen}
         aria-controls={`faq-answer-${id}`}
         id={`faq-question-${id}`}
-        className="w-full flex items-center justify-between py-5 text-left"
+        className="w-full flex items-center justify-between py-5 text-start"
       >
         <span className="font-medium text-gray-900 dark:text-white">{faq.question}</span>
         {isOpen ? (
@@ -549,6 +550,10 @@ function FAQItem({ faq, isOpen, onToggle, id }: { faq: FAQ; isOpen: boolean; onT
 }
 
 export default function AccountDashboard() {
+  const t = useTranslations('account')
+  const tUi = useTranslations('ui')
+  const tCommon = useTranslations('common')
+  const tSettings = useTranslations('settings')
   const { data: session } = useSession()
   const [companies, setCompanies] = useState<Company[]>([])
   const [plan, setPlan] = useState<Plan | null>(null)
@@ -565,6 +570,46 @@ export default function AccountDashboard() {
     credits: 0,
     currency: PLATFORM_BILLING_CURRENCY,
   })
+
+  // The FAQ copy lives in messages/{en,ar}/account.json. It tells the tenant that a locked
+  // company keeps its data, and it never promises a plan change.
+  const faqs: FAQ[] = [
+    {
+      question: t('overview.faq.planCost.question'),
+      answer: t('overview.faq.planCost.answer'),
+    },
+    {
+      question: t('overview.faq.subscriptionEnds.question'),
+      answer: t('overview.faq.subscriptionEnds.answer'),
+    },
+    {
+      question: t('overview.faq.companyLocked.question'),
+      answer: t('overview.faq.companyLocked.answer'),
+    },
+    {
+      question: t('overview.faq.allFeatures.question'),
+      answer: t('overview.faq.allFeatures.answer'),
+    },
+  ]
+
+  const businessTypeLabels: Record<string, string> = {
+    retail: tSettings('businessTypes.retail'),
+    restaurant: tSettings('businessTypes.restaurant'),
+    supermarket: tSettings('businessTypes.supermarket'),
+    auto_service: tSettings('businessTypes.auto_service'),
+    dealership: tSettings('businessTypes.dealership'),
+    salon: tSettings('businessTypes.salon'),
+  }
+  const businessTypeDescriptions: Record<string, string> = {
+    retail: t('common.businessTypeDescriptions.retail'),
+    restaurant: t('common.businessTypeDescriptions.restaurant'),
+    supermarket: t('common.businessTypeDescriptions.supermarket'),
+    auto_service: t('common.businessTypeDescriptions.auto_service'),
+    dealership: t('common.businessTypeDescriptions.dealership'),
+    salon: t('common.businessTypeDescriptions.salon'),
+  }
+
+  const firstName = session?.user?.name?.split(' ')[0]
 
   // Update current time on mount
   useEffect(() => {
@@ -654,7 +699,7 @@ export default function AccountDashboard() {
         }
       } else {
         const errorData = await companiesRes.json().catch(() => ({}))
-        setError(errorData.error || 'Failed to load companies')
+        setError(errorData.error || t('overview.loadFailed'))
       }
 
       if (walletRes.ok) {
@@ -672,11 +717,11 @@ export default function AccountDashboard() {
       }
     } catch (err) {
       console.error('Failed to fetch data:', err)
-      setError('Failed to load data. Please check your connection and try again.')
+      setError(t('overview.loadFailedGeneric'))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   // Real-time updates via WebSocket
   useRealtimeData(fetchData, { entityType: ['account-site', 'account-wallet'] })
@@ -707,18 +752,18 @@ export default function AccountDashboard() {
       }
 
       if (res.ok) {
-        toast.success('Site deleted successfully')
+        toast.success(t('common.toast.siteDeleted'))
         setDeleteModal({ open: false, company: null })
         setDeletePassword('')
     
         fetchData()
       } else {
-        const message = data.error || 'Failed to delete site'
+        const message = data.error || t('common.toast.deleteSiteFailed')
         toast.error(message)
       }
     } catch (err) {
       console.error('Failed to delete:', err)
-      toast.error('Network error. Please try again.')
+      toast.error(t('common.toast.networkError'))
     } finally {
       setDeleting(false)
     }
@@ -734,7 +779,7 @@ export default function AccountDashboard() {
         <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
           <AlertTriangle className="w-8 h-8 text-red-600" />
         </div>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">Something went wrong</h2>
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">{tUi('errorBoundary.title')}</h2>
         <p className="text-gray-500 dark:text-gray-400 mb-6">{error}</p>
         <button
           onClick={() => {
@@ -743,7 +788,7 @@ export default function AccountDashboard() {
           }}
           className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-4 py-2 bg-gray-900 text-white rounded hover:bg-gray-800 transition-colors"
         >
-          Try Again
+          {tUi('errorBoundary.tryAgain')}
         </button>
       </div>
     )
@@ -759,15 +804,15 @@ export default function AccountDashboard() {
             <Sparkles className="w-10 h-10 text-white" />
           </div>
           <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-3">
-            Welcome, {session?.user?.name?.split(' ')[0] || 'there'}!
+            {firstName ? t('overview.welcomeNew', { name: firstName }) : t('overview.welcomeNewNoName')}
           </h1>
-          <p className="text-xl text-gray-500 dark:text-gray-400">Let&apos;s get your business up and running</p>
+          <p className="text-xl text-gray-500 dark:text-gray-400">{t('overview.getStarted')}</p>
         </div>
 
         {/* Business Type Selection */}
         <div className="bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm p-8 mb-8">
           <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6 text-center">
-            What type of business are you running?
+            {t('overview.whatBusinessType')}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
             {BUSINESS_TYPES.map((type) => (
@@ -777,8 +822,12 @@ export default function AccountDashboard() {
                 className="group p-6 rounded-2xl border-2 border-gray-100 dark:border-gray-700 hover:border-blue-500 hover:shadow-lg transition-all text-center"
               >
                 <div className="text-4xl mb-3">{type.emoji}</div>
-                <p className="font-semibold text-gray-900 dark:text-white group-hover:text-blue-600 transition-colors">{type.label}</p>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{type.description}</p>
+                <p className="font-semibold text-gray-900 dark:text-white group-hover:text-blue-600 transition-colors">
+                  {businessTypeLabels[type.value] ?? type.label}
+                </p>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                  {businessTypeDescriptions[type.value] ?? type.description}
+                </p>
               </Link>
             ))}
           </div>
@@ -788,10 +837,10 @@ export default function AccountDashboard() {
         <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-3xl p-8 text-white text-center">
           <div className="flex items-center justify-center gap-3 mb-3">
             <Zap className="w-6 h-6" />
-            <h3 className="text-xl font-semibold">First Month Free</h3>
+            <h3 className="text-xl font-semibold">{t('overview.firstMonthFree')}</h3>
           </div>
           <p className="text-blue-100 max-w-md mx-auto">
-            Every new business gets full access to all features. No credit card required to start.
+            {t('overview.firstMonthFreeDescription')}
           </p>
         </div>
       </div>
@@ -805,16 +854,16 @@ export default function AccountDashboard() {
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
           <div>
             <h1 className="text-3xl md:text-4xl font-bold mb-2">
-              Welcome back, {session?.user?.name?.split(' ')[0] || 'there'}
+              {firstName ? t('overview.welcomeBack', { name: firstName }) : t('overview.welcomeBackNoName')}
             </h1>
-            <p className="text-gray-400 text-lg">Manage your businesses and track performance</p>
+            <p className="text-gray-400 text-lg">{t('overview.manageBusinesses')}</p>
           </div>
           <Link
             href="/account/companies/new"
             className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 bg-white dark:bg-gray-800 text-gray-900 dark:text-white rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors font-medium shadow-lg"
           >
             <Plus className="w-5 h-5" />
-            New Company
+            {t('overview.newCompany')}
           </Link>
         </div>
       </div>
@@ -823,26 +872,26 @@ export default function AccountDashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           icon={Building2}
-          label="Total Sites"
+          label={t('overview.totalSites')}
           value={stats.totalSites.toString()}
-          subValue={`${stats.activeSites} active, ${stats.freeSites} free`}
+          subValue={`${t('overview.activeSites', { count: stats.activeSites, countText: String(stats.activeSites) })}${t('overview.listSeparator')}${t('overview.freeSites', { count: stats.freeSites, countText: String(stats.freeSites) })}`}
           color="blue"
         />
         <StatCard
           icon={Database}
-          label="Database Usage"
+          label={t('overview.databaseUsage')}
           value={formatBytes(stats.totalDatabaseBytes)}
           color="purple"
         />
         <StatCard
           icon={HardDrive}
-          label="File Storage"
+          label={t('overview.fileStorage')}
           value={formatBytes(stats.totalFileStorageBytes)}
           color="green"
         />
         <StatCard
           icon={CreditCard}
-          label="Wallet Balance"
+          label={t('overview.walletBalance')}
           value={formatCurrencyWithSymbol(stats.credits, stats.currency)}
           color="orange"
         />
@@ -851,13 +900,13 @@ export default function AccountDashboard() {
       {/* Companies Section */}
       <div>
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Your Companies</h2>
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{t('overview.yourCompanies')}</h2>
           <Link
             href="/account/companies/new"
             className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium text-blue-600 hover:text-blue-700 flex items-center gap-1"
           >
             <Plus className="w-4 h-4" />
-            Add New
+            {t('overview.addNew')}
           </Link>
         </div>
         <div className="grid gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -880,10 +929,10 @@ export default function AccountDashboard() {
         <div className="bg-gradient-to-b from-gray-50 to-white dark:from-gray-800 dark:to-gray-900 rounded-3xl p-8 md:p-12">
           <div className="text-center mb-10">
             <h2 className="text-3xl font-bold text-gray-900 dark:text-white mb-3">
-              One Plan, Everything Included
+              {t('overview.onePlanTitle')}
             </h2>
             <p className="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto">
-              The yearly plan includes unlimited users and unlimited transactions. Only the file storage limit applies.
+              {t('overview.onePlanDescription')}
             </p>
           </div>
 
@@ -895,19 +944,19 @@ export default function AccountDashboard() {
           <div className="flex flex-wrap items-center justify-center gap-8 mt-12 pt-8 border-t border-gray-200 dark:border-gray-700">
             <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
               <Shield className="w-5 h-5" />
-              <span className="text-sm font-medium">Secure Payments</span>
+              <span className="text-sm font-medium">{t('overview.securePayments')}</span>
             </div>
             <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
               <Headphones className="w-5 h-5" />
-              <span className="text-sm font-medium">24/7 Support</span>
+              <span className="text-sm font-medium">{t('overview.support24x7')}</span>
             </div>
             <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
               <Globe className="w-5 h-5" />
-              <span className="text-sm font-medium">99.9% Uptime</span>
+              <span className="text-sm font-medium">{t('overview.uptime')}</span>
             </div>
             <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
               <TrendingUp className="w-5 h-5" />
-              <span className="text-sm font-medium">Free Plan</span>
+              <span className="text-sm font-medium">{t('overview.freePlan')}</span>
             </div>
           </div>
         </div>
@@ -924,8 +973,8 @@ export default function AccountDashboard() {
               <CreditCard className="w-7 h-7 text-blue-600" />
             </div>
             <div>
-              <p className="font-semibold text-gray-900 dark:text-white text-lg">Billing History</p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">View invoices & payments</p>
+              <p className="font-semibold text-gray-900 dark:text-white text-lg">{t('overview.billingHistory')}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('overview.viewInvoicesPayments')}</p>
             </div>
           </div>
         </Link>
@@ -939,8 +988,8 @@ export default function AccountDashboard() {
               <Headphones className="w-7 h-7 text-purple-600" />
             </div>
             <div>
-              <p className="font-semibold text-gray-900 dark:text-white text-lg">Get Support</p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Contact our team</p>
+              <p className="font-semibold text-gray-900 dark:text-white text-lg">{t('overview.getSupport')}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('overview.contactTeam')}</p>
             </div>
           </div>
         </Link>
@@ -948,7 +997,7 @@ export default function AccountDashboard() {
 
       {/* FAQ Section */}
       <div className="bg-white dark:bg-gray-800 rounded-3xl border border-gray-100 dark:border-gray-700 p-8">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">Frequently Asked Questions</h2>
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">{t('overview.faqTitle')}</h2>
         <div className="divide-y divide-gray-100 dark:divide-gray-700">
           {faqs.map((faq, index) => (
             <FAQItem
@@ -972,8 +1021,8 @@ export default function AccountDashboard() {
                   <AlertTriangle className="w-7 h-7 text-red-600" />
                 </div>
                 <div className="flex-1">
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">Delete Site</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">This action cannot be undone</p>
+                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('common.deleteSite.title')}</h2>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('common.deleteSite.cannotUndo')}</p>
                 </div>
                 <button
                   type="button"
@@ -991,27 +1040,31 @@ export default function AccountDashboard() {
               {deleteModal.company?.subscription && ['trial', 'active', 'past_due'].includes(deleteModal.company.subscription.status) && (
                 <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-md">
                   <p className="text-sm text-blue-800 dark:text-blue-200">
-                    Your remaining {deleteModal.company.subscription.status === 'trial' ? 'free plan' : 'plan'} time will be saved and applied to your next company.
+                    {t('common.deleteSite.remainingTime', {
+                      plan: deleteModal.company.subscription.status === 'trial'
+                        ? t('common.deleteSite.planFree')
+                        : t('common.deleteSite.planPaid'),
+                    })}
                   </p>
                 </div>
               )}
 
               <div className="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
                 <p className="text-sm text-red-800">
-                  <strong>Warning:</strong> Deleting <strong>{deleteModal.company.name}</strong> will
-                  permanently remove all data including customers, sales, inventory, and work orders.
+                  <strong>{t('common.deleteSite.warningTitle')}</strong>{' '}
+                  {t('common.deleteSite.warningBody', { name: deleteModal.company.name })}
                 </p>
               </div>
 
               <div className="mb-6">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Enter your password to confirm
+                  {t('common.deleteSite.passwordLabel')}
                 </label>
                 <input
                   type="password"
                   value={deletePassword}
                   onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Your account password"
+                  placeholder={t('common.deleteSite.passwordPlaceholder')}
                   className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-all dark:bg-gray-700 dark:text-white"
                   autoFocus
                 />
@@ -1027,7 +1080,7 @@ export default function AccountDashboard() {
                   }}
                   className="flex-1 inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-3 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
                 >
-                  Cancel
+                  {tCommon('cancel')}
                 </button>
                 <button
                   type="button"
@@ -1038,10 +1091,10 @@ export default function AccountDashboard() {
                   {deleting ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin" />
-                      Deleting...
+                      {t('common.deleteSite.deleting')}
                     </>
                   ) : (
-                    'Delete Site'
+                    t('common.deleteSite.title')
                   )}
                 </button>
               </div>

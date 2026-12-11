@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Logo } from '@/components/ui/logo'
 import Link from 'next/link'
 import { useSession, signOut } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import {
   Search,
   Menu,
@@ -14,6 +15,8 @@ import {
   Settings,
   Moon,
   Sun,
+  PanelLeft,
+  PanelLeftClose,
 } from 'lucide-react'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 import { useTheme } from '@/components/providers/ThemeProvider'
@@ -23,20 +26,51 @@ import { MessageDropdown } from '@/components/account/MessageDropdown'
 interface AccountHeaderProps {
   onMobileMenuToggle?: () => void
   mobileMenuOpen?: boolean
+  /** The desktop sidebar is collapsed, so the rail shows the icons only. */
+  sidebarCollapsed?: boolean
+  onSidebarCollapseToggle?: () => void
 }
 
-export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHeaderProps) {
+export function AccountHeader({
+  onMobileMenuToggle,
+  mobileMenuOpen,
+  sidebarCollapsed = false,
+  onSidebarCollapseToggle,
+}: AccountHeaderProps) {
   const { data: session } = useSession()
   const { theme, setTheme } = useTheme()
   const [showUserMenu, setShowUserMenu] = useState(false)
+  const t = useTranslations('account')
+  const tUi = useTranslations('ui')
+
+  const userName = session?.user?.name || t('header.userFallback')
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+    <header className="fixed top-0 inset-x-0 z-40 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
       <div className="flex h-16 items-center justify-between px-4 lg:px-6">
         {/* Logo and mobile menu button */}
         <div className="flex items-center gap-4">
+          {/* The desktop sidebar toggle. */}
           <button
+            type="button"
+            onClick={onSidebarCollapseToggle}
+            aria-label={sidebarCollapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="account-sidebar"
+            className="hidden lg:flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeft className="h-5 w-5 rtl:-scale-x-100" />
+            ) : (
+              <PanelLeftClose className="h-5 w-5 rtl:-scale-x-100" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onMobileMenuToggle}
+            aria-label={mobileMenuOpen ? t('shell.closeMenu') : t('shell.openMenu')}
+            aria-expanded={Boolean(mobileMenuOpen)}
             className="lg:hidden flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -54,7 +88,8 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
             <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
             <input
               type="text"
-              placeholder="Search sites, invoices..."
+              placeholder={t('header.searchPlaceholder')}
+              aria-label={t('header.searchPlaceholder')}
               className="w-full min-h-[44px] xl:min-h-0 ps-10 pe-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-300 focus:border-transparent text-gray-900 dark:text-gray-100"
             />
             <kbd className="absolute end-3 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 font-mono text-xs text-gray-400 dark:text-gray-500">
@@ -67,7 +102,9 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
         <div className="flex items-center gap-2">
           {/* Theme toggle */}
           <button
+            type="button"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label={tUi('theme.toggle')}
             className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
           >
             {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
@@ -82,7 +119,10 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
           {/* User menu */}
           <div className="relative">
             <button
+              type="button"
               onClick={() => setShowUserMenu(!showUserMenu)}
+              aria-haspopup="menu"
+              aria-label={userName}
               className="flex items-center gap-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
             >
               <div className="w-8 h-8 bg-gray-200 dark:bg-gray-700 rounded-full flex items-center justify-center">
@@ -92,7 +132,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
               </div>
               <div className="hidden md:block text-start">
                 <p className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate max-w-[120px]">
-                  {session?.user?.name || 'User'}
+                  {userName}
                 </p>
               </div>
               <ChevronDown className="h-4 w-4 text-gray-400 dark:text-gray-500" />
@@ -110,7 +150,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                       {session?.user?.name}
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                      {session?.user?.email}
+                      <bdi dir="ltr">{session?.user?.email}</bdi>
                     </p>
                   </div>
 
@@ -120,7 +160,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                     className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <User className="h-4 w-4" />
-                    Profile
+                    {t('header.profile')}
                   </Link>
                   <Link
                     href="/account/settings"
@@ -128,19 +168,20 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                     className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <Settings className="h-4 w-4" />
-                    Settings
+                    {t('header.settings')}
                   </Link>
 
                   <div className="border-t border-gray-100 dark:border-gray-700 mt-1 pt-1">
                     <button
+                      type="button"
                       onClick={() => {
                         broadcastAuthEvent('logout', 'account')
                         signOut({ callbackUrl: '/login' })
                       }}
                       className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
                     >
-                      <LogOut className="h-4 w-4" />
-                      Sign out
+                      <LogOut className="h-4 w-4 rtl:-scale-x-100" />
+                      {t('header.signOut')}
                     </button>
                   </div>
                 </div>

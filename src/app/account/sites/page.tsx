@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks'
 // useSession removed — company switching now uses transfer tokens
 import Link from 'next/link'
@@ -40,6 +41,9 @@ interface Site {
 
 // getBusinessTypeLabel and getBusinessTypeIcon imported from @/lib/constants/business-types
 
+/** The filter codes of the site list. The captions are translated. */
+const FILTERS = ['all', 'active', 'free', 'owned'] as const
+
 function getStatusColor(status: string) {
   switch (status) {
     case 'active':
@@ -56,6 +60,36 @@ function getStatusColor(status: string) {
 }
 
 export default function SitesPage() {
+  const t = useTranslations('account')
+  const tCommon = useTranslations('common')
+  const tSettings = useTranslations('settings')
+
+  // Display captions for the API codes. An unknown code keeps its raw value.
+  const businessTypeLabels: Record<string, string> = {
+    retail: tSettings('businessTypes.retail'),
+    restaurant: tSettings('businessTypes.restaurant'),
+    supermarket: tSettings('businessTypes.supermarket'),
+    auto_service: tSettings('businessTypes.auto_service'),
+    dealership: tSettings('businessTypes.dealership'),
+    salon: tSettings('businessTypes.salon'),
+  }
+  const roleLabels: Record<string, string> = {
+    owner: t('common.roles.owner'),
+    admin: t('common.roles.admin'),
+    manager: t('common.roles.manager'),
+    cashier: t('common.roles.cashier'),
+    technician: t('common.roles.technician'),
+    viewer: t('common.roles.viewer'),
+    staff: t('common.roles.staff'),
+    member: t('common.roles.member'),
+  }
+  const filterLabels: Record<string, string> = {
+    all: t('sites.filters.all'),
+    active: t('sites.filters.active'),
+    free: t('sites.filters.free'),
+    owned: t('sites.filters.owned'),
+  }
+
   const [sites, setSites] = useState<Site[]>([])
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState<string | null>(null)
@@ -142,18 +176,18 @@ export default function SitesPage() {
       }
 
       if (res.ok) {
-        toast.success('Site deleted successfully')
+        toast.success(t('common.toast.siteDeleted'))
         setDeleteModal({ open: false, site: null })
         setDeletePassword('')
     
         fetchSites()
       } else {
-        const message = data.error || 'Failed to delete site'
+        const message = data.error || t('common.toast.deleteSiteFailed')
         toast.error(message)
       }
     } catch (error) {
       console.error('Failed to delete site:', error)
-      toast.error('Network error. Please try again.')
+      toast.error(t('common.toast.networkError'))
     } finally {
       setDeleting(false)
     }
@@ -185,42 +219,42 @@ export default function SitesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Sites</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Manage all your business sites</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('sites.title')}</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('sites.subtitle')}</p>
         </div>
         <Link
           href="/account/sites/new"
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors font-medium"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-5 py-2.5 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors font-medium"
         >
           <Plus className="w-4 h-4" />
-          New Site
+          {t('sites.newSite')}
         </Link>
       </div>
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-4">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <Search className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <input
             type="text"
-            placeholder="Search sites..."
+            placeholder={t('sites.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-12 pr-4 py-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+            className="w-full ps-12 pe-4 py-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
           />
         </div>
         <div className="flex gap-2">
-          {['all', 'active', 'free', 'owned'].map((f) => (
+          {FILTERS.map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`px-4 py-2 text-sm font-medium rounded-md transition-all capitalize ${
+              className={`px-4 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium rounded-md transition-all capitalize ${
                 filter === f
                   ? 'bg-gray-900 text-white shadow-lg'
                   : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
               }`}
             >
-              {f}
+              {filterLabels[f]}
             </button>
           ))}
         </div>
@@ -233,20 +267,20 @@ export default function SitesPage() {
             <Building2 className="w-10 h-10 text-gray-400" />
           </div>
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
-            {sites.length === 0 ? 'No sites yet' : 'No sites match your search'}
+            {sites.length === 0 ? t('sites.emptyTitle') : t('sites.emptySearchTitle')}
           </h3>
           <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-sm mx-auto">
             {sites.length === 0
-              ? 'Create your first site to start managing your business'
-              : 'Try adjusting your search or filter'}
+              ? t('sites.emptyDescription')
+              : t('sites.emptySearchDescription')}
           </p>
           {sites.length === 0 && (
             <Link
               href="/account/sites/new"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors font-medium"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-5 py-2.5 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors font-medium"
             >
               <Plus className="w-4 h-4" />
-              Create Site
+              {t('sites.createSite')}
             </Link>
           )}
         </div>
@@ -287,7 +321,7 @@ export default function SitesPage() {
                     <div className="relative">
                       <button
                         onClick={() => setMenuOpen(menuOpen === site.id ? null : site.id)}
-                        className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                        className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
                       >
                         <MoreHorizontal className="w-5 h-5" />
                       </button>
@@ -297,26 +331,26 @@ export default function SitesPage() {
                             className="fixed inset-0 z-10"
                             onClick={() => setMenuOpen(null)}
                           />
-                          <div className="absolute right-0 mt-1 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-20">
+                          <div className="absolute end-0 mt-1 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-20">
                             <button
                               onClick={() => {
                                 handleOpen(site.id)
                                 setMenuOpen(null)
                               }}
-                              className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                              className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                             >
                               <ExternalLink className="w-4 h-4" />
-                              Open Dashboard
+                              {t('sites.openDashboard')}
                             </button>
                             {site.isOwner && (
                               <>
                                 <Link
                                   href={`/account/subscription/${site.id}`}
                                   onClick={() => setMenuOpen(null)}
-                                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
                                 >
                                   <Settings className="w-4 h-4" />
-                                  Manage Subscription
+                                  {t('sites.manageSubscription')}
                                 </Link>
                                 <button
                                   onClick={() => {
@@ -324,10 +358,10 @@ export default function SitesPage() {
                                 
                                     setMenuOpen(null)
                                   }}
-                                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
                                 >
                                   <Trash2 className="w-4 h-4" />
-                                  Delete Site
+                                  {t('common.deleteSite.title')}
                                 </button>
                               </>
                             )}
@@ -340,22 +374,22 @@ export default function SitesPage() {
                   <div className="flex flex-wrap items-center gap-2 mb-4">
                     <span className="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2.5 py-1 rounded">
                       <BusinessIcon className="w-3.5 h-3.5" />
-                      {getBusinessTypeLabel(site.businessType)}
+                      {businessTypeLabels[site.businessType] ?? getBusinessTypeLabel(site.businessType)}
                     </span>
                     {site.subscription && (
                       <span
                         className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded ${statusColors.bg} ${statusColors.text}`}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${statusColors.dot}`}></span>
-                        {site.subscription.status === 'trial' ? 'Free trial' : 'Standard plan'}
+                        {site.subscription.status === 'trial' ? t('sites.freeTrial') : t('sites.standardPlan')}
                       </span>
                     )}
                   </div>
 
                   <div className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-                    <span className="capitalize">{site.role}</span>
+                    <span className="capitalize">{roleLabels[site.role] ?? site.role}</span>
                     <span className="mx-1.5">-</span>
-                    <span>Created {new Date(site.createdAt).toLocaleDateString()}</span>
+                    <span>{t('sites.createdOn', { date: new Date(site.createdAt).toLocaleDateString() })}</span>
                   </div>
 
                   <button
@@ -367,8 +401,8 @@ export default function SitesPage() {
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <>
-                        Open Dashboard
-                        <ArrowUpRight className="w-4 h-4" />
+                        {t('sites.openDashboard')}
+                        <ArrowUpRight className="w-4 h-4 rtl:-scale-x-100" />
                       </>
                     )}
                   </button>
@@ -389,8 +423,8 @@ export default function SitesPage() {
                   <AlertTriangle className="w-7 h-7 text-red-600" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Delete Site</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">This action cannot be undone</p>
+                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('common.deleteSite.title')}</h2>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('common.deleteSite.cannotUndo')}</p>
                 </div>
                 <button
                   onClick={() => {
@@ -398,7 +432,7 @@ export default function SitesPage() {
                     setDeletePassword('')
                 
                   }}
-                  className="ml-auto p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                  className="ms-auto flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
                 >
                   <X className="w-5 h-5 text-gray-400" />
                 </button>
@@ -407,33 +441,38 @@ export default function SitesPage() {
               {deleteModal.site?.subscription && ['trial', 'active', 'past_due'].includes(deleteModal.site.subscription.status) && (
                 <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-md">
                   <p className="text-sm text-blue-800 dark:text-blue-200">
-                    Your remaining {deleteModal.site.subscription.status === 'trial' ? 'free plan' : 'plan'} time will be saved and applied to your next company.
+                    {t('common.deleteSite.remainingTime', {
+                      plan: deleteModal.site.subscription.status === 'trial'
+                        ? t('common.deleteSite.planFree')
+                        : t('common.deleteSite.planPaid'),
+                    })}
                   </p>
                 </div>
               )}
 
               <div className="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
                 <p className="text-sm text-red-800">
-                  <strong>Warning:</strong> Deleting <strong>{deleteModal.site.name}</strong> will permanently remove:
+                  <strong>{t('common.deleteSite.warningTitle')}</strong>{' '}
+                  {t('common.deleteSite.warningListIntro', { name: deleteModal.site.name })}
                 </p>
                 <ul className="mt-2 text-sm text-red-700 list-disc list-inside space-y-1">
-                  <li>All customers and their data</li>
-                  <li>All sales and payment records</li>
-                  <li>All inventory and stock history</li>
-                  <li>All work orders and appointments</li>
-                  <li>All staff accounts for this site</li>
+                  <li>{t('common.deleteSite.removesCustomers')}</li>
+                  <li>{t('common.deleteSite.removesSales')}</li>
+                  <li>{t('common.deleteSite.removesInventory')}</li>
+                  <li>{t('common.deleteSite.removesWorkOrders')}</li>
+                  <li>{t('common.deleteSite.removesStaff')}</li>
                 </ul>
               </div>
 
               <div className="mb-6">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Enter your password to confirm
+                  {t('common.deleteSite.passwordLabel')}
                 </label>
                 <input
                   type="password"
                   value={deletePassword}
                   onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Your account password"
+                  placeholder={t('common.deleteSite.passwordPlaceholder')}
                   className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-red-500 focus:border-red-500 dark:bg-gray-700 dark:text-white"
                   autoFocus
                 />
@@ -448,7 +487,7 @@ export default function SitesPage() {
                   }}
                   className="flex-1 px-5 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
                 >
-                  Cancel
+                  {tCommon('cancel')}
                 </button>
                 <button
                   onClick={handleDeleteSite}
@@ -458,10 +497,10 @@ export default function SitesPage() {
                   {deleting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Deleting...
+                      {t('common.deleteSite.deleting')}
                     </>
                   ) : (
-                    'Delete Site'
+                    t('common.deleteSite.title')
                   )}
                 </button>
               </div>

@@ -1,4 +1,5 @@
 import type { AppLocale } from './config'
+import type enAccount from '../../messages/en/account.json'
 import type enCommon from '../../messages/en/common.json'
 import type enNav from '../../messages/en/nav.json'
 import type enUi from '../../messages/en/ui.json'
@@ -24,11 +25,12 @@ import type enCommissions from '../../messages/en/commissions.json'
  * `messages/<locale>/`. A station adds its namespace here and to
  * `AppMessages`, and nowhere else.
  */
-export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions'] as const
+export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account'] as const
 export type Namespace = (typeof NAMESPACES)[number]
 
 /** The English files are the type source, so a missing key fails `tsc`. */
 export interface AppMessages {
+  account: typeof enAccount
   common: typeof enCommon
   nav: typeof enNav
   ui: typeof enUi

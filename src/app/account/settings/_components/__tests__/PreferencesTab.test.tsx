@@ -6,7 +6,8 @@
  * the first entry of the list, UTC, while the form still holds the old value.
  */
 
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { PreferencesTab } from '../PreferencesTab'
 import { withSavedTimezone } from '../timezone-options'
 
@@ -55,14 +56,14 @@ describe('the timezone options of the preferences', () => {
 
 describe('the timezone field of the preferences', () => {
   it('shows the saved timezone that is not on the list', () => {
-    render(<PreferencesTab preferences={preferences} onPreferencesChange={jest.fn()} />)
+    renderWithIntl(<PreferencesTab preferences={preferences} onPreferencesChange={jest.fn()} />)
 
     expect(screen.getByRole('option', { name: 'Asia/Colombo' })).toBeInTheDocument()
     expect(screen.getByDisplayValue('Asia/Colombo')).toBeInTheDocument()
   })
 
   it('keeps a timezone that is on the list as the only entry for that value', () => {
-    render(
+    renderWithIntl(
       <PreferencesTab
         preferences={{ ...preferences, timezone: 'Asia/Kuwait' }}
         onPreferencesChange={jest.fn()}

@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 import NewCompanyPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -40,6 +41,25 @@ beforeAll(() => {
   }
 })
 
+// Flow tests: fake timers so the 400 ms slug-check debounce costs no real time, no per-key delay, and the
+// business name is pasted instead of typed key by key (jsdom renders the heavy ui-sdk fields slowly).
+function setupUser() {
+  jest.useFakeTimers({ doNotFake: ['performance'] })
+  return userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
+}
+
+async function typeName(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('textbox', { name: /Business Name/ }))
+  await user.paste(name)
+  await act(async () => {
+    jest.advanceTimersByTime(500)
+  })
+}
+
+afterEach(() => {
+  jest.useRealTimers()
+})
+
 type Prefs = { trialUsed?: boolean; hasUsableCredit?: boolean }
 
 const PLAN = {
@@ -63,7 +83,7 @@ function mockApi(companies: unknown[], prefs: Prefs, plan: unknown = PLAN) {
 describe('new company page', () => {
   it('starts a first-time account at the business type, with no plan step', async () => {
     mockApi([], { trialUsed: false, hasUsableCredit: false })
-    render(<NewCompanyPage />)
+    renderWithIntl(<NewCompanyPage />)
 
     expect(await screen.findByRole('radiogroup', { name: 'Business type' })).toBeInTheDocument()
     expect(screen.queryByRole('radiogroup', { name: 'Pricing plan' })).not.toBeInTheDocument()
@@ -72,7 +92,7 @@ describe('new company page', () => {
 
   it('shows an account that used its trial the single yearly plan', async () => {
     mockApi([], { trialUsed: true, hasUsableCredit: false })
-    render(<NewCompanyPage />)
+    renderWithIntl(<NewCompanyPage />)
 
     expect(await screen.findByText('Standard Plan')).toBeInTheDocument()
     expect(screen.getByText('/ year')).toBeInTheDocument()
@@ -84,7 +104,7 @@ describe('new company page', () => {
 
   it('lets an account that used its trial but holds a usable credit skip the plan step', async () => {
     mockApi([], { trialUsed: true, hasUsableCredit: true })
-    render(<NewCompanyPage />)
+    renderWithIntl(<NewCompanyPage />)
 
     expect(await screen.findByRole('radiogroup', { name: 'Business type' })).toBeInTheDocument()
     expect(screen.queryByRole('radiogroup', { name: 'Pricing plan' })).not.toBeInTheDocument()
@@ -93,7 +113,7 @@ describe('new company page', () => {
   it('moves through the business types with the arrow keys', async () => {
     mockApi([], { trialUsed: false, hasUsableCredit: false })
     const user = userEvent.setup()
-    render(<NewCompanyPage />)
+    renderWithIntl(<NewCompanyPage />)
 
     const radios = await screen.findAllByRole('radio')
     await user.click(radios[0])
@@ -105,12 +125,12 @@ describe('new company page', () => {
 
   it('sends the chosen type and details when a first business is created', async () => {
     mockApi([], { trialUsed: false, hasUsableCredit: false })
-    const user = userEvent.setup()
-    render(<NewCompanyPage />)
+    const user = setupUser()
+    renderWithIntl(<NewCompanyPage />)
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.type(await screen.findByRole('textbox', { name: /Business Name/ }), 'Corner Shop')
+    await typeName(user, 'Corner Shop')
     await user.click(screen.getByRole('combobox', { name: /Country/ }))
     await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
 
@@ -131,14 +151,14 @@ describe('new company page', () => {
 
   it('sends no tier or billing cycle for an additional business', async () => {
     mockApi([{ id: 'existing' }], {})
-    const user = userEvent.setup()
-    render(<NewCompanyPage />)
+    const user = setupUser()
+    renderWithIntl(<NewCompanyPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Continue' }))
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.type(await screen.findByRole('textbox', { name: /Business Name/ }), 'Second Shop')
+    await typeName(user, 'Second Shop')
     await user.click(screen.getByRole('combobox', { name: /Country/ }))
     await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
 

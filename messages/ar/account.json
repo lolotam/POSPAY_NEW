@@ -1,0 +1,860 @@
+{
+  "common": {
+    "time": {
+      "justNow": "الآن",
+      "minutesAgo": "{count, plural, zero {الآن} one {قبل دقيقة} two {قبل دقيقتين} few {قبل {countText} دقائق} many {قبل {countText} دقيقة} other {قبل {countText} دقيقة}}",
+      "hoursAgo": "{count, plural, zero {الآن} one {قبل ساعة} two {قبل ساعتين} few {قبل {countText} ساعات} many {قبل {countText} ساعة} other {قبل {countText} ساعة}}",
+      "daysAgo": "{count, plural, zero {اليوم} one {قبل يوم} two {قبل يومين} few {قبل {countText} أيام} many {قبل {countText} يوماً} other {قبل {countText} يوم}}"
+    },
+    "toast": {
+      "siteDeleted": "تم حذف الموقع بنجاح",
+      "deleteSiteFailed": "تعذّر حذف الموقع",
+      "networkError": "تعذّر الاتصال بالشبكة. يرجى المحاولة مرة أخرى."
+    },
+    "deleteSite": {
+      "title": "حذف الموقع",
+      "cannotUndo": "لا يمكن التراجع عن هذا الإجراء",
+      "remainingTime": "سيُحفظ الوقت المتبقي من {plan} الخاص بك وسيُطبَّق على شركتك التالية.",
+      "planFree": "الخطة المجانية",
+      "planPaid": "الخطة",
+      "warningTitle": "تحذير:",
+      "warningBody": "سيؤدي حذف {name} إلى إزالة جميع البيانات نهائياً بما في ذلك العملاء والمبيعات والمخزون وأوامر العمل.",
+      "warningListIntro": "سيؤدي حذف {name} إلى إزالة:",
+      "removesCustomers": "جميع العملاء وبياناتهم",
+      "removesSales": "جميع سجلات المبيعات والمدفوعات",
+      "removesInventory": "جميع سجلات المخزون والأرصدة",
+      "removesWorkOrders": "جميع أوامر العمل والمواعيد",
+      "removesStaff": "جميع حسابات الموظفين لهذا الموقع",
+      "passwordLabel": "أدخل كلمة المرور للتأكيد",
+      "passwordPlaceholder": "كلمة مرور حسابك",
+      "deleting": "جارٍ الحذف..."
+    },
+    "subscriptionStatus": {
+      "active": "نشط",
+      "trial": "مجاني",
+      "pastDue": "متأخر السداد",
+      "cancelled": "ملغى",
+      "locked": "مقفل",
+      "suspended": "موقوف"
+    },
+    "roles": {
+      "owner": "المالك",
+      "admin": "مدير النظام",
+      "manager": "مدير",
+      "cashier": "كاشير",
+      "technician": "فني",
+      "viewer": "مشاهد",
+      "staff": "موظف",
+      "member": "عضو"
+    },
+    "database": "قاعدة البيانات",
+    "standardPlan": "الخطة القياسية",
+    "standard": "الخطة القياسية",
+    "perYear": "/ سنوياً",
+    "businessTypeDescriptions": {
+      "retail": "تجزئة عامة، إلكترونيات، ملابس، وغيرها.",
+      "restaurant": "خدمة الطعام داخل المحل أو للأخذ، ومطاعم",
+      "supermarket": "بقالة، جملة، متجر عام",
+      "auto_service": "إصلاح وصيانة المركبات وقطع الغيار",
+      "dealership": "معرض سيارات جديدة ومستعملة، ودراجات نارية وسكوترات",
+      "salon": "صالونات شعر، ومراكز تجميل، وخدمات سبا"
+    },
+    "businessTypeFeatures": {
+      "posAndSales": "نقطة البيع والمبيعات",
+      "inventory": "المخزون",
+      "loyalty": "الولاء",
+      "purchaseOrders": "أوامر الشراء",
+      "tableManagement": "إدارة الطاولات",
+      "kitchenDisplay": "شاشة المطبخ",
+      "recipes": "الوصفات",
+      "reservations": "الحجوزات",
+      "multiDeptPos": "نقطة بيع متعددة الأقسام",
+      "barcodeScanning": "مسح الباركود",
+      "wasteTracking": "متابعة الهدر",
+      "bulkPricing": "تسعير الجملة",
+      "workOrders": "أوامر العمل",
+      "inspections": "الفحوصات",
+      "partsInventory": "مخزون قطع الغيار",
+      "insuranceClaims": "مطالبات التأمين",
+      "vehicleInventory": "مخزون المركبات",
+      "salesOrders": "أوامر البيع",
+      "tradeIns": "الاستبدال",
+      "financing": "التمويل",
+      "serviceCatalog": "دليل الخدمات",
+      "clientRecords": "سجلات العملاء",
+      "posAndVisits": "نقطة البيع والزيارات",
+      "staffAndAccounting": "الموظفون والمحاسبة"
+    },
+    "back": "رجوع",
+    "refresh": "تحديث",
+    "download": "تنزيل",
+    "perYearCompact": "/ سنوياً",
+    "cardPaymentUnavailable": "الدفع بالبطاقة غير متاح حالياً.",
+    "startingPayment": "جارٍ بدء عملية الدفع",
+    "payByCard": "الدفع بالبطاقة",
+    "openingPaymentPage": "جارٍ فتح صفحة الدفع",
+    "saved": "تم الحفظ",
+    "emailAddress": "عنوان البريد الإلكتروني",
+    "fullName": "الاسم الكامل",
+    "phoneNumber": "رقم الهاتف",
+    "emailCannotBeChanged": "لا يمكن تغيير البريد الإلكتروني",
+    "currentPassword": "كلمة المرور الحالية",
+    "newPassword": "كلمة المرور الجديدة",
+    "confirmNewPassword": "تأكيد كلمة المرور الجديدة",
+    "updatePassword": "تحديث كلمة المرور",
+    "showPassword": "إظهار كلمة المرور",
+    "hidePassword": "إخفاء كلمة المرور",
+    "passwordMinLength": "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل",
+    "failedToSaveProfile": "تعذّر حفظ الملف الشخصي",
+    "failedToChangePassword": "تعذّر تغيير كلمة المرور",
+    "profileInformation": "معلومات الملف الشخصي"
+  },
+  "overview": {
+    "welcomeNew": "مرحباً، {name}!",
+    "welcomeNewNoName": "مرحباً بك!",
+    "welcomeBack": "مرحباً بعودتك، {name}",
+    "welcomeBackNoName": "مرحباً بعودتك",
+    "getStarted": "لنبدأ تشغيل نشاطك التجاري",
+    "whatBusinessType": "ما نوع النشاط التجاري الذي تديره؟",
+    "firstMonthFree": "الشهر الأول مجاناً",
+    "firstMonthFreeDescription": "كل نشاط تجاري جديد يحصل على وصول كامل لجميع المزايا. ولا حاجة إلى بطاقة ائتمان للبدء.",
+    "manageBusinesses": "أدر شركاتك وتابع الأداء",
+    "newCompany": "شركة جديدة",
+    "totalSites": "إجمالي المواقع",
+    "activeSites": "{count, plural, zero {لا مواقع نشطة} one {موقع نشط واحد} two {موقعان نشطان} few {{countText} مواقع نشطة} many {{countText} موقعاً نشطاً} other {{countText} موقع نشط}}",
+    "freeSites": "{count, plural, zero {لا مواقع مجانية} one {موقع مجاني واحد} two {موقعان مجانيان} few {{countText} مواقع مجانية} many {{countText} موقعاً مجانياً} other {{countText} موقع مجاني}}",
+    "listSeparator": "، ",
+    "databaseUsage": "استخدام قاعدة البيانات",
+    "fileStorage": "تخزين الملفات",
+    "walletBalance": "رصيد المحفظة",
+    "yourCompanies": "شركاتك",
+    "addNew": "إضافة جديدة",
+    "onePlanTitle": "خطة واحدة، كل المزايا مشمولة",
+    "onePlanDescription": "تشمل الخطة السنوية عدداً غير محدود من المستخدمين والمعاملات. ويطبق حد مساحة تخزين الملفات فقط.",
+    "everythingYouNeed": "كل ما يحتاجه نشاطك التجاري",
+    "fileStorageCapacity": "{size} تخزين ملفات",
+    "unlimitedUsersSales": "مستخدمون ومبيعات بلا حدود",
+    "allFeaturesIncluded": "جميع المزايا مشمولة",
+    "viewSubscription": "عرض الاشتراك",
+    "securePayments": "مدفوعات آمنة",
+    "support24x7": "دعم على مدار الساعة",
+    "uptime": "جاهزية 99.9%",
+    "freePlan": "الخطة المجانية",
+    "billingHistory": "سجل الفوترة",
+    "viewInvoicesPayments": "عرض الفواتير والمدفوعات",
+    "getSupport": "الحصول على الدعم",
+    "contactTeam": "تواصل مع فريقنا",
+    "faqTitle": "الأسئلة الشائعة",
+    "faq": {
+      "planCost": {
+        "question": "كم تكلفة الخطة؟",
+        "answer": "توجد خطة سنوية واحدة. يظهر سعرها وحد مساحة تخزين الملفات في صفحة الاشتراك الخاصة بكل شركة."
+      },
+      "subscriptionEnds": {
+        "question": "ماذا يحدث عند انتهاء الاشتراك؟",
+        "answer": "تحصل أول شركة لك على تجربة مجانية لمدة شهر واحد وبصلاحية الوصول إلى جميع المزايا؛ وبعدها تُقفل الشركة حتى تشترك. وتتطلب الشركات الإضافية خطة مدفوعة. وإذا انتهى اشتراك مدفوع، تُقفل الشركة. والشركة المقفلة تحتفظ ببياناتها، لذا يمكنك العودة إليها بعد تسوية الدفع."
+      },
+      "companyLocked": {
+        "question": "ماذا يحدث إذا قُفلت شركتي؟",
+        "answer": "عند القفل (انتهاء الاشتراك أو تجاوز حد التخزين) لا يمكنك الوصول إلى بيانات شركتك. تبقى البيانات ولا تُحذف: سوِّ الدفع أو تواصل مع الدعم لزيادة مساحة تخزين الملفات وستفتح الشركة من جديد."
+      },
+      "allFeatures": {
+        "question": "هل جميع المزايا مشمولة فعلاً؟",
+        "answer": "نعم! تتضمن الخطة جميع المزايا وعدداً غير محدود من المستخدمين والمعاملات. ويطبق حد مساحة تخزين الملفات فقط."
+      }
+    },
+    "managePlan": "إدارة الخطة",
+    "viewUsage": "عرض الاستهلاك",
+    "accessLocked": "الوصول إلى الشركة مقفل",
+    "settlePayment": "سوِّ الدفع لاستعادة الوصول",
+    "opening": "جارٍ الفتح...",
+    "openDashboard": "فتح لوحة التحكم",
+    "completeSetup": "إكمال الإعداد",
+    "loadFailed": "تعذّر تحميل الشركات",
+    "loadFailedGeneric": "تعذّر تحميل البيانات. يرجى التحقق من الاتصال والمحاولة مرة أخرى."
+  },
+  "sites": {
+    "title": "المواقع",
+    "subtitle": "أدر جميع مواقع نشاطك التجاري",
+    "newSite": "موقع جديد",
+    "searchPlaceholder": "ابحث في المواقع...",
+    "filters": {
+      "all": "الكل",
+      "active": "نشط",
+      "free": "مجاني",
+      "owned": "مملوك لك"
+    },
+    "emptyTitle": "لا توجد مواقع بعد",
+    "emptySearchTitle": "لا توجد مواقع مطابقة لبحثك",
+    "emptyDescription": "أنشئ موقعك الأول لبدء إدارة نشاطك التجاري",
+    "emptySearchDescription": "جرّب تعديل البحث أو عامل التصفية",
+    "createSite": "إنشاء موقع",
+    "openDashboard": "فتح لوحة التحكم",
+    "manageSubscription": "إدارة الاشتراك",
+    "freeTrial": "تجربة مجانية",
+    "standardPlan": "الخطة القياسية",
+    "createdOn": "أُنشئ في {date}"
+  },
+  "newCompany": {
+    "backToDashboard": "العودة إلى لوحة التحكم",
+    "addNewBusiness": "إضافة نشاط تجاري جديد",
+    "createNewBusiness": "إنشاء نشاط تجاري جديد",
+    "addNewBusinessSubtitle": "اختر خطة وأعد إعداد نشاطك التجاري الجديد",
+    "createNewBusinessSubtitle": "أعد إعداد نشاط تجاري جديد — تبدأ أول شركة لك بتجربة مجانية لشهر واحد",
+    "setupProgress": "تقدم الإعداد",
+    "steps": {
+      "plan": "الخطة",
+      "type": "النوع",
+      "details": "التفاصيل"
+    },
+    "yourPlanRegion": "خطتك",
+    "yourPlanForNewBusiness": "خطتك للنشاط التجاري الجديد",
+    "standardPlanWithPrice": "الخطة القياسية - {price}/سنة",
+    "planUnlimitedNote": "مستخدمون ومعاملات بلا حدود. تُحتسب مرة واحدة سنوياً.",
+    "loadingPlan": "جارٍ تحميل الخطة...",
+    "continue": "متابعة",
+    "change": "تغيير",
+    "selectBusinessTypeRegion": "اختر نوع النشاط التجاري",
+    "businessTypeGroup": "نوع النشاط التجاري",
+    "whatBusinessType": "ما نوع النشاط التجاري الذي تنشئه؟",
+    "businessDetailsRegion": "تفاصيل النشاط التجاري",
+    "enterBusinessDetails": "أدخل تفاصيل نشاطك التجاري",
+    "businessName": "اسم النشاط التجاري",
+    "businessNamePlaceholder": "نشاطي التجاري",
+    "businessCode": "رمز النشاط التجاري",
+    "businessCodePlaceholder": "my-business",
+    "businessCodeHint": "من 3 إلى 25 حرفاً. أحرف صغيرة وأرقام وشرطات فقط.",
+    "checkingAvailability": "جارٍ التحقق من التوفر...",
+    "available": "متاح",
+    "slugTooShort": "يجب أن يكون 3 أحرف على الأقل",
+    "slugTooLong": "يجب ألا يزيد على 25 حرفاً",
+    "slugEdges": "يجب أن يبدأ وينتهي بحرف أو رقم",
+    "businessEmail": "البريد الإلكتروني للنشاط",
+    "phone": "الهاتف",
+    "address": "العنوان",
+    "addressPlaceholder": "123 شارع رئيسي، المدينة",
+    "country": "الدولة",
+    "selectCountry": "اختر الدولة",
+    "dateFormat": "تنسيق التاريخ",
+    "timeFormat": "تنسيق الوقت",
+    "selectFormat": "اختر التنسيق",
+    "enableAiFeatures": "تفعيل مزايا الذكاء الاصطناعي",
+    "enableAiFeaturesDescription": "مساعد محادثة، ورؤى الأعمال، واقتراحات ذكية، وتحليل الأخطاء",
+    "aiEnabledNote": "ستُفعّل مزايا الذكاء الاصطناعي باستخدام Google Gemini وDeepSeek.",
+    "aiEnabledTitle": "تم تفعيل مزايا الذكاء الاصطناعي",
+    "aiPoweredBy": "مدعوم من Google Gemini وDeepSeek",
+    "saving": "جارٍ الحفظ...",
+    "creating": "جارٍ الإنشاء...",
+    "continueToPayment": "المتابعة إلى الدفع",
+    "createBusiness": "إنشاء النشاط التجاري",
+    "redirectNotice": "بعد الإرسال، سيتم توجيهك لإتمام عملية الدفع.",
+    "firstBusinessFree": "نشاطك التجاري الأول مجاني لمدة شهر واحد، ثم اشترك. ولا حاجة إلى بطاقة ائتمان للبدء.",
+    "failedToCreate": "تعذّر إنشاء الشركة",
+    "failedToCreateRetry": "تعذّر إنشاء الشركة. يرجى المحاولة مرة أخرى.",
+    "countries": {
+      "KW": "الكويت",
+      "SA": "السعودية",
+      "AE": "الإمارات",
+      "QA": "قطر",
+      "BH": "البحرين",
+      "OM": "عُمان"
+    },
+    "timeFormat12h": "12 ساعة (2:30 م)",
+    "timeFormat24h": "24 ساعة (14:30)"
+  },
+  "shell": {
+    "collapseSidebar": "طيّ القائمة الجانبية",
+    "expandSidebar": "توسيع القائمة الجانبية",
+    "openMenu": "فتح القائمة",
+    "closeMenu": "إغلاق القائمة"
+  },
+  "header": {
+    "searchPlaceholder": "ابحث في المواقع والفواتير...",
+    "profile": "الملف الشخصي",
+    "settings": "الإعدادات",
+    "signOut": "تسجيل الخروج",
+    "userFallback": "مستخدم"
+  },
+  "sidebar": {
+    "nav": {
+      "overview": "نظرة عامة",
+      "sites": "المواقع",
+      "billing": "الفوترة",
+      "payments": "المدفوعات",
+      "wallet": "المحفظة",
+      "team": "الفريق",
+      "activity": "النشاط",
+      "settings": "الإعدادات",
+      "messages": "الرسائل",
+      "notifications": "الإشعارات",
+      "support": "الدعم"
+    },
+    "supportSection": "الدعم",
+    "walletBalance": "رصيد المحفظة",
+    "view": "عرض"
+  },
+  "notifications": {
+    "title": "الإشعارات",
+    "markAllRead": "تعليم الكل كمقروء",
+    "empty": "لا توجد إشعارات بعد",
+    "viewAll": "عرض كل الإشعارات",
+    "list": {
+      "unreadSummary": "{count, plural, zero {لا توجد إشعارات غير مقروءة} one {لديك إشعار واحد غير مقروء} two {لديك إشعاران غير مقروءين} few {لديك {countText} إشعارات غير مقروءة} many {لديك {countText} إشعاراً غير مقروء} other {لديك {countText} إشعار غير مقروء}}",
+      "allCaughtUp": "لا جديد لديك!",
+      "markAllAsRead": "تعليم الكل كمقروء",
+      "filters": {
+        "all": "الكل",
+        "unread": "غير المقروء"
+      },
+      "allTitle": "كل الإشعارات",
+      "count": "{count, plural, zero {لا إشعارات} one {إشعار واحد} two {إشعاران} few {{countText} إشعارات} many {{countText} إشعاراً} other {{countText} إشعار}}",
+      "emptyUnread": "لا توجد إشعارات غير مقروءة",
+      "caughtUp": "لقد اطلعت على كل الإشعارات!",
+      "emptyHint": "ستظهر الإشعارات هنا",
+      "markAsReadTitle": "تعليم كمقروء",
+      "time": {
+        "justNow": "الآن",
+        "minutesAgo": "{count, plural, zero {الآن} one {قبل دقيقة} two {قبل دقيقتين} few {قبل {countText} دقائق} many {قبل {countText} دقيقة} other {قبل {countText} دقيقة}}",
+        "hoursAgo": "{count, plural, zero {الآن} one {قبل ساعة} two {قبل ساعتين} few {قبل {countText} ساعات} many {قبل {countText} ساعة} other {قبل {countText} ساعة}}",
+        "daysAgo": "{count, plural, zero {اليوم} one {قبل يوم} two {قبل يومين} few {قبل {countText} أيام} many {قبل {countText} يوماً} other {قبل {countText} يوم}}"
+      }
+    }
+  },
+  "messages": {
+    "title": "الرسائل",
+    "newMessage": "رسالة جديدة",
+    "empty": "لا توجد رسائل بعد",
+    "viewAll": "عرض كل الرسائل",
+    "conversation": {
+      "title": "رسالة جديدة",
+      "subject": "الموضوع",
+      "subjectPlaceholder": "بماذا تحتاج مساعدة؟",
+      "category": "الفئة",
+      "categories": {
+        "general": "عام",
+        "billing": "الفوترة",
+        "technical": "فني",
+        "account": "الحساب"
+      },
+      "priority": "الأولوية",
+      "priorities": {
+        "low": "منخفضة",
+        "normal": "عادية",
+        "high": "عالية",
+        "urgent": "عاجلة"
+      },
+      "message": "الرسالة",
+      "messagePlaceholder": "صف مشكلتك أو استفسارك...",
+      "send": "إرسال الرسالة",
+      "sendFailed": "تعذّر إرسال الرسالة"
+    },
+    "list": {
+      "subtitle": "تواصل مع فريق الدعم",
+      "filters": {
+        "all": "الكل",
+        "open": "مفتوحة",
+        "closed": "مغلقة"
+      },
+      "emptyTitle": "لا توجد محادثات بعد",
+      "emptyHint": "ابدأ رسالة جديدة للتواصل مع الدعم"
+    },
+    "status": {
+      "open": "مفتوحة",
+      "closed": "مغلقة",
+      "archived": "مؤرشفة"
+    },
+    "thread": {
+      "reopen": "إعادة الفتح",
+      "support": "الدعم",
+      "you": "أنت",
+      "placeholder": "اكتب رسالتك...",
+      "updateFailed": "تعذر تحديث المحادثة",
+      "closedNotice": "هذه المحادثة مغلقة. أعد فتحها لإرسال رسالة.",
+      "back": "العودة إلى الرسائل"
+    }
+  },
+  "billing": {
+    "title": "الفوترة والاشتراكات",
+    "subtitle": "أدر اشتراكاتك واعرض سجل الفوترة",
+    "addCompany": "إضافة شركة",
+    "loadFailed": "تعذّر تحميل معلومات الفوترة",
+    "yearlySubtotal": "المجموع الفرعي السنوي",
+    "activeCompanies": "{count, plural, zero {لا شركات نشطة} one {شركة نشطة واحدة} two {شركتان نشطتان} few {{countText} شركات نشطة} many {{countText} شركة نشطة} other {{countText} شركة نشطة}}",
+    "volumeDiscount": "خصم الحجم",
+    "savingPerYear": "توفير {amount}/سنة",
+    "unlockDiscounts": "أضف شركات المزيد لفتح الخصومات",
+    "yearlyTotal": "الإجمالي السنوي",
+    "afterDiscounts": "بعد الخصومات",
+    "volumeDiscountsTitle": "خصومات الحجم",
+    "volumeDiscountsSubtitle": "وفّر المزيد بإدارة عدة شركات",
+    "percentOff": "خصم {percent}%",
+    "companiesThreshold": "{count, plural, zero {شركة+} one {شركة+} two {شركتان+} few {{countText}+ شركات} many {{countText}+ شركة} other {{countText}+ شركة}}",
+    "tierActive": "نشط",
+    "activeSubscriptions": "الاشتراكات النشطة",
+    "totalSubscriptions": "{countText} اشتراك إجمالاً",
+    "nextPaymentDue": "الدفعة التالية المستحقة",
+    "amountDueNextPeriod": "مستحق {amount} في بداية فترة الفوترة التالية",
+    "noActivePaidSubscriptions": "لا توجد اشتراكات مدفوعة نشطة",
+    "recentInvoices": "الفواتير الأخيرة",
+    "billingHistorySubtitle": "سجل الفوترة الخاص بك",
+    "noInvoices": "لا توجد فواتير بعد",
+    "invoicesWillAppear": "ستظهر فواتيرك هنا",
+    "table": {
+      "invoice": "الفاتورة",
+      "period": "الفترة",
+      "amount": "المبلغ",
+      "status": "الحالة",
+      "actions": "الإجراءات"
+    },
+    "invoiceStatus": {
+      "paid": "مدفوعة",
+      "pending": "قيد الانتظار",
+      "failed": "فاشلة",
+      "refunded": "مستردة",
+      "overdue": "متأخرة"
+    }
+  },
+  "payments": {
+    "title": "المدفوعات",
+    "subtitle": "أرسل إيداعات بنكية وتابع المدفوعات",
+    "subtitleHeader": "أرسل إيصالات الإيداعات البنكية لمبالغ الاشتراكات",
+    "submitPayment": "إرسال الدفعة",
+    "submitting": "جارٍ الإرسال...",
+    "submitSuccess": "تم إرسال الدفعة بنجاح. ستتم مراجعتها قريباً.",
+    "submitFailed": "تعذّر إرسال الدفعة",
+    "amountMismatch": "يجب أن يطابق مبلغ الإيداع سعر الخطة السنوية الحالي ({amount}).",
+    "bankTransferDetails": "بيانات التحويل البنكي",
+    "transferHint": "حوّل إلى هذا الحساب وأرسل الإيصال",
+    "bankName": "اسم البنك",
+    "accountNumber": "رقم الحساب",
+    "accountName": "اسم الحساب",
+    "branch": "الفرع",
+    "bankNotConfigured": "لم يتم إعداد بيانات البنك بعد. يرجى التواصل مع الدعم.",
+    "submitDetailsTitle": "إرسال تفاصيل الدفعة",
+    "submitDetailsSubtitle": "أدخل تفاصيل إيداعك البنكي",
+    "paymentType": "نوع الدفعة",
+    "newBusiness": "نشاط تجاري جديد: {name}",
+    "planStandard": "الخطة: القياسية ({cycle})",
+    "activateBusinessHint": "أرسل إيداعك البنكي لتفعيل هذا النشاط التجاري.",
+    "paymentForCompany": "دفعة عن {name}",
+    "standardAnnualPlan": "القياسية - خطة سنوية",
+    "subscriptionPayment": "دفعة اشتراك",
+    "payForSubscription": "ادفع لاشتراك محدد",
+    "companySubscription": "الشركة / الاشتراك",
+    "selectSubscription": "اختر اشتراكاً",
+    "optionCompanyStandard": "{name} - القياسية",
+    "unknown": "غير معروف",
+    "periodMonths": "الفترة (بالأشهر)",
+    "twelveMonths": "12 شهراً (سنة واحدة)",
+    "amount": "المبلغ",
+    "expectedAmount": "المتوقع (12 شهراً): {amount}",
+    "bankReference": "مرجع البنك / رقم الإيصال",
+    "bankReferencePlaceholder": "مثال: TXN123456789",
+    "depositDate": "تاريخ الإيداع",
+    "notesOptional": "ملاحظات (اختياري)",
+    "notesPlaceholder": "أي معلومات إضافية عن الدفعة...",
+    "historyTitle": "سجل المدفوعات",
+    "historyCount": "{count, plural, zero {لا مدفوعات} one {دفعة واحدة} two {دفعتان} few {{countText} دفعات} many {{countText} دفعة} other {{countText} دفعة}}",
+    "noPayments": "لا توجد دفعات مرسلة بعد",
+    "noPaymentsHint": "أرسل أول إيداع بنكي للبدء",
+    "walletCreditDeposit": "إيداع رصيد المحفظة",
+    "unknownCompany": "شركة غير معروفة",
+    "addingFunds": "إضافة أموال إلى المحفظة",
+    "standardPeriod": "القياسية - {count, plural, one {{countText} شهر} two {شهران} few {{countText} أشهر} many {{countText} شهراً} other {{countText} شهر}}",
+    "rejectionReason": "سبب الرفض: {notes}",
+    "status": {
+      "approved": "معتمد",
+      "underReview": "قيد المراجعة",
+      "rejected": "مرفوض"
+    }
+  },
+  "wallet": {
+    "title": "المحفظة",
+    "subtitle": "أدر أرصدتك واعرض سجل المعاملات",
+    "availableBalance": "الرصيد المتاح",
+    "balanceHint": "رصيد محفظتك وسجل معاملاتها",
+    "thisMonth": "هذا الشهر",
+    "totalTransactions": "إجمالي المعاملات",
+    "transactionHistory": "سجل المعاملات",
+    "transactionCount": "{count, plural, zero {لا معاملات} one {معاملة واحدة} two {معاملتان} few {{countText} معاملات} many {{countText} معاملة} other {{countText} معاملة}}",
+    "noTransactions": "لا توجد معاملات بعد",
+    "noTransactionsHint": "ستظهر نشاطات محفظتك هنا.",
+    "dateAtTime": "{date} في {time}",
+    "balanceLabel": "الرصيد: {amount}"
+  },
+  "subscription": {
+    "loadFailed": "تعذّر تحميل الاشتراك",
+    "loadFailedRetry": "فشل تحميل الاشتراك",
+    "updateFailed": "تعذّر تحديث الاشتراك",
+    "cancelScheduled": "سينتهي اشتراكك في نهاية الفترة الحالية.",
+    "cancelUndone": "سيستمر اشتراكك حتى تلغيه مرة أخرى.",
+    "notFound": "الاشتراك غير موجود",
+    "backToAccount": "العودة إلى الحساب",
+    "subtitle": "اعرض اشتراكك وأدره",
+    "viewWallet": "عرض المحفظة",
+    "currentPlan": "الخطة الحالية",
+    "status": {
+      "active": "نشط",
+      "past_due": "متأخر السداد",
+      "cancelled": "ملغى",
+      "suspended": "موقوف"
+    },
+    "cancelAtPeriodEnd": "سينتهي الاشتراك في نهاية الفترة",
+    "currentPeriodEnds": "تنتهي الفترة الحالية: {date}",
+    "freePlanActive": "الخطة المجانية فعّالة",
+    "freePlanBody": "خطتك المجانية فعّالة مع وصول كامل إلى جميع المزايا حتى {date}. اشترك في الخطة السنوية للحفاظ على تشغيل شركتك.",
+    "unlimitedUsers": "مستخدمون بلا حدود",
+    "unlimitedTransactions": "معاملات بلا حدود",
+    "subscribe": "اشترك",
+    "subscribeBody": "تُدفع الخطة السنوية لكل شركة في كل عام وتشمل جميع خدمات تلك الشركة. ادفع بالبطاقة أو عبر إيداع بنكي من صفحة المدفوعات.",
+    "payByDeposit": "الدفع بالإيداع",
+    "cancellation": "الإلغاء",
+    "cancellationActiveBody": "ينتهي اشتراكك في نهاية الفترة الحالية. ألغِ الإلغاء للمتابعة.",
+    "cancellationInactiveBody": "يمكنك إنهاء اشتراكك في نهاية الفترة الحالية. تبقى بياناتك حتى ذلك الحين.",
+    "keepMySubscription": "أبقِ اشتراكي",
+    "cancelSubscription": "إلغاء الاشتراك",
+    "planIncludes": "ما تتضمنه الخطة",
+    "allServicesIncluded": "جميع الخدمات مشمولة",
+    "unlimitedUsersSales": "مستخدمون ومبيعات بلا حدود",
+    "oneBillingPeriod": "فترة فوترة سنوية واحدة"
+  },
+  "usage": {
+    "loadFailed": "تعذّر تحميل بيانات الاستهلاك",
+    "loadFailedRetry": "فشل تحميل بيانات الاستهلاك",
+    "notFound": "بيانات الاستهلاك غير موجودة",
+    "subtitle": "استهلاك التخزين والحدود",
+    "planFree": "الخطة المجانية",
+    "planActive": "اشتراك نشط",
+    "noSubscription": "لا يوجد اشتراك",
+    "status": {
+      "past_due": "متأخر السداد",
+      "cancelled": "ملغى",
+      "suspended": "موقوف",
+      "locked": "مقفل"
+    },
+    "databaseStorage": "تخزين قاعدة البيانات",
+    "databaseStorageDescription": "المساحة المستخدمة لبيانات نشاطك التجاري",
+    "fileStorage": "تخزين الملفات",
+    "fileStorageDescription": "المساحة المستخدمة للملفات المرفوعة",
+    "noData": "لا توجد بيانات",
+    "databaseBreakdown": "تفصيل قاعدة البيانات",
+    "noDatabaseRecords": "لا توجد سجلات في قاعدة البيانات. ابدأ بإضافة البيانات لرؤية التفصيل.",
+    "databaseStorageBreakdown": "تفصيل تخزين قاعدة البيانات",
+    "estimatedStorage": "التخزين التقديري حسب وحدة النشاط",
+    "total": "الإجمالي",
+    "tableDetails": "تفاصيل الجداول",
+    "searchTables": "ابحث في الجداول...",
+    "tableCount": "({count, plural, one {{countText} جدول} two {جدولان} few {{countText} جداول} many {{countText} جدولاً} other {{countText} جدول}})",
+    "rows": "{count, plural, zero {لا صفوف} one {صف واحد} two {صفان} few {{countText} صفوف} many {{countText} صفاً} other {{countText} صف}}",
+    "noTablesMatch": "لا توجد جداول تطابق «{search}»",
+    "fileStorageBreakdown": "تفصيل تخزين الملفات",
+    "noFiles": "لم يتم رفع ملفات بعد. ارفع المستندات أو الصور لرؤية التفصيل.",
+    "cloudflareR2": "الملفات المخزنة في Cloudflare R2",
+    "fileCount": "({count, plural, one {{countText} ملف} two {ملفان} few {{countText} ملفات} many {{countText} ملفاً} other {{countText} ملف}})",
+    "largestFiles": "أكبر الملفات",
+    "table": {
+      "file": "الملف",
+      "type": "النوع",
+      "size": "الحجم",
+      "uploaded": "تاريخ الرفع"
+    },
+    "includesNote": "تشمل المستندات والصور وصور الأصناف وشعارات الشركة المرفوعة في التخزين السحابي.",
+    "critical": "حرج",
+    "warning": "تحذير",
+    "of": "من {size}",
+    "percentUsed": "استُخدم {percent}%",
+    "noLimit": "لا يوجد حد محدد",
+    "remaining": "متبقٍ {size}",
+    "limitCritical": "اقتربت من بلوغ حد تخزين الملفات. تواصل مع الدعم لزيادة مساحة تخزين الملفات.",
+    "limitWarning": "تقترب من حد تخزين الملفات. تواصل مع الدعم لزيادة مساحة تخزين الملفات.",
+    "thresholdWarningTitle": "80% — حد التحذير",
+    "thresholdCriticalTitle": "90% — الحد الحرج",
+    "storageThresholds": "حدود التخزين",
+    "thresholdWarning": "80% — تحذير",
+    "thresholdWarningHint": "تحذير على لوحة التحكم",
+    "thresholdCritical": "90% — حرج",
+    "thresholdCriticalHint": "تواصل مع الدعم لزيادة مساحة تخزين الملفات",
+    "thresholdBlocked": "100% — محظور",
+    "thresholdBlockedHint": "يتم حظر رفع الملفات",
+    "howCalculated": "كيف يُحتسب التخزين",
+    "howCalculatedBody": "<strong>تخزين قاعدة البيانات</strong> يشمل جميع سجلات نشاطك التجاري — العملاء والمبيعات والمخزون وأوامر العمل وغيرها. <strong>تخزين الملفات</strong> يشمل الصور والمستندات ومرفقات الإيصالات المرفوعة.",
+    "calcItem80": "عند استخدام <strong>80%</strong> سترى لافتة تحذير على لوحة التحكم.",
+    "calcItem90": "عند <strong>90%</strong> سنرسل تنبيهاً بالبريد الإلكتروني.",
+    "calcItem100": "عند <strong>100% من تخزين الملفات</strong> يتم حظر رفع الملفات فوراً.",
+    "calcItemDatabase": "حجم قاعدة البيانات غير محدود: الحد الوحيد هو تخزين الملفات.",
+    "calculatedDaily": "يُحتسب التخزين يومياً. آخر تحديث:",
+    "never": "أبداً",
+    "needMoreStorage": "هل تحتاج مساحة تخزين أكبر؟",
+    "contactSupportRaise": "تواصل مع الدعم لرفع حد تخزين الملفات."
+  },
+  "team": {
+    "title": "فريق الحساب",
+    "description": "ادعُ أشخاصاً لإدارة الفوترة والاطلاع على المواقع. أما موظفو نقطة البيع (الكاشير والفنيون) فيُضافون عبر «الموظفون» في إعدادات كل موقع.",
+    "inviteMember": "دعوة عضو",
+    "searchPlaceholder": "ابحث في الأعضاء...",
+    "pendingInvitations": "الدعوات المعلقة",
+    "pendingCount": "{count, plural, zero {لا توجد دعوات بانتظار الرد} one {دعوة واحدة بانتظار الرد} two {دعوتان بانتظار الرد} few {{countText} دعوات بانتظار الرد} many {{countText} دعوة بانتظار الرد} other {{countText} دعوة بانتظار الرد}}",
+    "expiresOn": "تنتهي في {date}",
+    "resend": "إعادة الإرسال",
+    "membersTitle": "أعضاء الفريق",
+    "memberCount": "{count, plural, zero {لا يوجد أعضاء} one {عضو واحد} two {عضوان} few {{countText} أعضاء} many {{countText} عضواً} other {{countText} عضو}}",
+    "emptyTitle": "لم يتم العثور على أعضاء في الفريق",
+    "emptyDescription": "ادعُ أول عضو في فريقك للبدء",
+    "ownerBadge": "المالك",
+    "moreSites": "{count, plural, zero {لا مواقع إضافية} one {+{countText} موقع إضافي} two {+{countText} موقعان إضافيان} few {+{countText} مواقع إضافية} many {+{countText} موقعاً إضافياً} other {+{countText} موقع إضافي}}",
+    "inviteTitle": "دعوة عضو إلى الفريق",
+    "inviteNote": "سيتم إرسال رسالة بريد إلكتروني مع الدعوة. يمكنه قبول الدعوة والانضمام إلى فريقك مع صلاحية إدارة الفوترة والاطلاع على المواقع.",
+    "sending": "جارٍ الإرسال...",
+    "sendInvite": "إرسال الدعوة",
+    "moreOptions": "خيارات أخرى"
+  },
+  "activity": {
+    "title": "سجل النشاط",
+    "subtitle": "تابع جميع أنشطة الحساب والتغييرات",
+    "filtersLabel": "عوامل تصفية النشاط",
+    "filters": {
+      "all": "كل النشاط",
+      "logins": "تسجيلات الدخول",
+      "sites": "المواقع",
+      "payments": "المدفوعات",
+      "wallet": "المحفظة",
+      "security": "الأمان",
+      "settings": "الإعدادات"
+    },
+    "recentTitle": "النشاط الأخير",
+    "eventCount": "{count, plural, zero {لا توجد أحداث} one {حدث واحد} two {حدثان} few {{countText} أحداث} many {{countText} حدثاً} other {{countText} حدث}}",
+    "emptyTitle": "لم يتم العثور على نشاط",
+    "emptyFilteredHint": "جرّب عاملاً تصفية مختلفاً لرؤية مزيد من النشاط",
+    "emptyHint": "سيظهر النشاط هنا أثناء استخدامك للمنصة",
+    "pageOf": "الصفحة {page} من {totalPages}"
+  },
+  "settings": {
+    "title": "الإعدادات",
+    "subtitle": "أدر إعدادات حسابك وتفضيلاتك",
+    "tabsLabel": "تبويبات الإعدادات",
+    "tabs": {
+      "profile": "الملف الشخصي",
+      "security": "الأمان",
+      "sessions": "الجلسات",
+      "notifications": "الإشعارات",
+      "preferences": "التفضيلات"
+    },
+    "savePreferences": "حفظ التفضيلات",
+    "profile": {
+      "subtitle": "حدّث بياناتك الشخصية",
+      "updated": "تم تحديث الملف الشخصي"
+    },
+    "notifications": {
+      "title": "تفضيلات الإشعارات",
+      "subtitle": "أدر طريقة استلامك للإشعارات",
+      "saved": "تم حفظ تفضيلات الإشعارات",
+      "saveFailed": "تعذّر حفظ تفضيلات الإشعارات",
+      "items": {
+        "email": {
+          "label": "إشعارات البريد الإلكتروني",
+          "description": "استلم التحديثات المهمة عبر البريد الإلكتروني"
+        },
+        "billing": {
+          "label": "تنبيهات الفوترة",
+          "description": "احصل على إشعار عند الفوترة أو الفواتير"
+        },
+        "security": {
+          "label": "تنبيهات الأمان",
+          "description": "إشعارات أمان مهمة"
+        },
+        "marketing": {
+          "label": "رسائل التسويق",
+          "description": "تحديثات المنتج والعروض"
+        }
+      }
+    },
+    "security": {
+      "title": "إعدادات الأمان",
+      "subtitle": "حدّث كلمة المرور",
+      "passwordsDoNotMatch": "كلمتا المرور غير متطابقتين",
+      "updated": "تم تحديث كلمة المرور بنجاح",
+      "minimumHint": "8 أحرف كحد أدنى"
+    },
+    "sessions": {
+      "title": "الجلسات النشطة",
+      "subtitle": "أدر جلسات تسجيل الدخول النشطة على أجهزتك",
+      "refresh": "تحديث الجلسات",
+      "emptyTitle": "لا توجد جلسات نشطة",
+      "emptyDescription": "ستظهر الجلسات هنا بعد تسجيل الدخول",
+      "unknownDevice": "جهاز غير معروف",
+      "current": "الحالية",
+      "active": "نشط {time}",
+      "revoke": "إلغاء",
+      "revoked": "تم إلغاء الجلسة",
+      "revokeFailed": "تعذّر إلغاء الجلسة",
+      "confirmSignOutAll": "هل تريد تسجيل الخروج من جميع الأجهزة الأخرى؟ لا يمكن التراجع عن هذا الإجراء.",
+      "allRevoked": "تم إلغاء جميع الجلسات الأخرى",
+      "revokeAllFailed": "تعذّر إلغاء الجلسات",
+      "signOutAll": "تسجيل الخروج من جميع الأجهزة الأخرى"
+    },
+    "preferences": {
+      "title": "تفضيلات العرض",
+      "subtitle": "خصّص تجربتك",
+      "theme": "المظهر",
+      "language": "اللغة",
+      "timezone": "المنطقة الزمنية",
+      "dateFormat": "تنسيق التاريخ",
+      "currency": "العملة",
+      "currencyHint": "تُستخدم هذه العملة لعرض المبالغ في حسابك. ويُعرض رصيد محفظتك دائماً بعملة الفوترة التي يفرضها المنصة.",
+      "saved": "تم حفظ التفضيلات",
+      "saveFailed": "تعذّر حفظ التفضيلات",
+      "timezones": {
+        "utc": "UTC",
+        "easternTime": "التوقيت الشرقي (الولايات المتحدة)",
+        "centralTime": "التوقيت الأوسط (الولايات المتحدة)",
+        "mountainTime": "التوقيت الجبلي (الولايات المتحدة)",
+        "pacificTime": "التوقيت الهادئ (الولايات المتحدة)",
+        "london": "لندن (بريطانيا)",
+        "paris": "باريس (فرنسا)",
+        "kuwait": "الكويت",
+        "riyadh": "الرياض (السعودية)",
+        "doha": "الدوحة (قطر)",
+        "manama": "المنامة (البحرين)",
+        "muscat": "مسقط (عُمان)",
+        "dubai": "دبي (الإمارات)",
+        "india": "الهند",
+        "singapore": "سنغافورة",
+        "tokyo": "طوكيو (اليابان)",
+        "sydney": "سيدني (أستراليا)"
+      },
+      "dateFormats": {
+        "mmddyyyyUs": "MM/DD/YYYY (الولايات المتحدة)",
+        "ddmmyyyyUkEurope": "DD/MM/YYYY (بريطانيا/أوروبا)",
+        "yyyymmddIso": "YYYY-MM-DD (ISO)",
+        "ddmmyyyy": "DD-MM-YYYY",
+        "ddmmyyyyDot": "DD.MM.YYYY (أوروبا)"
+      }
+    }
+  },
+  "profile": {
+    "title": "إعدادات الملف الشخصي",
+    "loadingSubtitle": "أدر معلوماتك الشخصية",
+    "subtitle": "أدر معلومات حسابك وأمانه",
+    "picture": {
+      "title": "الصورة الشخصية",
+      "subtitle": "ارفع صورة لتخصيص حسابك",
+      "changePhoto": "تغيير الصورة",
+      "uploadPhoto": "رفع صورة",
+      "hint": "PNG أو JPEG أو WebP. الحد الأقصى 2 ميجابايت.",
+      "uploadFailed": "تعذّر رفع الصورة",
+      "fileTooLarge": "حجم الملف كبير جداً. الحد الأقصى 2 ميجابايت",
+      "updated": "تم تحديث الصورة الشخصية",
+      "removeFailed": "تعذّرت إزالة الصورة",
+      "removed": "تمت إزالة الصورة الشخصية",
+      "invalidFileType": "نوع ملف غير صالح. المسموح: PNG و JPEG و WebP"
+    },
+    "information": {
+      "subtitle": "حدّث اسمك وبيانات الاتصال",
+      "fullNamePlaceholder": "أدخل اسمك الكامل",
+      "saved": "تم حفظ الملف الشخصي بنجاح"
+    },
+    "password": {
+      "title": "تغيير كلمة المرور",
+      "subtitle": "حدّث كلمة مرور حسابك",
+      "mismatch": "كلمتا المرور الجديدتان غير متطابقتين",
+      "currentPlaceholder": "أدخل كلمة المرور الحالية",
+      "newPlaceholder": "أدخل كلمة المرور الجديدة",
+      "confirmPlaceholder": "أعد إدخال كلمة المرور الجديدة",
+      "minimumHint": "يجب أن تتكون من 8 أحرف على الأقل",
+      "updated": "تم تغيير كلمة المرور بنجاح",
+      "updating": "جارٍ التحديث..."
+    },
+    "account": {
+      "title": "معلومات الحساب",
+      "subtitle": "بيانات حسابك",
+      "id": "معرّف الحساب",
+      "memberSince": "عضو منذ",
+      "emailVerified": "تم التحقق من البريد الإلكتروني",
+      "verified": "مُتحقق منه",
+      "pending": "قيد التحقق"
+    }
+  },
+  "support": {
+    "title": "المساعدة والدعم",
+    "subtitle": "احصل على مساعدة حول حسابك ومواقعك",
+    "searchPlaceholder": "ابحث في الأسئلة الشائعة...",
+    "contact": {
+      "emailTitle": "الدعم عبر البريد",
+      "emailHint": "الرد خلال 24 ساعة",
+      "chatTitle": "الدردشة المباشرة",
+      "chatHint": "تحدث مع فريقنا",
+      "phoneTitle": "الدعم الهاتفي",
+      "phoneHint": "دعم ذو أولوية",
+      "hoursDefault": "الأحد - الخميس، 9:00 صباحاً - 6:00 مساءً (بتوقيت الكويت)"
+    },
+    "faq": {
+      "title": "الأسئلة الشائعة",
+      "resultsCount": "{count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتان} few {{countText} نتائج} many {{countText} نتيجة} other {{countText} نتيجة}}",
+      "emptyTitle": "لا توجد أسئلة شائعة مطابقة لبحثك.",
+      "emptyHint": "جرّب عبارة بحث أخرى أو تواصل مع الدعم.",
+      "items": {
+        "addSite": {
+          "question": "كيف أضيف موقعاً أو شركة جديدة؟",
+          "answer": "انتقل إلى صفحة المواقع واضغط على «موقع جديد». أدخل بيانات نشاطك التجاري وستكون جاهزاً للبدء. يمكنك إضافة عدة مواقع ضمن الحساب نفسه."
+        },
+        "billingMultipleSites": {
+          "question": "كيف تعمل الفوترة مع تعدد المواقع؟",
+          "answer": "كل شركة تُدفع بشكل منفصل: الخطة السنوية لكل شركة في السنة، وتشمل جميع خدمات تلك الشركة. نقدّم خصومات الكمية: خصم 15% من 2 إلى 5 شركات، وخصم 25% من 6 إلى 10 شركات، وخصم 30% من 11 شركة فأكثر."
+        },
+        "inviteTeam": {
+          "question": "هل يمكنني دعوة أعضاء الفريق إلى عدة مواقع؟",
+          "answer": "نعم! عند دعوة عضو فريق يمكنك إسناده إلى موقع واحد أو أكثر بصلاحيات مختلفة (المالك، مدير، كاشير، فني) لكل موقع."
+        },
+        "payForCompany": {
+          "question": "كيف أدفع مقابل الشركة؟",
+          "answer": "تُدفع الخطة السنوية لكل شركة في السنة وتشمل جميع خدمات تلك الشركة. افتح صفحة الاشتراك الخاصة بالشركة وادفع عبر الإيداع البنكي. إذا احتجت مساحة تخزين للملفات أكبر مما تتضمنه الخطة، تواصل مع الدعم وسنرتبها لك."
+        },
+        "paymentMethods": {
+          "question": "ما طرق الدفع التي تقبلونها؟",
+          "answer": "نقبل جميع بطاقات الائتمان الرئيسية (فيزا، ماستركارد، American Express) وPayPal. كما نقدّم الحوالات البنكية والفواتير لعملاء المؤسسات."
+        },
+        "dataSecurity": {
+          "question": "هل بياناتي آمنة؟",
+          "answer": "نعم، نستخدم تشفيراً وفق المعايير المعتمدة (TLS 1.3) لجميع البيانات أثناء النقل وAES-256 للبيانات المخزّنة. كما نجري تدقيقات أمنية دورية ونحافظ على الامتثال لمعيار SOC 2."
+        }
+      }
+    },
+    "ticket": {
+      "title": "إرسال تذكرة",
+      "subtitle": "سنرد خلال 24 ساعة",
+      "submittedTitle": "تم إرسال التذكرة!",
+      "submittedHint": "سنتواصل معك خلال 24 ساعة.",
+      "subjectPlaceholder": "وصف موجز لمشكلتك",
+      "messagePlaceholder": "صف مشكلتك بالتفصيل...",
+      "submitting": "جارٍ الإرسال...",
+      "submit": "إرسال التذكرة"
+    },
+    "resources": {
+      "title": "المصادر",
+      "subtitle": "تعلّم كيف تحصل على أقصى استفادة من منصتنا",
+      "items": {
+        "documentation": {
+          "title": "التوثيق",
+          "description": "أدلة شاملة ومرجع API"
+        },
+        "videoTutorials": {
+          "title": "دروس فيديو",
+          "description": "أدلة فيديو خطوة بخطوة"
+        },
+        "apiReference": {
+          "title": "مرجع API",
+          "description": "توثيق للمطورين"
+        },
+        "releaseNotes": {
+          "title": "ملاحظات الإصدار",
+          "description": "أحدث التحديثات والميزات"
+        }
+      }
+    },
+    "status": {
+      "allOperational": "جميع الأنظمة تعمل",
+      "lastUpdated": "آخر تحديث: {time}",
+      "pageLink": "صفحة الحالة"
+    }
+  }
+}

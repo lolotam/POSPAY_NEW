@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   HelpCircle,
   MessageSquare,
@@ -30,61 +31,8 @@ interface FAQItem {
   answer: string
 }
 
-const faqs: FAQItem[] = [
-  {
-    question: 'How do I add a new site/company?',
-    answer: 'Go to the Sites page and click "New Site". Fill in your business details and you\'re ready to go. You can add multiple sites under the same account.',
-  },
-  {
-    question: 'How does billing work with multiple sites?',
-    answer: 'Each company is paid for separately: the yearly plan is per company per year, and it includes all the services of that company. We offer volume discounts: 15% off for 2-5 companies, 25% off for 6-10 companies, and 30% off for 11+ companies.',
-  },
-  {
-    question: 'Can I invite team members to multiple sites?',
-    answer: 'Yes! When inviting a team member, you can assign them to one or more sites with different roles (owner, manager, cashier, technician) for each site.',
-  },
-  {
-    question: 'How do I pay for a company?',
-    answer: 'The yearly plan is paid per company per year and includes all the services of that company. Open the subscription page of the company and pay by bank deposit. If you need more file storage than the plan includes, contact support and we will arrange it for you.',
-  },
-  {
-    question: 'What payment methods do you accept?',
-    answer: 'We accept all major credit cards (Visa, Mastercard, American Express) and PayPal. For enterprise customers, we also offer bank transfers and invoicing.',
-  },
-  {
-    question: 'Is my data secure?',
-    answer: 'Yes, we use industry-standard encryption (TLS 1.3) for all data in transit and AES-256 for data at rest. We also perform regular security audits and maintain SOC 2 compliance.',
-  },
-]
-
-const resources = [
-  {
-    title: 'Documentation',
-    description: 'Comprehensive guides and API reference',
-    icon: Book,
-    color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
-  },
-  {
-    title: 'Video Tutorials',
-    description: 'Step-by-step video guides',
-    icon: Video,
-    color: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400',
-  },
-  {
-    title: 'API Reference',
-    description: 'Developer documentation',
-    icon: FileText,
-    color: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
-  },
-  {
-    title: 'Release Notes',
-    description: 'Latest updates and features',
-    icon: Zap,
-    color: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
-  },
-]
-
 export default function SupportPage() {
+  const t = useTranslations('account')
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedFAQ, setExpandedFAQ] = useState<number | null>(null)
   const [ticketForm, setTicketForm] = useState({
@@ -97,10 +45,66 @@ export default function SupportPage() {
   const [submitted, setSubmitted] = useState(false)
   const [contactEmail, setContactEmail] = useState<string>(CONTACT_EMAILS.hello)
   const [savedPhone, setSavedPhone] = useState('')
-  const [contactHours, setContactHours] = useState('Sun-Thu 9:00 AM - 6:00 PM (AST)')
+  const [contactHours, setContactHours] = useState(() => t('support.contact.hoursDefault'))
   // The environment comes first; the phone the administrator saved is the
   // fallback, and without either of them the phone card stays hidden.
   const contactPhone = resolveContactPhone(CONTACT_PHONE, savedPhone)
+
+  // The questions, the answers and the resource cards are copy of the app, so
+  // they live in the messages of the account namespace.
+  const faqs: FAQItem[] = [
+    {
+      question: t('support.faq.items.addSite.question'),
+      answer: t('support.faq.items.addSite.answer'),
+    },
+    {
+      question: t('support.faq.items.billingMultipleSites.question'),
+      answer: t('support.faq.items.billingMultipleSites.answer'),
+    },
+    {
+      question: t('support.faq.items.inviteTeam.question'),
+      answer: t('support.faq.items.inviteTeam.answer'),
+    },
+    {
+      question: t('support.faq.items.payForCompany.question'),
+      answer: t('support.faq.items.payForCompany.answer'),
+    },
+    {
+      question: t('support.faq.items.paymentMethods.question'),
+      answer: t('support.faq.items.paymentMethods.answer'),
+    },
+    {
+      question: t('support.faq.items.dataSecurity.question'),
+      answer: t('support.faq.items.dataSecurity.answer'),
+    },
+  ]
+
+  const resources = [
+    {
+      icon: Book,
+      color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
+      title: t('support.resources.items.documentation.title'),
+      description: t('support.resources.items.documentation.description'),
+    },
+    {
+      icon: Video,
+      color: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400',
+      title: t('support.resources.items.videoTutorials.title'),
+      description: t('support.resources.items.videoTutorials.description'),
+    },
+    {
+      icon: FileText,
+      color: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+      title: t('support.resources.items.apiReference.title'),
+      description: t('support.resources.items.apiReference.description'),
+    },
+    {
+      icon: Zap,
+      color: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
+      title: t('support.resources.items.releaseNotes.title'),
+      description: t('support.resources.items.releaseNotes.description'),
+    },
+  ]
 
   useEffect(() => {
     fetch('/api/public/settings')
@@ -142,19 +146,19 @@ export default function SupportPage() {
         <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl mb-4">
           <HelpCircle className="w-8 h-8 text-white" />
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Help & Support</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-2">Get help with your account and sites</p>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('support.title')}</h1>
+        <p className="text-gray-500 dark:text-gray-400 mt-2">{t('support.subtitle')}</p>
       </div>
 
       {/* Search */}
       <div className="relative max-w-xl mx-auto">
-        <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
+        <Search className="absolute start-5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search FAQs..."
-          className="w-full pl-14 pr-5 py-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl text-lg dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 focus:border-transparent shadow-sm"
+          placeholder={t('support.searchPlaceholder')}
+          className="w-full ps-14 pe-5 py-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl text-lg dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 focus:border-transparent shadow-sm"
         />
       </div>
 
@@ -166,9 +170,9 @@ export default function SupportPage() {
               <Mail className="w-6 h-6 text-blue-600 dark:text-blue-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">Email Support</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{contactEmail}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Response within 24 hours</p>
+              <h3 className="font-semibold text-gray-900 dark:text-white">{t('support.contact.emailTitle')}</h3>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1"><bdi dir="ltr">{contactEmail}</bdi></p>
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">{t('support.contact.emailHint')}</p>
             </div>
           </div>
         </div>
@@ -178,8 +182,8 @@ export default function SupportPage() {
               <MessageSquare className="w-6 h-6 text-green-600 dark:text-green-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">Live Chat</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">Chat with our team</p>
+              <h3 className="font-semibold text-gray-900 dark:text-white">{t('support.contact.chatTitle')}</h3>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{t('support.contact.chatHint')}</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">{contactHours}</p>
             </div>
           </div>
@@ -191,13 +195,13 @@ export default function SupportPage() {
                 <Phone className="w-6 h-6 text-purple-600 dark:text-purple-400" />
               </div>
               <div>
-                <h3 className="font-semibold text-gray-900 dark:text-white">Phone Support</h3>
+                <h3 className="font-semibold text-gray-900 dark:text-white">{t('support.contact.phoneTitle')}</h3>
                 <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                   <a href={`tel:${toTelHref(contactPhone)}`} className="hover:underline">
-                    {contactPhone}
+                    <bdi dir="ltr">{contactPhone}</bdi>
                   </a>
                 </p>
-                <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Priority support</p>
+                <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">{t('support.contact.phoneHint')}</p>
               </div>
             </div>
           </div>
@@ -212,15 +216,17 @@ export default function SupportPage() {
               <HelpCircle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Frequently Asked Questions</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{filteredFAQs.length} results</p>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('support.faq.title')}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                {t('support.faq.resultsCount', { count: filteredFAQs.length, countText: String(filteredFAQs.length) })}
+              </p>
             </div>
           </div>
           {filteredFAQs.length === 0 ? (
             <div className="p-8 text-center text-gray-500 dark:text-gray-400">
               <HelpCircle className="w-12 h-12 text-gray-200 dark:text-gray-600 mx-auto mb-3" />
-              <p>No FAQs match your search.</p>
-              <p className="text-sm mt-1">Try a different query or contact support.</p>
+              <p>{t('support.faq.emptyTitle')}</p>
+              <p className="text-sm mt-1">{t('support.faq.emptyHint')}</p>
             </div>
           ) : (
             <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -228,10 +234,11 @@ export default function SupportPage() {
                 <div key={index}>
                   <button
                     onClick={() => setExpandedFAQ(expandedFAQ === index ? null : index)}
-                    className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                    aria-expanded={expandedFAQ === index}
+                    className="w-full px-6 py-4 flex items-center justify-between gap-4 text-start hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
                   >
-                    <span className="font-medium text-gray-900 dark:text-white pr-4">{faq.question}</span>
-                    <div className={`w-8 h-8 rounded flex items-center justify-center transition-colors ${
+                    <span className="font-medium text-gray-900 dark:text-white pe-4">{faq.question}</span>
+                    <div className={`w-8 h-8 rounded flex items-center justify-center flex-shrink-0 transition-colors ${
                       expandedFAQ === index ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-700 text-gray-400'
                     }`}>
                       {expandedFAQ === index ? (
@@ -259,8 +266,8 @@ export default function SupportPage() {
               <MessageSquare className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Submit a Ticket</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">We&apos;ll respond within 24 hours</p>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('support.ticket.title')}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('support.ticket.subtitle')}</p>
             </div>
           </div>
           <div className="p-6">
@@ -269,85 +276,85 @@ export default function SupportPage() {
                 <div className="w-16 h-16 bg-green-100 dark:bg-green-900/30 rounded-2xl flex items-center justify-center mx-auto mb-4">
                   <CheckCircle className="w-8 h-8 text-green-600 dark:text-green-400" />
                 </div>
-                <h3 className="font-semibold text-gray-900 dark:text-white text-lg">Ticket Submitted!</h3>
+                <h3 className="font-semibold text-gray-900 dark:text-white text-lg">{t('support.ticket.submittedTitle')}</h3>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                  We&apos;ll get back to you within 24 hours.
+                  {t('support.ticket.submittedHint')}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleSubmitTicket} className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Subject
+                    {t('messages.conversation.subject')}
                   </label>
                   <input
                     type="text"
                     value={ticketForm.subject}
                     onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })}
                     required
-                    placeholder="Brief description of your issue"
-                    className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400"
+                    placeholder={t('support.ticket.subjectPlaceholder')}
+                    className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                      Category
+                      {t('messages.conversation.category')}
                     </label>
                     <select
                       value={ticketForm.category}
                       onChange={(e) => setTicketForm({ ...ticketForm, category: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 bg-white dark:bg-gray-700 dark:text-white"
+                      className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 bg-white dark:bg-gray-700 dark:text-white"
                     >
-                      <option value="general">General</option>
-                      <option value="billing">Billing</option>
-                      <option value="technical">Technical</option>
-                      <option value="account">Account</option>
+                      <option value="general">{t('messages.conversation.categories.general')}</option>
+                      <option value="billing">{t('messages.conversation.categories.billing')}</option>
+                      <option value="technical">{t('messages.conversation.categories.technical')}</option>
+                      <option value="account">{t('messages.conversation.categories.account')}</option>
                     </select>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                      Priority
+                      {t('messages.conversation.priority')}
                     </label>
                     <select
                       value={ticketForm.priority}
                       onChange={(e) => setTicketForm({ ...ticketForm, priority: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 bg-white dark:bg-gray-700 dark:text-white"
+                      className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 bg-white dark:bg-gray-700 dark:text-white"
                     >
-                      <option value="low">Low</option>
-                      <option value="normal">Normal</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
+                      <option value="low">{t('messages.conversation.priorities.low')}</option>
+                      <option value="normal">{t('messages.conversation.priorities.normal')}</option>
+                      <option value="high">{t('messages.conversation.priorities.high')}</option>
+                      <option value="urgent">{t('messages.conversation.priorities.urgent')}</option>
                     </select>
                   </div>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Message
+                    {t('messages.conversation.message')}
                   </label>
                   <textarea
                     value={ticketForm.message}
                     onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })}
                     required
                     rows={4}
-                    placeholder="Describe your issue in detail..."
-                    className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 resize-none"
+                    placeholder={t('support.ticket.messagePlaceholder')}
+                    className="w-full px-4 py-3 min-h-[44px] border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 resize-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 disabled:opacity-50 transition-colors font-medium"
+                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 disabled:opacity-50 transition-colors font-medium"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Submitting...
+                      {t('support.ticket.submitting')}
                     </>
                   ) : (
                     <>
                       <Send className="w-4 h-4" />
-                      Submit Ticket
+                      {t('support.ticket.submit')}
                     </>
                   )}
                 </button>
@@ -364,8 +371,8 @@ export default function SupportPage() {
             <Book className="w-5 h-5 text-purple-600 dark:text-purple-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Resources</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Learn how to get the most out of our platform</p>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('support.resources.title')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('support.resources.subtitle')}</p>
           </div>
         </div>
         <div className="p-6">
@@ -374,14 +381,14 @@ export default function SupportPage() {
               <a
                 key={resource.title}
                 href="#"
-                className="group p-5 rounded-md border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 hover:shadow-lg transition-all"
+                className="group p-5 min-h-[44px] rounded-md border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 hover:shadow-lg transition-all"
               >
                 <div className={`w-12 h-12 rounded-md flex items-center justify-center mb-4 ${resource.color}`}>
                   <resource.icon className="w-6 h-6" />
                 </div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-semibold text-gray-900 dark:text-white group-hover:text-gray-700 dark:group-hover:text-gray-300">{resource.title}</h3>
-                  <ExternalLink className="w-4 h-4 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300" />
+                  <ExternalLink className="w-4 h-4 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300 rtl:-scale-x-100" />
                 </div>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{resource.description}</p>
               </a>
@@ -397,15 +404,17 @@ export default function SupportPage() {
           <div className="absolute inset-0 w-4 h-4 bg-green-500 rounded-full animate-ping opacity-75"></div>
         </div>
         <div className="flex-1">
-          <p className="font-semibold text-green-900 dark:text-green-300">All Systems Operational</p>
-          <p className="text-sm text-green-700 dark:text-green-400">Last updated: Just now</p>
+          <p className="font-semibold text-green-900 dark:text-green-300">{t('support.status.allOperational')}</p>
+          <p className="text-sm text-green-700 dark:text-green-400">
+            {t('support.status.lastUpdated', { time: t('common.time.justNow') })}
+          </p>
         </div>
         <a
           href="#"
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-green-700 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 hover:bg-green-100 dark:hover:bg-green-900/40 rounded-md transition-colors"
+          className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium text-green-700 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 hover:bg-green-100 dark:hover:bg-green-900/40 rounded-md transition-colors"
         >
-          Status Page
-          <ExternalLink className="w-4 h-4" />
+          {t('support.status.pageLink')}
+          <ExternalLink className="w-4 h-4 rtl:-scale-x-100" />
         </a>
       </div>
     </div>

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRealtimeData } from '@/hooks'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { MessageSquare, Plus, Loader2, ExternalLink } from 'lucide-react'
 
 interface Conversation {
@@ -14,25 +15,36 @@ interface Conversation {
   unreadByAccount: boolean
 }
 
-function formatRelativeTime(date: string) {
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-
-  if (diff < 60000) return 'Just now'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
-  if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`
-  return d.toLocaleDateString()
-}
-
 export function MessageDropdown() {
   const router = useRouter()
+  const t = useTranslations('account')
   const [isOpen, setIsOpen] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
+
+  /** The time of the last message, in the language of the user. */
+  const formatRelativeTime = (date: string) => {
+    const d = new Date(date)
+    const now = new Date()
+    const diff = now.getTime() - d.getTime()
+
+    if (diff < 60000) return t('common.time.justNow')
+    if (diff < 3600000) {
+      const count = Math.floor(diff / 60000)
+      return t('common.time.minutesAgo', { count, countText: String(count) })
+    }
+    if (diff < 86400000) {
+      const count = Math.floor(diff / 3600000)
+      return t('common.time.hoursAgo', { count, countText: String(count) })
+    }
+    if (diff < 604800000) {
+      const count = Math.floor(diff / 86400000)
+      return t('common.time.daysAgo', { count, countText: String(count) })
+    }
+    return d.toLocaleDateString()
+  }
 
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
@@ -95,7 +107,9 @@ export function MessageDropdown() {
     <div className="relative" ref={dropdownRef}>
       {/* Message Button */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
+        aria-label={t('messages.title')}
         className="relative flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
       >
         <MessageSquare className="h-5 w-5" />
@@ -111,8 +125,9 @@ export function MessageDropdown() {
         <div className="fixed inset-x-4 top-14 sm:absolute sm:inset-x-auto sm:top-auto sm:end-0 mt-2 sm:w-96 max-w-[calc(100vw-2rem)] bg-white dark:bg-gray-800 rounded-md shadow-xl border border-gray-200 dark:border-gray-700 z-50">
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-            <h3 className="font-semibold text-gray-900 dark:text-white">Messages</h3>
+            <h3 className="font-semibold text-gray-900 dark:text-white">{t('messages.title')}</h3>
             <button
+              type="button"
               onClick={() => {
                 setIsOpen(false)
                 router.push('/account/messages?new=true')
@@ -120,7 +135,7 @@ export function MessageDropdown() {
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
-              New Message
+              {t('messages.newMessage')}
             </button>
           </div>
 
@@ -133,7 +148,7 @@ export function MessageDropdown() {
             ) : conversations.length === 0 ? (
               <div className="py-10 text-center">
                 <MessageSquare className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
-                <p className="text-sm text-gray-500 dark:text-gray-400">No messages yet</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">{t('messages.empty')}</p>
               </div>
             ) : (
               <div>
@@ -178,7 +193,7 @@ export function MessageDropdown() {
                         {formatRelativeTime(conversation.lastMessageAt)}
                       </p>
                     </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-gray-300 dark:text-gray-600 flex-shrink-0 mt-1" />
+                    <ExternalLink className="w-3.5 h-3.5 text-gray-300 dark:text-gray-600 flex-shrink-0 mt-1 rtl:-scale-x-100" />
                   </button>
                 ))}
               </div>
@@ -188,13 +203,14 @@ export function MessageDropdown() {
           {/* Footer */}
           <div className="border-t border-gray-200 dark:border-gray-700 px-4 py-2.5">
             <button
+              type="button"
               onClick={() => {
                 setIsOpen(false)
                 router.push('/account/messages')
               }}
               className="w-full inline-flex items-center justify-center min-h-[44px] xl:min-h-0 text-center text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium"
             >
-              View all messages
+              {t('messages.viewAll')}
             </button>
           </div>
         </div>

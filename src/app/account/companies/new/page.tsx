@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
+import { useTranslations } from 'next-intl'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -59,6 +60,7 @@ function generateParticles() {
 const PARTICLES = generateParticles()
 
 function AIEnabledOverlay({ onComplete }: { onComplete: () => void }) {
+  const t = useTranslations('account')
   const [phase, setPhase] = useState<'enter' | 'visible' | 'exit'>('enter')
   const [particleStyles, setParticleStyles] = useState<React.CSSProperties[]>([])
 
@@ -153,14 +155,17 @@ function AIEnabledOverlay({ onComplete }: { onComplete: () => void }) {
         <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-pp-accent-soft backdrop-blur-md border border-pp-accent flex items-center justify-center shadow-lg">
           <Sparkles className="w-8 h-8 text-pp-accent animate-pulse" aria-hidden="true" />
         </div>
-        <h2 className="text-lg font-bold text-pp-fg mb-1 whitespace-nowrap">AI Features Enabled</h2>
-        <p className="text-pp-fg-muted text-sm whitespace-nowrap">Powered by Google Gemini & DeepSeek</p>
+        <h2 className="text-lg font-bold text-pp-fg mb-1 whitespace-nowrap">{t('newCompany.aiEnabledTitle')}</h2>
+        <p className="text-pp-fg-muted text-sm whitespace-nowrap">{t('newCompany.aiPoweredBy')}</p>
       </div>
     </div>
   )
 }
 
 function NewCompanyForm() {
+  const t = useTranslations('account')
+  const tUi = useTranslations('ui')
+  const tSettings = useTranslations('settings')
   const router = useRouter()
   const searchParams = useSearchParams()
   const typeFromUrl = searchParams.get('type')
@@ -226,15 +231,15 @@ function NewCompanyForm() {
   useEffect(() => {
     const slug = formData.slug
     if (!slug || slug.length < 3) {
-      setSlugStatus(slug ? { available: false, reason: 'Must be at least 3 characters' } : null)
+      setSlugStatus(slug ? { available: false, reason: t('newCompany.slugTooShort') } : null)
       return
     }
     if (slug.length > 25) {
-      setSlugStatus({ available: false, reason: 'Must be 25 characters or less' })
+      setSlugStatus({ available: false, reason: t('newCompany.slugTooLong') })
       return
     }
     if (slug.startsWith('-') || slug.endsWith('-')) {
-      setSlugStatus({ available: false, reason: 'Must start and end with a letter or number' })
+      setSlugStatus({ available: false, reason: t('newCompany.slugEdges') })
       return
     }
 
@@ -251,7 +256,7 @@ function NewCompanyForm() {
       }
     }, 400)
     return () => clearTimeout(timer)
-  }, [formData.slug])
+  }, [formData.slug, t])
 
   useEffect(() => {
     if (hasExistingCompanies) {
@@ -270,7 +275,7 @@ function NewCompanyForm() {
   }, [hasExistingCompanies])
 
   useEffect(() => {
-    if (typeFromUrl && BUSINESS_TYPES.some(t => t.value === typeFromUrl)) {
+    if (typeFromUrl && BUSINESS_TYPES.some((type) => type.value === typeFromUrl)) {
       setSelectedType(typeFromUrl)
       if (!hasExistingCompanies && !checkingCompanies) {
         setStep(2)
@@ -341,7 +346,7 @@ function NewCompanyForm() {
       const data = await res.json()
 
       if (!res.ok) {
-        setError(data.error || 'Failed to create company')
+        setError(data.error || t('newCompany.failedToCreate'))
         setLoading(false)
         return
       }
@@ -367,12 +372,80 @@ function NewCompanyForm() {
         router.push('/account')
       }
     } catch {
-      setError('Failed to create company. Please try again.')
+      setError(t('newCompany.failedToCreateRetry'))
       setLoading(false)
     }
   }
 
-  const selectedTypeInfo = BUSINESS_TYPES.find(t => t.value === selectedType)
+  const selectedTypeInfo = BUSINESS_TYPES.find((type) => type.value === selectedType)
+
+  // Display captions for the API codes. An unknown code keeps its raw value.
+  const businessTypeLabels: Record<string, string> = {
+    retail: tSettings('businessTypes.retail'),
+    restaurant: tSettings('businessTypes.restaurant'),
+    supermarket: tSettings('businessTypes.supermarket'),
+    auto_service: tSettings('businessTypes.auto_service'),
+    dealership: tSettings('businessTypes.dealership'),
+    salon: tSettings('businessTypes.salon'),
+  }
+  const businessTypeDescriptions: Record<string, string> = {
+    retail: t('common.businessTypeDescriptions.retail'),
+    restaurant: t('common.businessTypeDescriptions.restaurant'),
+    supermarket: t('common.businessTypeDescriptions.supermarket'),
+    auto_service: t('common.businessTypeDescriptions.auto_service'),
+    dealership: t('common.businessTypeDescriptions.dealership'),
+    salon: t('common.businessTypeDescriptions.salon'),
+  }
+  const businessTypeFeatures: Record<string, string[]> = {
+    retail: [
+      t('common.businessTypeFeatures.posAndSales'),
+      t('common.businessTypeFeatures.inventory'),
+      t('common.businessTypeFeatures.loyalty'),
+      t('common.businessTypeFeatures.purchaseOrders'),
+    ],
+    restaurant: [
+      t('common.businessTypeFeatures.tableManagement'),
+      t('common.businessTypeFeatures.kitchenDisplay'),
+      t('common.businessTypeFeatures.recipes'),
+      t('common.businessTypeFeatures.reservations'),
+    ],
+    supermarket: [
+      t('common.businessTypeFeatures.multiDeptPos'),
+      t('common.businessTypeFeatures.barcodeScanning'),
+      t('common.businessTypeFeatures.wasteTracking'),
+      t('common.businessTypeFeatures.bulkPricing'),
+    ],
+    auto_service: [
+      t('common.businessTypeFeatures.workOrders'),
+      t('common.businessTypeFeatures.inspections'),
+      t('common.businessTypeFeatures.partsInventory'),
+      t('common.businessTypeFeatures.insuranceClaims'),
+    ],
+    dealership: [
+      t('common.businessTypeFeatures.vehicleInventory'),
+      t('common.businessTypeFeatures.salesOrders'),
+      t('common.businessTypeFeatures.tradeIns'),
+      t('common.businessTypeFeatures.financing'),
+    ],
+    salon: [
+      t('common.businessTypeFeatures.serviceCatalog'),
+      t('common.businessTypeFeatures.clientRecords'),
+      t('common.businessTypeFeatures.posAndVisits'),
+      t('common.businessTypeFeatures.staffAndAccounting'),
+    ],
+  }
+  const countryLabels: Record<string, string> = {
+    KW: t('newCompany.countries.KW'),
+    SA: t('newCompany.countries.SA'),
+    AE: t('newCompany.countries.AE'),
+    QA: t('newCompany.countries.QA'),
+    BH: t('newCompany.countries.BH'),
+    OM: t('newCompany.countries.OM'),
+  }
+  const timeFormatLabels: Record<string, string> = {
+    '12h': t('newCompany.timeFormat12h'),
+    '24h': t('newCompany.timeFormat24h'),
+  }
 
   if (checkingCompanies) {
     return (
@@ -405,7 +478,7 @@ function NewCompanyForm() {
           className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-sm text-pp-fg-soft hover:text-pp-fg transition-colors"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-          Back to dashboard
+          {t('newCompany.backToDashboard')}
         </Link>
       </div>
 
@@ -417,12 +490,12 @@ function NewCompanyForm() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-pp-fg">
-                {hasExistingCompanies ? 'Add New Business' : 'Create New Business'}
+                {hasExistingCompanies ? t('newCompany.addNewBusiness') : t('newCompany.createNewBusiness')}
               </h1>
               <p className="text-pp-fg-muted mt-0.5">
                 {hasExistingCompanies
-                  ? 'Select a plan and set up your new business'
-                  : 'Set up a new business — your first company starts with a one-month free trial'
+                  ? t('newCompany.addNewBusinessSubtitle')
+                  : t('newCompany.createNewBusinessSubtitle')
                 }
               </p>
             </div>
@@ -431,14 +504,14 @@ function NewCompanyForm() {
 
         <div className="p-4 sm:p-8">
           {/* Progress steps */}
-          <nav aria-label="Setup progress" className="flex items-center justify-center mb-10">
+          <nav aria-label={t('newCompany.setupProgress')} className="flex items-center justify-center mb-10">
             {hasExistingCompanies && (
               <>
                 <div className="flex items-center gap-2">
                   <div className={stepCircle(step >= 0)} aria-current={step === 0 ? 'step' : undefined}>
                     {step > 0 ? <Check className="w-4 h-4" aria-hidden="true" /> : '1'}
                   </div>
-                  <span className={stepLabel(step >= 0)}>Plan</span>
+                  <span className={stepLabel(step >= 0)}>{t('newCompany.steps.plan')}</span>
                 </div>
                 <div className={stepLine(step > 0)} />
               </>
@@ -447,47 +520,47 @@ function NewCompanyForm() {
               <div className={stepCircle(step >= 1)} aria-current={step === 1 ? 'step' : undefined}>
                 {step > 1 ? <Check className="w-4 h-4" aria-hidden="true" /> : (hasExistingCompanies ? '2' : '1')}
               </div>
-              <span className={stepLabel(step >= 1)}>Type</span>
+              <span className={stepLabel(step >= 1)}>{t('newCompany.steps.type')}</span>
             </div>
             <div className={stepLine(step > 1)} />
             <div className="flex items-center gap-2">
               <div className={stepCircle(step >= 2)} aria-current={step === 2 ? 'step' : undefined}>
                 {hasExistingCompanies ? '3' : '2'}
               </div>
-              <span className={stepLabel(step >= 2)}>Details</span>
+              <span className={stepLabel(step >= 2)}>{t('newCompany.steps.details')}</span>
             </div>
           </nav>
 
           {/* Step 0: The plan */}
           {step === 0 && hasExistingCompanies && (
-            <div className="space-y-6" role="region" aria-label="Your plan">
+            <div className="space-y-6" role="region" aria-label={t('newCompany.yourPlanRegion')}>
               <h3 className="font-semibold text-pp-fg text-center text-lg">
-                Your plan for the new business
+                {t('newCompany.yourPlanForNewBusiness')}
               </h3>
 
               <div className="rounded-md border border-pp-border bg-pp-surface p-6 text-center">
-                <div className="text-lg font-semibold text-pp-fg">Standard Plan</div>
+                <div className="text-lg font-semibold text-pp-fg">{t('common.standardPlan')}</div>
                 <div className="mt-2 text-3xl font-bold text-pp-fg">
                   {plan
                     ? formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY)
                     : ''}
                 </div>
-                <div className="text-sm text-pp-fg-muted">/ year</div>
+                <div className="text-sm text-pp-fg-muted">{t('common.perYear')}</div>
                 <div className="mt-3 text-sm text-pp-fg-muted">
-                  Unlimited users and transactions. Billed once a year.
+                  {t('newCompany.planUnlimitedNote')}
                 </div>
               </div>
 
               {!plan && (
                 <div className="text-center py-8 text-pp-fg-muted">
                   <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" aria-hidden="true" />
-                  Loading the plan...
+                  {t('newCompany.loadingPlan')}
                 </div>
               )}
 
               <div className="flex justify-end pt-4">
                 <Button data-variant="primary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(1)}>
-                  Continue
+                  {t('newCompany.continue')}
                 </Button>
               </div>
             </div>
@@ -495,28 +568,30 @@ function NewCompanyForm() {
 
           {/* Step 1: Select business type */}
           {step === 1 && (
-            <div className="space-y-6" role="region" aria-label="Select business type">
+            <div className="space-y-6" role="region" aria-label={t('newCompany.selectBusinessTypeRegion')}>
               {hasExistingCompanies && plan && (
                 <div className="flex items-center gap-3 p-4 bg-pp-info-soft rounded-md border border-pp-border">
                   <CreditCard className="w-5 h-5 text-pp-info" aria-hidden="true" />
                   <span className="text-sm font-medium text-pp-fg">
-                    Standard Plan - {formatCurrencyWithSymbol(
-                      Number(plan.priceYearly),
-                      plan.currency || PLATFORM_BILLING_CURRENCY
-                    )}/year
+                    {t('newCompany.standardPlanWithPrice', {
+                      price: formatCurrencyWithSymbol(
+                        Number(plan.priceYearly),
+                        plan.currency || PLATFORM_BILLING_CURRENCY
+                      ),
+                    })}
                   </span>
                   <Button data-variant="ghost" className="ms-auto min-h-[44px] xl:min-h-0" onClick={() => setStep(0)}>
-                    Change
+                    {t('newCompany.change')}
                   </Button>
                 </div>
               )}
 
               <h3 className="font-semibold text-pp-fg text-center text-lg">
-                What type of business are you creating?
+                {t('newCompany.whatBusinessType')}
               </h3>
               <RadioGroup
                 className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
-                aria-label="Business type"
+                aria-label={t('newCompany.businessTypeGroup')}
                 value={selectedType || null}
                 onValueChange={(value) => { if (value) setSelectedType(value as typeof selectedType) }}
               >
@@ -531,11 +606,13 @@ function NewCompanyForm() {
                         <type.icon className="w-6 h-6" aria-hidden="true" />
                       </div>
                       <div className={`font-semibold ${isSelected ? 'text-pp-fg' : 'text-pp-fg-soft'}`}>
-                        {type.label}
+                        {businessTypeLabels[type.value] ?? type.label}
                       </div>
-                      <div className="text-sm text-pp-fg-muted mt-1">{type.description}</div>
+                      <div className="text-sm text-pp-fg-muted mt-1">
+                        {businessTypeDescriptions[type.value] ?? type.description}
+                      </div>
                       <div className="mt-3 flex flex-wrap gap-1.5">
-                        {type.features.map((feature) => (
+                        {(businessTypeFeatures[type.value] ?? type.features).map((feature) => (
                           <span key={feature} className="text-xs px-2 py-0.5 bg-pp-surface-3 text-pp-fg-soft rounded-full">
                             {feature}
                           </span>
@@ -548,7 +625,7 @@ function NewCompanyForm() {
               <div className="flex justify-between gap-3 pt-4">
                 {hasExistingCompanies && (
                   <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(0)}>
-                    Back
+                    {tUi('pageHeader.back')}
                   </Button>
                 )}
                 <Button
@@ -557,7 +634,7 @@ function NewCompanyForm() {
                   onClick={() => setStep(2)}
                   disabled={!selectedType}
                 >
-                  Continue
+                  {t('newCompany.continue')}
                 </Button>
               </div>
             </div>
@@ -565,21 +642,23 @@ function NewCompanyForm() {
 
           {/* Step 2: Enter details */}
           {step === 2 && (
-            <div className="space-y-5" role="region" aria-label="Business details">
+            <div className="space-y-5" role="region" aria-label={t('newCompany.businessDetailsRegion')}>
               {selectedTypeInfo && (
                 <div className="flex items-center gap-3 p-4 bg-pp-surface-2 rounded-md border border-pp-border">
                   <div className={`w-10 h-10 rounded-md flex items-center justify-center ${selectedTypeInfo.color}`}>
                     <selectedTypeInfo.icon className="w-5 h-5" aria-hidden="true" />
                   </div>
-                  <span className="text-sm font-medium text-pp-fg-soft">{selectedTypeInfo.label}</span>
+                  <span className="text-sm font-medium text-pp-fg-soft">
+                    {businessTypeLabels[selectedTypeInfo.value] ?? selectedTypeInfo.label}
+                  </span>
                   <Button data-variant="ghost" className="ms-auto min-h-[44px] xl:min-h-0" onClick={() => setStep(1)}>
-                    Change
+                    {t('newCompany.change')}
                   </Button>
                 </div>
               )}
 
               <h3 className="font-semibold text-pp-fg text-lg">
-                Enter your business details
+                {t('newCompany.enterBusinessDetails')}
               </h3>
 
               {error && (
@@ -590,42 +669,43 @@ function NewCompanyForm() {
 
               <div className="space-y-5">
                 <Field name="name">
-                  <FieldLabel>Business Name <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                  <FieldLabel>{t('newCompany.businessName')} <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                   <Input
                     id="name"
                     value={formData.name}
                     onChange={(e) => handleNameChange(e.target.value)}
-                    placeholder="My Business"
+                    placeholder={t('newCompany.businessNamePlaceholder')}
+                    className="min-h-[44px] xl:min-h-0"
                     required
                   />
                 </Field>
 
                 <Field name="slug" invalid={!!formData.slug && !slugStatus?.checking && slugStatus?.available === false}>
-                  <FieldLabel>Business Code <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                  <FieldLabel>{t('newCompany.businessCode')} <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                   <Input
                     id="slug"
                     value={formData.slug}
                     onChange={(e) => handleSlugChange(e.target.value)}
-                    placeholder="my-business"
-                    className="font-mono"
+                    placeholder={t('newCompany.businessCodePlaceholder')}
+                    className="font-mono min-h-[44px] xl:min-h-0"
                     maxLength={25}
                     dir="ltr"
                     required
                     aria-describedby="slug-status slug-preview"
                   />
-                  <FieldDescription>3–25 characters. Lowercase letters, numbers, and hyphens only.</FieldDescription>
+                  <FieldDescription>{t('newCompany.businessCodeHint')}</FieldDescription>
                   {formData.slug && (
                     <>
                       <div id="slug-status" className="mt-1.5 flex items-center gap-1.5 text-xs" aria-live="polite">
                         {slugStatus?.checking ? (
                           <span className="text-pp-fg-muted flex items-center gap-1">
                             <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                            Checking availability...
+                            {t('newCompany.checkingAvailability')}
                           </span>
                         ) : slugStatus?.available ? (
                           <span className="text-pp-success flex items-center gap-1">
                             <Check className="w-3 h-3" aria-hidden="true" />
-                            Available
+                            {t('newCompany.available')}
                           </span>
                         ) : slugStatus?.reason ? (
                           <span className="text-pp-danger">{slugStatus.reason}</span>
@@ -641,54 +721,57 @@ function NewCompanyForm() {
                 </Field>
 
                 <Field name="email">
-                  <FieldLabel>Business Email <span className="text-pp-fg-muted font-normal">(optional)</span></FieldLabel>
+                  <FieldLabel>{t('newCompany.businessEmail')} <span className="text-pp-fg-muted font-normal">{tUi('form.optional')}</span></FieldLabel>
                   <Input
                     id="email"
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
                     placeholder="contact@mybusiness.com"
+                    className="min-h-[44px] xl:min-h-0"
                     dir="ltr"
                   />
                 </Field>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field name="phone">
-                    <FieldLabel>Phone</FieldLabel>
+                    <FieldLabel>{t('newCompany.phone')}</FieldLabel>
                     <Input
                       id="phone"
                       type="tel"
                       value={formData.phone}
                       onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
                       placeholder="+1 234 567 8900"
+                      className="min-h-[44px] xl:min-h-0"
                       dir="ltr"
                     />
                   </Field>
                   <Field name="address">
-                    <FieldLabel>Address</FieldLabel>
+                    <FieldLabel>{t('newCompany.address')}</FieldLabel>
                     <Input
                       id="address"
                       value={formData.address}
                       onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
-                      placeholder="123 Main St, City"
+                      placeholder={t('newCompany.addressPlaceholder')}
+                      className="min-h-[44px] xl:min-h-0"
                     />
                   </Field>
                 </div>
 
                 <Field name="country">
-                  <FieldLabel>Country <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                  <FieldLabel>{t('newCompany.country')} <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                   <Select
                     value={formData.country || null}
                     onValueChange={(value) => handleCountryChange((value as string | null) ?? '')}
                   >
                     <SelectTrigger id="country" aria-required="true" className="min-h-[44px] xl:min-h-0">
-                      <SelectValue placeholder="Select country" />
+                      <SelectValue placeholder={t('newCompany.selectCountry')} />
                       <ChevronDown className="w-4 h-4" aria-hidden="true" />
                     </SelectTrigger>
                     <SelectContent>
                       {gccCountries.map((country) => (
-                        <SelectItem key={country.code} value={country.code} label={country.name}>
-                          {country.name} ({country.currency})
+                        <SelectItem key={country.code} value={country.code} label={countryLabels[country.code] ?? country.name}>
+                          {countryLabels[country.code] ?? country.name} ({country.currency})
                           <SelectItemIndicator><Check className="w-4 h-4" aria-hidden="true" /></SelectItemIndicator>
                         </SelectItem>
                       ))}
@@ -698,7 +781,7 @@ function NewCompanyForm() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field name="dateFormat">
-                    <FieldLabel>Date Format <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                    <FieldLabel>{t('newCompany.dateFormat')} <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                     <Select
                       value={formData.dateFormat || null}
                       onValueChange={(value) => {
@@ -707,7 +790,7 @@ function NewCompanyForm() {
                       }}
                     >
                       <SelectTrigger id="dateFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
-                        <SelectValue placeholder="Select format" />
+                        <SelectValue placeholder={t('newCompany.selectFormat')} />
                         <ChevronDown className="w-4 h-4" aria-hidden="true" />
                       </SelectTrigger>
                       <SelectContent>
@@ -721,7 +804,7 @@ function NewCompanyForm() {
                     </Select>
                   </Field>
                   <Field name="timeFormat">
-                    <FieldLabel>Time Format <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                    <FieldLabel>{t('newCompany.timeFormat')} <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
                     <Select
                       value={formData.timeFormat || null}
                       onValueChange={(value) => {
@@ -730,13 +813,13 @@ function NewCompanyForm() {
                       }}
                     >
                       <SelectTrigger id="timeFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
-                        <SelectValue placeholder="Select format" />
+                        <SelectValue placeholder={t('newCompany.selectFormat')} />
                         <ChevronDown className="w-4 h-4" aria-hidden="true" />
                       </SelectTrigger>
                       <SelectContent>
                         {timeFormats.map((format) => (
-                          <SelectItem key={format.value} value={format.value} label={format.label}>
-                            {format.label}
+                          <SelectItem key={format.value} value={format.value} label={timeFormatLabels[format.value] ?? format.label}>
+                            {timeFormatLabels[format.value] ?? format.label}
                             <SelectItemIndicator><Check className="w-4 h-4" aria-hidden="true" /></SelectItemIndicator>
                           </SelectItem>
                         ))}
@@ -767,14 +850,14 @@ function NewCompanyForm() {
                       </CheckboxIndicator>
                     </Checkbox>
                     <div>
-                      <FieldLabel>Enable AI Features</FieldLabel>
-                      <FieldDescription>Chat assistant, business insights, smart suggestions, and error analysis</FieldDescription>
+                      <FieldLabel>{t('newCompany.enableAiFeatures')}</FieldLabel>
+                      <FieldDescription>{t('newCompany.enableAiFeaturesDescription')}</FieldDescription>
                     </div>
                   </div>
                 </Field>
                 {aiEnabled && (
                   <p className="mt-2 ms-7 text-xs text-pp-accent-soft-fg animate-in fade-in slide-in-from-bottom-1 duration-300">
-                    AI features will be enabled using Google Gemini and DeepSeek.
+                    {t('newCompany.aiEnabledNote')}
                   </p>
                 )}
               </div>
@@ -791,7 +874,7 @@ function NewCompanyForm() {
 
               <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-3 pt-4 sm:pt-6">
                 <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(1)}>
-                  Back
+                  {tUi('pageHeader.back')}
                 </Button>
                 <Button
                   data-variant="primary"
@@ -802,10 +885,10 @@ function NewCompanyForm() {
                   {loading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      {hasExistingCompanies ? 'Saving...' : 'Creating...'}
+                      {hasExistingCompanies ? t('newCompany.saving') : t('newCompany.creating')}
                     </>
                   ) : (
-                    hasExistingCompanies ? 'Continue to Payment' : 'Create Business'
+                    hasExistingCompanies ? t('newCompany.continueToPayment') : t('newCompany.createBusiness')
                   )}
                 </Button>
               </div>
@@ -817,11 +900,11 @@ function NewCompanyForm() {
       {/* Info text */}
       <div className="mt-6 text-center text-sm text-pp-fg-muted">
         {hasExistingCompanies ? (
-          'After submitting, you will be redirected to complete your payment.'
+          t('newCompany.redirectNotice')
         ) : (
           <span className="flex items-center justify-center gap-2">
             <Sparkles className="w-4 h-4 text-pp-success" aria-hidden="true" />
-            Your first business is free for one month, then subscribe. No credit card required to start.
+            {t('newCompany.firstBusinessFree')}
           </span>
         )}
       </div>

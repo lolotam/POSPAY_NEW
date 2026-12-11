@@ -1,0 +1,860 @@
+{
+  "common": {
+    "time": {
+      "justNow": "Just now",
+      "minutesAgo": "{count, plural, one {{countText}m ago} other {{countText}m ago}}",
+      "hoursAgo": "{count, plural, one {{countText}h ago} other {{countText}h ago}}",
+      "daysAgo": "{count, plural, one {{countText}d ago} other {{countText}d ago}}"
+    },
+    "toast": {
+      "siteDeleted": "Site deleted successfully",
+      "deleteSiteFailed": "Failed to delete site",
+      "networkError": "Network error. Please try again."
+    },
+    "deleteSite": {
+      "title": "Delete Site",
+      "cannotUndo": "This action cannot be undone",
+      "remainingTime": "Your remaining {plan} time will be saved and applied to your next company.",
+      "planFree": "free plan",
+      "planPaid": "plan",
+      "warningTitle": "Warning:",
+      "warningBody": "Deleting {name} will permanently remove all data including customers, sales, inventory, and work orders.",
+      "warningListIntro": "Deleting {name} will permanently remove:",
+      "removesCustomers": "All customers and their data",
+      "removesSales": "All sales and payment records",
+      "removesInventory": "All inventory and stock history",
+      "removesWorkOrders": "All work orders and appointments",
+      "removesStaff": "All staff accounts for this site",
+      "passwordLabel": "Enter your password to confirm",
+      "passwordPlaceholder": "Your account password",
+      "deleting": "Deleting..."
+    },
+    "subscriptionStatus": {
+      "active": "active",
+      "trial": "Free",
+      "pastDue": "Past due",
+      "cancelled": "Cancelled",
+      "locked": "Locked",
+      "suspended": "Suspended"
+    },
+    "roles": {
+      "owner": "owner",
+      "admin": "admin",
+      "manager": "manager",
+      "cashier": "cashier",
+      "technician": "technician",
+      "viewer": "viewer",
+      "staff": "staff",
+      "member": "member"
+    },
+    "database": "Database",
+    "standardPlan": "Standard Plan",
+    "standard": "Standard",
+    "perYear": "/ year",
+    "businessTypeDescriptions": {
+      "retail": "General retail, electronics, clothing, etc.",
+      "restaurant": "Dine-in, takeaway, food service",
+      "supermarket": "Grocery, wholesale, general store",
+      "auto_service": "Vehicle repair, maintenance, parts",
+      "dealership": "New & used vehicle dealerships, motorbike & scooter shops",
+      "salon": "Hair salons, beauty studios and spa services"
+    },
+    "businessTypeFeatures": {
+      "posAndSales": "POS & Sales",
+      "inventory": "Inventory",
+      "loyalty": "Loyalty",
+      "purchaseOrders": "Purchase Orders",
+      "tableManagement": "Table Management",
+      "kitchenDisplay": "Kitchen Display",
+      "recipes": "Recipes",
+      "reservations": "Reservations",
+      "multiDeptPos": "Multi-Dept POS",
+      "barcodeScanning": "Barcode Scanning",
+      "wasteTracking": "Waste Tracking",
+      "bulkPricing": "Bulk Pricing",
+      "workOrders": "Work Orders",
+      "inspections": "Inspections",
+      "partsInventory": "Parts Inventory",
+      "insuranceClaims": "Insurance Claims",
+      "vehicleInventory": "Vehicle Inventory",
+      "salesOrders": "Sales Orders",
+      "tradeIns": "Trade-ins",
+      "financing": "Financing",
+      "serviceCatalog": "Service Catalog",
+      "clientRecords": "Client Records",
+      "posAndVisits": "POS & Visits",
+      "staffAndAccounting": "Staff & Accounting"
+    },
+    "back": "Back",
+    "refresh": "Refresh",
+    "download": "Download",
+    "perYearCompact": "/year",
+    "cardPaymentUnavailable": "Card payment is not available right now.",
+    "startingPayment": "Starting the payment",
+    "payByCard": "Pay by card",
+    "openingPaymentPage": "Opening the payment page",
+    "saved": "Saved",
+    "emailAddress": "Email Address",
+    "fullName": "Full Name",
+    "phoneNumber": "Phone Number",
+    "emailCannotBeChanged": "Email cannot be changed",
+    "currentPassword": "Current Password",
+    "newPassword": "New Password",
+    "confirmNewPassword": "Confirm New Password",
+    "updatePassword": "Update Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "passwordMinLength": "Password must be at least 8 characters",
+    "failedToSaveProfile": "Failed to save profile",
+    "failedToChangePassword": "Failed to change password",
+    "profileInformation": "Profile Information"
+  },
+  "overview": {
+    "welcomeNew": "Welcome, {name}!",
+    "welcomeNewNoName": "Welcome, there!",
+    "welcomeBack": "Welcome back, {name}",
+    "welcomeBackNoName": "Welcome back, there",
+    "getStarted": "Let's get your business up and running",
+    "whatBusinessType": "What type of business are you running?",
+    "firstMonthFree": "First Month Free",
+    "firstMonthFreeDescription": "Every new business gets full access to all features. No credit card required to start.",
+    "manageBusinesses": "Manage your businesses and track performance",
+    "newCompany": "New Company",
+    "totalSites": "Total Sites",
+    "activeSites": "{count, plural, one {{countText} active} other {{countText} active}}",
+    "freeSites": "{count, plural, one {{countText} free} other {{countText} free}}",
+    "listSeparator": ", ",
+    "databaseUsage": "Database Usage",
+    "fileStorage": "File Storage",
+    "walletBalance": "Wallet Balance",
+    "yourCompanies": "Your Companies",
+    "addNew": "Add New",
+    "onePlanTitle": "One Plan, Everything Included",
+    "onePlanDescription": "The yearly plan includes unlimited users and unlimited transactions. Only the file storage limit applies.",
+    "everythingYouNeed": "Everything your business needs",
+    "fileStorageCapacity": "{size} file storage",
+    "unlimitedUsersSales": "Unlimited Users & Sales",
+    "allFeaturesIncluded": "All features included",
+    "viewSubscription": "View Subscription",
+    "securePayments": "Secure Payments",
+    "support24x7": "24/7 Support",
+    "uptime": "99.9% Uptime",
+    "freePlan": "Free Plan",
+    "billingHistory": "Billing History",
+    "viewInvoicesPayments": "View invoices & payments",
+    "getSupport": "Get Support",
+    "contactTeam": "Contact our team",
+    "faqTitle": "Frequently Asked Questions",
+    "faq": {
+      "planCost": {
+        "question": "What does the plan cost?",
+        "answer": "There is one yearly plan. Its price and your file storage limit are shown on the subscription page of each company."
+      },
+      "subscriptionEnds": {
+        "question": "What happens when my subscription ends?",
+        "answer": "Your first company gets a one-month free trial with full access to all features; after it, the company is locked until you subscribe. Additional companies require a paid plan. If a paid subscription expires, your company will be locked. A locked company keeps its data, so you can return to it once the payment is settled."
+      },
+      "companyLocked": {
+        "question": "What happens if my company gets locked?",
+        "answer": "When locked (subscription expired or storage exceeded), you cannot access your company data. The data is kept, not deleted: settle the payment or ask support for more file storage and the company opens again."
+      },
+      "allFeatures": {
+        "question": "Are all features really included?",
+        "answer": "Yes! The plan includes all features, unlimited users, and unlimited transactions. Only the file storage limit applies."
+      }
+    },
+    "managePlan": "Manage Plan",
+    "viewUsage": "View Usage",
+    "accessLocked": "Company access is locked",
+    "settlePayment": "Settle the payment to restore access",
+    "opening": "Opening...",
+    "openDashboard": "Open Dashboard",
+    "completeSetup": "Complete Setup",
+    "loadFailed": "Failed to load companies",
+    "loadFailedGeneric": "Failed to load data. Please check your connection and try again."
+  },
+  "sites": {
+    "title": "Sites",
+    "subtitle": "Manage all your business sites",
+    "newSite": "New Site",
+    "searchPlaceholder": "Search sites...",
+    "filters": {
+      "all": "All",
+      "active": "Active",
+      "free": "Free",
+      "owned": "Owned"
+    },
+    "emptyTitle": "No sites yet",
+    "emptySearchTitle": "No sites match your search",
+    "emptyDescription": "Create your first site to start managing your business",
+    "emptySearchDescription": "Try adjusting your search or filter",
+    "createSite": "Create Site",
+    "openDashboard": "Open Dashboard",
+    "manageSubscription": "Manage Subscription",
+    "freeTrial": "Free trial",
+    "standardPlan": "Standard plan",
+    "createdOn": "Created {date}"
+  },
+  "newCompany": {
+    "backToDashboard": "Back to dashboard",
+    "addNewBusiness": "Add New Business",
+    "createNewBusiness": "Create New Business",
+    "addNewBusinessSubtitle": "Select a plan and set up your new business",
+    "createNewBusinessSubtitle": "Set up a new business — your first company starts with a one-month free trial",
+    "setupProgress": "Setup progress",
+    "steps": {
+      "plan": "Plan",
+      "type": "Type",
+      "details": "Details"
+    },
+    "yourPlanRegion": "Your plan",
+    "yourPlanForNewBusiness": "Your plan for the new business",
+    "standardPlanWithPrice": "Standard Plan - {price}/year",
+    "planUnlimitedNote": "Unlimited users and transactions. Billed once a year.",
+    "loadingPlan": "Loading the plan...",
+    "continue": "Continue",
+    "change": "Change",
+    "selectBusinessTypeRegion": "Select business type",
+    "businessTypeGroup": "Business type",
+    "whatBusinessType": "What type of business are you creating?",
+    "businessDetailsRegion": "Business details",
+    "enterBusinessDetails": "Enter your business details",
+    "businessName": "Business Name",
+    "businessNamePlaceholder": "My Business",
+    "businessCode": "Business Code",
+    "businessCodePlaceholder": "my-business",
+    "businessCodeHint": "3–25 characters. Lowercase letters, numbers, and hyphens only.",
+    "checkingAvailability": "Checking availability...",
+    "available": "Available",
+    "slugTooShort": "Must be at least 3 characters",
+    "slugTooLong": "Must be 25 characters or less",
+    "slugEdges": "Must start and end with a letter or number",
+    "businessEmail": "Business Email",
+    "phone": "Phone",
+    "address": "Address",
+    "addressPlaceholder": "123 Main St, City",
+    "country": "Country",
+    "selectCountry": "Select country",
+    "dateFormat": "Date Format",
+    "timeFormat": "Time Format",
+    "selectFormat": "Select format",
+    "enableAiFeatures": "Enable AI Features",
+    "enableAiFeaturesDescription": "Chat assistant, business insights, smart suggestions, and error analysis",
+    "aiEnabledNote": "AI features will be enabled using Google Gemini and DeepSeek.",
+    "aiEnabledTitle": "AI Features Enabled",
+    "aiPoweredBy": "Powered by Google Gemini & DeepSeek",
+    "saving": "Saving...",
+    "creating": "Creating...",
+    "continueToPayment": "Continue to Payment",
+    "createBusiness": "Create Business",
+    "redirectNotice": "After submitting, you will be redirected to complete your payment.",
+    "firstBusinessFree": "Your first business is free for one month, then subscribe. No credit card required to start.",
+    "failedToCreate": "Failed to create company",
+    "failedToCreateRetry": "Failed to create company. Please try again.",
+    "countries": {
+      "KW": "Kuwait",
+      "SA": "Saudi Arabia",
+      "AE": "United Arab Emirates",
+      "QA": "Qatar",
+      "BH": "Bahrain",
+      "OM": "Oman"
+    },
+    "timeFormat12h": "12-hour (2:30 PM)",
+    "timeFormat24h": "24-hour (14:30)"
+  },
+  "shell": {
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu"
+  },
+  "header": {
+    "searchPlaceholder": "Search sites, invoices...",
+    "profile": "Profile",
+    "settings": "Settings",
+    "signOut": "Sign out",
+    "userFallback": "User"
+  },
+  "sidebar": {
+    "nav": {
+      "overview": "Overview",
+      "sites": "Sites",
+      "billing": "Billing",
+      "payments": "Payments",
+      "wallet": "Wallet",
+      "team": "Team",
+      "activity": "Activity",
+      "settings": "Settings",
+      "messages": "Messages",
+      "notifications": "Notifications",
+      "support": "Support"
+    },
+    "supportSection": "Support",
+    "walletBalance": "Wallet Balance",
+    "view": "View"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark all read",
+    "empty": "No notifications yet",
+    "viewAll": "View all notifications",
+    "list": {
+      "unreadSummary": "{count, plural, one {You have {countText} unread notification} other {You have {countText} unread notifications}}",
+      "allCaughtUp": "All caught up!",
+      "markAllAsRead": "Mark all as read",
+      "filters": {
+        "all": "All",
+        "unread": "Unread"
+      },
+      "allTitle": "All Notifications",
+      "count": "{count, plural, one {{countText} notification} other {{countText} notifications}}",
+      "emptyUnread": "No unread notifications",
+      "caughtUp": "You're all caught up!",
+      "emptyHint": "Notifications will appear here",
+      "markAsReadTitle": "Mark as read",
+      "time": {
+        "justNow": "Just now",
+        "minutesAgo": "{count, plural, one {{countText} minute ago} other {{countText} minutes ago}}",
+        "hoursAgo": "{count, plural, one {{countText} hour ago} other {{countText} hours ago}}",
+        "daysAgo": "{count, plural, one {{countText} day ago} other {{countText} days ago}}"
+      }
+    }
+  },
+  "messages": {
+    "title": "Messages",
+    "newMessage": "New Message",
+    "empty": "No messages yet",
+    "viewAll": "View all messages",
+    "conversation": {
+      "title": "New Message",
+      "subject": "Subject",
+      "subjectPlaceholder": "What do you need help with?",
+      "category": "Category",
+      "categories": {
+        "general": "General",
+        "billing": "Billing",
+        "technical": "Technical",
+        "account": "Account"
+      },
+      "priority": "Priority",
+      "priorities": {
+        "low": "Low",
+        "normal": "Normal",
+        "high": "High",
+        "urgent": "Urgent"
+      },
+      "message": "Message",
+      "messagePlaceholder": "Describe your issue or question...",
+      "send": "Send Message",
+      "sendFailed": "Failed to send message"
+    },
+    "list": {
+      "subtitle": "Contact our support team",
+      "filters": {
+        "all": "All",
+        "open": "Open",
+        "closed": "Closed"
+      },
+      "emptyTitle": "No conversations yet",
+      "emptyHint": "Start a new message to contact support"
+    },
+    "status": {
+      "open": "open",
+      "closed": "closed",
+      "archived": "archived"
+    },
+    "thread": {
+      "reopen": "Reopen",
+      "support": "Support",
+      "you": "You",
+      "placeholder": "Type your message...",
+      "updateFailed": "Failed to update conversation",
+      "closedNotice": "This conversation is closed. Reopen to send a message.",
+      "back": "Back to messages"
+    }
+  },
+  "billing": {
+    "title": "Billing & Subscriptions",
+    "subtitle": "Manage your subscriptions and view billing history",
+    "addCompany": "Add Company",
+    "loadFailed": "Unable to load billing information",
+    "yearlySubtotal": "Yearly Subtotal",
+    "activeCompanies": "{count, plural, one {{countText} active company} other {{countText} active companies}}",
+    "volumeDiscount": "Volume Discount",
+    "savingPerYear": "Saving {amount}/year",
+    "unlockDiscounts": "Add more companies to unlock discounts",
+    "yearlyTotal": "Yearly Total",
+    "afterDiscounts": "After discounts",
+    "volumeDiscountsTitle": "Volume Discounts",
+    "volumeDiscountsSubtitle": "Save more by managing multiple companies",
+    "percentOff": "{percent}% off",
+    "companiesThreshold": "{count, plural, one {{countText}+ company} other {{countText}+ companies}}",
+    "tierActive": "Active",
+    "activeSubscriptions": "Active Subscriptions",
+    "totalSubscriptions": "{countText} total subscriptions",
+    "nextPaymentDue": "Next Payment Due",
+    "amountDueNextPeriod": "{amount} due at the start of your next billing period",
+    "noActivePaidSubscriptions": "No active paid subscriptions",
+    "recentInvoices": "Recent Invoices",
+    "billingHistorySubtitle": "Your billing history",
+    "noInvoices": "No invoices yet",
+    "invoicesWillAppear": "Your invoices will appear here",
+    "table": {
+      "invoice": "Invoice",
+      "period": "Period",
+      "amount": "Amount",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "invoiceStatus": {
+      "paid": "paid",
+      "pending": "pending",
+      "failed": "failed",
+      "refunded": "refunded",
+      "overdue": "overdue"
+    }
+  },
+  "payments": {
+    "title": "Payments",
+    "subtitle": "Submit bank deposits and track payments",
+    "subtitleHeader": "Submit bank deposit receipts for subscription payments",
+    "submitPayment": "Submit Payment",
+    "submitting": "Submitting...",
+    "submitSuccess": "Payment submitted successfully. It will be reviewed shortly.",
+    "submitFailed": "Failed to submit payment",
+    "amountMismatch": "Deposit amount must match the current yearly plan price ({amount}).",
+    "bankTransferDetails": "Bank Transfer Details",
+    "transferHint": "Transfer to this account and submit your receipt",
+    "bankName": "Bank Name",
+    "accountNumber": "Account Number",
+    "accountName": "Account Name",
+    "branch": "Branch",
+    "bankNotConfigured": "Bank details not configured yet. Please contact support.",
+    "submitDetailsTitle": "Submit Payment Details",
+    "submitDetailsSubtitle": "Fill in the details of your bank deposit",
+    "paymentType": "Payment Type",
+    "newBusiness": "New Business: {name}",
+    "planStandard": "Plan: Standard ({cycle})",
+    "activateBusinessHint": "Submit your bank deposit to activate this business.",
+    "paymentForCompany": "Payment for {name}",
+    "standardAnnualPlan": "Standard - Annual plan",
+    "subscriptionPayment": "Subscription Payment",
+    "payForSubscription": "Pay for a specific subscription",
+    "companySubscription": "Company / Subscription",
+    "selectSubscription": "Select a subscription",
+    "optionCompanyStandard": "{name} - Standard",
+    "unknown": "Unknown",
+    "periodMonths": "Period (Months)",
+    "twelveMonths": "12 Months (1 Year)",
+    "amount": "Amount",
+    "expectedAmount": "Expected (12 months): {amount}",
+    "bankReference": "Bank Reference / Receipt No.",
+    "bankReferencePlaceholder": "e.g., TXN123456789",
+    "depositDate": "Deposit Date",
+    "notesOptional": "Notes (Optional)",
+    "notesPlaceholder": "Any additional information about the payment...",
+    "historyTitle": "Payment History",
+    "historyCount": "{count, plural, one {{countText} payment} other {{countText} payments}}",
+    "noPayments": "No payment submissions yet",
+    "noPaymentsHint": "Submit your first bank deposit to get started",
+    "walletCreditDeposit": "Wallet Credit Deposit",
+    "unknownCompany": "Unknown Company",
+    "addingFunds": "Adding funds to wallet",
+    "standardPeriod": "Standard - {count, plural, one {{countText} month} other {{countText} months}}",
+    "rejectionReason": "Rejection reason: {notes}",
+    "status": {
+      "approved": "Approved",
+      "underReview": "Under Review",
+      "rejected": "Rejected"
+    }
+  },
+  "wallet": {
+    "title": "Wallet",
+    "subtitle": "Manage your credits and view transaction history",
+    "availableBalance": "Available Balance",
+    "balanceHint": "Your wallet balance and its transaction history",
+    "thisMonth": "This Month",
+    "totalTransactions": "Total Transactions",
+    "transactionHistory": "Transaction History",
+    "transactionCount": "{count, plural, one {{countText} transaction} other {{countText} transactions}}",
+    "noTransactions": "No transactions yet",
+    "noTransactionsHint": "Your wallet activity will appear here.",
+    "dateAtTime": "{date} at {time}",
+    "balanceLabel": "Balance: {amount}"
+  },
+  "subscription": {
+    "loadFailed": "Unable to load subscription",
+    "loadFailedRetry": "Failed to load subscription",
+    "updateFailed": "Failed to update subscription",
+    "cancelScheduled": "Your subscription will end at the close of the current period.",
+    "cancelUndone": "Your subscription will keep running until you cancel it again.",
+    "notFound": "Subscription not found",
+    "backToAccount": "Back to Account",
+    "subtitle": "View and manage your subscription",
+    "viewWallet": "View Wallet",
+    "currentPlan": "Current Plan",
+    "status": {
+      "active": "Active",
+      "past_due": "Past due",
+      "cancelled": "Cancelled",
+      "suspended": "Suspended"
+    },
+    "cancelAtPeriodEnd": "Subscription will cancel at period end",
+    "currentPeriodEnds": "Current period ends: {date}",
+    "freePlanActive": "Free Plan Active",
+    "freePlanBody": "Your free plan is active with full access to all features until {date}. Subscribe to the yearly plan to keep your company running.",
+    "unlimitedUsers": "Unlimited Users",
+    "unlimitedTransactions": "Unlimited Transactions",
+    "subscribe": "Subscribe",
+    "subscribeBody": "The yearly plan is paid per company per year and includes all the services of that company. Pay by card, or by bank deposit from the payments page.",
+    "payByDeposit": "Pay by Deposit",
+    "cancellation": "Cancellation",
+    "cancellationActiveBody": "Your subscription ends at the close of the current period. Cancel the cancellation to keep it running.",
+    "cancellationInactiveBody": "You can end your subscription at the close of the current period. Your data is kept until then.",
+    "keepMySubscription": "Keep My Subscription",
+    "cancelSubscription": "Cancel Subscription",
+    "planIncludes": "What the plan includes",
+    "allServicesIncluded": "All services included",
+    "unlimitedUsersSales": "Unlimited users & sales",
+    "oneBillingPeriod": "One yearly billing period"
+  },
+  "usage": {
+    "loadFailed": "Unable to load usage data",
+    "loadFailedRetry": "Failed to load usage data",
+    "notFound": "Usage data not found",
+    "subtitle": "Storage usage and limits",
+    "planFree": "Free Plan",
+    "planActive": "Active subscription",
+    "noSubscription": "No subscription",
+    "status": {
+      "past_due": "Past due",
+      "cancelled": "Cancelled",
+      "suspended": "Suspended",
+      "locked": "Locked"
+    },
+    "databaseStorage": "Database Storage",
+    "databaseStorageDescription": "Space used by your business data",
+    "fileStorage": "File Storage",
+    "fileStorageDescription": "Space used by uploaded files",
+    "noData": "No data",
+    "databaseBreakdown": "Database Breakdown",
+    "noDatabaseRecords": "No database records found. Start adding data to see the breakdown.",
+    "databaseStorageBreakdown": "Database Storage Breakdown",
+    "estimatedStorage": "Estimated storage by business module",
+    "total": "Total",
+    "tableDetails": "Table Details",
+    "searchTables": "Search tables...",
+    "tableCount": "({count, plural, one {{countText} table} other {{countText} tables}})",
+    "rows": "{countText} rows",
+    "noTablesMatch": "No tables match “{search}”",
+    "fileStorageBreakdown": "File Storage Breakdown",
+    "noFiles": "No files uploaded yet. Upload documents or images to see the breakdown.",
+    "cloudflareR2": "Files stored in Cloudflare R2",
+    "fileCount": "({count, plural, one {{countText} file} other {{countText} files}})",
+    "largestFiles": "Largest Files",
+    "table": {
+      "file": "File",
+      "type": "Type",
+      "size": "Size",
+      "uploaded": "Uploaded"
+    },
+    "includesNote": "Includes uploaded documents, images, item photos, and company logos in cloud storage.",
+    "critical": "Critical",
+    "warning": "Warning",
+    "of": "of {size}",
+    "percentUsed": "{percent}% used",
+    "noLimit": "No limit set",
+    "remaining": "{size} remaining",
+    "limitCritical": "Your file storage limit is almost reached. Contact support to increase your file storage.",
+    "limitWarning": "Approaching your file storage limit. Contact support to increase your file storage.",
+    "thresholdWarningTitle": "80% — Warning threshold",
+    "thresholdCriticalTitle": "90% — Critical threshold",
+    "storageThresholds": "Storage Thresholds",
+    "thresholdWarning": "80% — Warning",
+    "thresholdWarningHint": "Warning on your dashboard",
+    "thresholdCritical": "90% — Critical",
+    "thresholdCriticalHint": "Contact support to increase your file storage",
+    "thresholdBlocked": "100% — Blocked",
+    "thresholdBlockedHint": "File uploads blocked",
+    "howCalculated": "How storage is calculated",
+    "howCalculatedBody": "<strong>Database storage</strong> includes all your business records — customers, sales, inventory, work orders, and more. <strong>File storage</strong> includes uploaded images, documents, and receipt attachments.",
+    "calcItem80": "At <strong>80%</strong> usage, you'll see a warning banner on your dashboard.",
+    "calcItem90": "At <strong>90%</strong>, we'll send an email alert.",
+    "calcItem100": "At <strong>100% file storage</strong>, file uploads are blocked immediately.",
+    "calcItemDatabase": "Database size is not capped: only file storage has a cap.",
+    "calculatedDaily": "Storage is calculated daily. Last updated:",
+    "never": "Never",
+    "needMoreStorage": "Need more storage?",
+    "contactSupportRaise": "Contact support to raise your file storage limit."
+  },
+  "team": {
+    "title": "Account Team",
+    "description": "Invite people to manage billing and view sites. For POS staff (cashiers, technicians), use Staff in each site's settings.",
+    "inviteMember": "Invite Member",
+    "searchPlaceholder": "Search members...",
+    "pendingInvitations": "Pending Invitations",
+    "pendingCount": "{count, plural, one {{countText} invitation awaiting response} other {{countText} invitations awaiting response}}",
+    "expiresOn": "Expires {date}",
+    "resend": "Resend",
+    "membersTitle": "Team Members",
+    "memberCount": "{count, plural, one {{countText} member} other {{countText} members}}",
+    "emptyTitle": "No team members found",
+    "emptyDescription": "Invite your first team member to get started",
+    "ownerBadge": "Owner",
+    "moreSites": "{count, plural, one {+{countText} more} other {+{countText} more}}",
+    "inviteTitle": "Invite Team Member",
+    "inviteNote": "An invitation email will be sent. They can accept and join your team with access to manage billing and view sites.",
+    "sending": "Sending...",
+    "sendInvite": "Send Invite",
+    "moreOptions": "More options"
+  },
+  "activity": {
+    "title": "Activity Log",
+    "subtitle": "Track all account activity and changes",
+    "filtersLabel": "Activity filters",
+    "filters": {
+      "all": "All Activity",
+      "logins": "Logins",
+      "sites": "Sites",
+      "payments": "Payments",
+      "wallet": "Wallet",
+      "security": "Security",
+      "settings": "Settings"
+    },
+    "recentTitle": "Recent Activity",
+    "eventCount": "{count, plural, one {{countText} event} other {{countText} events}}",
+    "emptyTitle": "No activity found",
+    "emptyFilteredHint": "Try a different filter to see more activity",
+    "emptyHint": "Activity will appear here as you use the platform",
+    "pageOf": "Page {page} of {totalPages}"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Manage your account settings and preferences",
+    "tabsLabel": "Settings tabs",
+    "tabs": {
+      "profile": "Profile",
+      "security": "Security",
+      "sessions": "Sessions",
+      "notifications": "Notifications",
+      "preferences": "Preferences"
+    },
+    "savePreferences": "Save Preferences",
+    "profile": {
+      "subtitle": "Update your personal details",
+      "updated": "Profile updated"
+    },
+    "notifications": {
+      "title": "Notification Preferences",
+      "subtitle": "Manage how you receive notifications",
+      "saved": "Notification preferences saved",
+      "saveFailed": "Failed to save notification preferences",
+      "items": {
+        "email": {
+          "label": "Email notifications",
+          "description": "Receive important updates via email"
+        },
+        "billing": {
+          "label": "Billing alerts",
+          "description": "Get notified about billing and invoices"
+        },
+        "security": {
+          "label": "Security alerts",
+          "description": "Important security notifications"
+        },
+        "marketing": {
+          "label": "Marketing emails",
+          "description": "Product updates and promotions"
+        }
+      }
+    },
+    "security": {
+      "title": "Security Settings",
+      "subtitle": "Update your password",
+      "passwordsDoNotMatch": "Passwords do not match",
+      "updated": "Password updated successfully",
+      "minimumHint": "Minimum 8 characters"
+    },
+    "sessions": {
+      "title": "Active Sessions",
+      "subtitle": "Manage your active login sessions across devices",
+      "refresh": "Refresh sessions",
+      "emptyTitle": "No active sessions",
+      "emptyDescription": "Sessions will appear here after you log in",
+      "unknownDevice": "Unknown Device",
+      "current": "Current",
+      "active": "Active {time}",
+      "revoke": "Revoke",
+      "revoked": "Session revoked",
+      "revokeFailed": "Failed to revoke session",
+      "confirmSignOutAll": "Sign out from all other devices? This cannot be undone.",
+      "allRevoked": "All other sessions revoked",
+      "revokeAllFailed": "Failed to revoke sessions",
+      "signOutAll": "Sign out all other devices"
+    },
+    "preferences": {
+      "title": "Display Preferences",
+      "subtitle": "Customize your experience",
+      "theme": "Theme",
+      "language": "Language",
+      "timezone": "Timezone",
+      "dateFormat": "Date Format",
+      "currency": "Currency",
+      "currencyHint": "This currency is used to display amounts in your account. Your wallet balance is always shown in the currency the platform charges in.",
+      "saved": "Preferences saved",
+      "saveFailed": "Failed to save preferences",
+      "timezones": {
+        "utc": "UTC",
+        "easternTime": "Eastern Time (US)",
+        "centralTime": "Central Time (US)",
+        "mountainTime": "Mountain Time (US)",
+        "pacificTime": "Pacific Time (US)",
+        "london": "London (UK)",
+        "paris": "Paris (France)",
+        "kuwait": "Kuwait",
+        "riyadh": "Riyadh (Saudi Arabia)",
+        "doha": "Doha (Qatar)",
+        "manama": "Manama (Bahrain)",
+        "muscat": "Muscat (Oman)",
+        "dubai": "Dubai (UAE)",
+        "india": "India",
+        "singapore": "Singapore",
+        "tokyo": "Tokyo (Japan)",
+        "sydney": "Sydney (Australia)"
+      },
+      "dateFormats": {
+        "mmddyyyyUs": "MM/DD/YYYY (US)",
+        "ddmmyyyyUkEurope": "DD/MM/YYYY (UK/Europe)",
+        "yyyymmddIso": "YYYY-MM-DD (ISO)",
+        "ddmmyyyy": "DD-MM-YYYY",
+        "ddmmyyyyDot": "DD.MM.YYYY (Europe)"
+      }
+    }
+  },
+  "profile": {
+    "title": "Profile Settings",
+    "loadingSubtitle": "Manage your personal information",
+    "subtitle": "Manage your account information and security",
+    "picture": {
+      "title": "Profile Picture",
+      "subtitle": "Upload a photo to personalize your account",
+      "changePhoto": "Change Photo",
+      "uploadPhoto": "Upload Photo",
+      "hint": "PNG, JPEG, or WebP. Max 2MB.",
+      "uploadFailed": "Failed to upload avatar",
+      "fileTooLarge": "File too large. Maximum 2MB",
+      "updated": "Profile picture updated",
+      "removeFailed": "Failed to remove avatar",
+      "removed": "Profile picture removed",
+      "invalidFileType": "Invalid file type. Allowed: PNG, JPEG, WebP"
+    },
+    "information": {
+      "subtitle": "Update your name and contact details",
+      "fullNamePlaceholder": "Enter your full name",
+      "saved": "Profile saved successfully"
+    },
+    "password": {
+      "title": "Change Password",
+      "subtitle": "Update your account password",
+      "mismatch": "New passwords do not match",
+      "currentPlaceholder": "Enter current password",
+      "newPlaceholder": "Enter new password",
+      "confirmPlaceholder": "Confirm new password",
+      "minimumHint": "Must be at least 8 characters",
+      "updated": "Password changed successfully",
+      "updating": "Updating..."
+    },
+    "account": {
+      "title": "Account Information",
+      "subtitle": "Your account details",
+      "id": "Account ID",
+      "memberSince": "Member since",
+      "emailVerified": "Email verified",
+      "verified": "Verified",
+      "pending": "Pending"
+    }
+  },
+  "support": {
+    "title": "Help & Support",
+    "subtitle": "Get help with your account and sites",
+    "searchPlaceholder": "Search FAQs...",
+    "contact": {
+      "emailTitle": "Email Support",
+      "emailHint": "Response within 24 hours",
+      "chatTitle": "Live Chat",
+      "chatHint": "Chat with our team",
+      "phoneTitle": "Phone Support",
+      "phoneHint": "Priority support",
+      "hoursDefault": "Sun-Thu 9:00 AM - 6:00 PM (AST)"
+    },
+    "faq": {
+      "title": "Frequently Asked Questions",
+      "resultsCount": "{count, plural, one {{countText} results} other {{countText} results}}",
+      "emptyTitle": "No FAQs match your search.",
+      "emptyHint": "Try a different query or contact support.",
+      "items": {
+        "addSite": {
+          "question": "How do I add a new site/company?",
+          "answer": "Go to the Sites page and click \"New Site\". Fill in your business details and you're ready to go. You can add multiple sites under the same account."
+        },
+        "billingMultipleSites": {
+          "question": "How does billing work with multiple sites?",
+          "answer": "Each company is paid for separately: the yearly plan is per company per year, and it includes all the services of that company. We offer volume discounts: 15% off for 2-5 companies, 25% off for 6-10 companies, and 30% off for 11+ companies."
+        },
+        "inviteTeam": {
+          "question": "Can I invite team members to multiple sites?",
+          "answer": "Yes! When inviting a team member, you can assign them to one or more sites with different roles (owner, manager, cashier, technician) for each site."
+        },
+        "payForCompany": {
+          "question": "How do I pay for a company?",
+          "answer": "The yearly plan is paid per company per year and includes all the services of that company. Open the subscription page of the company and pay by bank deposit. If you need more file storage than the plan includes, contact support and we will arrange it for you."
+        },
+        "paymentMethods": {
+          "question": "What payment methods do you accept?",
+          "answer": "We accept all major credit cards (Visa, Mastercard, American Express) and PayPal. For enterprise customers, we also offer bank transfers and invoicing."
+        },
+        "dataSecurity": {
+          "question": "Is my data secure?",
+          "answer": "Yes, we use industry-standard encryption (TLS 1.3) for all data in transit and AES-256 for data at rest. We also perform regular security audits and maintain SOC 2 compliance."
+        }
+      }
+    },
+    "ticket": {
+      "title": "Submit a Ticket",
+      "subtitle": "We'll respond within 24 hours",
+      "submittedTitle": "Ticket Submitted!",
+      "submittedHint": "We'll get back to you within 24 hours.",
+      "subjectPlaceholder": "Brief description of your issue",
+      "messagePlaceholder": "Describe your issue in detail...",
+      "submitting": "Submitting...",
+      "submit": "Submit Ticket"
+    },
+    "resources": {
+      "title": "Resources",
+      "subtitle": "Learn how to get the most out of our platform",
+      "items": {
+        "documentation": {
+          "title": "Documentation",
+          "description": "Comprehensive guides and API reference"
+        },
+        "videoTutorials": {
+          "title": "Video Tutorials",
+          "description": "Step-by-step video guides"
+        },
+        "apiReference": {
+          "title": "API Reference",
+          "description": "Developer documentation"
+        },
+        "releaseNotes": {
+          "title": "Release Notes",
+          "description": "Latest updates and features"
+        }
+      }
+    },
+    "status": {
+      "allOperational": "All Systems Operational",
+      "lastUpdated": "Last updated: {time}",
+      "pageLink": "Status Page"
+    }
+  }
+}

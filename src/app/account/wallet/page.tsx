@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks'
+import { useTranslations } from 'next-intl'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import {
   Wallet,
@@ -24,6 +25,7 @@ interface Transaction {
 }
 
 export default function WalletPage() {
+  const t = useTranslations('account')
   const [balance, setBalance] = useState(0)
   const [currency, setCurrency] = useState(PLATFORM_BILLING_CURRENCY)
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -75,27 +77,27 @@ export default function WalletPage() {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Wallet</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">Manage your credits and view transaction history</p>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('wallet.title')}</h1>
+        <p className="text-gray-500 dark:text-gray-400 mt-1">{t('wallet.subtitle')}</p>
       </div>
 
       {/* Balance Card */}
       <div className="bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 rounded-3xl p-8 text-white relative overflow-hidden">
         {/* Decorative elements */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/2"></div>
-        <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/5 rounded-full translate-y-1/2 -translate-x-1/2"></div>
+        <div className="absolute top-0 end-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/2"></div>
+        <div className="absolute bottom-0 start-0 w-48 h-48 bg-white/5 rounded-full translate-y-1/2 -translate-x-1/2"></div>
 
         <div className="relative flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2 text-gray-400 text-sm font-medium mb-2">
               <Wallet className="w-4 h-4" />
-              Available Balance
+              {t('wallet.availableBalance')}
             </div>
             <p className="text-5xl font-bold tracking-tight">
               {formatCurrencyWithSymbol(balance, currency)}
             </p>
             <p className="text-gray-400 text-sm mt-3">
-              Your wallet balance and its transaction history
+              {t('wallet.balanceHint')}
             </p>
           </div>
           <div className="w-16 h-16 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-sm">
@@ -106,14 +108,14 @@ export default function WalletPage() {
         {/* Quick Stats */}
         <div className="relative grid grid-cols-2 gap-4 mt-8 pt-6 border-t border-white/10">
           <div>
-            <div className="text-gray-400 text-sm">This Month</div>
+            <div className="text-gray-400 text-sm">{t('wallet.thisMonth')}</div>
             <div className="text-xl font-semibold flex items-center gap-2 mt-1">
               {formatCurrencyWithSymbol(0, currency)}
               <TrendingUp className="w-4 h-4 text-green-400" />
             </div>
           </div>
           <div>
-            <div className="text-gray-400 text-sm">Total Transactions</div>
+            <div className="text-gray-400 text-sm">{t('wallet.totalTransactions')}</div>
             <div className="text-xl font-semibold mt-1">{transactions.length}</div>
           </div>
         </div>
@@ -128,8 +130,8 @@ export default function WalletPage() {
               <Clock className="w-5 h-5 text-purple-600 dark:text-purple-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Transaction History</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{transactions.length} transactions</p>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('wallet.transactionHistory')}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('wallet.transactionCount', { count: transactions.length, countText: transactions.length })}</p>
             </div>
           </div>
         </div>
@@ -139,9 +141,9 @@ export default function WalletPage() {
             <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <Clock className="w-8 h-8 text-gray-300 dark:text-gray-500" />
             </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">No transactions yet</p>
+            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('wallet.noTransactions')}</p>
             <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
-              Your wallet activity will appear here.
+              {t('wallet.noTransactionsHint')}
             </p>
           </div>
         ) : (
@@ -163,11 +165,14 @@ export default function WalletPage() {
                   <div>
                     <p className="font-medium text-gray-900 dark:text-white">{tx.description}</p>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
-                      {formatDate(tx.createdAt)} at {formatTime(tx.createdAt)}
+                      {t('wallet.dateAtTime', {
+                        date: formatDate(tx.createdAt),
+                        time: formatTime(tx.createdAt),
+                      })}
                     </p>
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <p
                     className={`text-lg font-semibold ${
                       tx.type === 'credit' ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
@@ -177,7 +182,9 @@ export default function WalletPage() {
                     {formatCurrencyWithSymbol(Math.abs(tx.amount), currency)}
                   </p>
                   <p className="text-sm text-gray-500 dark:text-gray-400">
-                    Balance: {formatCurrencyWithSymbol(tx.balanceAfter, currency)}
+                    {t('wallet.balanceLabel', {
+                      amount: formatCurrencyWithSymbol(tx.balanceAfter, currency),
+                    })}
                   </p>
                 </div>
               </div>
