@@ -215,9 +215,13 @@ export default function ProfilePage() {
       const res = await fetch('/api/account', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        // An empty phone is sent as null: it clears the phone number of the
-        // account, which an account without one (a Google account) has.
-        body: JSON.stringify({ ...formData, phone: formData.phone.trim() || null }),
+        // The phone is sent only when the user changed it, so a profile that failed to load
+        // (empty field) can never wipe a stored number. An emptied field sends null: it
+        // clears the number, which an account without one (a Google account) has.
+        body: JSON.stringify({
+          fullName: formData.fullName,
+          ...(formData.phone !== (profile?.phone || '') ? { phone: formData.phone.trim() || null } : {}),
+        }),
       })
 
       const data = await res.json()
