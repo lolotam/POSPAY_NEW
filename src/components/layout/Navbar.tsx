@@ -52,6 +52,9 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
     tenantId: session?.user?.tenantId,
     tenantSlug: session?.user?.tenantSlug ?? companySlug,
   })
+  // The AI alerts are a company-only read: the bell is mounted only for a
+  // person known to be at company level (station 1.9c, part C, R-C3).
+  const isCompanyScope = scope?.mode === 'company'
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)
   const [bugReportOpen, setBugReportOpen] = useState(false)
@@ -363,9 +366,11 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
         </button>
 
         {/* AI Alerts (desktop only) */}
-        <div className="hidden lg:block">
-          <AlertBell />
-        </div>
+        {isCompanyScope ? (
+          <div className="hidden lg:block">
+            <AlertBell />
+          </div>
+        ) : null}
 
         {/* Divider */}
         <div className="h-5 w-px mx-1 hidden lg:block" style={{ backgroundColor: 'rgba(255,255,255,0.15)' }} />

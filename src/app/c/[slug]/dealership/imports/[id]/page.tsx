@@ -14,6 +14,7 @@ import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-pag
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { compareMoneyExact, formatMoney, sumMoney } from '@/lib/money'
 import { formatImportMoney } from '@/lib/dealership/import-currencies'
 import {
@@ -93,7 +94,7 @@ const statusLabels: Record<string, string> = {
   registered: 'Registered',
 }
 
-export default function ImportDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -724,6 +725,19 @@ function InfoField({
         {value ? (mono ? <bdi dir="ltr">{value}</bdi> : value) : <span className="text-pp-fg-muted">-</span>}
       </p>
     </div>
+  )
+}
+
+/**
+ * The import record is a company-level record: a branch-limited person gets
+ * the company-only screen and the page is never mounted, so the refused
+ * request for the record is not even made (station 1.9c, part C, R-C4, R-C6).
+ */
+export default function ImportDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  return (
+    <CompanyScopeGuard>
+      <ImportDetailPageInner params={params} />
+    </CompanyScopeGuard>
   )
 }
 

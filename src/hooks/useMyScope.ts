@@ -3,7 +3,11 @@
 import { useEffect, useReducer } from 'react'
 import { usePathname } from 'next/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
-import { SCOPE_CHANGED_EVENT } from '@/lib/websocket/client'
+import {
+  SCOPE_CHANGED_EVENT,
+  SCOPE_DISCONNECTED_EVENT,
+  SCOPE_RECONNECTED_EVENT,
+} from '@/lib/websocket/client'
 
 /**
  * The branch scope of the caller, as the client learns it (station 1.9c, part
@@ -11,10 +15,19 @@ import { SCOPE_CHANGED_EVENT } from '@/lib/websocket/client'
  *
  * The server owns the rule: `GET /api/my/scope` answers the mode and the
  * branch ids of the caller and nothing else. This hook caches the answer per
- * session user + tenant, drops any cached `'company'` scope as soon as
- * revalidation starts (navigation, tab focus, identity change, or WebSocket
- * scope-narrowing invalidation), ignores a response a newer request has
- * superseded, and fails closed (`null`) when revalidation fails.
+ * session user + tenant, ignores a response a newer request has superseded,
+ * and fails closed (`null`) when revalidation fails.
+ *
+ * Two kinds of revalidation:
+ *   - an invalidation signal (a navigation, an identity change, a WebSocket
+ *     scope change, a lost connection) drops the cached answer before anything
+ *     is read, so a guard unmounts its children and no request of a protected
+ *     page can start while the new answer is on its way;
+ *   - a background revalidation (the tab takes the focus again) keeps a cached
+ *     `'company'` answer of the same identity and the same path on screen
+ *     while the new one is read, so the form a person is filling in is not
+ *     unmounted under their hands. The new answer still decides: anything but
+ *     `'company'` (a narrowed scope, a failed read) fails closed at once.
  *
  * Hiding and guarding are UX only: the 403 of the API stays the guard.
  */
@@ -35,6 +48,12 @@ interface ScopeEntry {
   scope: MyScope | null
   resolved: boolean
   revalidating: boolean
+  /**
+   * True while a background revalidation keeps the cached answer on screen:
+   * the answer is the one of this identity and this path, it is company, and
+   * no invalidation signal asked for it to be dropped.
+   */
+  keeping: boolean
   /** The generation of the request whose answer may still be applied. */
   generation: number
   inflight: {
@@ -65,7 +84,15 @@ function notify(): void {
 function entryFor(identityKey: string): ScopeEntry {
   let entry = entries.get(identityKey)
   if (!entry) {
-    entry = { path: '', scope: null, resolved: false, revalidating: false, generation: 0, inflight: null }
+    entry = {
+      path: '',
+      scope: null,
+      resolved: false,
+      revalidating: false,
+      keeping: false,
+      generation: 0,
+      inflight: null,
+    }
     entries.set(identityKey, entry)
   }
   return entry
@@ -81,6 +108,11 @@ function isFresh(entry: ScopeEntry | undefined, path: string): boolean {
  */
 function snapshotFor(identityKey: string, path: string): UseMyScopeResult {
   const entry = entries.get(identityKey)
+  // A background revalidation keeps rendering the company answer it is
+  // checking, so the children of a guard stay mounted.
+  if (entry && entry.keeping && entry.path === path && entry.scope) {
+    return { scope: entry.scope, loading: false }
+  }
   if (!isFresh(entry, path)) return { scope: null, loading: true }
   return { scope: entry!.scope, loading: false }
 }
@@ -124,19 +156,34 @@ async function requestScope(): Promise<MyScope | null> {
  * re-renders as "loading" at once: a guard unmounts its children and no new
  * request of a protected page can start while the answer is on its way. An
  * answer a newer request (or an invalidation) has superseded is ignored.
+ *
+ * A background revalidation (`background`) keeps the cached answer on screen
+ * while the new one is read, and only when that answer is the company scope of
+ * this identity and this path. Anything else drops it first.
  */
-function readScope(identityKey: string, path: string, force = false): Promise<MyScope | null> {
+function readScope(
+  identityKey: string,
+  path: string,
+  force = false,
+  background = false,
+): Promise<MyScope | null> {
   const entry = entryFor(identityKey)
   const inflight = entry.inflight
   if (!force && inflight && inflight.path === path && inflight.generation === entry.generation) {
     return inflight.promise
   }
 
+  const keep =
+    background && entry.resolved && entry.path === path && entry.scope?.mode === 'company'
+
   const generation = ++generationCounter
   entry.path = path
-  entry.scope = null
-  entry.resolved = false
+  if (!keep) {
+    entry.scope = null
+    entry.resolved = false
+  }
   entry.revalidating = true
+  entry.keeping = keep
   entry.generation = generation
   entry.inflight = null
   notify()
@@ -148,6 +195,7 @@ function readScope(identityKey: string, path: string, force = false): Promise<My
     current.scope = next
     current.resolved = true
     current.revalidating = false
+    current.keeping = false
     current.inflight = null
     notify()
     return next
@@ -164,10 +212,29 @@ function mountedIdentities(): Map<string, string> {
   return mounted
 }
 
-function revalidateMounted(): void {
+function revalidateMounted(background = false): void {
   for (const [identityKey, path] of mountedIdentities()) {
-    void readScope(identityKey, path, true)
+    void readScope(identityKey, path, true, background)
   }
+}
+
+/**
+ * Forgets every cached answer without reading it again: the connection the
+ * answers were read over is gone, so a cached `'company'` may be stale and no
+ * request can be trusted until the connection is back or polling takes over.
+ * An answer still on its way was read before the loss and is superseded.
+ */
+export function dropMyScope(): void {
+  for (const entry of entries.values()) {
+    entry.path = ''
+    entry.scope = null
+    entry.resolved = false
+    entry.revalidating = false
+    entry.keeping = false
+    entry.inflight = null
+    entry.generation = ++generationCounter
+  }
+  notify()
 }
 
 /**
@@ -207,8 +274,14 @@ export function __resetMyScopeCacheForTests(): void {
 
 function ensureWindowListeners(): void {
   if (typeof window === 'undefined' || windowListenersAttached) return
-  window.addEventListener('focus', revalidateMounted)
-  window.addEventListener(SCOPE_CHANGED_EVENT, revalidateMounted)
+  // The tab takes the focus again: a background revalidation.
+  window.addEventListener('focus', () => revalidateMounted(true))
+  // The server narrowed the scope or closed the connection with 4002, and the
+  // connection came back or polling took over: invalidation signals.
+  window.addEventListener(SCOPE_CHANGED_EVENT, () => revalidateMounted(false))
+  window.addEventListener(SCOPE_RECONNECTED_EVENT, () => revalidateMounted(false))
+  // The connection was lost: nothing cached may be shown while it is down.
+  window.addEventListener(SCOPE_DISCONNECTED_EVENT, () => dropMyScope())
   windowListenersAttached = true
 }
 

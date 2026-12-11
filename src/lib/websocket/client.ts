@@ -13,6 +13,16 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 're
 export type TransportType = 'websocket' | 'sse' | 'polling'
 
 export const SCOPE_CHANGED_EVENT = 'pospay:scope-changed'
+/**
+ * The connection was lost. A scope read before the loss may be stale: the
+ * client that caches it drops it at once (station 1.9c, part C).
+ */
+export const SCOPE_DISCONNECTED_EVENT = 'pospay:scope-disconnected'
+/**
+ * The connection came back, or polling took over. The scope is read again:
+ * a change made while the connection was down must not stay invisible.
+ */
+export const SCOPE_RECONNECTED_EVENT = 'pospay:scope-reconnected'
 
 export type MessageHandler = (message: ServerMessage) => void
 export type DataChangeHandler = (event: DataChangeEvent) => void
@@ -51,6 +61,8 @@ class WebSocketClient {
   private stableTimeout: ReturnType<typeof setTimeout> | null = null
   private subscriptions: Set<string> = new Set()
   private sseRefreshAttempts = 0
+  /** True once a connection was lost and its scope has not been read again. */
+  private scopeLost = false
 
   // Event handlers
   private messageHandlers: Set<MessageHandler> = new Set()
@@ -127,6 +139,8 @@ class WebSocketClient {
       this.stopPing()
       if (this.stableTimeout) { clearTimeout(this.stableTimeout); this.stableTimeout = null }
       this.setStatus('disconnected')
+      // The connection is gone: a scope cached before the loss may be stale.
+      this.notifyScopeDisconnected()
 
       const connectionDuration = Date.now() - this.lastConnectTime
 
@@ -161,8 +175,14 @@ class WebSocketClient {
 
       if (this.options.autoReconnect && this.reconnectAttempts < this.options.maxReconnectAttempts) {
         this.scheduleReconnect()
+        return
       }
-      // If max attempts exhausted, status stays 'disconnected' — polling fallback takes over
+
+      // Nothing will reconnect: status stays 'disconnected', polling takes over
+      // and the scope is read again over plain HTTP. A close with 4002 already
+      // asked for that read.
+      this.transport = 'polling'
+      if (event.code !== 4002) this.notifyScopeReconnected()
     }
 
     this.ws.onerror = () => {
@@ -198,6 +218,7 @@ class WebSocketClient {
       this.sseRefreshAttempts = 0
       this.setStatus('connected')
       console.log('[Realtime] SSE connected')
+      this.notifyScopeReconnected()
     }
 
     this.eventSource.onmessage = (event) => {
@@ -214,6 +235,9 @@ class WebSocketClient {
     this.eventSource.onerror = () => {
       // EventSource auto-reconnects, but if it keeps failing, give up
       if (this.eventSource?.readyState === EventSource.CLOSED) {
+        // The stream is gone: a scope cached before the loss may be stale.
+        this.notifyScopeDisconnected()
+
         // The server closes a stream it must drop (expired token, failed scope
         // refresh). EventSource retries the same URL with the same token, so ask for
         // a new one before falling back to polling (station 1.9b.ii, B20).
@@ -225,6 +249,7 @@ class WebSocketClient {
               if (!token) {
                 this.transport = 'polling'
                 this.setStatus('disconnected')
+                this.notifyScopeReconnected()
                 return
               }
               this.options.token = token
@@ -233,6 +258,7 @@ class WebSocketClient {
             .catch(() => {
               this.transport = 'polling'
               this.setStatus('disconnected')
+              this.notifyScopeReconnected()
             })
           return
         }
@@ -241,6 +267,7 @@ class WebSocketClient {
         this.disconnectSSE()
         this.transport = 'polling'
         this.setStatus('disconnected')
+        this.notifyScopeReconnected()
       }
     }
   }
@@ -270,6 +297,12 @@ class WebSocketClient {
     if (this.stableTimeout) { clearTimeout(this.stableTimeout); this.stableTimeout = null }
 
     if (this.ws) {
+      // The socket is closed on purpose: its handlers must not report that
+      // close as a lost connection afterwards.
+      this.ws.onopen = null
+      this.ws.onclose = null
+      this.ws.onerror = null
+      this.ws.onmessage = null
       this.ws.close(1000, 'Client disconnect')
       this.ws = null
     }
@@ -277,6 +310,10 @@ class WebSocketClient {
     this.disconnectSSE()
     this.transport = 'polling'
     this.setStatus('disconnected')
+    // The client ends its session here: nothing cached may outlive it. A later
+    // connect() is a first connection, not a reconnection.
+    this.scopeLost = false
+    this.dispatchScopeEvent(SCOPE_DISCONNECTED_EVENT)
   }
 
   /**
@@ -410,6 +447,9 @@ class WebSocketClient {
         this.transport = 'websocket'
         this.setStatus('connected')
         this.startPing()
+        // A connection that came back after a loss reads the scope again: a
+        // change made while it was down must not stay invisible.
+        this.notifyScopeReconnected()
         // Only clear quick-failure counter after connection stays alive > 5s
         // (Railway proxy drops connections after ~1-2s even after auth succeeds)
         if (this.stableTimeout) clearTimeout(this.stableTimeout)
@@ -458,9 +498,29 @@ class WebSocketClient {
 
   private notifyScopeChanged(): void {
     this.scopeChangeHandlers.forEach((handler) => handler())
+    this.dispatchScopeEvent(SCOPE_CHANGED_EVENT)
+  }
+
+  private dispatchScopeEvent(name: string): void {
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event(SCOPE_CHANGED_EVENT))
+      window.dispatchEvent(new Event(name))
     }
+  }
+
+  /** The connection was lost: whatever cached the scope drops it at once. */
+  private notifyScopeDisconnected(): void {
+    this.scopeLost = true
+    this.dispatchScopeEvent(SCOPE_DISCONNECTED_EVENT)
+  }
+
+  /**
+   * The connection came back, or polling took over: the scope is read again.
+   * A first connection has nothing to revalidate.
+   */
+  private notifyScopeReconnected(): void {
+    if (!this.scopeLost) return
+    this.scopeLost = false
+    this.dispatchScopeEvent(SCOPE_RECONNECTED_EVENT)
   }
 
   private setStatus(status: ConnectionStatus): void {

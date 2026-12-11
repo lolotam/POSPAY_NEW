@@ -295,6 +295,32 @@ describe('TenantShell', () => {
     })
   })
 
+  describe('alert bell', () => {
+    it('does not mount the bell for a scoped person', () => {
+      mockUseMyScope.mockReturnValue({ scope: { mode: 'scoped' }, loading: false })
+
+      renderShell()
+
+      expect(screen.queryByTestId('alert-bell')).toBeNull()
+    })
+
+    it('does not mount the bell while the scope is unknown', () => {
+      mockUseMyScope.mockReturnValue({ scope: null, loading: true })
+
+      renderShell()
+
+      expect(screen.queryByTestId('alert-bell')).toBeNull()
+    })
+
+    it('mounts the bell for a company person', () => {
+      mockUseMyScope.mockReturnValue({ scope: { mode: 'company' }, loading: false })
+
+      renderShell()
+
+      expect(screen.getAllByTestId('alert-bell').length).toBeGreaterThan(0)
+    })
+  })
+
   describe('Arabic', () => {
     it('draws the sidebar links and the module breadcrumb in Arabic', () => {
       mockUsePathname.mockReturnValue('/c/acme/selling')

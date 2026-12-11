@@ -88,6 +88,28 @@ const PICKER_READ_ROUTES = new Map([
   ['src/app/api/notification-templates/route.ts', ['/settings/notifications/templates']],
 ])
 
+/**
+ * Reads of a panel attached to the record of a screen, not of the record the
+ * screen needs to render.
+ *
+ * The record decides. A screen that cannot render without its record is
+ * company-only when that record is, whatever a side panel of the record reads:
+ * a branch-limited person who opens the link directly would otherwise get a
+ * 403 on the record and a broken page instead of the company-only screen
+ * (station 1.9c, part C, R-C2, R-C6).
+ *
+ * A secondary read never makes a screen company-only by itself: it is only
+ * left out of the decision on a screen that reads a company-only route of its
+ * own, and it is listed here for the screens where it is a panel of that
+ * record.
+ */
+const SECONDARY_PANEL_READ_ROUTES = new Map([
+  [
+    'src/app/api/vehicle-documents/route.ts',
+    ['/dealership/dealers/[id]', '/dealership/imports/[id]'],
+  ],
+])
+
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
 /** The marker of a dynamic segment of a URL written in a page. */
@@ -408,6 +430,14 @@ function isPickerRead(entry, screen) {
   return !homeScreens.includes(screen)
 }
 
+function isSecondaryPanelRead(entry, screen) {
+  if (!entry.route) return false
+  if (entry.method !== 'GET' && entry.method !== null) return false
+  const screens = SECONDARY_PANEL_READ_ROUTES.get(entry.route)
+  if (!screens) return false
+  return screens.includes(screen)
+}
+
 function main() {
   const manifest = readManifest()
   const routes = readRoutes(manifest)
@@ -476,7 +506,14 @@ function main() {
     if (unknown.length > 0) unresolved.push({ screen, unknown })
     if (dispositions.length === 0) continue
 
-    const primaryDispositions = dispositions.filter((entry) => !isPickerRead(entry, screen))
+    // The record decides: a panel attached to the record is left out of the
+    // decision on a screen that reads a company-only route of its own.
+    const readsCompanyOnly = dispositions.some((entry) => entry.disposition === 'C')
+    const primaryDispositions = dispositions.filter(
+      (entry) =>
+        !isPickerRead(entry, screen) &&
+        !(readsCompanyOnly && isSecondaryPanelRead(entry, screen)),
+    )
     const evaluated = primaryDispositions.length > 0 ? primaryDispositions : dispositions
     const allCompany = evaluated.every((entry) => entry.disposition === 'C')
     for (const entry of evaluated) {

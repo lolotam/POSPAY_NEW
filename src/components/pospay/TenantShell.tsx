@@ -140,6 +140,11 @@ export function TenantShell({
     tenantSlug: session?.user?.tenantSlug ?? companySlug,
   })
 
+  // The AI alerts are a company-only read: the bell is mounted only for a
+  // person known to be at company level, so nobody starts a request the server
+  // refuses (station 1.9c, part C, R-C3).
+  const isCompanyScope = scope?.mode === 'company'
+
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
   const isTablet = isMdUp && !isXlUp
@@ -578,15 +583,17 @@ export function TenantShell({
 
   const railFooter = (
     <>
-      <AlertBell
-        label={tNav('aiAlerts')}
-        variant="shell"
-        panelSide="up"
-        className="size-[44px] p-0 xl:size-[36px]"
-        open={openPanels['rail-alert']}
-        onOpenChange={handlePanelOpenChange('rail-alert')}
-        onOpenChangeComplete={handlePanelSettled('rail-alert')}
-      />
+      {isCompanyScope ? (
+        <AlertBell
+          label={tNav('aiAlerts')}
+          variant="shell"
+          panelSide="up"
+          className="size-[44px] p-0 xl:size-[36px]"
+          open={openPanels['rail-alert']}
+          onOpenChange={handlePanelOpenChange('rail-alert')}
+          onOpenChangeComplete={handlePanelSettled('rail-alert')}
+        />
+      ) : null}
 
       <Menu
         open={openPanels.help}
@@ -928,22 +935,26 @@ export function TenantShell({
       </div>
 
       <div className="border-t border-pp-border px-[8px] py-[8px]">
-        <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          {tNav('alerts')}
-        </p>
-        {/* The real bell keeps the count, the list and its actions on a phone. */}
-        <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
-          <AlertBell
-        label={tNav('aiAlerts')}
-            variant="shell"
-            panelSide="up"
-            panelClassName="w-[280px]"
-            open={openPanels['drawer-alert']}
-            onOpenChange={handlePanelOpenChange('drawer-alert')}
-            onOpenChangeComplete={handlePanelSettled('drawer-alert')}
-          />
-          <span className="text-pp-sm text-pp-fg-soft">{tNav('aiAlerts')}</span>
-        </div>
+        {isCompanyScope ? (
+          <>
+            <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+              {tNav('alerts')}
+            </p>
+            {/* The real bell keeps the count, the list and its actions on a phone. */}
+            <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
+              <AlertBell
+                label={tNav('aiAlerts')}
+                variant="shell"
+                panelSide="up"
+                panelClassName="w-[280px]"
+                open={openPanels['drawer-alert']}
+                onOpenChange={handlePanelOpenChange('drawer-alert')}
+                onOpenChangeComplete={handlePanelSettled('drawer-alert')}
+              />
+              <span className="text-pp-sm text-pp-fg-soft">{tNav('aiAlerts')}</span>
+            </div>
+          </>
+        ) : null}
 
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
           {tNav('help')}

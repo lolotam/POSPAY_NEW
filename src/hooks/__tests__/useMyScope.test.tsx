@@ -1,4 +1,5 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -25,6 +26,81 @@ function deferred<T>() {
     reject = rej
   })
   return { promise, resolve, reject }
+}
+
+/** A socket the test drives: the client never talks to a real server. */
+class FakeWebSocket {
+  static CONNECTING = 0
+  static OPEN = 1
+  static CLOSING = 2
+  static CLOSED = 3
+  static instances: FakeWebSocket[] = []
+
+  readyState = FakeWebSocket.CONNECTING
+  onopen: (() => void) | null = null
+  onclose: ((event: { code: number; reason: string }) => void) | null = null
+  onerror: (() => void) | null = null
+  onmessage: ((event: { data: string }) => void) | null = null
+  sent: string[] = []
+
+  constructor(public url: string) {
+    FakeWebSocket.instances.push(this)
+  }
+
+  send(data: string): void {
+    this.sent.push(data)
+  }
+
+  close(code = 1000, reason = ''): void {
+    this.readyState = FakeWebSocket.CLOSED
+    this.onclose?.({ code, reason })
+  }
+
+  open(): void {
+    this.readyState = FakeWebSocket.OPEN
+    this.onopen?.()
+  }
+
+  serverMessage(message: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(message) })
+  }
+
+  /** The connection is lost. */
+  drop(code = 1006, reason = 'network'): void {
+    this.close(code, reason)
+  }
+}
+
+/** An SSE stream the test drives. */
+class FakeEventSource {
+  static CONNECTING = 0
+  static OPEN = 1
+  static CLOSED = 2
+  static instances: FakeEventSource[] = []
+
+  readyState = FakeEventSource.CONNECTING
+  onopen: (() => void) | null = null
+  onmessage: ((event: { data: string }) => void) | null = null
+  onerror: (() => void) | null = null
+
+  constructor(public url: string) {
+    FakeEventSource.instances.push(this)
+  }
+
+  close(): void {
+    this.readyState = FakeEventSource.CLOSED
+  }
+
+  open(): void {
+    this.readyState = FakeEventSource.OPEN
+    this.onopen?.()
+  }
+
+  /** The server closes the stream. */
+  fail(): void {
+    this.readyState = FakeEventSource.CLOSED
+    this.onerror?.()
+  }
 }
 
 function makeCompany(overrides: Partial<CompanyContext> = {}): CompanyContext {
@@ -316,5 +392,212 @@ describe('useMyScope and CompanyScopeGuard stale-scope protections', () => {
     })
 
     expect(await screen.findByText('This screen is available at company level only')).toBeInTheDocument()
+  })
+})
+
+describe('useMyScope, the realtime connection and background revalidation', () => {
+  const originalFetch = global.fetch
+  const originalWebSocket = global.WebSocket
+  const originalEventSource = global.EventSource
+
+  function DraftForm() {
+    const [draft, setDraft] = useState('')
+    return (
+      <input
+        data-testid="draft"
+        aria-label="draft"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+    )
+  }
+
+  function renderGuarded(children: React.ReactNode) {
+    return renderWithIntl(
+      <CompanyContextProvider value={makeCompany()}>
+        <CompanyScopeGuard>{children}</CompanyScopeGuard>
+      </CompanyContextProvider>,
+    )
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockPathname = '/c/shop-a/accounting'
+    __resetMyScopeCacheForTests()
+    FakeWebSocket.instances = []
+    FakeEventSource.instances = []
+    global.WebSocket = FakeWebSocket as unknown as typeof WebSocket
+    global.EventSource = FakeEventSource as unknown as typeof EventSource
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+    global.WebSocket = originalWebSocket
+    global.EventSource = originalEventSource
+  })
+
+  it('drops the cached company scope when the connection is lost and reads it again on reconnect', async () => {
+    const afterReconnect = deferred<{ mode: string }>()
+    let call = 0
+    global.fetch = jest.fn(async () => {
+      call += 1
+      const body = call === 1 ? { mode: 'company' } : await afterReconnect.promise
+      return { ok: true, status: 200, json: async () => body } as Response
+    }) as unknown as typeof fetch
+
+    renderGuarded(<div data-testid="protected-child">Secret ledger</div>)
+    expect(await screen.findByTestId('protected-child')).toBeInTheDocument()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+
+    const client = new WebSocketClient({ token: 'tok', autoReconnect: true, reconnectInterval: 60000 })
+    act(() => {
+      client.connect()
+    })
+    const socket = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]
+    act(() => {
+      socket.open()
+      socket.serverMessage({ type: 'authenticated' })
+    })
+
+    // A first connection has nothing to revalidate.
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('protected-child')).toBeInTheDocument()
+
+    // The connection is lost: the cached company scope goes at once, and
+    // nothing is read while the connection is down.
+    act(() => {
+      socket.drop()
+    })
+    expect(screen.queryByTestId('protected-child')).toBeNull()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+
+    // The connection comes back: the scope is read again before anything shows.
+    act(() => {
+      client.connect()
+    })
+    const reconnected = FakeWebSocket.instances[FakeWebSocket.instances.length - 1]
+    act(() => {
+      reconnected.open()
+      reconnected.serverMessage({ type: 'authenticated' })
+    })
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(screen.queryByTestId('protected-child')).toBeNull()
+
+    await act(async () => {
+      afterReconnect.resolve({ mode: 'company' })
+    })
+    expect(await screen.findByTestId('protected-child')).toBeInTheDocument()
+
+    client.disconnect()
+  })
+
+  it('drops the cached company scope when the stream is lost and reads it again when polling takes over', async () => {
+    const afterFallback = deferred<{ mode: string }>()
+    let call = 0
+    global.fetch = jest.fn(async () => {
+      call += 1
+      const body = call === 1 ? { mode: 'company' } : await afterFallback.promise
+      return { ok: true, status: 200, json: async () => body } as Response
+    }) as unknown as typeof fetch
+
+    renderGuarded(<div data-testid="protected-child">Secret ledger</div>)
+    expect(await screen.findByTestId('protected-child')).toBeInTheDocument()
+
+    const client = new WebSocketClient({ token: 'tok', autoReconnect: false })
+    act(() => {
+      client.connectSSE()
+    })
+    const source = FakeEventSource.instances[FakeEventSource.instances.length - 1]
+    act(() => {
+      source.open()
+    })
+
+    // A first connection has nothing to revalidate.
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+
+    // The stream is lost and polling takes over: the cached scope goes at once
+    // and is read again over plain HTTP.
+    act(() => {
+      source.fail()
+    })
+    expect(screen.queryByTestId('protected-child')).toBeNull()
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      afterFallback.resolve({ mode: 'company' })
+    })
+    expect(await screen.findByTestId('protected-child')).toBeInTheDocument()
+  })
+
+  it('keeps the guarded form and its draft on a background revalidation that stays company', async () => {
+    const second = deferred<{ mode: string }>()
+    let call = 0
+    global.fetch = jest.fn(async () => {
+      call += 1
+      const body = call === 1 ? { mode: 'company' } : await second.promise
+      return { ok: true, status: 200, json: async () => body } as Response
+    }) as unknown as typeof fetch
+
+    renderGuarded(<DraftForm />)
+    const input = await screen.findByTestId('draft')
+    fireEvent.change(input, { target: { value: 'opening balance' } })
+    expect(input).toHaveValue('opening balance')
+
+    // The tab takes the focus again: the scope is read again in the background.
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('draft')).toHaveValue('opening balance')
+
+    await act(async () => {
+      second.resolve({ mode: 'company' })
+    })
+    expect(screen.getByTestId('draft')).toHaveValue('opening balance')
+  })
+
+  it('fails closed when a background revalidation narrows the scope', async () => {
+    const second = deferred<{ mode: string; branchIds: string[] }>()
+    let call = 0
+    global.fetch = jest.fn(async () => {
+      call += 1
+      const body = call === 1 ? { mode: 'company' } : await second.promise
+      return { ok: true, status: 200, json: async () => body } as Response
+    }) as unknown as typeof fetch
+
+    renderGuarded(<DraftForm />)
+    const input = await screen.findByTestId('draft')
+    fireEvent.change(input, { target: { value: 'opening balance' } })
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await act(async () => {
+      second.resolve({ mode: 'scoped', branchIds: ['b-1'] })
+    })
+
+    expect(await screen.findByText('This screen is available at company level only')).toBeInTheDocument()
+    expect(screen.queryByTestId('draft')).toBeNull()
+  })
+
+  it('fails closed when a background revalidation cannot be read', async () => {
+    let call = 0
+    global.fetch = jest.fn(async () => {
+      call += 1
+      if (call > 1) return { ok: false, status: 500, json: async () => ({ error: 'boom' }) } as Response
+      return { ok: true, status: 200, json: async () => ({ mode: 'company' }) } as Response
+    }) as unknown as typeof fetch
+
+    const { container } = renderGuarded(<DraftForm />)
+    expect(await screen.findByTestId('draft')).toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('draft')).toBeNull()
+    })
+    expect(container).toBeEmptyDOMElement()
   })
 })

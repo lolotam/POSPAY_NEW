@@ -80,8 +80,6 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/dealer-payments/[id]/confirm/route.ts',
   'src/app/api/dealer-payments/[id]/route.ts',
   'src/app/api/dealers/[id]/balance/route.ts',
-  'src/app/api/dealers/[id]/route.ts',
-  'src/app/api/dealers/[id]/statement/route.ts',
   'src/app/api/estimate-templates/[id]/route.ts',
   'src/app/api/estimate-templates/route.ts',
   'src/app/api/files/folder/route.ts',
@@ -162,6 +160,121 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/waste-log/route.ts',
   'src/app/api/waste-log/summary/route.ts',
 ]
+
+/** The marker of a dynamic segment of a URL written in a page. */
+const DYNAMIC = '\u0001'
+
+/** The dispositions of the manifest, by route file and method. */
+const ROUTE_METHODS = new Map<string, Map<string, string>>()
+/** The path segments every route file of the manifest answers. */
+const ROUTE_PATTERNS: { file: string; segments: string[]; staticSegments: number }[] = []
+
+for (const [key, entry] of Object.entries(HANDLER_DISPOSITIONS)) {
+  const index = key.lastIndexOf('#')
+  if (index === -1) continue
+  const file = key.slice(0, index)
+  const method = key.slice(index + 1)
+  if (!ROUTE_METHODS.has(file)) {
+    ROUTE_METHODS.set(file, new Map())
+    const segments = file
+      .slice('src/app/api/'.length)
+      .replace(/\/route\.tsx?$/, '')
+      .split('/')
+      .filter(Boolean)
+    ROUTE_PATTERNS.push({
+      file,
+      segments,
+      staticSegments: segments.filter((segment) => !segment.startsWith('[')).length,
+    })
+  }
+  ROUTE_METHODS.get(file)!.set(method, entry.d)
+}
+
+/** The route file a URL answers, or null. */
+function routeFileOf(url: string): string | null {
+  const segments = url
+    .split('?')[0]
+    .replace(/^\/api\//, '')
+    .split('/')
+    .filter(Boolean)
+  let best: string | null = null
+  let bestStatic = -1
+  for (const { file, segments: pattern, staticSegments } of ROUTE_PATTERNS) {
+    if (pattern.length !== segments.length) continue
+    const matches = pattern.every((segment, index) => {
+      if (segment.startsWith('[')) return true
+      return segments[index] !== DYNAMIC && segment === segments[index]
+    })
+    if (!matches) continue
+    if (staticSegments > bestStatic) {
+      best = file
+      bestStatic = staticSegments
+    }
+  }
+  return best
+}
+
+/** The URL of a fetch argument written with literals, or null. */
+function literalUrlOf(expression: ts.Expression): string | null {
+  const node = unwrap(expression)
+  if (ts.isStringLiteralLike(node)) return node.text
+  if (ts.isTemplateExpression(node)) {
+    let text = node.head.text
+    for (const span of node.templateSpans) text += DYNAMIC + span.literal.text
+    return text
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = literalUrlOf(node.left)
+    const right = literalUrlOf(node.right)
+    return left === null || right === null ? null : left + right
+  }
+  return null
+}
+
+/** The method of a fetch, or null when it cannot be read from the options. */
+function methodOf(options: ts.Expression | undefined): string | null {
+  if (!options || !ts.isObjectLiteralExpression(options)) return 'GET'
+  for (const property of options.properties) {
+    if (!ts.isPropertyAssignment(property)) continue
+    const name = property.name
+    const text = ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : null
+    if (text !== 'method') continue
+    return ts.isStringLiteralLike(property.initializer)
+      ? property.initializer.text.toUpperCase()
+      : null
+  }
+  return 'GET'
+}
+
+/** The company-only requests a node starts itself, as `METHOD url`. */
+function companyOnlyRequestsIn(node: ts.Node): string[] {
+  const found: string[] = []
+  const visit = (current: ts.Node): void => {
+    if (
+      ts.isCallExpression(current) &&
+      ts.isIdentifier(current.expression) &&
+      current.expression.text === 'fetch'
+    ) {
+      const url = current.arguments[0] ? literalUrlOf(current.arguments[0]) : null
+      if (url !== null && url.startsWith('/api/')) {
+        const file = routeFileOf(url)
+        const methods = file ? ROUTE_METHODS.get(file) : undefined
+        if (methods) {
+          const method = methodOf(current.arguments[1])
+          // A method that cannot be read may reach any method of the route.
+          const companyOnly =
+            method === null
+              ? [...methods.values()].some((disposition) => disposition === 'C')
+              : methods.get(method) === 'C'
+          if (companyOnly) found.push(`${method ?? 'any method'} ${url}`)
+        }
+      }
+    }
+    current.forEachChild(visit)
+  }
+  visit(node)
+  return found
+}
 
 /** The route files of the manifest that carry at least one C handler. */
 function companyOnlyRouteFiles(): string[] {
@@ -281,6 +394,10 @@ function returnedExpressions(component: ts.FunctionLikeDeclaration): ts.Expressi
  * every JSX the component returns has the guard element at its root with
  * children. An import, a comment, a name or a guard that wraps nothing is not
  * a wrapper.
+ *
+ * The component that renders the guard makes no company-only request of its
+ * own: a request it starts in an effect runs outside the guarded JSX, so it
+ * would be made for a branch-limited person too.
  */
 function pageRendersScopeGuard(source: string, fileName = 'page.tsx'): boolean {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -302,6 +419,7 @@ function pageRendersScopeGuard(source: string, fileName = 'page.tsx'): boolean {
 
   const component = defaultExportComponent(file)
   if (!component) return false
+  if (companyOnlyRequestsIn(component).length > 0) return false
 
   let guarded = 0
   for (const returned of returnedExpressions(component)) {
@@ -356,6 +474,35 @@ describe('Station 1.9c part C: the company-only list is generated and complete',
     )
     expect(now.routesByScreen['/accounting/journal-entries/new']).not.toContain(
       'src/app/api/customers/route.ts',
+    )
+  })
+
+  it('a panel attached to a company-only record does not downgrade the screen', () => {
+    const now = generated()
+
+    // The dealer and the import record are company-only; the documents panel
+    // of each record reads a route the person may use.
+    expect(now.screens).toContain('/dealership/dealers/[id]')
+    expect(now.screens).toContain('/dealership/imports/[id]')
+    expect(now.partly).not.toContain('/dealership/dealers/[id]')
+    expect(now.partly).not.toContain('/dealership/imports/[id]')
+
+    expect(now.routesByScreen['/dealership/dealers/[id]']).toEqual(
+      expect.arrayContaining([
+        'src/app/api/dealers/[id]/route.ts',
+        'src/app/api/dealers/[id]/statement/route.ts',
+        'src/app/api/dealer-allocations/route.ts',
+        'src/app/api/dealer-payments/route.ts',
+      ]),
+    )
+    expect(now.routesByScreen['/dealership/dealers/[id]']).not.toContain(
+      'src/app/api/vehicle-documents/route.ts',
+    )
+    expect(now.routesByScreen['/dealership/imports/[id]']).toContain(
+      'src/app/api/vehicle-imports/[id]/route.ts',
+    )
+    expect(now.routesByScreen['/dealership/imports/[id]']).not.toContain(
+      'src/app/api/vehicle-documents/route.ts',
     )
   })
 
@@ -498,6 +645,61 @@ export default Page`,
 }`,
       ),
     ).toBe(false)
+  })
+
+  it('rejects a page that starts a company-only request in the component that renders the guard', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}export default function Page() {
+  useEffect(() => {
+    void fetch('/api/accounting/accounts?all=true')
+  }, [])
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects a page whose outer component writes a company-only record', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}export default function Page() {
+  useEffect(() => {
+    void fetch('/api/accounting/journal-entries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+  }, [])
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(false)
+  })
+
+  it('accepts a page whose outer component reads a route the person may use', () => {
+    expect(
+      pageRendersScopeGuard(
+        `${IMPORT}export default function Page() {
+  useEffect(() => {
+    void fetch('/api/tenant')
+  }, [])
+  return (
+    <CompanyScopeGuard>
+      <div>ledger</div>
+    </CompanyScopeGuard>
+  )
+}`,
+      ),
+    ).toBe(true)
   })
 
   it('rejects a name of the same shape that is not the guard module', () => {

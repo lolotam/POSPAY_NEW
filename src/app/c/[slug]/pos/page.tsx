@@ -58,6 +58,7 @@ import { toast } from '@/components/ui/toast'
 import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { useMyScope } from '@/hooks/useMyScope'
 import { useDebouncedValue } from '@/hooks/useDebounce'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { quickPrint } from '@/hooks/usePrint'
@@ -709,15 +710,36 @@ export default function POSPage() {
 
   // ─── Effects ──────────────────────────────────────────────────
 
+  // The tax templates, the accounting settings and the cost centers are
+  // company-only reads: they run only for a person known to be at company
+  // level, so a branch-limited person never starts a request the server
+  // refuses. The rest of the register works without them (station 1.9c,
+  // part C).
+  const { scope } = useMyScope()
+  const isCompanyScope = scope?.mode === 'company'
+
+  const fetchCostCenters = useCallback(async () => {
+    try {
+      const res = await fetch('/api/accounting/cost-centers?all=true')
+      if (!res.ok) return
+      const data = await res.json()
+      const list = Array.isArray(data) ? data : data.data || []
+      setHasCostCenters(list.filter((c: { isGroup?: boolean }) => !c.isGroup).length > 0)
+    } catch {
+      // Cost centers are optional
+    }
+  }, [])
+
   useEffect(() => {
-    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables(), fetchTaxTemplates(),
-      fetch('/api/accounting/cost-centers?all=true').then(r => r.ok ? r.json() : []).then(data => {
-        const list = Array.isArray(data) ? data : data.data || []
-        setHasCostCenters(list.filter((c: { isGroup?: boolean }) => !c.isGroup).length > 0)
-      }).catch(() => {}),
-    ])
+    if (!isCompanyScope) return
+    void fetchTaxTemplates()
+    void fetchCostCenters()
+  }, [isCompanyScope, fetchTaxTemplates, fetchCostCenters])
+
+  useEffect(() => {
+    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables()])
       .finally(() => setLoading(false))
-  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables, fetchTaxTemplates])
+  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables])
 
   useEffect(() => {
     if (posWarehouse) {
