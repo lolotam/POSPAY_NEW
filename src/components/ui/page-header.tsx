@@ -23,8 +23,12 @@ export interface BreadcrumbProps {
 
 export function Breadcrumb({ items, className }: BreadcrumbProps) {
   const t = useTranslations('ui')
+  // Below xl every crumb is a 44x44 touch target, so the row is allowed to wrap.
   return (
-    <nav className={cn('flex items-center gap-1 text-sm', className)} aria-label={t('pageHeader.breadcrumb')}>
+    <nav
+      className={cn('flex items-center gap-1 text-sm max-xl:flex-wrap', className)}
+      aria-label={t('pageHeader.breadcrumb')}
+    >
       {items.map((item, index) => (
         <React.Fragment key={index}>
           {index > 0 && (
@@ -33,7 +37,7 @@ export function Breadcrumb({ items, className }: BreadcrumbProps) {
           {item.href ? (
             <Link
               href={item.href}
-              className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+              className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 max-xl:inline-flex max-xl:items-center max-xl:justify-center max-xl:min-h-[44px] max-xl:min-w-[44px]"
             >
               {item.label}
             </Link>

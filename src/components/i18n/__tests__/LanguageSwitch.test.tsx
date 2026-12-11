@@ -32,6 +32,19 @@ describe('LanguageSwitch', () => {
     expect(screen.getByText('English')).toHaveAttribute('lang', 'en')
   })
 
+  // The switch sits in the header of the admin shell and in its phone drawer,
+  // so each option needs a 44px target of its own below xl.
+  it('gives every language option a 44px target below xl', () => {
+    renderWithIntl(<LanguageSwitch />)
+
+    const options = screen.getAllByRole('radio')
+    expect(options).toHaveLength(2)
+
+    for (const option of options) {
+      expect(option).toHaveClass('max-xl:min-h-[44px]', 'max-xl:min-w-[44px]')
+    }
+  })
+
   it('writes the cookie, flips <html> and refreshes without saving to the account', async () => {
     renderWithIntl(<LanguageSwitch />)
     await act(async () => {

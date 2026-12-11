@@ -175,28 +175,33 @@ export function ProductGrid({
     <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
       {/* Search Header */}
       <div className="bg-pp-surface border-b px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3 md:flex-nowrap">
+        <div data-testid="pos-toolbar" className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
           {/* Shift Status */}
           {activeShift && (
-            <ShiftStatus
-              shift={activeShift}
-              hasOpenShift={!!activeShift}
-              onOpenShift={onOpenShift}
-              onCloseShift={onCloseShift}
-              compact
-            />
+            /* The wrapper keeps the compact shift chip inside the toolbar row: below
+               xl the chip shrinks with the row and its label ellipsizes instead of
+               pushing the search field out of the panel. */
+            <div data-testid="pos-toolbar-shift" className="max-xl:min-w-0 max-xl:max-w-full max-xl:[&_div]:min-w-0 max-xl:[&_span]:min-w-0 max-xl:[&_span]:truncate">
+              <ShiftStatus
+                shift={activeShift}
+                hasOpenShift={!!activeShift}
+                onOpenShift={onOpenShift}
+                onCloseShift={onCloseShift}
+                compact
+              />
+            </div>
           )}
 
           {/* Warehouse Badge */}
           {posWarehouseName && (
-            <div className="flex items-center gap-2 px-3 py-2 bg-pp-info-soft text-pp-primary rounded-md text-sm font-medium flex-shrink-0">
-              <Warehouse size={16} />
-              <span>{posWarehouseName}</span>
+            <div data-testid="pos-toolbar-warehouse" className="flex items-center gap-2 px-3 py-2 bg-pp-info-soft text-pp-primary rounded-md text-sm font-medium flex-shrink-0 max-xl:shrink max-xl:min-w-0 max-xl:max-w-full">
+              <Warehouse size={16} className="flex-shrink-0" />
+              <span className="min-w-0 truncate">{posWarehouseName}</span>
             </div>
           )}
 
           {/* Search */}
-          <div className="basis-full flex-1 min-w-0 md:basis-0">
+          <div data-testid="pos-toolbar-search" className="w-full min-w-0 flex-none xl:w-auto xl:flex-1">
             <FormInput
               type="text"
               placeholder={searchPlaceholder}
@@ -205,6 +210,7 @@ export function ProductGrid({
               leftIcon={<Search size={20} />}
               rightIcon={<ScanBarcode size={20} />}
               inputSize="lg"
+              className="max-xl:min-h-[44px]"
               autoFocus
             />
           </div>

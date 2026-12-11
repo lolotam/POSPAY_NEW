@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { X, Clock, ArrowRight, Zap } from 'lucide-react'
 import { useUserRole } from '@/hooks'
+import { Button } from '@/components/ui/button'
 
 interface TrialBannerProps {
   companySlug: string
@@ -93,8 +94,8 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
 
   return (
     <div className={`${bannerStyles[urgencyLevel]} text-white px-4 py-2.5`}>
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 flex-1">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 max-xl:flex-wrap">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
           {urgencyLevel === 'high' ? (
             <Zap className="w-5 h-5 flex-shrink-0" />
           ) : (
@@ -115,18 +116,23 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
         <div className="flex items-center gap-2 flex-shrink-0">
           <a
             href={`${process.env.NEXT_PUBLIC_APP_DOMAIN ? `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}` : ''}/account`}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors"
+            className="inline-flex items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors max-xl:min-h-[44px] max-xl:min-w-[44px]"
           >
             {t('trialBanner.upgradeNow')}
             <ArrowRight className="w-4 h-4 rtl:-scale-x-100" />
           </a>
-          <button
+          {/* The shared icon button carries the 44x44 target below xl and returns
+              to the compact box from xl up. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={handleDismiss}
-            className="p-1 hover:bg-white/20 rounded transition-colors"
             aria-label={t('banner.dismiss')}
+            className="h-auto w-auto p-1 text-white hover:bg-white/20 hover:text-white active:bg-white/30"
           >
             <X className="w-4 h-4" />
-          </button>
+          </Button>
         </div>
       </div>
     </div>

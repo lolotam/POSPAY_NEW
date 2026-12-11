@@ -59,7 +59,7 @@ describe('Button', () => {
       ['default', ['h-8', 'px-3', 'py-1.5']],
       ['lg', ['h-9', 'px-6']],
       ['xl', ['h-10', 'px-8', 'text-base']],
-      ['icon', ['h-8', 'w-8']],
+      ['icon', ['h-8', 'w-8', 'min-h-[44px]', 'min-w-[44px]', 'xl:min-h-0', 'xl:min-w-0']],
       ['mobile-lg', ['h-11', 'px-6', 'text-base']],
       ['mobile-sm', ['h-10', 'px-4', 'text-sm']],
     ] as const)('applies %s size classes', (size, expectedClasses) => {
@@ -68,6 +68,26 @@ describe('Button', () => {
       for (const cls of expectedClasses) {
         expect(button).toHaveClass(cls)
       }
+    })
+
+    it('gives the icon size a 44x44 hit area below xl and keeps the compact box on the desktop', () => {
+      render(
+        <Button size="icon" aria-label="Icon button">
+          <span aria-hidden="true">X</span>
+        </Button>,
+      )
+
+      const button = screen.getByRole('button', { name: 'Icon button' })
+      expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+      expect(button).toHaveClass('xl:min-h-0', 'xl:min-w-0')
+      expect(button).toHaveClass('h-8', 'w-8')
+    })
+
+    it('leaves the other sizes without the 44px touch minimum', () => {
+      render(<Button size="default">Plain</Button>)
+
+      const button = screen.getByRole('button', { name: 'Plain' })
+      expect(button).not.toHaveClass('min-h-[44px]', 'min-w-[44px]')
     })
 
     it.each(['default', 'destructive', 'outline', 'secondary', 'ghost', 'link', 'success', 'warning', 'brand'] as const)(

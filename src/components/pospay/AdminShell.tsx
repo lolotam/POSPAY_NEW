@@ -274,7 +274,7 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
 
   const actionsSlot = (
     <>
-      <LanguageSwitch className="hidden md:inline-flex" />
+      <LanguageSwitch className="inline-flex shrink-0" />
       <AdminSessionTimer />
       {/* The email is a hint here; the phone drawer always shows it. */}
       <span className="hidden max-w-[200px] truncate text-pp-sm text-pp-fg-muted xl:inline">

@@ -197,8 +197,13 @@ export const FormCheckbox = React.forwardRef<HTMLInputElement, FormCheckboxProps
     const inputId = id || generatedId
 
     return (
-      <div className="flex items-start">
-        <div className="flex items-center h-5">
+      <div className="flex items-start max-xl:items-center">
+        {/* The box is 16px, so the label around it is the hit area: below xl it grows
+            to 44x44 and the text beside it is centred against it. */}
+        <label
+          htmlFor={inputId}
+          className="flex items-center justify-center h-5 max-xl:min-h-[44px] max-xl:min-w-[44px]"
+        >
           <input
             type="checkbox"
             id={inputId}
@@ -212,7 +217,7 @@ export const FormCheckbox = React.forwardRef<HTMLInputElement, FormCheckboxProps
             ref={ref}
             {...props}
           />
-        </div>
+        </label>
         {(label || description) && (
           <div className="ms-2">
             {label && (

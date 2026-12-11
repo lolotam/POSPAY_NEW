@@ -55,10 +55,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     // A file input takes no value: the DOM only accepts the empty string.
     const isFile = type === 'file'
 
-    // On a phone a text-like field gets 16px text, so iOS does not zoom on focus, and a
-    // 44px touch target. The root font is 14px, so rem sizes (text-base, h-11) fall short
-    // of both, and the theme's own phone rule skips elements that carry a data-slot, such
-    // as this one. Same exclusions as that rule.
+    // On a phone a text-like field gets 16px text, so iOS does not zoom on focus. Below xl
+    // the same field needs a 44px touch target. The root font is 14px, so rem sizes
+    // (text-base, h-11) fall short of both, and the theme's own phone rule skips elements
+    // that carry a data-slot, such as this one. Same exclusions as that rule.
     const isTextLike = !['checkbox', 'radio', 'range', 'color', 'file'].includes(type ?? 'text')
 
     return (
@@ -73,7 +73,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           'flex w-full rounded border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-pp-fg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-ring disabled:cursor-not-allowed disabled:opacity-50',
           'sm:text-sm', // as before: size sm and mobile keep 14px text from 640px up
           sizeClasses[sizeKey],
-          isTextLike && 'max-md:text-[16px] max-md:min-h-[44px]',
+          isTextLike && 'max-md:text-[16px] max-xl:min-h-[44px] max-xl:min-w-[44px]',
           className
         )}
         // The SDK narrows `value`/`defaultValue` to strings and drops the native

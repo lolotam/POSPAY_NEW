@@ -76,10 +76,15 @@ export function TopBar({
                 href={crumb.href}
                 className={cn(
                   'truncate transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:text-pp-fg',
-                  index === lastIndex ? 'font-semibold text-pp-fg' : 'hidden md:inline',
+                  // The last crumb is always visible, so it carries the 44px target
+                  // below xl. An ancestor only shows from md up, so its target starts
+                  // there and the compact size returns from xl.
+                  index === lastIndex
+                    ? 'font-semibold text-pp-fg max-xl:inline-flex max-xl:items-center max-xl:min-h-[44px] max-xl:min-w-[44px]'
+                    : 'hidden md:inline-flex md:items-center md:min-h-[44px] md:min-w-[44px] xl:inline xl:min-h-0 xl:min-w-0',
                 )}
               >
-                {crumb.label}
+                <span className="block truncate">{crumb.label}</span>
               </Link>
             ) : (
               <span
