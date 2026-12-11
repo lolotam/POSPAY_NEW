@@ -18,7 +18,7 @@
  * 20.000 is still due; the company answer says the same money of the company.
  */
 
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import SalesInvoiceDetailPage from '../page'
@@ -42,19 +42,37 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'sale-1' }),
 }))
 
-// The realtime hook calls the fetcher once on mount; no socket is opened in a
-// test.
+// The realtime hook calls the fetcher once on mount and keeps it, so a test
+// can fire a realtime update after the screen loaded; no socket is opened in
+// a test.
+const mockRealtimeCallbacks = new Set<() => unknown>()
+
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: (callback: () => unknown) => {
-    const { useEffect } = jest.requireActual('react')
+    const { useEffect, useRef } = jest.requireActual('react')
+    const latest = useRef(callback)
+    latest.current = callback
     useEffect(() => {
-      void callback()
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      const entry = () => latest.current()
+      mockRealtimeCallbacks.add(entry)
+      void entry()
+      return () => {
+        mockRealtimeCallbacks.delete(entry)
+      }
     }, [])
   },
   useRealtimeDataMultiple: () => {},
   useRealtimeDocument: () => {},
 }))
+
+/** Fires every realtime callback of the screen, the way a socket event does. */
+async function fireRealtimeUpdate() {
+  await act(async () => {
+    for (const callback of [...mockRealtimeCallbacks]) {
+      await callback()
+    }
+  })
+}
 
 // jsdom lacks the APIs the components of the screen use.
 beforeAll(() => {
@@ -256,6 +274,7 @@ function renderPage() {
 
 beforeEach(() => {
   fetchMock.mockReset()
+  mockRealtimeCallbacks.clear()
 })
 
 describe('Station 1.9c.ii: the money of a sale on the screen of the sale', () => {
@@ -316,6 +335,45 @@ describe('Station 1.9c.ii: the money of a sale on the screen of the sale', () =>
     expect(screen.getByText('50.000')).toBeInTheDocument()
     expect(screen.getAllByText('20.000').length).toBeGreaterThan(0)
     expect(screen.queryByText('90.000')).toBeNull()
+  })
+
+  it('refreshes the figures of a scoped person when a realtime update arrives', async () => {
+    // The screen opens on the figures of before the collection, and the
+    // answer of `/payments` is older than both answers of the detail.
+    const stalePayments = { ...SCOPED_PAYMENTS, totalPaid: '15', balanceDue: '85' }
+    let detail: unknown = { ...SCOPED_SALE, totalPaid: '45.000', balanceDue: '55.000' }
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = typeof input === 'string' ? input : String(input)
+      if (url.startsWith('/api/sales/sale-1/payments')) return answer(stalePayments)
+      if (url.startsWith('/api/sales/sale-1')) return answer(detail)
+      if (url.startsWith('/api/refunds')) return answer({ data: [] })
+      return answer([])
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    renderPage()
+
+    expect(await screen.findByText('Paid in your branches')).toBeInTheDocument()
+    expect(screen.getByText('45.000')).toBeInTheDocument()
+    expect(screen.getAllByText('55.000').length).toBeGreaterThan(0)
+
+    // A collection arrived while the screen was open: the realtime refresh
+    // brings the answer of the detail of today, and the answer of
+    // `/payments` stays the one of before.
+    detail = { ...SCOPED_SALE, totalPaid: '65.000', balanceDue: '35.000' }
+    await fireRealtimeUpdate()
+
+    await waitFor(() => {
+      expect(screen.getByText('65.000')).toBeInTheDocument()
+    })
+    expect(screen.getAllByText('35.000').length).toBeGreaterThan(0)
+
+    // The figures of before the collection are gone, and the stale answer of
+    // `/payments` never reaches the screen.
+    expect(screen.queryByText('45.000')).toBeNull()
+    expect(screen.queryByText('55.000')).toBeNull()
+    expect(screen.queryByText('15.000')).toBeNull()
+    expect(screen.queryByText('85.000')).toBeNull()
   })
 
   it('does not offer the void of a sale the server says has an active return', async () => {

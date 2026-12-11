@@ -187,12 +187,6 @@ export async function GET(request: NextRequest) {
         .filter((s: { isReturn: boolean | null }) => !s.isReturn)
         .map((s: { id: string }) => s.id)
 
-      const { bySaleId: returnsBySaleId, moneyRows: pageReturnRows } = await pageReturns(
-        db,
-        session.user.tenantId,
-        originalSaleIds,
-      )
-
       // Station 1.9c.ii (R-B9): the header of a sale is the denormalised sum of
       // every branch, so it is never answered to a scoped person. The list
       // answers the money of the branches of the person instead, the same way
@@ -200,6 +194,17 @@ export async function GET(request: NextRequest) {
       // than its sale, so this is the money of the sales the page already
       // filtered by scope and nothing else.
       const isScoped = scope.mode !== 'company'
+
+      const { bySaleId: returnsBySaleId, moneyRows: pageReturnRows } = await pageReturns(
+        db,
+        session.user.tenantId,
+        originalSaleIds,
+        // Station 1.9c.ii (review round 3): the refunds are the money of the
+        // answer of a scoped person. The answer of a company person is the
+        // answer of PR A, so it reads no refund at all.
+        { withRefundMoney: isScoped },
+      )
+
       const paidInScopeBySaleId = new Map<string, string>()
       const balanceDueBySaleId = new Map<string, string>()
       if (isScoped && result.length > 0) {
@@ -411,13 +416,20 @@ export async function GET(request: NextRequest) {
  * scope of the person is counted in `returnStatus` without being handed out
  * as a row.
  *
+ * Station 1.9c.ii (review round 3): the query of the returns is the query of
+ * PR A, unchanged. The refunds are read in a second query, for the answer of
+ * a scoped person only: a `LEFT JOIN refunds` inside the query of the returns
+ * changes the order the rows come back in, and the answer of a company person
+ * has to list the returns in the order PR A answered them.
+ *
  * This is the second allowed caller of the elevation; the ratchet pins it by
  * name.
  */
 async function pageReturns(
   db: TenantDb,
   tenantId: string,
-  originalSaleIds: string[]
+  originalSaleIds: string[],
+  options: { withRefundMoney: boolean }
 ): Promise<{
   bySaleId: Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>
   /**
@@ -428,7 +440,8 @@ async function pageReturns(
    * is reduced by what the returns took down, and the part of a return that
    * was paid back in money or credited to the customer is not the receivable.
    * The rows are read here, with the branch scope lifted, because a return may
-   * live in another branch than the sale it answers.
+   * live in another branch than the sale it answers. They stay empty for the
+   * answer of a company person, which reads no refund.
    */
   moneyRows: SaleReturnInputRow[]
 }> {
@@ -439,59 +452,98 @@ async function pageReturns(
   const moneyRows: SaleReturnInputRow[] = []
   if (originalSaleIds.length === 0) return { bySaleId, moneyRows }
 
-  const rows = await withScopeElevated(db as unknown as ScopeElevationClient, () =>
-    db
-      .select({
-        id: sales.id,
-        invoiceNo: sales.invoiceNo,
-        total: sales.total,
-        returnAgainst: sales.returnAgainst,
-        branchId: sales.branchId,
-        refundMethod: refunds.method,
-        refundAmount: refunds.amount,
-      })
-      .from(sales)
-      .leftJoin(
-        refunds,
-        and(eq(refunds.saleId, sales.id), eq(refunds.tenantId, tenantId)),
-      )
-      .where(and(
-        eq(sales.isReturn, true),
-        // A return that was voided took nothing back: it is not a return of
-        // the sale any more (station 3.4, decision D5). The list tells the
-        // same story as the screen of the sale and as the server that
-        // refuses the void of a sale that has an active return.
-        ne(sales.status, 'void'),
-        inArray(sales.returnAgainst, originalSaleIds),
-      ))
+  // One elevation for both reads: the returns of the page and, for the answer
+  // of a scoped person, the refunds of those returns.
+  const { rows, refundRows } = await withScopeElevated(
+    db as unknown as ScopeElevationClient,
+    async (): Promise<{
+      rows: Array<{
+        id: string
+        invoiceNo: string
+        total: string
+        returnAgainst: string | null
+        branchId: string | null
+      }>
+      refundRows: Array<{ saleId: string; method: string | null; amount: string | null }>
+    }> => {
+      const returnRows = await db
+        .select({
+          id: sales.id,
+          invoiceNo: sales.invoiceNo,
+          total: sales.total,
+          returnAgainst: sales.returnAgainst,
+          branchId: sales.branchId,
+        })
+        .from(sales)
+        .where(and(
+          eq(sales.isReturn, true),
+          // A return that was voided took nothing back: it is not a return of
+          // the sale any more (station 3.4, decision D5). The list tells the
+          // same story as the screen of the sale and as the server that
+          // refuses the void of a sale that has an active return.
+          ne(sales.status, 'void'),
+          inArray(sales.returnAgainst, originalSaleIds),
+        ))
+
+      const returnIds = returnRows.map((row) => row.id)
+      if (!options.withRefundMoney || returnIds.length === 0) {
+        return { rows: returnRows, refundRows: [] }
+      }
+
+      const refundsOfReturns = await db
+        .select({
+          saleId: refunds.saleId,
+          method: refunds.method,
+          amount: refunds.amount,
+        })
+        .from(refunds)
+        .where(and(
+          eq(refunds.tenantId, tenantId),
+          inArray(refunds.saleId, returnIds),
+        ))
+
+      return { rows: returnRows, refundRows: refundsOfReturns }
+    }
   )
 
-  // A return that carries several refunds is one row per refund: the list
-  // hands every return once, the money of the return keeps every row.
-  const seen = new Set<string>()
+  // The refunds of every return, as the money of the return reads them.
+  const refundsByReturnId = new Map<
+    string,
+    Array<{ method: string | null; amount: string | null }>
+  >()
+  for (const row of refundRows) {
+    const existing = refundsByReturnId.get(row.saleId) ?? []
+    existing.push({
+      method: row.method ?? null,
+      amount: row.amount === null || row.amount === undefined ? null : String(row.amount),
+    })
+    refundsByReturnId.set(row.saleId, existing)
+  }
+
   for (const row of rows) {
     if (!row.returnAgainst) continue
-    if (!seen.has(row.id)) {
-      seen.add(row.id)
-      const existing = bySaleId.get(row.returnAgainst) ?? []
-      existing.push({
-        id: row.id,
-        invoiceNo: row.invoiceNo,
-        total: row.total,
-        branchId: row.branchId,
-      })
-      bySaleId.set(row.returnAgainst, existing)
-    }
-    moneyRows.push({
-      saleId: row.returnAgainst,
-      returnId: row.id,
-      returnTotal: String(row.total),
-      method: row.refundMethod ?? null,
-      amount:
-        row.refundAmount === null || row.refundAmount === undefined
-          ? null
-          : String(row.refundAmount),
+    const existing = bySaleId.get(row.returnAgainst) ?? []
+    existing.push({
+      id: row.id,
+      invoiceNo: row.invoiceNo,
+      total: row.total,
+      branchId: row.branchId,
     })
+    bySaleId.set(row.returnAgainst, existing)
+
+    // A return that carries several refunds is one row per refund: the list
+    // hands every return once, the money of the return keeps every row. A
+    // return without a refund is one row with no refund.
+    const refundsOfReturn = refundsByReturnId.get(row.id) ?? [{ method: null, amount: null }]
+    for (const refund of refundsOfReturn) {
+      moneyRows.push({
+        saleId: row.returnAgainst,
+        returnId: row.id,
+        returnTotal: String(row.total),
+        method: refund.method,
+        amount: refund.amount,
+      })
+    }
   }
 
   return { bySaleId, moneyRows }

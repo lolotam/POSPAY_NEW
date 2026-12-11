@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql, type Column, type SQL } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, ne, notInArray, or, sql, type Column, type SQL } from 'drizzle-orm'
 import {
   journalEntries,
   journalEntryItems,
@@ -606,6 +606,18 @@ export async function readSalePaymentAllocations(
 }
 
 /**
+ * The condition that restricts a query to the sales of a batch read.
+ *
+ * The ids travel as ONE `uuid[]` parameter (`= ANY($n::uuid[])`) and not as
+ * one parameter per id: a statement binds at most 65,535 parameters, so a
+ * report that hands every invoice of a large company to the batch reader
+ * would make the query fail to bind (station 1.9c.ii, review round 3, P1).
+ */
+function anySaleId(column: Column, saleIds: readonly string[]): SQL {
+  return sql`${column} = ANY(${sql.param([...saleIds])}::uuid[])`
+}
+
+/**
  * Reads the money of many sales at once (the aging report).
  *
  * The reading of one sale runs five queries. A report that walks thousands
@@ -640,12 +652,14 @@ export async function readSalePaymentAllocationsBatch(
   // The reading answers the sales it was handed and nothing else: every
   // query is restricted to their ids (the rows of another sale were dropped
   // in memory before, the restriction only keeps the queries of a list of a
-  // page from walking the whole table).
+  // page from walking the whole table). The ids are bound as one `uuid[]`
+  // parameter per query, so the number of parameters of a statement never
+  // grows with the number of invoices of the report.
   const saleIds = saleRows.map((row) => row.id)
 
   const paymentConditions: SQL[] = [
     eq(payments.tenantId, tenantId),
-    inArray(payments.saleId, saleIds),
+    anySaleId(payments.saleId, saleIds),
   ]
   const scopedPayments = branchFilter(scope, payments.branchId)
   if (scopedPayments) paymentConditions.push(scopedPayments)
@@ -671,7 +685,7 @@ export async function readSalePaymentAllocationsBatch(
         .where(and(
           eq(sales.tenantId, tenantId),
           eq(sales.isReturn, true),
-          inArray(sales.returnAgainst, saleIds),
+          anySaleId(sales.returnAgainst, saleIds),
           ...(asOfEnd
             ? [
                 // The border of the day goes into the query as a wall clock:
@@ -715,7 +729,7 @@ export async function readSalePaymentAllocationsBatch(
         and(
           eq(paymentEntryReferences.tenantId, tenantId),
           eq(paymentEntryReferences.referenceType, 'sale'),
-          inArray(paymentEntryReferences.referenceId, saleIds),
+          anySaleId(paymentEntryReferences.referenceId, saleIds),
         ),
       ),
     db
@@ -738,7 +752,7 @@ export async function readSalePaymentAllocationsBatch(
           eq(paymentEntryReferences.tenantId, tenantId),
           eq(paymentEntryReferences.referenceType, 'sale'),
           isNotNull(paymentEntryReferences.sourceJeItemId),
-          inArray(paymentEntryReferences.referenceId, saleIds),
+          anySaleId(paymentEntryReferences.referenceId, saleIds),
         ),
       ),
     returnsRead,
