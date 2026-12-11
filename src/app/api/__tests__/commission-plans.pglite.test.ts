@@ -3,13 +3,26 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
-let queryIntercept: ((sqlText: string) => void) | null = null
+let queryIntercept: ((sqlText: string) => void | Promise<void>) | null = null
+let serializePool = false
+let poolQueue: Promise<void> = Promise.resolve()
+
+async function acquirePoolSlot(): Promise<() => void> {
+  let release!: () => void
+  const next = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const prev = poolQueue
+  poolQueue = prev.then(() => next)
+  await prev
+  return release
+}
 let testPool: ReturnType<typeof pgliteAsPool> & {
   query: (
     queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
@@ -39,6 +52,29 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  adjustFileStorage: jest.fn(async () => {}),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkPriceChangeAnomalies: jest.fn(),
+}))
+
+jest.mock('@/lib/files', () => ({
+  deleteFromR2: jest.fn(async () => {}),
+  keyFromUrl: jest.fn(() => null),
+}))
+
+jest.mock('@/lib/utils/file-cleanup', () => ({
+  deleteFilesByDocument: jest.fn(async () => {}),
+}))
+
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
@@ -62,6 +98,7 @@ import {
   POST as createOverride,
 } from '@/app/api/commission-service-overrides/route'
 import { DELETE as deleteOverride } from '@/app/api/commission-service-overrides/[id]/route'
+import { DELETE as deleteItem } from '@/app/api/items/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -143,6 +180,7 @@ async function applyDraft44Migration(db: PGliteType) {
 
 async function seedCleanState() {
   queryIntercept = null
+  serializePool = false
   await withoutTenant(async (tx) => {
     await tx.delete(schema.commissionServiceOverrides)
     await tx.delete(schema.commissionPlanVersions)
@@ -167,22 +205,33 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     await applyDraft44Migration(pglite)
 
     const basePool = pgliteAsPool(pglite)
-    const wrapClient = (client: Awaited<ReturnType<typeof basePool.connect>>) => ({
+    const wrapClient = (
+      client: Awaited<ReturnType<typeof basePool.connect>>,
+      onRelease?: () => void,
+    ) => ({
       ...client,
       async query(
         queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
         values?: unknown[],
       ) {
         const sqlText = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
-        queryIntercept?.(sqlText)
+        await queryIntercept?.(sqlText)
         return client.query(queryOrText, values)
+      },
+      release: () => {
+        client.release()
+        onRelease?.()
       },
     })
 
     testPool = {
-      connect: async () => wrapClient(await basePool.connect()),
+      connect: async () => {
+        const releaseSlot = serializePool ? await acquirePoolSlot() : undefined
+        return wrapClient(await basePool.connect(), releaseSlot)
+      },
       async query(queryOrText, values) {
-        const client = wrapClient(await basePool.connect())
+        const releaseSlot = serializePool ? await acquirePoolSlot() : undefined
+        const client = wrapClient(await basePool.connect(), releaseSlot)
         try {
           return await client.query(queryOrText, values)
         } finally {
@@ -1010,5 +1059,586 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     )
     expect(verifyPlanA.status).toBe(200)
     expect(((await verifyPlanA.json()) as { name: string }).name).toBe('Tenant A Plan')
+  })
+
+  it('1. DELETE plan vs concurrent first version create never leaves both 200 and 201 and both lock the plan row FOR UPDATE', async () => {
+    // 1a. Verify both DELETE and POST /versions take a FOR UPDATE lock on commission_plans before counting/inserting.
+    const planLockPlanRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Lock Order Plan',
+        plan: validPlanBody(1200),
+      }),
+    )
+    const lockPlan = (await planLockPlanRes.json()) as { id: string }
+
+    const deleteSqls: string[] = []
+    queryIntercept = (sqlText) => {
+      deleteSqls.push(sqlText.toLowerCase())
+    }
+    const delCheckRes = await deletePlan(
+      makeRequest(`http://localhost/api/commission-plans/${lockPlan.id}`, 'DELETE'),
+      { params: Promise.resolve({ id: lockPlan.id }) },
+    )
+    queryIntercept = null
+    expect(delCheckRes.status).toBe(200)
+
+    const delPlanLockIdx = deleteSqls.findIndex(
+      (s) => s.includes('from "commission_plans"') && s.includes('for update'),
+    )
+    const delCountIdx = deleteSqls.findIndex(
+      (s) => s.includes('count(*)') && s.includes('from "commission_plan_versions"'),
+    )
+    expect(delPlanLockIdx).toBeGreaterThanOrEqual(0)
+    expect(delCountIdx).toBeGreaterThan(delPlanLockIdx)
+
+    // 1b. Run DELETE and first version create concurrently via Promise.all in both arrival orders.
+    serializePool = true
+    for (const order of ['delete-first', 'create-first'] as const) {
+      await seedCleanState()
+      serializePool = true
+
+      const planRes = await createPlan(
+        makeRequest('http://localhost/api/commission-plans', 'POST', {
+          name: `Concurrent Plan ${order}`,
+          plan: validPlanBody(1500),
+        }),
+      )
+      const plan = (await planRes.json()) as { id: string }
+
+      const versionSqls: string[] = []
+      if (order === 'create-first') {
+        queryIntercept = (sqlText) => {
+          versionSqls.push(sqlText.toLowerCase())
+        }
+      }
+
+      const [delRes, verRes] =
+        order === 'delete-first'
+          ? await Promise.all([
+              deletePlan(makeRequest(`http://localhost/api/commission-plans/${plan.id}`, 'DELETE'), {
+                params: Promise.resolve({ id: plan.id }),
+              }),
+              createPlanVersion(
+                makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions`, 'POST', {
+                  userId: USER_A_STAFF_1,
+                  effectiveFrom: '2026-12-10',
+                  wholePeriod: false,
+                }),
+                { params: Promise.resolve({ id: plan.id }) },
+              ),
+            ])
+          : await (async () => {
+              const [v, d] = await Promise.all([
+                createPlanVersion(
+                  makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions`, 'POST', {
+                    userId: USER_A_STAFF_1,
+                    effectiveFrom: '2026-12-10',
+                    wholePeriod: false,
+                  }),
+                  { params: Promise.resolve({ id: plan.id }) },
+                ),
+                deletePlan(
+                  makeRequest(`http://localhost/api/commission-plans/${plan.id}`, 'DELETE'),
+                  { params: Promise.resolve({ id: plan.id }) },
+                ),
+              ])
+              return [d, v] as const
+            })()
+
+      queryIntercept = null
+
+      // Never: delete succeeded AND version 201.
+      expect(delRes.status === 200 && verRes.status === 201).toBe(false)
+
+      if (verRes.status === 201) {
+        expect(delRes.status).toBe(409)
+        expect(((await delRes.json()) as { code: string }).code).toBe('COMMISSION_PLAN_HAS_VERSIONS')
+        const verLockIdx = versionSqls.findIndex(
+          (s) => s.includes('from "commission_plans"') && s.includes('for update'),
+        )
+        const verInsertIdx = versionSqls.findIndex((s) =>
+          s.includes('insert into "commission_plan_versions"'),
+        )
+        expect(verLockIdx).toBeGreaterThanOrEqual(0)
+        expect(verInsertIdx).toBeGreaterThan(verLockIdx)
+
+        await withoutTenant(async (tx) => {
+          expect(
+            await tx.select().from(schema.commissionPlans).where(eq(schema.commissionPlans.id, plan.id)),
+          ).toHaveLength(1)
+          expect(
+            await tx
+              .select()
+              .from(schema.commissionPlanVersions)
+              .where(eq(schema.commissionPlanVersions.planId, plan.id)),
+          ).toHaveLength(1)
+        })
+      } else {
+        expect(delRes.status).toBe(200)
+        expect(verRes.status).toBe(404)
+        expect(((await verRes.json()) as { code: string }).code).toBe('COMMISSION_PLAN_NOT_FOUND')
+
+        await withoutTenant(async (tx) => {
+          expect(
+            await tx.select().from(schema.commissionPlans).where(eq(schema.commissionPlans.id, plan.id)),
+          ).toHaveLength(0)
+          expect(
+            await tx
+              .select()
+              .from(schema.commissionPlanVersions)
+              .where(eq(schema.commissionPlanVersions.planId, plan.id)),
+          ).toHaveLength(0)
+        })
+      }
+    }
+  })
+
+  it('2. refuses WHOLE tiers with 2 bands (400) and keeps stored rule body byte-identical when editing only name/description', async () => {
+    const twoBandWhole = {
+      base: { enabled: false },
+      tiers: {
+        enabled: true,
+        mode: 'WHOLE',
+        accumulator: 'AMOUNT',
+        steps: [
+          { from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 500 } },
+          { from: { kind: 'AMOUNT', value: '100.000' }, calc: { kind: 'PCT', bps: 2000 } },
+        ],
+      },
+      package_sale: { enabled: false },
+    }
+
+    const badPostRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Two Band Whole',
+        plan: twoBandWhole,
+      }),
+    )
+    expect(badPostRes.status).toBe(400)
+    expect(((await badPostRes.json()) as { code: string; reason: string })).toMatchObject({
+      code: 'COMMISSION_PLAN_INVALID',
+      reason: 'INVALID_COMBINATION',
+    })
+
+    const validTiered = {
+      base: { enabled: true, calc: { kind: 'PCT', bps: 300 } },
+      tiers: {
+        enabled: true,
+        mode: 'MARGINAL',
+        accumulator: 'AMOUNT',
+        steps: [
+          { from: { kind: 'AMOUNT', value: '0.000' }, calc: { kind: 'PCT', bps: 500 } },
+          { from: { kind: 'AMOUNT', value: '250.000' }, calc: { kind: 'FIXED', amount: '12.500' } },
+        ],
+      },
+      package_sale: { enabled: false },
+    }
+    const okPlanRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Original Name',
+        description: 'Original Description',
+        plan: validTiered,
+      }),
+    )
+    expect(okPlanRes.status).toBe(201)
+    const created = (await okPlanRes.json()) as { id: string }
+
+    const badPutRes = await updatePlan(
+      makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'PUT', {
+        plan: twoBandWhole,
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(badPutRes.status).toBe(400)
+    expect(((await badPutRes.json()) as { code: string; reason: string })).toMatchObject({
+      code: 'COMMISSION_PLAN_INVALID',
+      reason: 'INVALID_COMBINATION',
+    })
+
+    const beforeRaw = await withoutTenant(async (tx) => {
+      const rows = await tx
+        .select({ planText: sql<string>`${schema.commissionPlans.plan}::text` })
+        .from(schema.commissionPlans)
+        .where(eq(schema.commissionPlans.id, created.id))
+      return rows[0].planText
+    })
+
+    const renameRes = await updatePlan(
+      makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'PUT', {
+        name: 'Renamed Plan',
+        description: 'Updated Description',
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(renameRes.status).toBe(200)
+
+    const afterRaw = await withoutTenant(async (tx) => {
+      const rows = await tx
+        .select({ planText: sql<string>`${schema.commissionPlans.plan}::text` })
+        .from(schema.commissionPlans)
+        .where(eq(schema.commissionPlans.id, created.id))
+      return rows[0].planText
+    })
+    expect(afterRaw).toBe(beforeRaw)
+  })
+
+  it('3. apply-all skips staff who already has a version on ANY plan at that date and ignores staff who moved A->B', async () => {
+    const planARes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Plan A',
+        plan: validPlanBody(1000),
+      }),
+    )
+    const planA = (await planARes.json()) as { id: string }
+
+    const planBRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Plan B',
+        plan: validPlanBody(2000),
+      }),
+    )
+    const planB = (await planBRes.json()) as { id: string }
+
+    // Staff 1: scheduled on Plan B for 2026-12-20, then moved back to Plan A on 2026-12-25
+    // -> latest version is on Plan A, AND already has a version on Plan B at 2026-12-20.
+    expect(
+      (
+        await createPlanVersion(
+          makeRequest(`http://localhost/api/commission-plans/${planB.id}/versions`, 'POST', {
+            userId: USER_A_STAFF_1,
+            effectiveFrom: '2026-12-20',
+            wholePeriod: false,
+          }),
+          { params: Promise.resolve({ id: planB.id }) },
+        )
+      ).status,
+    ).toBe(201)
+    expect(
+      (
+        await createPlanVersion(
+          makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions`, 'POST', {
+            userId: USER_A_STAFF_1,
+            effectiveFrom: '2026-12-25',
+            wholePeriod: false,
+          }),
+          { params: Promise.resolve({ id: planA.id }) },
+        )
+      ).status,
+    ).toBe(201)
+
+    // Staff 2: started on Plan A (2026-12-01), then moved A -> B (2026-12-10)
+    // -> latest version is on Plan B, must NOT be pulled back to Plan A.
+    expect(
+      (
+        await createPlanVersion(
+          makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions`, 'POST', {
+            userId: USER_A_STAFF_2,
+            effectiveFrom: '2026-12-01',
+            wholePeriod: false,
+          }),
+          { params: Promise.resolve({ id: planA.id }) },
+        )
+      ).status,
+    ).toBe(201)
+    expect(
+      (
+        await createPlanVersion(
+          makeRequest(`http://localhost/api/commission-plans/${planB.id}/versions`, 'POST', {
+            userId: USER_A_STAFF_2,
+            effectiveFrom: '2026-12-10',
+            wholePeriod: false,
+          }),
+          { params: Promise.resolve({ id: planB.id }) },
+        )
+      ).status,
+    ).toBe(201)
+
+    // Owner: latest version is on Plan A (2026-12-01), no version on 2026-12-20 -> should be created.
+    expect(
+      (
+        await createPlanVersion(
+          makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions`, 'POST', {
+            userId: USER_A_OWNER,
+            effectiveFrom: '2026-12-01',
+            wholePeriod: false,
+          }),
+          { params: Promise.resolve({ id: planA.id }) },
+        )
+      ).status,
+    ).toBe(201)
+
+    await updatePlan(
+      makeRequest(`http://localhost/api/commission-plans/${planA.id}`, 'PUT', {
+        plan: validPlanBody(1800),
+      }),
+      { params: Promise.resolve({ id: planA.id }) },
+    )
+
+    const applyRes = await applyAllPlanVersions(
+      makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions/apply-all`, 'POST', {
+        effectiveFrom: '2026-12-20',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: planA.id }) },
+    )
+    expect(applyRes.status).toBe(200)
+    const applyBody = (await applyRes.json()) as {
+      created: Array<{ userId: string; version: number }>
+      skipped: Array<{ userId: string; reason: string }>
+    }
+
+    expect(applyBody.created.map((r) => r.userId)).toEqual([USER_A_OWNER])
+    expect(applyBody.skipped).toEqual([{ userId: USER_A_STAFF_1, reason: 'VERSION_EXISTS' }])
+
+    // Staff 2 was NOT pulled back to Plan A.
+    const staff2Versions = await withoutTenant(async (tx) =>
+      tx
+        .select()
+        .from(schema.commissionPlanVersions)
+        .where(eq(schema.commissionPlanVersions.userId, USER_A_STAFF_2)),
+    )
+    expect(staff2Versions).toHaveLength(2)
+    expect(staff2Versions.map((v) => v.planId)).toEqual([planA.id, planB.id])
+  })
+
+  it('4. concurrent single version creates for same (staff, date) allow exactly one 201 and keep version numbers unique', async () => {
+    serializePool = true
+
+    const planARes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Race Plan A',
+        plan: validPlanBody(1000),
+      }),
+    )
+    const planA = (await planARes.json()) as { id: string }
+
+    const planBRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Race Plan B',
+        plan: validPlanBody(1500),
+      }),
+    )
+    const planB = (await planBRes.json()) as { id: string }
+
+    const capturedSqls: string[] = []
+    queryIntercept = (sqlText) => {
+      capturedSqls.push(sqlText.toLowerCase())
+    }
+
+    const [res1, res2] = await Promise.all([
+      createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions`, 'POST', {
+          userId: USER_A_STAFF_1,
+          effectiveFrom: '2026-12-18',
+          wholePeriod: false,
+        }),
+        { params: Promise.resolve({ id: planA.id }) },
+      ),
+      createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${planB.id}/versions`, 'POST', {
+          userId: USER_A_STAFF_1,
+          effectiveFrom: '2026-12-18',
+          wholePeriod: true,
+        }),
+        { params: Promise.resolve({ id: planB.id }) },
+      ),
+    ])
+    queryIntercept = null
+
+    const statuses = [res1.status, res2.status].sort()
+    expect(statuses).toEqual([201, 409])
+
+    const failedRes = res1.status === 409 ? res1 : res2
+    expect(['COMMISSION_VERSION_EXISTS', 'COMMISSION_VERSION_CONFLICT']).toContain(
+      ((await failedRes.json()) as { code: string }).code,
+    )
+
+    // Verify staff row lock (SELECT ... FROM "users" ... FOR UPDATE) ran before duplicate check and version insert.
+    const staffLockIdx = capturedSqls.findIndex(
+      (s) => s.includes('from "users"') && s.includes('for update'),
+    )
+    const insertIdx = capturedSqls.findIndex((s) =>
+      s.includes('insert into "commission_plan_versions"'),
+    )
+    expect(staffLockIdx).toBeGreaterThanOrEqual(0)
+    expect(insertIdx).toBeGreaterThan(staffLockIdx)
+
+    // Concurrent creates for the same staff on different dates also yield unique sequential versions.
+    const [diffA, diffB] = await Promise.all([
+      createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${planA.id}/versions`, 'POST', {
+          userId: USER_A_STAFF_2,
+          effectiveFrom: '2026-12-21',
+          wholePeriod: false,
+        }),
+        { params: Promise.resolve({ id: planA.id }) },
+      ),
+      createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${planB.id}/versions`, 'POST', {
+          userId: USER_A_STAFF_2,
+          effectiveFrom: '2026-12-22',
+          wholePeriod: false,
+        }),
+        { params: Promise.resolve({ id: planB.id }) },
+      ),
+    ])
+    expect(diffA.status).toBe(201)
+    expect(diffB.status).toBe(201)
+
+    const staff2Versions = await withoutTenant(async (tx) =>
+      tx
+        .select({ version: schema.commissionPlanVersions.version })
+        .from(schema.commissionPlanVersions)
+        .where(eq(schema.commissionPlanVersions.userId, USER_A_STAFF_2)),
+    )
+    const versionNumbers = staff2Versions.map((v) => v.version).sort((a, b) => a - b)
+    expect(versionNumbers).toEqual([1, 2])
+    expect(new Set(versionNumbers).size).toBe(versionNumbers.length)
+  })
+
+  it('5. DB CHECKs reject commission_plans.plan = {} and a version with tiers.enabled=true but no mode/steps', async () => {
+    await expect(
+      pglite.query(
+        `INSERT INTO "commission_plans" ("tenant_id", "name", "plan", "created_by")
+         VALUES ($1, $2, '{}'::jsonb, $3)`,
+        [TENANT_A, 'Empty Plan Body', USER_A_OWNER],
+      ),
+    ).rejects.toThrow(/commission_plans_plan_parts_check|check constraint/i)
+
+    const validPlanRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Valid Base Plan For DB Check',
+        plan: validPlanBody(1000),
+      }),
+    )
+    expect(validPlanRes.status).toBe(201)
+    const validPlan = (await validPlanRes.json()) as { id: string }
+
+    await expect(
+      pglite.query(
+        `INSERT INTO "commission_plan_versions"
+           ("tenant_id", "plan_id", "user_id", "version", "effective_from", "whole_period", "plan", "created_by")
+         VALUES ($1, $2, $3, 1, '2026-12-01', false, '{"base":{"enabled":false},"tiers":{"enabled":true},"package_sale":{"enabled":false}}'::jsonb, $4)`,
+        [TENANT_A, validPlan.id, USER_A_STAFF_1, USER_A_OWNER],
+      ),
+    ).rejects.toThrow(/commission_plan_versions_tiers_shape_check|check constraint/i)
+  })
+
+  it('6. staffCount counts only latest-version owners', async () => {
+    const planARes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Count Plan A',
+        plan: validPlanBody(1000),
+      }),
+    )
+    const planA = (await planARes.json()) as { id: string }
+
+    const planBRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Count Plan B',
+        plan: validPlanBody(1500),
+      }),
+    )
+    const planB = (await planBRes.json()) as { id: string }
+
+    // Staff 1 starts on A (2026-12-01), moves to B (2026-12-10), and also has a backdated entry on A (2026-12-05).
+    // Latest effectiveFrom is 2026-12-10 -> Staff 1 belongs to B only.
+    for (const [planId, userId, effectiveFrom] of [
+      [planA.id, USER_A_STAFF_1, '2026-12-01'],
+      [planB.id, USER_A_STAFF_1, '2026-12-10'],
+      [planA.id, USER_A_STAFF_1, '2026-12-05'],
+      [planA.id, USER_A_STAFF_2, '2026-12-01'],
+      [planA.id, USER_A_STAFF_2, '2026-12-15'],
+    ] as const) {
+      const res = await createPlanVersion(
+        makeRequest(`http://localhost/api/commission-plans/${planId}/versions`, 'POST', {
+          userId,
+          effectiveFrom,
+          wholePeriod: false,
+        }),
+        { params: Promise.resolve({ id: planId }) },
+      )
+      expect(res.status).toBe(201)
+    }
+
+    const listRes = await listPlans(makeRequest('http://localhost/api/commission-plans', 'GET'))
+    expect(listRes.status).toBe(200)
+    const body = (await listRes.json()) as {
+      data: Array<{ id: string; staffCount: number }>
+    }
+    expect(body.data.find((p) => p.id === planA.id)?.staffCount).toBe(1)
+    expect(body.data.find((p) => p.id === planB.id)?.staffCount).toBe(1)
+  })
+
+  it('7. refuses effectiveFrom 1999-12-31 with 400 on version, apply-all, and override', async () => {
+    const planRes = await createPlan(
+      makeRequest('http://localhost/api/commission-plans', 'POST', {
+        name: 'Date Bound Plan',
+        plan: validPlanBody(1000),
+      }),
+    )
+    expect(planRes.status).toBe(201)
+    const plan = (await planRes.json()) as { id: string }
+
+    const verRes = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '1999-12-31',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: plan.id }) },
+    )
+    expect(verRes.status).toBe(400)
+
+    const applyRes = await applyAllPlanVersions(
+      makeRequest(`http://localhost/api/commission-plans/${plan.id}/versions/apply-all`, 'POST', {
+        effectiveFrom: '1999-12-31',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: plan.id }) },
+    )
+    expect(applyRes.status).toBe(400)
+
+    const ovRes = await createOverride(
+      makeRequest('http://localhost/api/commission-service-overrides', 'POST', {
+        userId: USER_A_STAFF_1,
+        serviceId: SERVICE_A_ID,
+        ruleKind: 'PCT',
+        rulePctBps: 1500,
+        effectiveFrom: '1999-12-31',
+      }),
+    )
+    expect(ovRes.status).toBe(400)
+  })
+
+  it('8. items DELETE of a service with an override returns 400 with deactivate suggestion, not 500', async () => {
+    const ovRes = await createOverride(
+      makeRequest('http://localhost/api/commission-service-overrides', 'POST', {
+        userId: USER_A_STAFF_1,
+        serviceId: SERVICE_A_ID,
+        ruleKind: 'PCT',
+        rulePctBps: 2000,
+        effectiveFrom: '2026-12-15',
+      }),
+    )
+    expect(ovRes.status).toBe(201)
+
+    const delRes = await deleteItem(
+      makeRequest(`http://localhost/api/items/${SERVICE_A_ID}`, 'DELETE'),
+      { params: Promise.resolve({ id: SERVICE_A_ID }) },
+    )
+    expect(delRes.status).toBe(400)
+    const body = (await delRes.json()) as {
+      suggestion: string
+      dependencies: string[]
+      error: string
+    }
+    expect(body.suggestion).toBe('deactivate')
+    expect(body.dependencies).toEqual(expect.arrayContaining(['1 commission override(s)']))
+
+    await withoutTenant(async (tx) => {
+      const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, SERVICE_A_ID))
+      expect(item).toBeDefined()
+    })
   })
 })

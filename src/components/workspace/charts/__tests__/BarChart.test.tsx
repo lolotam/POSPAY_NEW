@@ -142,4 +142,37 @@ describe('BarChart', () => {
 
     expect(Number(bars[0].getAttribute('height'))).toBeGreaterThan(Number(bars[1].getAttribute('height')))
   })
+
+  it('keeps all tick y-coordinates inside the plot and renders unique keys without React key warnings for [-0.8]', () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { container } = render(
+        <BarChart
+          labels={['Loss']}
+          datasets={[{ label: 'Net', data: [-0.8] }]}
+        />,
+      )
+
+      const keyWarnings = errorSpy.mock.calls.filter((args) =>
+        args.some((arg) => String(arg).toLowerCase().includes('same key')),
+      )
+      expect(keyWarnings).toHaveLength(0)
+
+      // Plot vertical bounds: paddingTop = 20, svgHeight - paddingBottom = 240
+      const plotTop = 20
+      const plotBottom = 240
+      const gridLines = Array.from(container.querySelectorAll('line[stroke="var(--pp-border)"]'))
+      expect(gridLines).toHaveLength(6)
+
+      for (const line of gridLines) {
+        const y1 = Number(line.getAttribute('y1'))
+        const y2 = Number(line.getAttribute('y2'))
+        expect(y1).toBeCloseTo(y2, 5)
+        expect(y1).toBeGreaterThanOrEqual(plotTop - 1e-6)
+        expect(y1).toBeLessThanOrEqual(plotBottom + 1e-6)
+      }
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
 })
