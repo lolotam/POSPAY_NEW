@@ -215,7 +215,13 @@ export default function ProfilePage() {
       const res = await fetch('/api/account', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        // The phone is sent only when the user changed it, so a profile that failed to load
+        // (empty field) can never wipe a stored number. An emptied field sends null: it
+        // clears the number, which an account without one (a Google account) has.
+        body: JSON.stringify({
+          fullName: formData.fullName,
+          ...(profile && formData.phone !== (profile.phone || '') ? { phone: formData.phone.trim() || null } : {}),
+        }),
       })
 
       const data = await res.json()
@@ -226,6 +232,8 @@ export default function ProfilePage() {
       }
 
       setProfile(data)
+      // Show what is stored now, so a following save compares against it.
+      setFormData((prev) => ({ ...prev, phone: data.phone || '' }))
       toast.success(t('profile.information.saved'))
     } catch {
       toast.error(t('common.failedToSaveProfile'))

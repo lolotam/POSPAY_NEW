@@ -6,6 +6,7 @@ import { and, eq, ne } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateAccountSchema } from '@/lib/validation/schemas/account'
+import { isUniqueViolation } from '@/lib/branches/errors'
 
 // GET /api/account - Get account profile
 export async function GET() {
@@ -41,11 +42,14 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const parsed = await validateBody(request, updateAccountSchema)
+    // keepNulls: an explicit null clears the phone number of an account, which an
+    // account created with Google does not have.
+    const parsed = await validateBody(request, updateAccountSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
     const { fullName, phone } = parsed.data
 
-    // Check phone uniqueness if changing
+    // A phone number may belong to only one account. An account without one is
+    // never a duplicate, so the check runs only for a number that is given.
     if (phone) {
       const existingWithPhone = await db.query.accounts.findFirst({
         where: and(
@@ -61,14 +65,27 @@ export async function PUT(request: Request) {
       }
     }
 
-    const [updated] = await db.update(accounts)
-      .set({
-        fullName: fullName.trim(),
-        phone: phone || undefined,
-        updatedAt: new Date(),
-      })
-      .where(eq(accounts.id, session.user.accountId))
-      .returning()
+    let updated: Awaited<ReturnType<typeof db.query.accounts.findFirst>> | undefined
+    try {
+      ;[updated] = await db.update(accounts)
+        .set({
+          fullName: fullName.trim(),
+          // undefined leaves the column alone, null clears the phone number.
+          ...(phone === undefined ? {} : { phone }),
+          updatedAt: new Date(),
+        })
+        .where(eq(accounts.id, session.user.accountId))
+        .returning()
+    } catch (error) {
+      // Another account took the phone number between the check and the write.
+      if (isUniqueViolation(error, 'accounts_phone_unique_idx')) {
+        return NextResponse.json(
+          { error: 'This mobile number is already registered to another account' },
+          { status: 400 }
+        )
+      }
+      throw error
+    }
 
     if (!updated) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 })

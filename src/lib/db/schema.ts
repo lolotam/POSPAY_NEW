@@ -241,7 +241,9 @@ export const accounts = pgTable('accounts', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   passwordHash: text('password_hash').notNull(),
   fullName: varchar('full_name', { length: 255 }).notNull(),
-  phone: varchar('phone', { length: 50 }).notNull().unique(),
+  // The phone is optional: a Google account has no phone number. The unique index below
+  // keeps two accounts from sharing the same number, while accounts without one are free.
+  phone: varchar('phone', { length: 50 }),
   country: varchar('country', { length: 2 }).notNull().default('KW'), // ISO 3166-1 alpha-2
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'), // ISO 4217
   // Preferences
@@ -275,6 +277,8 @@ export const accounts = pgTable('accounts', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('accounts_google_id_unique').on(table.googleId).where(sql`${table.googleId} IS NOT NULL`),
+  // Only a non-empty phone number is unique: two accounts without one are allowed.
+  uniqueIndex('accounts_phone_unique_idx').on(table.phone).where(sql`${table.phone} IS NOT NULL AND ${table.phone} <> ''`),
 ])
 
 // Active login sessions for session management & revocation

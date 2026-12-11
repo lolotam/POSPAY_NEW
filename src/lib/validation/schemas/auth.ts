@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { emailSchema, phoneSchema, passwordSchema, shortTextSchema, supportedCurrencySchema } from './common'
+import { accountPhoneSchema } from './account'
 
 // POST /api/auth/forgot-password
 export const forgotPasswordSchema = z.object({
@@ -74,7 +75,9 @@ export const changePasswordSchema = z.object({
 // PUT /api/account/profile
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().min(1).max(255).optional(),
-  phone: phoneSchema.optional(),
+  // The phone number of an account is optional: an account created with Google
+  // has none. A null clears the stored number, a missing value leaves it as it is.
+  phone: accountPhoneSchema,
   country: z.string().min(2).max(2).optional(),
 })
 

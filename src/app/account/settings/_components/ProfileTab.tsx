@@ -22,7 +22,10 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
       const res = await fetch('/api/account', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(profile),
+        // An empty phone is left out, never sent as null: this tab cannot tell an account
+        // without a phone from a profile that failed to load, and must not wipe a stored
+        // number. Clearing the number is done on the profile page.
+        body: JSON.stringify({ fullName: profile.fullName, ...(profile.phone.trim() ? { phone: profile.phone } : {}) }),
       })
 
       if (res.ok) {

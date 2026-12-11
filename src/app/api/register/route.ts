@@ -12,6 +12,7 @@ import { validateBody } from '@/lib/validation'
 import { registerSchema } from '@/lib/validation/schemas/auth'
 import { EMAIL_VERIFICATION_AUDIENCE } from '@/lib/auth/token-audience'
 import { DEFAULT_LOCALE, LOCALE_COOKIE, toAppLocale } from '@/i18n/config'
+import { isUniqueViolation } from '@/lib/branches/errors'
 
 export async function POST(request: NextRequest) {
   try {
@@ -38,7 +39,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check if email or phone already exists
+    // Check if email or phone already exists. A phone number belongs to one
+    // account only; an account without one (a Google account) never matches.
     const existingAccount = await db.query.accounts.findFirst({
       where: or(
         eq(accounts.email, email.toLowerCase()),
@@ -133,7 +135,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    if (message === 'DUPLICATE_PHONE') {
+    // A concurrent registration took the same phone after the duplicate check
+    if (message === 'DUPLICATE_PHONE' || isUniqueViolation(error, 'accounts_phone_unique_idx')) {
       return NextResponse.json(
         { error: 'This mobile number is already registered' },
         { status: 400 }
