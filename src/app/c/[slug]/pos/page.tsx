@@ -113,6 +113,19 @@ const RECEIPT_PAYMENT_METHODS = [
 ] as const
 
 /**
+ * True when a tender carries money: an amount that was entered on it.
+ *
+ * A tender without an amount is a tender nobody has put money on yet, so the
+ * default method of the POS profile may still be applied to it.
+ */
+function tenderCarriesAmount(amount: string | undefined): boolean {
+  const text = (amount ?? '').trim()
+  if (text === '') return false
+  const value = Number(text)
+  return Number.isFinite(value) && value > 0
+}
+
+/**
  * Reads the basis of the plan of the return that the server sends with the
  * sale (station 3.4, decision D4).
  *
@@ -439,14 +452,49 @@ export default function POSPage() {
     return methods
   }, [enabledPaymentMethods])
 
+  // The tenders as the default of the profile sees them. The effect below
+  // reads the list through this ref, so an edit of the cashier never re-runs
+  // the effect and never re-applies the default over it.
+  const tendersRef = useRef(tenders)
   useEffect(() => {
-    const defaultMethod = enabledPaymentMethods.find(pm => pm.isDefault)
-    if (defaultMethod) {
-      setPaymentMethod(defaultMethod.paymentMethod)
-    } else if (enabledPaymentMethods.length > 0) {
-      setPaymentMethod(enabledPaymentMethods[0].paymentMethod)
+    tendersRef.current = tenders
+  }, [tenders])
+
+  // The methods of the profile are compared by their content: a shift that is
+  // read again answers with the same methods in a new array, and the default
+  // must not be applied a second time for it.
+  const enabledPaymentMethodsKey = enabledPaymentMethods
+    .map(pm => `${pm.paymentMethod}:${pm.isDefault ? 1 : 0}:${pm.allowInReturns ? 1 : 0}:${pm.sortOrder}`)
+    .join('|')
+
+  useEffect(() => {
+    const defaultMethod = enabledPaymentMethods.find(pm => pm.isDefault) ?? enabledPaymentMethods[0]
+    if (!defaultMethod) return
+
+    // Tenders the cashier already has are never rewritten: a list of more than
+    // one tender, or a tender that carries an amount, keeps its methods. A
+    // shift that is read again, or a shift that opens, must not turn a saved
+    // split of cash and card into cash and cash before the cashier confirms
+    // the payment again.
+    const list = tendersRef.current
+    if (list.length > 1) return
+    if (list.length === 1 && tenderCarriesAmount(list[0].amount)) return
+
+    const method = defaultMethod.paymentMethod
+    setPaymentMethodValue(method)
+    if (list.length === 1) {
+      // The list is checked again inside the update: an edit that landed
+      // between the render and this effect is never overwritten.
+      setTenders(current =>
+        current.length === 1 && !tenderCarriesAmount(current[0].amount)
+          ? [{ ...current[0], method }]
+          : current,
+      )
     }
-  }, [enabledPaymentMethods])
+    // The default is applied when the content of the methods of the profile
+    // changes, not when the profile answers with a new array.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabledPaymentMethodsKey])
 
   useUnsavedChangesWarning(cart.length > 0, t('posPage.unsavedCartWarning'))
 

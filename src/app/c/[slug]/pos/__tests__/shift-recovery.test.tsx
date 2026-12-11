@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -20,8 +20,16 @@ jest.mock('@/hooks/usePrint', () => ({
   quickPrint: jest.fn(async () => true),
 }))
 
+// The refreshers the register subscribes with are kept by the type of entity
+// they listen to, so a suite can make the register read a thing again.
+const mockRealtimeRefreshers: Record<string, () => void> = {}
+
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
+  useRealtimeData: (refresh: () => void, options?: { entityType?: string | string[] }) => {
+    const entityType = Array.isArray(options?.entityType) ? options?.entityType[0] : options?.entityType
+    if (entityType) mockRealtimeRefreshers[entityType] = refresh
+    return { refresh: jest.fn(), isRealtime: false, isConnected: false }
+  },
 }))
 
 jest.mock('@/components/modals', () => ({
@@ -390,6 +398,228 @@ describe('the register answers a refusal it does not know in the words of the sc
     } finally {
       errorSpy.mockRestore()
       successSpy.mockRestore()
+    }
+  }, 20000)
+})
+
+/** The shift the refused checkout named: the same methods as the shift that opens later. */
+const SHIFT_BEFORE_REFUSAL = {
+  ...OPENED_SHIFT,
+  id: 'shift-1',
+  entryNumber: 'POS-OPEN-1',
+}
+
+/** The browser stubs the register needs under jsdom. */
+function installBrowserStubs() {
+  Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+    matches: true,
+    media: query,
+    onchange: null,
+    addListener: jest.fn(),
+    removeListener: jest.fn(),
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+    dispatchEvent: jest.fn(),
+  }))
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+}
+
+describe('the tenders of the cashier survive a refused cash checkout', () => {
+  const fetchMock = jest.fn()
+  /** The shift every read of the register answers with; a suite may replace it. */
+  let shiftForRead: (read: number) => unknown
+
+  beforeAll(installBrowserStubs)
+
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+    for (const key of Object.keys(mockRealtimeRefreshers)) delete mockRealtimeRefreshers[key]
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+    shiftForRead = (read) => (read === 1 ? SHIFT_BEFORE_REFUSAL : null)
+    let shiftReads = 0
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      const method = (init?.method || 'GET').toUpperCase()
+      const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
+      if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
+      if (url.startsWith('/api/pos-opening-entries?current=true')) {
+        shiftReads += 1
+        return ok({ shift: shiftForRead(shiftReads) })
+      }
+      if (url === '/api/sales' && method === 'POST') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({
+            code: 'OPEN_SHIFT_REQUIRED',
+            error: 'no open shift of the cashier matches this checkout',
+          }),
+        }
+      }
+      if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
+      if (url.startsWith('/api/categories')) return ok([])
+      if (url.startsWith('/api/customers')) return ok([])
+      if (url.startsWith('/api/held-sales')) return ok([])
+      if (url.startsWith('/api/tenant')) {
+        return ok({ name: 'Test Shop', currency: 'KWD', taxRate: '0', taxInclusive: false })
+      }
+      if (url.startsWith('/api/loyalty-programs')) return ok(null)
+      if (url.startsWith('/api/accounting/cost-centers')) return ok([])
+      if (url.startsWith('/api/accounting/tax-templates')) return ok([])
+      if (url.startsWith('/api/accounting/settings')) return ok({})
+      if (url.startsWith('/api/print-settings')) return ok({})
+      return ok([])
+    })
+  })
+
+  it('keeps a split of cash and card when the shift is read again and a new shift opens', async () => {
+    const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
+    const successSpy = jest.spyOn(toast, 'success').mockImplementation(() => '')
+
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'Pay Now' }))
+
+      // A split the cashier built: 4.000 on the cash of the profile, the rest
+      // on a second tender the cashier pays with the card.
+      const payment = await screen.findByRole('dialog')
+      const amount = within(payment).getByRole('spinbutton')
+      await user.clear(amount)
+      await user.type(amount, '4')
+      await user.click(within(payment).getByRole('button', { name: 'Add another payment method' }))
+      await user.click(within(payment).getByRole('button', { name: 'Card' }))
+
+      const rows = await within(payment).findAllByRole('listitem')
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toHaveTextContent('Cash')
+      expect(rows[0]).toHaveTextContent('4.000')
+      expect(rows[1]).toHaveTextContent('Card')
+      expect(rows[1]).toHaveTextContent('6.000')
+
+      await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
+
+      await waitFor(() => {
+        expect(errorSpy).toHaveBeenCalledWith('Open a shift on this register to accept cash.')
+      })
+      expect(await screen.findByRole('dialog', { name: 'Open shift' })).toBeInTheDocument()
+
+      // The shift was read again: the split the cashier saved is still cash
+      // 4.000 + card 6.000, the default of the profile never rewrites it.
+      const keptRows = within(payment).getAllByRole('listitem')
+      expect(keptRows).toHaveLength(2)
+      expect(keptRows[0]).toHaveTextContent('Cash')
+      expect(keptRows[0]).toHaveTextContent('4.000')
+      expect(keptRows[1]).toHaveTextContent('Card')
+      expect(keptRows[1]).toHaveTextContent('6.000')
+
+      // The cashier opens the shift and confirms the payment again.
+      await user.click(screen.getByRole('button', { name: 'confirm-shift-opened' }))
+      await waitFor(() => {
+        expect(successSpy).toHaveBeenCalledWith('Shift opened. Confirm the payment again.')
+      })
+
+      const afterRows = within(payment).getAllByRole('listitem')
+      expect(afterRows).toHaveLength(2)
+      expect(afterRows[0]).toHaveTextContent('Cash')
+      expect(afterRows[1]).toHaveTextContent('Card')
+
+      await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
+
+      const salePosts = () =>
+        fetchMock.mock.calls.filter(
+          ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
+        )
+      await waitFor(() => {
+        expect(salePosts()).toHaveLength(2)
+      })
+
+      // The request the cashier confirmed again carries both methods unchanged.
+      const confirmed = JSON.parse(String((salePosts()[1][1] as RequestInit).body))
+      expect(confirmed.payments).toEqual([
+        { method: 'cash', amount: '4.000' },
+        { method: 'card', amount: '6.000' },
+      ])
+    } finally {
+      errorSpy.mockRestore()
+      successSpy.mockRestore()
+    }
+  }, 20000)
+
+  it('does not apply the default again when the methods of the profile are the same content', async () => {
+    const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
+
+    try {
+      // Every read answers with a new shift that carries the same methods in a
+      // new array: the content of the profile did not change.
+      shiftForRead = () => ({
+        ...SHIFT_BEFORE_REFUSAL,
+        posProfile: {
+          ...SHIFT_BEFORE_REFUSAL.posProfile,
+          paymentMethods: SHIFT_BEFORE_REFUSAL.posProfile.paymentMethods.map((pm) => ({ ...pm })),
+        },
+      })
+
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'Pay Now' }))
+
+      // A single tender without any money on it: the cashier chose the card and
+      // emptied the amount.
+      const payment = await screen.findByRole('dialog')
+      await user.clear(within(payment).getByRole('spinbutton'))
+      await user.click(within(payment).getByRole('button', { name: 'Card' }))
+      const rows = await within(payment).findAllByRole('listitem')
+      expect(rows[0]).toHaveTextContent('Card')
+
+      // The register reads the shift again: the methods of the profile are the
+      // same content, so the default is not applied a second time.
+      await act(async () => {
+        mockRealtimeRefreshers['pos-shift']?.()
+      })
+
+      await waitFor(() => {
+        expect(within(payment).getAllByRole('listitem')[0]).toHaveTextContent('Card')
+      })
+    } finally {
+      errorSpy.mockRestore()
     }
   }, 20000)
 })
