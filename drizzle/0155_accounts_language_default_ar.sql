@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ALTER COLUMN "language" SET DEFAULT 'ar';

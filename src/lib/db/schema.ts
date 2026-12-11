@@ -245,7 +245,9 @@ export const accounts = pgTable('accounts', {
   country: varchar('country', { length: 2 }).notNull().default('KW'), // ISO 3166-1 alpha-2
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'), // ISO 4217
   // Preferences
-  language: varchar('language', { length: 10 }).notNull().default('en'),
+  // Arabic is the product default (owner decision A1): an account created without a
+  // language of its own reads in Arabic, not English.
+  language: varchar('language', { length: 10 }).notNull().default('ar'),
   timezone: varchar('timezone', { length: 50 }).notNull().default('Asia/Kuwait'),
   dateFormat: varchar('date_format', { length: 20 }).notNull().default('DD/MM/YYYY'),
   theme: varchar('theme', { length: 20 }).notNull().default('system'), // 'light', 'dark', 'system'

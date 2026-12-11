@@ -143,6 +143,7 @@
     "src/lib/admin/session.ts": "unreviewed",
     "src/lib/auth/account-auth.ts": "unreviewed",
     "src/lib/auth/account-status.ts": "reads accounts.isActive (global table, no RLS) for sign-in and session checks (AC5)",
+    "src/lib/auth/google-sign-in.ts": "reads and writes the global accounts table (no tenant column) for the account Google sign-in; no tenant rows",
     "src/lib/auth/index.ts": "unreviewed",
     "src/lib/auth/permission-cache.ts": "unreviewed",
     "src/lib/auth/public-read-limit.ts": "per-IP counter for public price reads in rate_limit_attempts (global table, no tenant column) (SC8)",
