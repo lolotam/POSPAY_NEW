@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import {
   Loader2,
@@ -77,6 +78,8 @@ interface PendingCompany {
 
 
 function PaymentsContent() {
+  const t = useTranslations('account')
+  const tCommon = useTranslations('common')
   const searchParams = useSearchParams()
   const pendingCompanyId = searchParams.get('pendingCompany')
 
@@ -214,13 +217,13 @@ function PaymentsContent() {
       }
 
       if (!res.ok || !body.redirectUrl) {
-        setSubmitError(body.error || 'Card payment is not available right now.')
+        setSubmitError(body.error || t('common.cardPaymentUnavailable'))
         return
       }
 
       window.location.href = body.redirectUrl
     } catch {
-      setSubmitError('Card payment is not available right now.')
+      setSubmitError(t('common.cardPaymentUnavailable'))
     } finally {
       setPayingByCard(false)
     }
@@ -263,7 +266,7 @@ function PaymentsContent() {
       })
 
       if (res.ok) {
-        toast.success('Payment submitted successfully. It will be reviewed shortly.')
+        toast.success(t('payments.submitSuccess'))
         setShowForm(false)
         setFormData({
           subscriptionId: '',
@@ -285,20 +288,22 @@ function PaymentsContent() {
         }
         if (data.code === 'DEPOSIT_AMOUNT_MISMATCH' && data.expectedAmount) {
           const expectedCurrency = data.currency || PLATFORM_BILLING_CURRENCY
-          const message = `Deposit amount must match the current yearly plan price (${formatCurrencyWithSymbol(data.expectedAmount, expectedCurrency)}).`
+          const message = t('payments.amountMismatch', {
+            amount: formatCurrencyWithSymbol(data.expectedAmount, expectedCurrency),
+          })
           setSubmitError(message)
           toast.error(message)
           void fetchPlan()
         } else {
-          const message = data.error || 'Failed to submit payment'
+          const message = data.error || t('payments.submitFailed')
           setSubmitError(message)
           toast.error(message)
         }
       }
     } catch (error) {
       console.error('Failed to submit payment:', error)
-      setSubmitError('Failed to submit payment')
-      toast.error('Failed to submit payment')
+      setSubmitError(t('payments.submitFailed'))
+      toast.error(t('payments.submitFailed'))
     } finally {
       setSubmitting(false)
     }
@@ -310,21 +315,21 @@ function PaymentsContent() {
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-full">
             <CheckCircle className="w-3.5 h-3.5" />
-            Approved
+            {t('payments.status.approved')}
           </span>
         )
       case 'pending':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 rounded-full">
             <Clock className="w-3.5 h-3.5" />
-            Under Review
+            {t('payments.status.underReview')}
           </span>
         )
       case 'rejected':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 rounded-full">
             <XCircle className="w-3.5 h-3.5" />
-            Rejected
+            {t('payments.status.rejected')}
           </span>
         )
       default:
@@ -336,8 +341,8 @@ function PaymentsContent() {
     return (
       <div className="space-y-8">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Payments</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Submit bank deposits and track payments</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('payments.title')}</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('payments.subtitle')}</p>
         </div>
         <PageSkeleton layout="list" />
       </div>
@@ -349,17 +354,17 @@ function PaymentsContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Payments</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('payments.title')}</h1>
           <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Submit bank deposit receipts for subscription payments
+            {t('payments.subtitleHeader')}
           </p>
         </div>
         <button
           onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors font-medium"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-5 py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors font-medium"
         >
           <Plus className="w-4 h-4" />
-          Submit Payment
+          {t('payments.submitPayment')}
         </button>
       </div>
 
@@ -370,8 +375,8 @@ function PaymentsContent() {
             <Banknote className="w-5 h-5 text-blue-600 dark:text-blue-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-blue-900 dark:text-blue-100">Bank Transfer Details</h2>
-            <p className="text-sm text-blue-700 dark:text-blue-300">Transfer to this account and submit your receipt</p>
+            <h2 className="text-lg font-semibold text-blue-900 dark:text-blue-100">{t('payments.bankTransferDetails')}</h2>
+            <p className="text-sm text-blue-700 dark:text-blue-300">{t('payments.transferHint')}</p>
           </div>
         </div>
         <div className="p-6">
@@ -379,19 +384,19 @@ function PaymentsContent() {
             <>
               <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
                 <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">Bank Name</p>
+                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.bankName')}</p>
                   <p className="text-lg text-blue-900 dark:text-blue-100 font-semibold">{bankDetails.bankName}</p>
                 </div>
                 <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">Account Number</p>
-                  <p className="text-lg text-blue-900 dark:text-blue-100 font-mono font-semibold">{bankDetails.accountNumber}</p>
+                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.accountNumber')}</p>
+                  <p className="text-lg text-blue-900 dark:text-blue-100 font-mono font-semibold"><bdi dir="ltr">{bankDetails.accountNumber}</bdi></p>
                 </div>
                 <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">Account Name</p>
+                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.accountName')}</p>
                   <p className="text-lg text-blue-900 dark:text-blue-100 font-semibold">{bankDetails.accountName}</p>
                 </div>
                 <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">Branch</p>
+                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.branch')}</p>
                   <p className="text-lg text-blue-900 dark:text-blue-100 font-semibold">{bankDetails.branchName}</p>
                 </div>
               </div>
@@ -404,7 +409,7 @@ function PaymentsContent() {
           ) : (
             <div className="text-center py-6 text-blue-700 dark:text-blue-300">
               <AlertCircle className="w-8 h-8 mx-auto mb-2 text-blue-400 dark:text-blue-500" />
-              <p>Bank details not configured yet. Please contact support.</p>
+              <p>{t('payments.bankNotConfigured')}</p>
             </div>
           )}
         </div>
@@ -418,8 +423,8 @@ function PaymentsContent() {
               <CreditCard className="w-5 h-5 text-green-600 dark:text-green-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Submit Payment Details</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Fill in the details of your bank deposit</p>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('payments.submitDetailsTitle')}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('payments.submitDetailsSubtitle')}</p>
             </div>
           </div>
           <div className="p-6">
@@ -432,30 +437,32 @@ function PaymentsContent() {
               {/* Deposit Type Selection */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-                  Payment Type
+                  {t('payments.paymentType')}
                 </label>
                 {pendingCompany && (
                   <div className="mb-4 p-4 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-md">
                     <div className="flex items-center gap-2 mb-2">
                       <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                      <span className="font-semibold text-blue-900 dark:text-blue-100">New Business: {pendingCompany.name}</span>
+                      <span className="font-semibold text-blue-900 dark:text-blue-100">
+                        {t('payments.newBusiness', { name: pendingCompany.name })}
+                      </span>
                     </div>
                     <p className="text-sm text-blue-700 dark:text-blue-300 mb-2">
-                      Plan: Standard ({pendingCompany.billingCycle})
+                      {t('payments.planStandard', { cycle: pendingCompany.billingCycle })}
                     </p>
                     <p className="text-sm text-blue-600 dark:text-blue-400">
-                      Submit your bank deposit to activate this business.
+                      {t('payments.activateBusinessHint')}
                     </p>
                     <div className="mt-3">
                       <Button
                         onClick={handlePayByCard}
-                        pendingAnnouncement="Starting the payment"
+                        pendingAnnouncement={t('common.startingPayment')}
                         disabled={payingByCard}
                         data-variant="primary"
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+                        className="inline-flex min-h-[44px] xl:min-h-0 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
                       >
                         <CreditCard className="size-4" aria-hidden="true" />
-                        {payingByCard ? 'Opening the payment page' : 'Pay by card'}
+                        {payingByCard ? t('common.openingPaymentPage') : t('common.payByCard')}
                       </Button>
                     </div>
                   </div>
@@ -472,10 +479,12 @@ function PaymentsContent() {
                       }`}
                     >
                       <Building2 className={`w-6 h-6 ${depositType === 'pending_company' ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500'}`} />
-                      <div className="text-left">
-                        <p className="font-semibold text-gray-900 dark:text-white">Payment for {pendingCompany.name}</p>
+                      <div className="text-start">
+                        <p className="font-semibold text-gray-900 dark:text-white">
+                          {t('payments.paymentForCompany', { name: pendingCompany.name })}
+                        </p>
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                          Standard - Annual plan
+                          {t('payments.standardAnnualPlan')}
                         </p>
                       </div>
                     </button>
@@ -491,9 +500,9 @@ function PaymentsContent() {
                         }`}
                       >
                         <Building2 className={`w-6 h-6 ${depositType === 'subscription' ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500'}`} />
-                        <div className="text-left">
-                          <p className="font-semibold text-gray-900 dark:text-white">Subscription Payment</p>
-                          <p className="text-sm text-gray-500 dark:text-gray-400">Pay for a specific subscription</p>
+                        <div className="text-start">
+                          <p className="font-semibold text-gray-900 dark:text-white">{t('payments.subscriptionPayment')}</p>
+                          <p className="text-sm text-gray-500 dark:text-gray-400">{t('payments.payForSubscription')}</p>
                         </div>
                       </button>
                     </>
@@ -506,7 +515,7 @@ function PaymentsContent() {
                   <>
                     <div>
                       <label htmlFor="payment-subscription-select" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        Company / Subscription
+                        {t('payments.companySubscription')}
                       </label>
                       <select
                         id="payment-subscription-select"
@@ -523,10 +532,12 @@ function PaymentsContent() {
                         required
                         className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-100 focus:border-gray-900 dark:focus:border-gray-100 bg-white dark:bg-gray-700 dark:text-white"
                       >
-                        <option value="">Select a subscription</option>
+                        <option value="">{t('payments.selectSubscription')}</option>
                         {subscriptions.map((sub) => (
                           <option key={sub.id} value={sub.id}>
-                            {sub.tenant?.name || 'Unknown'} - Standard
+                            {t('payments.optionCompanyStandard', {
+                              name: sub.tenant?.name || t('payments.unknown'),
+                            })}
                           </option>
                         ))}
                       </select>
@@ -534,12 +545,12 @@ function PaymentsContent() {
 
                     <div>
                       <label htmlFor="payment-period-months" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        Period (Months)
+                        {t('payments.periodMonths')}
                       </label>
                       <input
                         id="payment-period-months"
                         type="text"
-                        value="12 Months (1 Year)"
+                        value={t('payments.twelveMonths')}
                         readOnly
                         className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300"
                       />
@@ -549,7 +560,7 @@ function PaymentsContent() {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Amount
+                    {t('payments.amount')}
                   </label>
                   <input
                     type="number"
@@ -563,27 +574,29 @@ function PaymentsContent() {
                   />
                   {(depositType === 'subscription' || depositType === 'pending_company') && plan && (
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                      Expected (12 months): {formatCurrencyWithSymbol(plan.priceYearly, plan.currency)}
+                      {t('payments.expectedAmount', {
+                        amount: formatCurrencyWithSymbol(plan.priceYearly, plan.currency),
+                      })}
                     </p>
                   )}
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Bank Reference / Receipt No.
+                    {t('payments.bankReference')}
                   </label>
                   <input
                     type="text"
                     value={formData.bankReference}
                     onChange={(e) => setFormData({ ...formData, bankReference: e.target.value })}
-                    placeholder="e.g., TXN123456789"
+                    placeholder={t('payments.bankReferencePlaceholder')}
                     className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-100 focus:border-gray-900 dark:focus:border-gray-100 dark:bg-gray-700 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Deposit Date
+                    {t('payments.depositDate')}
                   </label>
                   <input
                     type="date"
@@ -598,13 +611,13 @@ function PaymentsContent() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Notes (Optional)
+                  {t('payments.notesOptional')}
                 </label>
                 <textarea
                   value={formData.notes}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                   rows={3}
-                  placeholder="Any additional information about the payment..."
+                  placeholder={t('payments.notesPlaceholder')}
                   className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-100 focus:border-gray-900 dark:focus:border-gray-100 dark:bg-gray-700 dark:text-white resize-none"
                 />
               </div>
@@ -616,24 +629,24 @@ function PaymentsContent() {
                     setShowForm(false)
                     setDepositType('subscription')
                   }}
-                  className="px-5 py-2.5 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors font-medium"
+                  className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-5 py-2.5 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors font-medium"
                 >
-                  Cancel
+                  {tCommon('cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors disabled:opacity-50 font-medium"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-6 py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors disabled:opacity-50 font-medium"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Submitting...
+                      {t('payments.submitting')}
                     </>
                   ) : (
                     <>
-                      <ArrowUpRight className="w-4 h-4" />
-                      Submit Payment
+                      <ArrowUpRight className="w-4 h-4 rtl:-scale-x-100" />
+                      {t('payments.submitPayment')}
                     </>
                   )}
                 </button>
@@ -650,8 +663,8 @@ function PaymentsContent() {
             <FileText className="w-5 h-5 text-purple-600 dark:text-purple-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Payment History</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{payments.length} payment{payments.length !== 1 ? 's' : ''}</p>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('payments.historyTitle')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('payments.historyCount', { count: payments.length, countText: payments.length })}</p>
           </div>
         </div>
         {payments.length === 0 ? (
@@ -659,8 +672,8 @@ function PaymentsContent() {
             <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <FileText className="w-8 h-8 text-gray-300 dark:text-gray-500" />
             </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">No payment submissions yet</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">Submit your first bank deposit to get started</p>
+            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('payments.noPayments')}</p>
+            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('payments.noPaymentsHint')}</p>
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -682,13 +695,16 @@ function PaymentsContent() {
                   <div>
                     <p className="font-medium text-gray-900 dark:text-white">
                       {payment.isWalletDeposit
-                        ? 'Wallet Credit Deposit'
-                        : payment.subscription?.tenant?.name || 'Unknown Company'}
+                        ? t('payments.walletCreditDeposit')
+                        : payment.subscription?.tenant?.name || t('payments.unknownCompany')}
                     </p>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
                       {payment.isWalletDeposit
-                        ? 'Adding funds to wallet'
-                        : `Standard - ${payment.periodMonths} month${payment.periodMonths > 1 ? 's' : ''}`}
+                        ? t('payments.addingFunds')
+                        : t('payments.standardPeriod', {
+                            count: payment.periodMonths,
+                            countText: payment.periodMonths,
+                          })}
                     </p>
                     <div className="flex items-center gap-4 mt-2 text-sm text-gray-500 dark:text-gray-400">
                       <span className="flex items-center gap-1.5">
@@ -697,18 +713,18 @@ function PaymentsContent() {
                       </span>
                       {payment.bankReference && (
                         <span className="font-mono text-xs bg-gray-100 dark:bg-gray-700 dark:text-gray-300 px-2.5 py-1 rounded">
-                          {payment.bankReference}
+                          <bdi dir="ltr">{payment.bankReference}</bdi>
                         </span>
                       )}
                     </div>
                     {payment.status === 'rejected' && payment.reviewNotes && (
                       <p className="text-sm text-red-600 dark:text-red-400 mt-2 bg-red-50 dark:bg-red-900/30 px-3 py-2 rounded">
-                        Rejection reason: {payment.reviewNotes}
+                        {t('payments.rejectionReason', { notes: payment.reviewNotes })}
                       </p>
                     )}
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <p className="text-lg font-semibold text-gray-900 dark:text-white">
                     {formatCurrencyWithSymbol(Number(payment.amount), payment.currency)}
                   </p>
@@ -725,17 +741,23 @@ function PaymentsContent() {
   )
 }
 
+function PaymentsFallback() {
+  const t = useTranslations('account')
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('payments.title')}</h1>
+        <p className="text-gray-500 dark:text-gray-400 mt-1">{t('payments.subtitle')}</p>
+      </div>
+      <PageSkeleton layout="list" />
+    </div>
+  )
+}
+
 export default function PaymentsPage() {
   return (
-    <Suspense fallback={
-      <div className="space-y-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Payments</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Submit bank deposits and track payments</p>
-        </div>
-        <PageSkeleton layout="list" />
-      </div>
-    }>
+    <Suspense fallback={<PaymentsFallback />}>
       <PaymentsContent />
     </Suspense>
   )

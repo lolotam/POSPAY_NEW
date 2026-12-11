@@ -16,6 +16,7 @@ import {
   Clock,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface BillingData {
@@ -68,6 +69,17 @@ function formatDate(date: string): string {
 
 
 export default function BillingPage() {
+  const t = useTranslations('account')
+
+  // Display captions for the invoice status codes. An unknown code keeps its raw value.
+  const invoiceStatusLabels: Record<string, string> = {
+    paid: t('billing.invoiceStatus.paid'),
+    pending: t('billing.invoiceStatus.pending'),
+    failed: t('billing.invoiceStatus.failed'),
+    refunded: t('billing.invoiceStatus.refunded'),
+    overdue: t('billing.invoiceStatus.overdue'),
+  }
+
   const [billing, setBilling] = useState<BillingData | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -100,7 +112,7 @@ export default function BillingPage() {
     return (
       <div className="flex flex-col items-center justify-center py-24">
         <AlertCircle className="w-12 h-12 text-gray-300 dark:text-gray-600 mb-4" />
-        <p className="text-gray-500 dark:text-gray-400">Unable to load billing information</p>
+        <p className="text-gray-500 dark:text-gray-400">{t('billing.loadFailed')}</p>
       </div>
     )
   }
@@ -110,17 +122,17 @@ export default function BillingPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Billing & Subscriptions</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('billing.title')}</h1>
           <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Manage your subscriptions and view billing history
+            {t('billing.subtitle')}
           </p>
         </div>
         <Link
           href="/account/companies/new"
-          className="inline-flex items-center gap-2 px-4 py-2 bg-gray-900 dark:bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 bg-gray-900 dark:bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 transition-colors"
         >
           <Sparkles className="w-4 h-4" />
-          Add Company
+          {t('billing.addCompany')}
         </Link>
       </div>
 
@@ -132,13 +144,16 @@ export default function BillingPage() {
             <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
               <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             </div>
-            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Yearly Subtotal</span>
+            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{t('billing.yearlySubtotal')}</span>
           </div>
           <p className="text-3xl font-bold text-gray-900 dark:text-white">
             {formatCurrencyWithSymbol(billing.summary.subtotal, billing.summary.currency)}
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-            {billing.summary.companyCount} active {billing.summary.companyCount === 1 ? 'company' : 'companies'}
+            {t('billing.activeCompanies', {
+              count: billing.summary.companyCount,
+              countText: billing.summary.companyCount,
+            })}
           </p>
         </div>
 
@@ -156,15 +171,17 @@ export default function BillingPage() {
                 billing.summary.discountPercent > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400'
               }`} />
             </div>
-            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Volume Discount</span>
+            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{t('billing.volumeDiscount')}</span>
           </div>
           <p className="text-3xl font-bold text-gray-900 dark:text-white">
             {billing.summary.discountPercent > 0 ? `${billing.summary.discountPercent}%` : '0%'}
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
             {billing.summary.discountPercent > 0
-              ? `Saving ${formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency)}/year`
-              : 'Add more companies to unlock discounts'}
+              ? t('billing.savingPerYear', {
+                  amount: formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency),
+                })
+              : t('billing.unlockDiscounts')}
           </p>
         </div>
 
@@ -174,13 +191,13 @@ export default function BillingPage() {
             <div className="w-10 h-10 bg-white/10 rounded-md flex items-center justify-center">
               <Receipt className="w-5 h-5 text-white" />
             </div>
-            <span className="text-sm font-medium text-gray-300">Yearly Total</span>
+            <span className="text-sm font-medium text-gray-300">{t('billing.yearlyTotal')}</span>
           </div>
           <p className="text-3xl font-bold">
             {formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency)}
           </p>
           <p className="text-sm text-gray-400 mt-2">
-            After discounts
+            {t('billing.afterDiscounts')}
           </p>
         </div>
       </div>
@@ -192,8 +209,8 @@ export default function BillingPage() {
             <TrendingDown className="w-5 h-5 text-purple-600 dark:text-purple-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Volume Discounts</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Save more by managing multiple companies</p>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('billing.volumeDiscountsTitle')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('billing.volumeDiscountsSubtitle')}</p>
           </div>
         </div>
         <div className="p-6">
@@ -207,14 +224,19 @@ export default function BillingPage() {
                     : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
                 }`}
               >
-                <div className="text-2xl font-bold text-gray-900 dark:text-white">{tier.discount}% off</div>
+                <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                  {t('billing.percentOff', { percent: tier.discount })}
+                </div>
                 <div className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                  {tier.minCompanies}+ companies
+                  {t('billing.companiesThreshold', {
+                    count: tier.minCompanies,
+                    countText: tier.minCompanies,
+                  })}
                 </div>
                 {billing.summary.companyCount >= tier.minCompanies && (
                   <div className="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400 font-medium mt-2 bg-green-100 dark:bg-green-900/30 px-2 py-0.5 rounded-full">
                     <span className="w-1.5 h-1.5 bg-green-500 rounded-full"></span>
-                    Active
+                    {t('billing.tierActive')}
                   </div>
                 )}
               </div>
@@ -230,8 +252,10 @@ export default function BillingPage() {
             <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Active Subscriptions</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{billing.lineItems.length} total subscriptions</p>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('billing.activeSubscriptions')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {t('billing.totalSubscriptions', { countText: billing.lineItems.length })}
+            </p>
           </div>
         </div>
         <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -255,22 +279,22 @@ export default function BillingPage() {
                         {item.planName}
                         {item.status === 'trial' && (
                           <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full">
-                            Free Plan
+                            {t('overview.freePlan')}
                           </span>
                         )}
                       </div>
                     </div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-end">
                     <div className="font-semibold text-gray-900 dark:text-white">
                       {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceYearly, item.planCurrency)}
                     </div>
-                    <div className="text-sm text-gray-500 dark:text-gray-400">/year</div>
+                    <div className="text-sm text-gray-500 dark:text-gray-400">{t('common.perYearCompact')}</div>
                   </div>
                 </div>
                 {/* Mini storage bars */}
                 {(item.dbLimit || item.fileLimit) && (
-                  <div className="flex gap-4 ml-14">
+                  <div className="flex gap-4 ms-14">
                     {item.dbLimit && (
                       <div className="flex items-center gap-2 flex-1">
                         <Database className="w-3 h-3 text-purple-400 dark:text-purple-300" />
@@ -310,11 +334,13 @@ export default function BillingPage() {
             <Clock className="w-6 h-6 text-blue-600 dark:text-blue-400" />
           </div>
           <div>
-            <h3 className="font-semibold text-gray-900 dark:text-white">Next Payment Due</h3>
+            <h3 className="font-semibold text-gray-900 dark:text-white">{t('billing.nextPaymentDue')}</h3>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               {billing.summary.total > 0
-                ? `${formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency)} due at the start of your next billing period`
-                : 'No active paid subscriptions'}
+                ? t('billing.amountDueNextPeriod', {
+                    amount: formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency),
+                  })
+                : t('billing.noActivePaidSubscriptions')}
             </p>
           </div>
         </div>
@@ -327,8 +353,8 @@ export default function BillingPage() {
             <Receipt className="w-5 h-5 text-amber-600 dark:text-amber-400" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Recent Invoices</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Your billing history</p>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('billing.recentInvoices')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('billing.billingHistorySubtitle')}</p>
           </div>
         </div>
         {billing.recentInvoices.length === 0 ? (
@@ -336,39 +362,39 @@ export default function BillingPage() {
             <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <Receipt className="w-8 h-8 text-gray-300 dark:text-gray-600" />
             </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">No invoices yet</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">Your invoices will appear here</p>
+            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('billing.noInvoices')}</p>
+            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('billing.invoicesWillAppear')}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="bg-gray-50 dark:bg-gray-700 border-b border-gray-200 dark:border-gray-700">
-                  <th className="text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">Invoice</th>
-                  <th className="text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">Period</th>
-                  <th className="text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">Amount</th>
-                  <th className="text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">Status</th>
-                  <th className="text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">Actions</th>
+                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.invoice')}</th>
+                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.period')}</th>
+                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.amount')}</th>
+                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.status')}</th>
+                  <th className="text-end text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                 {billing.recentInvoices.map((invoice) => (
                   <tr key={invoice.id} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-gray-900 dark:text-white">{invoice.invoiceNumber}</div>
+                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
+                      <div className="font-medium text-gray-900 dark:text-white"><bdi dir="ltr">{invoice.invoiceNumber}</bdi></div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                         <Calendar className="w-4 h-4 text-gray-400 dark:text-gray-500" />
                         {formatDate(invoice.periodStart)} - {formatDate(invoice.periodEnd)}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="font-semibold text-gray-900 dark:text-white">
                         {formatCurrencyWithSymbol(parseFloat(invoice.total), billing.summary.currency)}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
                       <span
                         className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full ${
                           invoice.status === 'paid'
@@ -378,13 +404,13 @@ export default function BillingPage() {
                             : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
                         }`}
                       >
-                        {invoice.status}
+                        {invoiceStatusLabels[invoice.status] ?? invoice.status}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      <button className="inline-flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">
+                    <td className="px-6 py-4 text-end text-[12px] md:text-sm whitespace-nowrap">
+                      <button className="inline-flex items-center justify-center gap-1 min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">
                         <Download className="w-4 h-4" />
-                        Download
+                        {t('common.download')}
                       </button>
                     </td>
                   </tr>

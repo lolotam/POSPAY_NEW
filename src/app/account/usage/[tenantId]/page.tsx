@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, use } from 'react'
 import { useRealtimeDataMultiple } from '@/hooks'
+import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import {
   ArrowLeft,
@@ -172,12 +173,13 @@ function StorageDoughnut({
   size?: number
 }) {
   const [hovered, setHovered] = useState<number | null>(null)
+  const t = useTranslations('account')
 
   const total = segments.reduce((s, seg) => s + seg.value, 0)
   if (total === 0) {
     return (
       <div className="flex items-center justify-center text-sm text-gray-400 dark:text-gray-500" style={{ width: size, height: size }}>
-        No data
+        {t('usage.noData')}
       </div>
     )
   }
@@ -277,6 +279,7 @@ function BreakdownSkeleton() {
 function DatabaseBreakdown({ data }: { data: BreakdownData }) {
   const [expandedModule, setExpandedModule] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const t = useTranslations('account')
 
   const { modules, totalBytes } = data.database
 
@@ -306,10 +309,10 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
         <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4">
           <Database className="w-5 h-5 text-purple-500" />
-          Database Breakdown
+          {t('usage.databaseBreakdown')}
         </h3>
         <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
-          No database records found. Start adding data to see the breakdown.
+          {t('usage.noDatabaseRecords')}
         </p>
       </div>
     )
@@ -320,10 +323,10 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
       <div className="p-6 border-b border-gray-100 dark:border-gray-700">
         <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
           <Database className="w-5 h-5 text-purple-500" />
-          Database Storage Breakdown
+          {t('usage.databaseStorageBreakdown')}
         </h3>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Estimated storage by business module
+          {t('usage.estimatedStorage')}
         </p>
       </div>
 
@@ -331,7 +334,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
       <div className="p-6 flex flex-col sm:flex-row items-center gap-6">
         <StorageDoughnut
           segments={doughnutSegments}
-          centerLabel="Total"
+          centerLabel={t('usage.total')}
           centerValue={formatBytes(totalBytes)}
           size={180}
         />
@@ -343,10 +346,10 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
               <div key={mod.key} className="flex items-center gap-2 text-sm">
                 <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: mod.color }} />
                 <span className="text-gray-700 dark:text-gray-300 truncate">{mod.label}</span>
-                <span className="text-gray-400 dark:text-gray-500 ml-auto tabular-nums text-xs whitespace-nowrap">
+                <span className="text-gray-400 dark:text-gray-500 ms-auto tabular-nums text-xs whitespace-nowrap">
                   {formatBytes(mod.totalBytes)}
                 </span>
-                <span className="text-gray-400 dark:text-gray-500 tabular-nums text-xs w-10 text-right">
+                <span className="text-gray-400 dark:text-gray-500 tabular-nums text-xs w-10 text-end">
                   {pct.toFixed(1)}%
                 </span>
               </div>
@@ -358,15 +361,15 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
       {/* Table details */}
       <div className="border-t border-gray-100 dark:border-gray-700">
         <div className="px-6 py-3 flex items-center justify-between">
-          <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300">Table Details</h4>
+          <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('usage.tableDetails')}</h4>
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search className="w-3.5 h-3.5 absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
-              placeholder="Search tables..."
+              placeholder={t('usage.searchTables')}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="pl-8 pr-3 py-1.5 text-xs border border-gray-200 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-purple-500 w-44"
+              className="ps-8 pe-3 py-1.5 min-h-[44px] xl:min-h-0 text-[12px] md:text-sm border border-gray-200 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-purple-500 w-44"
             />
           </div>
         </div>
@@ -379,7 +382,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
               <div key={mod.key}>
                 <button
                   onClick={() => setExpandedModule(expandedModule === mod.key ? null : mod.key)}
-                  className="w-full px-6 py-2.5 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors text-left"
+                  className="w-full px-6 py-2.5 min-h-[44px] xl:min-h-0 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors text-start"
                 >
                   {isExpanded
                     ? <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
@@ -387,14 +390,14 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
                   }
                   <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: mod.color }} />
                   <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{mod.label}</span>
-                  <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">
-                    ({mod.tables.length} {mod.tables.length === 1 ? 'table' : 'tables'})
+                  <span className="text-xs text-gray-500 dark:text-gray-400 ms-1">
+                    {t('usage.tableCount', { count: mod.tables.length, countText: mod.tables.length })}
                   </span>
                   <div className="flex-1" />
                   <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
-                    {mod.totalRows.toLocaleString()} rows
+                    {t('usage.rows', { count: mod.totalRows, countText: mod.totalRows.toLocaleString() })}
                   </span>
-                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300 tabular-nums w-20 text-right">
+                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300 tabular-nums w-20 text-end">
                     {formatBytes(mod.totalBytes)}
                   </span>
                   <div className="w-16 h-1.5 bg-gray-100 dark:bg-gray-600 rounded-full overflow-hidden flex-shrink-0">
@@ -409,7 +412,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
                       return (
                         <div
                           key={table.name}
-                          className="px-6 py-1.5 pl-16 flex items-center gap-3 text-xs"
+                          className="px-6 py-1.5 ps-16 flex items-center gap-3 text-xs"
                         >
                           <Layers className="w-3 h-3 text-gray-400 flex-shrink-0" />
                           <span className="text-gray-600 dark:text-gray-400 truncate" title={table.name}>
@@ -417,12 +420,12 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
                           </span>
                           <div className="flex-1" />
                           <span className="text-gray-400 dark:text-gray-500 tabular-nums">
-                            {table.rows.toLocaleString()} rows
+                            {t('usage.rows', { count: table.rows, countText: table.rows.toLocaleString() })}
                           </span>
-                          <span className="text-gray-600 dark:text-gray-400 tabular-nums w-20 text-right font-medium">
+                          <span className="text-gray-600 dark:text-gray-400 tabular-nums w-20 text-end font-medium">
                             {formatBytes(table.bytes)}
                           </span>
-                          <span className="text-gray-400 dark:text-gray-500 tabular-nums w-10 text-right">
+                          <span className="text-gray-400 dark:text-gray-500 tabular-nums w-10 text-end">
                             {tPct.toFixed(1)}%
                           </span>
                         </div>
@@ -436,7 +439,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
 
           {filteredModules.length === 0 && (
             <div className="px-6 py-8 text-center text-sm text-gray-400 dark:text-gray-500">
-              No tables match &ldquo;{search}&rdquo;
+              {t('usage.noTablesMatch', { search })}
             </div>
           )}
         </div>
@@ -448,6 +451,7 @@ function DatabaseBreakdown({ data }: { data: BreakdownData }) {
 // ─── File Breakdown ─────────────────────────────────────────────────
 
 function FileBreakdown({ data }: { data: BreakdownData }) {
+  const t = useTranslations('account')
   const { byCategory, topFiles, totalBytes } = data.files
 
   const doughnutSegments = byCategory.map(c => ({
@@ -461,10 +465,10 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
         <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-4">
           <HardDrive className="w-5 h-5 text-green-500" />
-          File Storage Breakdown
+          {t('usage.fileStorageBreakdown')}
         </h3>
         <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
-          No files uploaded yet. Upload documents or images to see the breakdown.
+          {t('usage.noFiles')}
         </p>
       </div>
     )
@@ -475,10 +479,10 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
       <div className="p-6 border-b border-gray-100 dark:border-gray-700">
         <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
           <HardDrive className="w-5 h-5 text-green-500" />
-          File Storage Breakdown
+          {t('usage.fileStorageBreakdown')}
         </h3>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Files stored in Cloudflare R2
+          {t('usage.cloudflareR2')}
         </p>
       </div>
 
@@ -487,7 +491,7 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
         <div className="p-6 flex flex-col sm:flex-row items-center gap-6">
           <StorageDoughnut
             segments={doughnutSegments}
-            centerLabel="Total"
+            centerLabel={t('usage.total')}
             centerValue={formatBytes(totalBytes)}
             size={180}
           />
@@ -500,13 +504,13 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
                   <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: cat.color }} />
                   <span className="text-sm text-gray-700 dark:text-gray-300">{cat.category}</span>
                   <span className="text-xs text-gray-400 dark:text-gray-500">
-                    ({cat.count} {cat.count === 1 ? 'file' : 'files'})
+                    {t('usage.fileCount', { count: cat.count, countText: cat.count })}
                   </span>
                   <div className="flex-1" />
                   <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">
                     {formatBytes(cat.bytes)}
                   </span>
-                  <span className="text-xs tabular-nums text-gray-400 dark:text-gray-500 w-10 text-right">
+                  <span className="text-xs tabular-nums text-gray-400 dark:text-gray-500 w-10 text-end">
                     {pct.toFixed(1)}%
                   </span>
                 </div>
@@ -520,16 +524,16 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
       {topFiles.length > 0 && (
         <div className="border-t border-gray-100 dark:border-gray-700">
           <div className="px-6 py-3">
-            <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300">Largest Files</h4>
+            <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('usage.largestFiles')}</h4>
           </div>
-          <div className="max-h-[320px] overflow-y-auto">
-            <table className="w-full text-xs">
+          <div className="max-h-[320px] overflow-y-auto overflow-x-auto">
+            <table className="w-full">
               <thead>
                 <tr className="text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800">
-                  <th className="text-left px-6 py-2 font-medium">File</th>
-                  <th className="text-left px-3 py-2 font-medium hidden sm:table-cell">Type</th>
-                  <th className="text-right px-3 py-2 font-medium">Size</th>
-                  <th className="text-right px-6 py-2 font-medium hidden sm:table-cell">Uploaded</th>
+                  <th className="text-start px-6 py-2 font-medium text-[11px] md:text-xs whitespace-nowrap">{t('usage.table.file')}</th>
+                  <th className="text-start px-3 py-2 font-medium text-[11px] md:text-xs whitespace-nowrap">{t('usage.table.type')}</th>
+                  <th className="text-end px-3 py-2 font-medium text-[11px] md:text-xs whitespace-nowrap">{t('usage.table.size')}</th>
+                  <th className="text-end px-6 py-2 font-medium text-[11px] md:text-xs whitespace-nowrap">{t('usage.table.uploaded')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -537,7 +541,7 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
                   const FIcon = fileIcon(f.fileType)
                   return (
                     <tr key={f.id} className="border-b border-gray-50 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                      <td className="px-6 py-2">
+                      <td className="px-6 py-2 text-[12px] md:text-sm whitespace-nowrap">
                         <div className="flex items-center gap-2 min-w-0">
                           <FIcon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
                           <span className="text-gray-700 dark:text-gray-300 truncate max-w-[200px]" title={f.fileName}>
@@ -545,13 +549,13 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
                           </span>
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-gray-500 dark:text-gray-400 hidden sm:table-cell whitespace-nowrap">
+                      <td className="px-3 py-2 text-gray-500 dark:text-gray-400 text-[12px] md:text-sm whitespace-nowrap">
                         {f.fileType.split('/').pop()?.toUpperCase() || '-'}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-gray-700 dark:text-gray-300 font-medium whitespace-nowrap">
+                      <td className="px-3 py-2 text-end tabular-nums text-gray-700 dark:text-gray-300 font-medium text-[12px] md:text-sm whitespace-nowrap">
                         {formatBytes(f.fileSize)}
                       </td>
-                      <td className="px-6 py-2 text-right text-gray-500 dark:text-gray-400 hidden sm:table-cell whitespace-nowrap">
+                      <td className="px-6 py-2 text-end text-gray-500 dark:text-gray-400 text-[12px] md:text-sm whitespace-nowrap">
                         {shortDate(f.createdAt)}
                       </td>
                     </tr>
@@ -567,7 +571,7 @@ function FileBreakdown({ data }: { data: BreakdownData }) {
       <div className="px-6 py-3 border-t border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
         <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
           <Info className="w-3 h-3 flex-shrink-0" />
-          Includes uploaded documents, images, item photos, and company logos in cloud storage.
+          {t('usage.includesNote')}
         </p>
       </div>
     </div>
@@ -593,6 +597,7 @@ function StorageCard({
   gradient: string
   iconBg: string
 }) {
+  const t = useTranslations('account')
   const percentage = limit ? Math.min((used / limit) * 100, 100) : 0
   const isWarning = percentage >= 80
   const isCritical = percentage >= 95
@@ -614,7 +619,7 @@ function StorageCard({
             <div className={`px-3 py-1.5 rounded text-xs font-semibold ${
               isCritical ? 'bg-red-500 text-white' : 'bg-yellow-400 text-yellow-900'
             }`}>
-              {isCritical ? 'Critical' : 'Warning'}
+              {isCritical ? t('usage.critical') : t('usage.warning')}
             </div>
           )}
         </div>
@@ -624,7 +629,7 @@ function StorageCard({
         <div className="flex items-end justify-between mb-4">
           <span className="text-4xl font-bold text-gray-900 dark:text-white">{formatBytes(used)}</span>
           {limit && (
-            <span className="text-gray-500 dark:text-gray-400 text-lg">of {formatBytes(limit)}</span>
+            <span className="text-gray-500 dark:text-gray-400 text-lg">{t('usage.of', { size: formatBytes(limit) })}</span>
           )}
         </div>
 
@@ -639,14 +644,14 @@ function StorageCard({
             {/* 80% threshold marker */}
             <div
               className="absolute top-0 h-full w-0.5 bg-yellow-600/50"
-              style={{ left: '80%' }}
-              title="80% — Warning threshold"
+              style={{ insetInlineStart: '80%' }}
+              title={t('usage.thresholdWarningTitle')}
             />
             {/* 90% threshold marker */}
             <div
               className="absolute top-0 h-full w-0.5 bg-red-600/50"
-              style={{ left: '90%' }}
-              title="90% — Critical threshold"
+              style={{ insetInlineStart: '90%' }}
+              title={t('usage.thresholdCriticalTitle')}
             />
           </div>
         ) : (
@@ -657,11 +662,11 @@ function StorageCard({
 
         <div className="flex items-center justify-between mt-3 text-sm">
           <span className="text-gray-500 dark:text-gray-400 font-medium">
-            {limit ? `${percentage.toFixed(1)}% used` : 'No limit set'}
+            {limit ? t('usage.percentUsed', { percent: percentage.toFixed(1) }) : t('usage.noLimit')}
           </span>
           {limit && (
             <span className="text-gray-500 dark:text-gray-400">
-              {formatBytes(Math.max(0, limit - used))} remaining
+              {t('usage.remaining', { size: formatBytes(Math.max(0, limit - used)) })}
             </span>
           )}
         </div>
@@ -669,10 +674,15 @@ function StorageCard({
         {isWarning && (
           <div className={`mt-4 p-4 rounded-md flex items-start gap-3 ${isCritical ? 'bg-red-50 dark:bg-red-900/30' : 'bg-yellow-50 dark:bg-yellow-900/30'}`}>
             <AlertTriangle className={`w-5 h-5 flex-shrink-0 ${isCritical ? 'text-red-500 dark:text-red-400' : 'text-yellow-600 dark:text-yellow-400'}`} />
+            {/*
+              Your file storage limit is almost reached. Contact support to increase your file storage.
+              Approaching your file storage limit. Contact support to increase your file storage.
+              Both sentences now live in account.usage.limitCritical and account.usage.limitWarning.
+            */}
             <p className={`text-sm ${isCritical ? 'text-red-700 dark:text-red-400' : 'text-yellow-700 dark:text-yellow-400'}`}>
               {isCritical
-                ? 'Your file storage limit is almost reached. Contact support to increase your file storage.'
-                : 'Approaching your file storage limit. Contact support to increase your file storage.'}
+                ? t('usage.limitCritical')
+                : t('usage.limitWarning')}
             </p>
           </div>
         )}
@@ -689,6 +699,16 @@ export default function UsagePage({
   params: Promise<{ tenantId: string }>
 }) {
   const { tenantId } = use(params)
+  const t = useTranslations('account')
+
+  // Display captions for the subscription status codes. An unknown code keeps its raw value.
+  const subscriptionStatusLabels: Record<string, string> = {
+    past_due: t('usage.status.past_due'),
+    cancelled: t('usage.status.cancelled'),
+    suspended: t('usage.status.suspended'),
+    locked: t('usage.status.locked'),
+  }
+
   const [data, setData] = useState<UsageData | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -720,15 +740,15 @@ export default function UsagePage({
         setError('')
       } else {
         const errData = await res.json()
-        setError(errData.error || 'Unable to load usage data')
+        setError(errData.error || t('usage.loadFailed'))
       }
     } catch {
-      setError('Failed to load usage data')
+      setError(t('usage.loadFailedRetry'))
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [tenantId])
+  }, [tenantId, t])
 
   const fetchBreakdown = useCallback(async () => {
     setBreakdownLoading(true)
@@ -767,17 +787,17 @@ export default function UsagePage({
         <div className="flex items-center gap-4">
           <Link
             href="/account"
-            className="inline-flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+            className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back
+            <ArrowLeft className="w-4 h-4 rtl:-scale-x-100" />
+            {t('common.back')}
           </Link>
         </div>
         <div className="flex flex-col items-center justify-center py-24">
           <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-2xl flex items-center justify-center mb-4">
             <X className="w-8 h-8 text-red-500" />
           </div>
-          <p className="text-gray-500 dark:text-gray-400">{error || 'Usage data not found'}</p>
+          <p className="text-gray-500 dark:text-gray-400">{error || t('usage.notFound')}</p>
         </div>
       </div>
     )
@@ -790,19 +810,19 @@ export default function UsagePage({
         <div className="flex items-center gap-4">
           <Link
             href="/account"
-            className="inline-flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+            className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back
+            <ArrowLeft className="w-4 h-4 rtl:-scale-x-100" />
+            {t('common.back')}
           </Link>
         </div>
         <button
           onClick={handleRefresh}
           disabled={refreshing}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          Refresh
+          {t('common.refresh')}
         </button>
       </div>
 
@@ -812,7 +832,7 @@ export default function UsagePage({
           <Database className="w-8 h-8 text-white" />
         </div>
         <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{data.tenant.name}</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-2">Storage usage and limits</p>
+        <p className="text-gray-500 dark:text-gray-400 mt-2">{t('usage.subtitle')}</p>
       </div>
 
       {/* Plan Info Card */}
@@ -824,23 +844,25 @@ export default function UsagePage({
             </div>
             <div>
               <p className="font-semibold text-gray-900 dark:text-white text-lg">
-                Standard Plan
+                {t('common.standardPlan')}
               </p>
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {data.subscription?.status === 'trial'
-                  ? 'Free Plan'
+                  ? t('usage.planFree')
                   : data.subscription?.status === 'active'
-                  ? 'Active subscription'
-                  : data.subscription?.status || 'No subscription'}
+                  ? t('usage.planActive')
+                  : data.subscription?.status
+                  ? subscriptionStatusLabels[data.subscription.status] ?? data.subscription.status
+                  : t('usage.noSubscription')}
               </p>
             </div>
           </div>
           <Link
             href={`/account/subscription/${tenantId}`}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 dark:bg-gray-700 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 bg-gray-100 dark:bg-gray-700 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
           >
-            Manage Plan
-            <ArrowRight className="w-4 h-4" />
+            {t('overview.managePlan')}
+            <ArrowRight className="w-4 h-4 rtl:-scale-x-100" />
           </Link>
         </div>
       </div>
@@ -849,8 +871,8 @@ export default function UsagePage({
       <div className="grid gap-6 md:grid-cols-2">
         <StorageCard
           icon={Database}
-          title="Database Storage"
-          description="Space used by your business data"
+          title={t('usage.databaseStorage')}
+          description={t('usage.databaseStorageDescription')}
           used={breakdown?.database.totalBytes ?? data.usage?.databaseBytes ?? 0}
           limit={null}
           gradient="bg-gradient-to-br from-purple-500 to-purple-600"
@@ -859,8 +881,8 @@ export default function UsagePage({
 
         <StorageCard
           icon={HardDrive}
-          title="File Storage"
-          description="Space used by uploaded files"
+          title={t('usage.fileStorage')}
+          description={t('usage.fileStorageDescription')}
           used={breakdown?.files.totalBytes ?? data.usage?.fileStorageBytes ?? 0}
           limit={data.limits.maxFileStorageBytes}
           gradient="bg-gradient-to-br from-green-500 to-emerald-600"
@@ -874,14 +896,14 @@ export default function UsagePage({
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
             <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-6">
               <Database className="w-5 h-5 text-purple-500" />
-              Database Breakdown
+              {t('usage.databaseBreakdown')}
             </h3>
             <BreakdownSkeleton />
           </div>
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
             <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-6">
               <HardDrive className="w-5 h-5 text-green-500" />
-              File Storage Breakdown
+              {t('usage.fileStorageBreakdown')}
             </h3>
             <BreakdownSkeleton />
           </div>
@@ -895,27 +917,27 @@ export default function UsagePage({
 
       {/* Threshold Legend */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-        <h3 className="font-semibold text-gray-900 dark:text-white mb-4">Storage Thresholds</h3>
+        <h3 className="font-semibold text-gray-900 dark:text-white mb-4">{t('usage.storageThresholds')}</h3>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="flex items-center gap-3 p-3 bg-yellow-50 dark:bg-yellow-900/30 rounded-md">
             <div className="w-1.5 h-8 bg-yellow-500 rounded-full" />
             <div>
-              <p className="text-sm font-medium text-yellow-800 dark:text-yellow-400">80% — Warning</p>
-              <p className="text-xs text-yellow-600 dark:text-yellow-500">Warning on your dashboard</p>
+              <p className="text-sm font-medium text-yellow-800 dark:text-yellow-400">{t('usage.thresholdWarning')}</p>
+              <p className="text-xs text-yellow-600 dark:text-yellow-500">{t('usage.thresholdWarningHint')}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 p-3 bg-orange-50 dark:bg-orange-900/30 rounded-md">
             <div className="w-1.5 h-8 bg-red-500 rounded-full" />
             <div>
-              <p className="text-sm font-medium text-orange-800 dark:text-orange-400">90% — Critical</p>
-              <p className="text-xs text-orange-600 dark:text-orange-500">Contact support to increase your file storage</p>
+              <p className="text-sm font-medium text-orange-800 dark:text-orange-400">{t('usage.thresholdCritical')}</p>
+              <p className="text-xs text-orange-600 dark:text-orange-500">{t('usage.thresholdCriticalHint')}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 p-3 bg-red-50 dark:bg-red-900/30 rounded-md">
             <div className="w-1.5 h-8 bg-red-700 rounded-full" />
             <div>
-              <p className="text-sm font-medium text-red-800 dark:text-red-400">100% — Blocked</p>
-              <p className="text-xs text-red-600 dark:text-red-500">File uploads blocked</p>
+              <p className="text-sm font-medium text-red-800 dark:text-red-400">{t('usage.thresholdBlocked')}</p>
+              <p className="text-xs text-red-600 dark:text-red-500">{t('usage.thresholdBlockedHint')}</p>
             </div>
           </div>
         </div>
@@ -928,21 +950,22 @@ export default function UsagePage({
             <Info className="w-6 h-6 text-blue-600 dark:text-blue-400" />
           </div>
           <div>
-            <h3 className="font-semibold text-gray-900 dark:text-white">How storage is calculated</h3>
+            <h3 className="font-semibold text-gray-900 dark:text-white">{t('usage.howCalculated')}</h3>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-              <strong>Database storage</strong> includes all your business records — customers, sales, inventory, work orders, and more.
-              <strong> File storage</strong> includes uploaded images, documents, and receipt attachments.
+              {t.rich('usage.howCalculatedBody', {
+                strong: (chunks) => <strong>{chunks}</strong>,
+              })}
             </p>
             <ul className="text-sm text-gray-600 dark:text-gray-400 mt-2 space-y-1 list-disc list-inside">
-              <li>At <strong>80%</strong> usage, you&apos;ll see a warning banner on your dashboard.</li>
-              <li>At <strong>90%</strong>, we&apos;ll send an email alert.</li>
-              <li>At <strong>100% file storage</strong>, file uploads are blocked immediately.</li>
-              <li>Database size is not capped: only file storage has a cap.</li>
+              <li>{t.rich('usage.calcItem80', { strong: (chunks) => <strong>{chunks}</strong> })}</li>
+              <li>{t.rich('usage.calcItem90', { strong: (chunks) => <strong>{chunks}</strong> })}</li>
+              <li>{t.rich('usage.calcItem100', { strong: (chunks) => <strong>{chunks}</strong> })}</li>
+              <li>{t('usage.calcItemDatabase')}</li>
             </ul>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-3 flex items-center gap-2">
               <RefreshCw className="w-4 h-4" />
-              Storage is calculated daily. Last updated:{' '}
-              <strong>{data.usage?.updatedAt ? formatDate(data.usage.updatedAt) : 'Never'}</strong>
+              {t('usage.calculatedDaily')}{' '}
+              <strong>{data.usage?.updatedAt ? formatDate(data.usage.updatedAt) : t('usage.never')}</strong>
             </p>
           </div>
         </div>
@@ -951,8 +974,8 @@ export default function UsagePage({
       {/* File storage CTA */}
       {data.canManage && data.limits.maxFileStorageBytes && (
         <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-32 translate-x-32" />
-          <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/5 rounded-full translate-y-24 -translate-x-24" />
+          <div className="absolute top-0 end-0 w-64 h-64 bg-white/5 rounded-full -translate-y-32 translate-x-32" />
+          <div className="absolute bottom-0 start-0 w-48 h-48 bg-white/5 rounded-full translate-y-24 -translate-x-24" />
 
           <div className="relative flex items-center justify-between">
             <div className="flex items-center gap-4">
@@ -960,18 +983,18 @@ export default function UsagePage({
                 <Sparkles className="w-7 h-7 text-yellow-400" />
               </div>
               <div>
-                <h3 className="font-bold text-xl">Need more storage?</h3>
+                <h3 className="font-bold text-xl">{t('usage.needMoreStorage')}</h3>
                 <p className="text-gray-300 mt-1">
-                  Contact support to raise your file storage limit.
+                  {t('usage.contactSupportRaise')}
                 </p>
               </div>
             </div>
             <Link
               href={`/account/subscription/${tenantId}`}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-white dark:bg-gray-100 text-gray-900 rounded-md font-semibold hover:bg-gray-100 dark:hover:bg-gray-200 transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-6 py-3 bg-white dark:bg-gray-100 text-gray-900 rounded-md font-semibold hover:bg-gray-100 dark:hover:bg-gray-200 transition-colors"
             >
-              Manage Subscription
-              <ArrowRight className="w-4 h-4" />
+              {t('sites.manageSubscription')}
+              <ArrowRight className="w-4 h-4 rtl:-scale-x-100" />
             </Link>
           </div>
         </div>
