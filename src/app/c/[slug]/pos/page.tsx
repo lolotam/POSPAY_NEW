@@ -2,6 +2,11 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import {
+  isRepresentableQuantity,
+  parseQuantityMills,
+  quantityMillsToNumber,
+} from '@/lib/utils/quantity-values'
 import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
@@ -1968,6 +1973,20 @@ export default function POSPage() {
       }))
     }
 
+    // Station 4.5 (section 1.6): the quantity of a line of the sale is read from
+    // the decimal text of the column and never through a float, because the
+    // return has to know exactly how much of the line is left. A quantity the
+    // column cannot hold is a broken row: the sale is not loaded for return.
+    const unreadableQuantity = returnableItems.find(
+      (item) => !isRepresentableQuantity(item.quantity),
+    )
+    if (unreadableQuantity) {
+      toast.error(t('posPage.quantityNotStorable', { name: unreadableQuantity.itemName }))
+      setIsReturnMode(false)
+      setReturnAgainstSale(null)
+      return
+    }
+
     const returnItems: CartItem[] = []
     for (const item of returnableItems) {
       const serialIds = item.serialNumberIds as string[] | undefined
@@ -2005,7 +2024,7 @@ export default function POSPage() {
           cartLineId: `return-${item.id}-${Date.now()}-0`,
           itemId: item.itemId ?? '',
           name: item.itemName,
-          quantity: -Math.abs(parseFloat(item.quantity)),
+          quantity: -quantityMillsToNumber(Math.abs(parseQuantityMills(item.quantity))),
           unitPrice: parseFloat(item.unitPrice),
           total: -Math.abs(parseFloat(item.total)),
           // Station 4.3: the line of the original sale this return line comes
@@ -2553,6 +2572,16 @@ export default function POSPage() {
     // Validate cost center
     if (hasCostCenters && !posProfile?.costCenterId) {
       toast.error(t('posPage.costCenterRequired'))
+      return
+    }
+
+    // Station 4.5 (section 1.6): the quantity of a line is stored in a
+    // numeric(12,3) column and is carried as integer thousandths from here to the
+    // exhaustion of the line. A quantity the column cannot store is refused on
+    // the register, so the screen never sends a request the server has to refuse.
+    const unstoredQuantity = cart.find((item) => !isRepresentableQuantity(item.quantity))
+    if (unstoredQuantity) {
+      toast.error(t('posPage.quantityNotStorable', { name: unstoredQuantity.name }))
       return
     }
 

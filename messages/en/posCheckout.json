@@ -278,6 +278,7 @@
     "earlierAttemptExistsConfirm": "Discard Attempt",
     "earlierAttemptExistsCancel": "Keep",
     "performerSharesIncomplete": "The shares of a line must add up to 100% before the sale can be paid.",
+    "quantityNotStorable": "The quantity of \"{name}\" cannot be stored: a quantity has at most three decimals.",
     "recallPerformersInvalid": "The people of these lines are not valid any more and were removed: {lines}",
     "recallPerformersNotVerified": "The people of these lines could not be checked against the staff of the branch, so they were kept. The sale checks them again when it is paid: {lines}"
   },

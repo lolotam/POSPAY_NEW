@@ -42,6 +42,18 @@ export type {
   CommissionValidationResult,
 } from './errors';
 export { allocateInvoiceDiscount, type InvoiceDiscountLine } from './invoice-discount';
+export {
+  CommissionBasisError,
+  computeCommissionBasis,
+  type BasisLineInput,
+  type BasisLineResult,
+  type BasisTaxComponent,
+  type BasisTaxFacts,
+  type ClientTaxComponent,
+  type ClientTaxEvidence,
+  type CommissionBasis,
+  type CommissionBasisErrorCode,
+} from './posting-basis';
 export { computeFollowPlanLine, computeLineCommission } from './line-commission';
 export { orderCommissionLines } from './line-order';
 export { allocateLineShares } from './line-shares';

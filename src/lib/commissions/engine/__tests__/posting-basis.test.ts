@@ -1,0 +1,417 @@
+/**
+ * The posting arithmetic of station 4.5: the H1 inclusive-tax invoice discount
+ * and the E1 loyalty treatment (section 1.4 of the plan).
+ *
+ * The commission base of a line is not the line total the cashier sees: the
+ * invoice discount is taken off the gross, the tax that is inside the price is
+ * taken out of what is left, and the difference of the two net amounts — Dnet —
+ * is the discount that really reaches the commission. Every step runs at the
+ * decimals of the receipt currency; the allocation itself runs once, on the
+ * pre-discount net weights, in integer thousandths.
+ */
+
+import { allocateLineShares } from '../line-shares';
+import { computeLineCommission } from '../line-commission';
+import {
+  CommissionBasisError,
+  computeCommissionBasis,
+  type BasisLineInput,
+  type BasisTaxComponent,
+} from '../posting-basis';
+
+const INCLUSIVE_10: BasisTaxComponent = {
+  taxName: 'VAT',
+  rate: 10,
+  accountId: null,
+  includedInPrice: true,
+};
+
+const EXCLUSIVE_10: BasisTaxComponent = {
+  taxName: 'VAT',
+  rate: 10,
+  accountId: null,
+  includedInPrice: false,
+};
+
+function resolved(components: readonly BasisTaxComponent[], exempt = false, templateId: string | null = 'tpl-1') {
+  return { kind: 'resolved' as const, templateId, components, exempt };
+}
+
+const UNTAXED = { kind: 'none' as const } as const;
+
+function line(
+  lineId: string,
+  ordinal: number,
+  gross: string,
+  taxFacts: BasisLineInput['taxFacts'],
+): BasisLineInput {
+  return { lineId, ordinal, gross, taxFacts };
+}
+
+function basis(
+  lines: readonly BasisLineInput[],
+  invoiceDiscount: string,
+  currency = 'KWD',
+  loyaltyRedeemed = '0.000',
+) {
+  return computeCommissionBasis({ currency, invoiceDiscount, loyaltyRedeemed, lines });
+}
+
+describe('the H1 basis of a single inclusive line', () => {
+  it('takes the invoice discount out of the net and not out of the gross', () => {
+    const result = basis([line('a', 0, '110.000', resolved([INCLUSIVE_10]))], '11.000');
+
+    expect(result.lines[0].grossMinor).toBe(BigInt(110000));
+    expect(result.lines[0].grossDiscountMinor).toBe(BigInt(11000));
+    // Pre-discount net/tax 100.000 / 10.000.
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].includedTaxMinor).toBe(BigInt(10000));
+    // Post-discount gross/net/tax 99.000 / 90.000 / 9.000.
+    expect(result.lines[0].postNetMinor).toBe(BigInt(90000));
+    expect(result.lines[0].postIncludedTaxMinor).toBe(BigInt(9000));
+    expect(result.dnetMinor).toBe(BigInt(10000));
+    expect(result.lines[0].allocatedNetDiscountMinor).toBe(BigInt(10000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(90000));
+  });
+
+  it('is zero at a zero discount', () => {
+    const result = basis([line('a', 0, '110.000', resolved([INCLUSIVE_10]))], '0.000');
+    expect(result.dnetMinor).toBe(BigInt(0));
+    expect(result.lines[0].baseMinor).toBe(BigInt(100000));
+  });
+});
+
+describe('E1 — the loyalty redemption', () => {
+  it('does not reduce the commission base', () => {
+    const withoutLoyalty = basis([line('a', 0, '110.000', resolved([INCLUSIVE_10]))], '11.000');
+    const withLoyalty = basis(
+      [line('a', 0, '110.000', resolved([INCLUSIVE_10]))],
+      '11.000',
+      'KWD',
+      '5.000',
+    );
+
+    expect(withLoyalty.dnetMinor).toBe(withoutLoyalty.dnetMinor);
+    expect(withLoyalty.lines[0].baseMinor).toBe(withoutLoyalty.lines[0].baseMinor);
+    expect(withLoyalty.lines[0].allocatedNetDiscountMinor).toBe(
+      withoutLoyalty.lines[0].allocatedNetDiscountMinor,
+    );
+    // The redemption is recorded, and it is not part of the allocated discount.
+    expect(withLoyalty.loyaltyRedeemedMinor).toBe(BigInt(5000));
+    expect(withLoyalty.invoiceDiscountMinor).toBe(BigInt(11000));
+  });
+});
+
+describe('the mixed receipt of the plan', () => {
+  const receipt = [
+    line('inclusive', 0, '110.000', resolved([INCLUSIVE_10])),
+    line('exclusive', 1, '50.000', resolved([EXCLUSIVE_10])),
+    line('product', 2, '40.000', UNTAXED),
+  ];
+
+  it('allocates the gross discount, derives Dnet and prices the bases', () => {
+    const result = basis(receipt, '20.000');
+
+    expect(result.lines.map((entry) => entry.grossDiscountMinor)).toEqual([
+      BigInt(11000),
+      BigInt(5000),
+      BigInt(4000),
+    ]);
+    // An exclusive tax does not reduce the net of the line.
+    expect(result.lines.map((entry) => entry.netMinor)).toEqual([
+      BigInt(100000),
+      BigInt(50000),
+      BigInt(40000),
+    ]);
+    expect(result.dnetMinor).toBe(BigInt(19000));
+    expect(result.lines.map((entry) => entry.allocatedNetDiscountMinor)).toEqual([
+      BigInt(10000),
+      BigInt(5000),
+      BigInt(4000),
+    ]);
+    expect(result.lines.map((entry) => entry.baseMinor)).toEqual([
+      BigInt(90000),
+      BigInt(45000),
+      BigInt(36000),
+    ]);
+  });
+
+  it('gives every line a base of zero at the full accepted discount', () => {
+    const result = basis(receipt, '200.000');
+
+    expect(result.dnetMinor).toBe(BigInt(190000));
+    expect(result.lines.map((entry) => entry.baseMinor)).toEqual([
+      BigInt(0),
+      BigInt(0),
+      BigInt(0),
+    ]);
+  });
+});
+
+describe('the sub-fils receipt of the plan', () => {
+  it('keeps the gross allocation and the net bases at the fil', () => {
+    const result = basis(
+      [
+        line('inclusive', 0, '0.011', resolved([INCLUSIVE_10])),
+        line('untaxed', 1, '0.001', UNTAXED),
+      ],
+      '0.006',
+    );
+
+    expect(result.lines.map((entry) => entry.grossDiscountMinor)).toEqual([
+      BigInt(6),
+      BigInt(0),
+    ]);
+    expect(result.lines.map((entry) => entry.netMinor)).toEqual([BigInt(10), BigInt(1)]);
+    expect(result.lines.map((entry) => entry.postNetMinor)).toEqual([BigInt(5), BigInt(1)]);
+    expect(result.dnetMinor).toBe(BigInt(5));
+  });
+});
+
+describe('the tax facts of a line', () => {
+  it('takes no tax out of an exempt line', () => {
+    const result = basis(
+      [line('a', 0, '110.000', resolved([INCLUSIVE_10], true))],
+      '11.000',
+    );
+    expect(result.lines[0].netMinor).toBe(BigInt(110000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(99000));
+    expect(result.dnetMinor).toBe(BigInt(11000));
+  });
+
+  it('takes only the inclusive components out of a mixed template', () => {
+    const mixed: BasisTaxComponent[] = [
+      INCLUSIVE_10,
+      { taxName: 'Municipal', rate: 5, accountId: null, includedInPrice: false },
+    ];
+    const result = basis([line('a', 0, '110.000', resolved(mixed))], '0.000');
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].includedTaxMinor).toBe(BigInt(10000));
+  });
+
+  it('gives a line of zero weight no allocation and a base of zero', () => {
+    const result = basis(
+      [
+        line('zero', 0, '0.000', resolved([INCLUSIVE_10])),
+        line('positive', 1, '110.000', resolved([INCLUSIVE_10])),
+      ],
+      '11.000',
+    );
+
+    expect(result.lines[0].grossDiscountMinor).toBe(BigInt(0));
+    expect(result.lines[0].allocatedNetDiscountMinor).toBe(BigInt(0));
+    expect(result.lines[0].baseMinor).toBe(BigInt(0));
+    expect(result.lines[1].baseMinor).toBe(BigInt(90000));
+  });
+
+  it('fails with a named basis error when a required fact is unresolved', () => {
+    expect(() =>
+      basis([line('a', 0, '110.000', { kind: 'unresolved' })], '0.000'),
+    ).toThrow(CommissionBasisError);
+    try {
+      basis([line('a', 0, '110.000', { kind: 'unresolved' })], '0.000');
+    } catch (error) {
+      expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_UNRESOLVED');
+    }
+  });
+});
+
+describe('the tax evidence of the client', () => {
+  const serverLine = line('a', 0, '110.000', resolved([INCLUSIVE_10]));
+
+  it('accepts evidence that agrees with the server-resolved facts', () => {
+    const result = computeCommissionBasis({
+      currency: 'KWD',
+      invoiceDiscount: '11.000',
+      lines: [
+        {
+          ...serverLine,
+          clientTax: {
+            taxTemplateId: 'tpl-1',
+            taxExempt: false,
+            taxAmount: '9.000',
+            breakdown: [
+              { taxName: 'VAT', rate: 10, amount: '9.000', accountId: null, includedInPrice: true },
+            ],
+          },
+        },
+      ],
+    });
+    expect(result.lines[0].baseMinor).toBe(BigInt(90000));
+  });
+
+  it('refuses a forged exemption', () => {
+    expect(() =>
+      computeCommissionBasis({
+        currency: 'KWD',
+        invoiceDiscount: '0.000',
+        lines: [{ ...serverLine, clientTax: { taxExempt: true } }],
+      }),
+    ).toThrow(CommissionBasisError);
+  });
+
+  it('refuses a forged template', () => {
+    expect(() =>
+      computeCommissionBasis({
+        currency: 'KWD',
+        invoiceDiscount: '0.000',
+        lines: [{ ...serverLine, clientTax: { taxTemplateId: 'tpl-other' } }],
+      }),
+    ).toThrow(CommissionBasisError);
+  });
+
+  it('refuses a forged inclusion flag', () => {
+    expect(() =>
+      computeCommissionBasis({
+        currency: 'KWD',
+        invoiceDiscount: '0.000',
+        lines: [
+          {
+            ...serverLine,
+            clientTax: {
+              breakdown: [
+                { taxName: 'VAT', rate: 10, amount: '10.000', accountId: null, includedInPrice: false },
+              ],
+            },
+          },
+        ],
+      }),
+    ).toThrow(CommissionBasisError);
+  });
+
+  it('refuses an amount the server facts cannot produce', () => {
+    expect(() =>
+      computeCommissionBasis({
+        currency: 'KWD',
+        invoiceDiscount: '0.000',
+        lines: [{ ...serverLine, clientTax: { taxAmount: '0.000' } }],
+      }),
+    ).toThrow(CommissionBasisError);
+  });
+
+  it('never lets the evidence of the client decide the base', () => {
+    const honest = computeCommissionBasis({
+      currency: 'KWD',
+      invoiceDiscount: '11.000',
+      lines: [serverLine],
+    });
+    const withEvidence = computeCommissionBasis({
+      currency: 'KWD',
+      invoiceDiscount: '11.000',
+      lines: [
+        {
+          ...serverLine,
+          clientTax: {
+            taxAmount: '9.000',
+            breakdown: [
+              { taxName: 'VAT', rate: 10, amount: '9.000', accountId: null, includedInPrice: true },
+            ],
+          },
+        },
+      ],
+    });
+    expect(withEvidence.lines[0].baseMinor).toBe(honest.lines[0].baseMinor);
+  });
+});
+
+describe('the currency and the ties of the allocation', () => {
+  it('runs at the decimals of a two-decimal currency', () => {
+    const result = basis([line('a', 0, '110.00', resolved([INCLUSIVE_10]))], '11.00', 'SAR');
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(90000));
+    expect(result.dnetMinor).toBe(BigInt(10000));
+  });
+
+  it('gives the leftover mill to the line of the earliest persisted ordinal', () => {
+    // Three equal positive weights and one mill of discount: the tie is broken
+    // by the persisted checkout ordinal, not by the order of the array.
+    const result = basis(
+      [
+        line('third', 2, '1.000', UNTAXED),
+        line('first', 0, '1.000', UNTAXED),
+        line('second', 1, '1.000', UNTAXED),
+      ],
+      '0.001',
+    );
+
+    expect(result.lines.map((entry) => entry.lineId)).toEqual(['first', 'second', 'third']);
+    expect(result.lines.map((entry) => entry.allocatedNetDiscountMinor)).toEqual([
+      BigInt(1),
+      BigInt(0),
+      BigInt(0),
+    ]);
+  });
+
+  it('answers the lines in the order of their persisted ordinal', () => {
+    const result = basis(
+      [line('b', 1, '2.000', UNTAXED), line('a', 0, '1.000', UNTAXED)],
+      '0.000',
+    );
+    expect(result.lines.map((entry) => entry.lineId)).toEqual(['a', 'b']);
+  });
+
+  it('refuses an amount that does not fit the numeric(14,3) column', () => {
+    try {
+      basis([line('a', 0, '100000000000.000', UNTAXED)], '0.000');
+      throw new Error('expected the basis to refuse the overflow');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CommissionBasisError);
+      expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_OVERFLOW');
+    }
+  });
+
+  it('refuses a discount above the gross of the lines', () => {
+    expect(() => basis([line('a', 0, '1.000', UNTAXED)], '2.000')).toThrow(CommissionBasisError);
+  });
+
+  it('refuses two lines with the same identity or the same ordinal', () => {
+    expect(() =>
+      basis([line('a', 0, '1.000', UNTAXED), line('a', 1, '1.000', UNTAXED)], '0.000'),
+    ).toThrow(CommissionBasisError);
+    expect(() =>
+      basis([line('a', 0, '1.000', UNTAXED), line('b', 0, '1.000', UNTAXED)], '0.000'),
+    ).toThrow(CommissionBasisError);
+  });
+
+  it('does not change the lines it reads', () => {
+    const lines = Object.freeze([
+      Object.freeze(line('a', 0, '110.000', resolved([INCLUSIVE_10]))),
+      Object.freeze(line('b', 1, '40.000', UNTAXED)),
+    ]);
+    const snapshot = JSON.stringify(lines);
+    computeCommissionBasis({ currency: 'KWD', invoiceDiscount: '11.000', lines });
+    expect(JSON.stringify(lines)).toBe(snapshot);
+  });
+});
+
+describe('the split of a base of 1.001 between two performers', () => {
+  it('gives the extra mill to the lower user id and rounds once per line', () => {
+    const baseMinor = BigInt(1001);
+    const shares = allocateLineShares(baseMinor, [
+      { employeeId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', shareBps: BigInt(5000) },
+      { employeeId: '00000000-0000-4000-8000-000000000001', shareBps: BigInt(5000) },
+    ]);
+
+    const lower = shares.get('00000000-0000-4000-8000-000000000001') as bigint;
+    const higher = shares.get('ffffffff-ffff-4fff-8fff-ffffffffffff') as bigint;
+    expect([lower, higher]).toEqual([BigInt(501), BigInt(500)]);
+
+    const rule = { kind: 'PCT' as const, value: BigInt(5000) };
+    const lowerCommission = computeLineCommission(
+      { netShare: lower, shareBps: BigInt(5000), counts: true },
+      rule,
+      null,
+      BigInt(0),
+    );
+    const higherCommission = computeLineCommission(
+      { netShare: higher, shareBps: BigInt(5000), counts: true },
+      rule,
+      null,
+      BigInt(0),
+    );
+
+    // 0.501 at 50% is 0.2505, which rounds half away from zero to 0.251.
+    expect(lowerCommission).toEqual({ ok: true, amount: BigInt(251) });
+    expect(higherCommission).toEqual({ ok: true, amount: BigInt(250) });
+  });
+});

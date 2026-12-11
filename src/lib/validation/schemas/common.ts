@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
 import { SUPPORTED_CURRENCY_CODES } from '@/lib/money/currencies'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
+import { isRepresentableQuantity } from '@/lib/utils/quantity-values'
 
 export const salePaymentReferenceSchema = z.string().refine(
   (reference) => reference !== LEGACY_HEADER_REFERENCE && reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
@@ -157,6 +158,25 @@ export const MAX_YEARLY_AMOUNT = 99_999_999.999
  * on the way in, so an unsupported currency never reaches a column (owner decision 1).
  */
 export const supportedCurrencySchema = z.enum(SUPPORTED_CURRENCY_CODES)
+
+/**
+ * The quantity of a line of a sale (station 4.5, section 1.6).
+ *
+ * A quantity is stored in a `numeric(12,3)` column and is carried as integer
+ * thousandths from the request to the exhaustion of the line, so a quantity the
+ * column cannot store is refused here, before anything is written: a non-zero fourth
+ * fractional digit is a different quantity and is never rounded away. Trailing zeroes
+ * are accepted, and a value that was valid before stays the number it was, so the
+ * fingerprint of an old request does not change.
+ */
+export const saleQuantitySchema = z.coerce
+  .number()
+  .refine((value) => Number.isFinite(value), 'Quantity must be a finite number')
+  .refine((value) => value !== 0, 'Quantity cannot be zero')
+  .refine(
+    isRepresentableQuantity,
+    'Quantity must have at most three decimals and fit the numeric(12,3) column',
+  )
 
 /** Non-negative number (>= 0) */
 export const nonNegativeNumberSchema = z.coerce.number().min(0, 'Value cannot be negative')

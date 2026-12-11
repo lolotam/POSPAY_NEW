@@ -4,6 +4,7 @@ import {
   cartItemSchema, recordablePaymentMethodSchema, salePaymentReferenceSchema, discountTypeSchema,
   salesOrderStatusSchema, optimisticLockSchema, positiveCurrencySchema,
   currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
+  saleQuantitySchema,
 } from './common'
 
 // ==================== SALES ====================
@@ -50,7 +51,9 @@ const saleCartItemSchema = cartItemSchema.extend({
   itemId: z.string().uuid().optional(), // Optional for returns of deleted items
   name: z.string().max(255),
   sku: z.string().max(100).optional(),
-  quantity: z.coerce.number().refine(v => v !== 0, 'Quantity cannot be zero'),
+  // Station 4.5: the quantity is read as integer thousandths and has to fit the
+  // numeric(12,3) column; a non-zero fourth fractional digit is refused here.
+  quantity: saleQuantitySchema,
   unitPrice: z.coerce.number(),
   discount: z.coerce.number().min(0).default(0),
   discountType: discountTypeSchema.optional(),
