@@ -215,7 +215,9 @@ export default function ProfilePage() {
       const res = await fetch('/api/account', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        // An empty phone is sent as null: it clears the phone number of the
+        // account, which an account without one (a Google account) has.
+        body: JSON.stringify({ ...formData, phone: formData.phone.trim() || null }),
       })
 
       const data = await res.json()

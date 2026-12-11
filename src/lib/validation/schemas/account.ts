@@ -12,10 +12,14 @@ import {
 
 // ==================== Account Profile ====================
 
+// The phone number of an account is optional: an account created with Google has
+// none. A null clears the stored number, a missing value leaves it as it is.
+export const accountPhoneSchema = z.union([phoneSchema, z.null()]).optional()
+
 // PUT /api/account
 export const updateAccountSchema = z.object({
   fullName: z.string().trim().min(1, 'Full name is required').max(255),
-  phone: phoneSchema.optional(),
+  phone: accountPhoneSchema,
 })
 
 // ==================== Account Preferences ====================

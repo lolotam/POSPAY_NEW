@@ -91,7 +91,9 @@ export async function signInWithGoogle(request: GoogleSignInRequest): Promise<Go
     email,
     passwordHash: '',
     fullName: request.name || request.email.split('@')[0],
-    phone: '',
+    // A Google account has no phone number: it is stored as NULL, not as an empty
+    // string, so more than one account may have no phone at all.
+    phone: null,
     googleId: request.providerAccountId,
     emailVerified: true,
     isActive: true,

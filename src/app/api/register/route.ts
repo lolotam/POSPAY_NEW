@@ -38,7 +38,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check if email or phone already exists
+    // Check if email or phone already exists. A phone number belongs to one
+    // account only; an account without one (a Google account) never matches.
     const existingAccount = await db.query.accounts.findFirst({
       where: or(
         eq(accounts.email, email.toLowerCase()),
