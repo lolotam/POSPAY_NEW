@@ -175,6 +175,17 @@ describe('the language of an account behind a Google sign-in (PGlite)', () => {
 
       expect(result.ok).toBe(true)
       expect(await storedLanguage(GOOGLE_EMAIL)).toBe(stored)
+
+      // The sign-in itself still did its job: the account is linked to Google, and an
+      // unverified account loses the password set at registration.
+      const [linked] = await testDb
+        .select({ googleId: schema.accounts.googleId, passwordHash: schema.accounts.passwordHash })
+        .from(schema.accounts)
+        .where(eq(schema.accounts.email, GOOGLE_EMAIL))
+      expect(linked?.googleId).toBe(googleId ?? GOOGLE_ACCOUNT_ID)
+      if (!emailVerified && googleId === null) {
+        expect(linked?.passwordHash).toBe('')
+      }
     }
   )
 
