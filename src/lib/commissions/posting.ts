@@ -255,10 +255,15 @@ export async function postSalonCommission(
   if (sale.isReturn) {
     throw new SalonPostingError('SALE_NOT_POSTABLE', 'A return creates no earning')
   }
-  if (sale.status !== 'completed' && sale.status !== 'partial') {
+  // A posted invoice earns whatever its payment status is: a completed sale, a
+  // partially paid one and a credit invoice nothing was paid on yet (section
+  // 1.1: credit and partially paid invoices earn on posting, and a later
+  // collection creates no earning event of its own). A voided invoice earns
+  // nothing, and a held cart is not an invoice: it lives in held_sales.
+  if (sale.status !== 'completed' && sale.status !== 'partial' && sale.status !== 'pending') {
     throw new SalonPostingError(
       'SALE_NOT_POSTABLE',
-      'The sale is not posted: only a completed or a partially paid invoice earns',
+      'The sale is not posted: only a completed, a partially paid or a credit invoice earns',
     )
   }
 

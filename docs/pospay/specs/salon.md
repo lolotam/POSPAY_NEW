@@ -138,6 +138,29 @@ Computed inside the sale transaction from 4.3 served-by and 4.4 rules; split bet
 
 **The scope of the lines (`commissionableLines`, decision A).** An **absent** scope field on an old head or on a frozen version means `services`, and the historical JSON is preserved. New and edited heads store an explicit value; individual and bulk assignments freeze the normalized value. An explicit `null` and an unknown value are refused. The choice is retained when the rule type changes, when a head is reopened and when it is applied to staff. The service-override API keeps refusing a product with `COMMISSION_SERVICE_INVALID`.
 
+**Handoff to 4.6 (recorded 2026-12-11, step 7 of `salon-4-5-plan.md`).** Station 4.5 writes the evidence; station 4.6 owns everything a statement does with it. Nothing of 4.5 is a statement: the station adds no calculate, rebuild, balance or payout endpoint, and it never touches `commission_payouts`.
+
+What 4.6 reads, one row per event in `salon_commission_entries`:
+
+| Column | What 4.6 gets |
+|---|---|
+| `user_id`, `currency` | the employee and the currency of the amount; a statement is per employee and currency |
+| `commission_amount` | the signed commission of the event: positive for an `earn`, zero or negative for a `return` or a `void` |
+| `statement_month` | the attribution month of the amount (FS1): the business month of the earning branch for an earn, the month of the reversal event in the snapshotted zone of the original earning branch for a clawback |
+| `posted_at`, `posting_zone` | the actual event time and the zone it was read in; `business_date` is that instant in that zone |
+| `kind`, `parent_id` | the kind of the event and, for a clawback, the earn it answers; the link to the original is permanent |
+| `source_sale_id`, `source_line_id`, `item_id`, `share_bps`, `line_ordinal` | the original document, its line, the catalog item, the original share and the checkout ordinal |
+| `source_tier_month`, `progress_month`, `pool_zone` | the pool month of the tier progress (FP1). It is **not** the statement month: a December refund of November work is December statement input and November progress |
+| `pricing_snapshot` | the frozen evidence of the price: scope, rule, version and override identities, the base, the allocated discount and the starting balances |
+
+Rules 4.6 can rely on:
+
+- The ledger is append-only: the database refuses an update or a delete of an entry, and `app_user` holds no `UPDATE` and no `DELETE` on the table. A clawback that arrives after a statement was approved or paid is a new signed row of its own statement month; it never mutates the earning it answers.
+- A statement month is the sum of the signed `commission_amount` of the rows that carry it, read under the ordinary tenant and branch scope.
+- The pooled month reconciles: for every `(tenant_id, user_id, currency, tier_month)`, `SUM(base_delta)` equals `salon_commission_periods.qualifying_amount`, `SUM(session_delta)` equals its `sessions` and `MAX(seq)` equals its `last_seq`.
+- Epoch-0 invoices (everything written before the fence) supply no row at all, and a later return of one creates no 4.5 reversal. The first live month opens at zero (G1).
+- Display and payout rounding stay in 4.6: 4.5 stores every amount at `numeric(14,3)` in integer thousandths.
+
 ### 4.6 Commission statement (≈1200 lines) — money
 Per-staff statement with states DRAFT → APPROVED → PAID (reusing `commission_payouts`), approver and payer recorded, CSV export.
 
