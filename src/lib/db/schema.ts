@@ -3280,10 +3280,12 @@ export const commissionPlans = pgTable('commission_plans', {
   // never shows two plans a reader cannot tell apart.
   unique('commission_plans_tenant_id_name_key').on(table.tenantId, table.name),
   check('commission_plans_plan_object_check', sql`jsonb_typeof(${table.plan}) = 'object'`),
-  // The body carries the three parts of the plan.
+  // The body carries the three parts of the plan, and every part is an
+  // object: a part that is a JSON null is not a part, and the engine would
+  // read it as a body it cannot understand.
   check(
     'commission_plans_plan_parts_check',
-    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale'`,
+    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale' AND jsonb_typeof(${table.plan}->'base') = 'object' AND jsonb_typeof(${table.plan}->'tiers') = 'object' AND jsonb_typeof(${table.plan}->'package_sale') = 'object'`,
   ),
   // The tiers are either off, or a mode and an accumulator and a list of
   // steps. The check is total: a NULL never passes it, so a body that
@@ -3309,28 +3311,35 @@ export const commissionPlans = pgTable('commission_plans', {
   ),
   // The whole mode of 4.4 is the single percentage of the revenue: one band,
   // from zero, measured by the amount, and the rate is a percentage.
+  //
+  // The shape belongs to the tiers that are ON: a plan whose tiers are off
+  // carries no bands, so there is nothing to shape. The API reads the same
+  // way (wholeTiersAreSingleBand in src/lib/commissions/rules.ts).
   check(
     'commission_plans_whole_shape_check',
     sql`COALESCE(
-      (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
       OR (
-        (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
-        AND jsonb_array_length(
-          CASE
-            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
-              THEN ${table.plan}->'tiers'->'steps'
-            ELSE '[]'::jsonb
+        (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+        OR (
+          (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
+          AND jsonb_array_length(
+            CASE
+              WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+                THEN ${table.plan}->'tiers'->'steps'
+              ELSE '[]'::jsonb
+            END
+          ) = 1
+          AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+          AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+          AND CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            ELSE false
           END
-        ) = 1
-        AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
-        AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
-        AND CASE
-          WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
-            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-          WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
-            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-          ELSE false
-        END
+        )
       ),
       false
     )`,
@@ -3427,10 +3436,12 @@ export const commissionPlanVersions = pgTable('commission_plan_versions', {
   check('commission_plan_versions_version_check', sql`${table.version} >= 1`),
   check('commission_plan_versions_effective_from_check', sql`${table.effectiveFrom} >= DATE '2000-01-01'`),
   check('commission_plan_versions_plan_object_check', sql`jsonb_typeof(${table.plan}) = 'object'`),
-  // The body carries the three parts of the plan.
+  // The body carries the three parts of the plan, and every part is an
+  // object: a part that is a JSON null is not a part, and the engine would
+  // read it as a body it cannot understand.
   check(
     'commission_plan_versions_plan_parts_check',
-    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale'`,
+    sql`${table.plan} ? 'base' AND ${table.plan} ? 'tiers' AND ${table.plan} ? 'package_sale' AND jsonb_typeof(${table.plan}->'base') = 'object' AND jsonb_typeof(${table.plan}->'tiers') = 'object' AND jsonb_typeof(${table.plan}->'package_sale') = 'object'`,
   ),
   // The tiers are either off, or a mode and an accumulator and a list of
   // steps. The check is total: a NULL never passes it, so a body that
@@ -3456,28 +3467,35 @@ export const commissionPlanVersions = pgTable('commission_plan_versions', {
   ),
   // The whole mode of 4.4 is the single percentage of the revenue: one band,
   // from zero, measured by the amount, and the rate is a percentage.
+  //
+  // The shape belongs to the tiers that are ON: a plan whose tiers are off
+  // carries no bands, so there is nothing to shape. The API reads the same
+  // way (wholeTiersAreSingleBand in src/lib/commissions/rules.ts).
   check(
     'commission_plan_versions_whole_shape_check',
     sql`COALESCE(
-      (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+      (${table.plan}->'tiers'->>'enabled') IS DISTINCT FROM 'true'
       OR (
-        (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
-        AND jsonb_array_length(
-          CASE
-            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
-              THEN ${table.plan}->'tiers'->'steps'
-            ELSE '[]'::jsonb
+        (${table.plan}->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+        OR (
+          (${table.plan}->'tiers'->>'accumulator') = 'AMOUNT'
+          AND jsonb_array_length(
+            CASE
+              WHEN jsonb_typeof(${table.plan}->'tiers'->'steps') = 'array'
+                THEN ${table.plan}->'tiers'->'steps'
+              ELSE '[]'::jsonb
+            END
+          ) = 1
+          AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+          AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+          AND CASE
+            WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
+              THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+            ELSE false
           END
-        ) = 1
-        AND (${table.plan}->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
-        AND (${table.plan}->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
-        AND CASE
-          WHEN jsonb_typeof(${table.plan}->'tiers'->'steps'->0->'from'->'value') = 'number'
-            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-          WHEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\\.[0-9]+)?$'
-            THEN (${table.plan}->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-          ELSE false
-        END
+        )
       ),
       false
     )`,

@@ -14,9 +14,12 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 /**
  * The newest version of a staff member.
  *
- * A staff member belongs to the plan of its newest version: the newest is the
- * one with the greatest effective date, and, when two versions share that
- * date, the one with the greatest number.
+ * A staff member belongs to the plan of its newest version, and the newest is
+ * the one with the greatest creation time, and, when two versions carry the
+ * same creation time, the one with the greatest number. The effective date
+ * never chooses the winner: the engine does not read it that way either
+ * (selectCommissionPlanVersion), and a reader of the plans and the bulk
+ * action have to see the same owner the engine sees.
  */
 export interface LatestVersionOwner {
   userId: string
@@ -53,7 +56,7 @@ export async function loadLatestVersionOwners(
     .where(eq(commissionPlanVersions.tenantId, tenantId))
     .orderBy(
       commissionPlanVersions.userId,
-      desc(commissionPlanVersions.effectiveFrom),
+      desc(commissionPlanVersions.createdAt),
       desc(commissionPlanVersions.version),
     )
 
@@ -92,6 +95,15 @@ export function staffOfPlan(
  * two bulk actions that touch the same staff members lock them in the same
  * order and never wait for each other in a circle.
  *
+ * The lock is FOR NO KEY UPDATE, and not FOR UPDATE: a writer of a rule holds
+ * the foreign key of the person who wrote it, and the check of that key takes
+ * a KEY SHARE on the row of the staff member. A KEY SHARE waits for a FOR
+ * UPDATE, so the row of the staff member would wait for the writer of the
+ * rule, and the writer of the rule would wait for the row: a deadlock. A KEY
+ * SHARE does not wait for a FOR NO KEY UPDATE, and two FOR NO KEY UPDATE
+ * locks of the same row still wait for each other, so the writers are still
+ * serialized.
+ *
  * @param db The tenant transaction of the caller
  * @param tenantId The company the staff members belong to
  * @param userIds The staff members to lock
@@ -109,5 +121,5 @@ export async function lockStaffRows(
     .from(users)
     .where(and(eq(users.tenantId, tenantId), inArray(users.id, ids)))
     .orderBy(users.id)
-    .for('update')
+    .for('no key update')
 }

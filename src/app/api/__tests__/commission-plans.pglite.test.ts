@@ -1453,9 +1453,13 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
       ((await failedRes.json()) as { code: string }).code,
     )
 
-    // Verify staff row lock (SELECT ... FROM "users" ... FOR UPDATE) ran before duplicate check and version insert.
+    // Verify staff row lock (SELECT ... FROM "users" ... FOR NO KEY UPDATE) ran before duplicate check and version insert.
+    // The lock is not FOR UPDATE: a writer of a rule holds the foreign key of
+    // the person who wrote it, and the check of that key takes a KEY SHARE on
+    // the row of the staff member, so a FOR UPDATE here would wait for that
+    // writer and deadlock with it.
     const staffLockIdx = capturedSqls.findIndex(
-      (s) => s.includes('from "users"') && s.includes('for update'),
+      (s) => s.includes('from "users"') && s.includes('for no key update'),
     )
     const insertIdx = capturedSqls.findIndex((s) =>
       s.includes('insert into "commission_plan_versions"'),
@@ -1542,7 +1546,11 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     const planB = (await planBRes.json()) as { id: string }
 
     // Staff 1 starts on A (2026-12-01), moves to B (2026-12-10), and also has a backdated entry on A (2026-12-05).
-    // Latest effectiveFrom is 2026-12-10 -> Staff 1 belongs to B only.
+    // The owner of a staff member is its newest version by creation, then by
+    // number: the same rule the engine reads (selectCommissionPlanVersion),
+    // and the effective date never chooses the owner. The backdated entry on
+    // A is the newest one, so Staff 1 belongs to A, and Staff 2 belongs to A
+    // as well.
     for (const [planId, userId, effectiveFrom] of [
       [planA.id, USER_A_STAFF_1, '2026-12-01'],
       [planB.id, USER_A_STAFF_1, '2026-12-10'],
@@ -1566,8 +1574,8 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     const body = (await listRes.json()) as {
       data: Array<{ id: string; staffCount: number }>
     }
-    expect(body.data.find((p) => p.id === planA.id)?.staffCount).toBe(1)
-    expect(body.data.find((p) => p.id === planB.id)?.staffCount).toBe(1)
+    expect(body.data.find((p) => p.id === planA.id)?.staffCount).toBe(2)
+    expect(body.data.find((p) => p.id === planB.id)?.staffCount).toBe(0)
   })
 
   it('7. refuses effectiveFrom 1999-12-31 with 400 on version, apply-all, and override', async () => {

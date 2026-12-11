@@ -37,6 +37,12 @@ function thresholdKinds(plan: CommissionPlanWire): string[] {
  * zero, measured by the amount, and its rate is a percentage. A body that
  * asks for anything else is refused before it reaches a column.
  *
+ * The shape belongs to the tiers that are ON: a plan whose tiers are off
+ * carries no bands, so there is nothing to shape. The database reads the
+ * same way (the whole_shape_check of commission_plans and of
+ * commission_plan_versions), so the API and the columns never disagree
+ * about the bodies that are stored.
+ *
  * @param plan The body of the plan
  * @returns True when the whole mode of the plan is the shape above
  */

@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS "commission_plans" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "commission_plans_plan_object_check" CHECK (jsonb_typeof("commission_plans"."plan") = 'object'),
-  CONSTRAINT "commission_plans_plan_parts_check" CHECK ("commission_plans"."plan" ? 'base' AND "commission_plans"."plan" ? 'tiers' AND "commission_plans"."plan" ? 'package_sale'),
+  CONSTRAINT "commission_plans_plan_parts_check" CHECK ("commission_plans"."plan" ? 'base' AND "commission_plans"."plan" ? 'tiers' AND "commission_plans"."plan" ? 'package_sale' AND jsonb_typeof("commission_plans"."plan"->'base') = 'object' AND jsonb_typeof("commission_plans"."plan"->'tiers') = 'object' AND jsonb_typeof("commission_plans"."plan"->'package_sale') = 'object'),
   CONSTRAINT "commission_plans_tiers_shape_check" CHECK (COALESCE(
     ("commission_plans"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true'
     OR (
@@ -65,19 +65,22 @@ CREATE TABLE IF NOT EXISTS "commission_plans" (
     false
   )),
   CONSTRAINT "commission_plans_whole_shape_check" CHECK (COALESCE(
-    ("commission_plans"."plan"->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+    ("commission_plans"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true'
     OR (
-      ("commission_plans"."plan"->'tiers'->>'accumulator') = 'AMOUNT'
-      AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps') = 'array' THEN "commission_plans"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) = 1
-      AND ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
-      AND ("commission_plans"."plan"->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
-      AND CASE
-        WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps'->0->'from'->'value') = 'number'
-          THEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-        WHEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\.[0-9]+)?$'
-          THEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-        ELSE false
-      END
+      ("commission_plans"."plan"->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+      OR (
+        ("commission_plans"."plan"->'tiers'->>'accumulator') = 'AMOUNT'
+        AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps') = 'array' THEN "commission_plans"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) = 1
+        AND ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+        AND ("commission_plans"."plan"->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+        AND CASE
+          WHEN jsonb_typeof("commission_plans"."plan"->'tiers'->'steps'->0->'from'->'value') = 'number'
+            THEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          WHEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\.[0-9]+)?$'
+            THEN ("commission_plans"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          ELSE false
+        END
+      )
     ),
     false
   )),
@@ -170,7 +173,7 @@ CREATE TABLE IF NOT EXISTS "commission_plan_versions" (
   CONSTRAINT "commission_plan_versions_version_check" CHECK ("commission_plan_versions"."version" >= 1),
   CONSTRAINT "commission_plan_versions_effective_from_check" CHECK ("commission_plan_versions"."effective_from" >= DATE '2000-01-01'),
   CONSTRAINT "commission_plan_versions_plan_object_check" CHECK (jsonb_typeof("commission_plan_versions"."plan") = 'object'),
-  CONSTRAINT "commission_plan_versions_plan_parts_check" CHECK ("commission_plan_versions"."plan" ? 'base' AND "commission_plan_versions"."plan" ? 'tiers' AND "commission_plan_versions"."plan" ? 'package_sale'),
+  CONSTRAINT "commission_plan_versions_plan_parts_check" CHECK ("commission_plan_versions"."plan" ? 'base' AND "commission_plan_versions"."plan" ? 'tiers' AND "commission_plan_versions"."plan" ? 'package_sale' AND jsonb_typeof("commission_plan_versions"."plan"->'base') = 'object' AND jsonb_typeof("commission_plan_versions"."plan"->'tiers') = 'object' AND jsonb_typeof("commission_plan_versions"."plan"->'package_sale') = 'object'),
   CONSTRAINT "commission_plan_versions_tiers_shape_check" CHECK (COALESCE(
     ("commission_plan_versions"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true'
     OR (
@@ -182,19 +185,22 @@ CREATE TABLE IF NOT EXISTS "commission_plan_versions" (
     false
   )),
   CONSTRAINT "commission_plan_versions_whole_shape_check" CHECK (COALESCE(
-    ("commission_plan_versions"."plan"->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+    ("commission_plan_versions"."plan"->'tiers'->>'enabled') IS DISTINCT FROM 'true'
     OR (
-      ("commission_plan_versions"."plan"->'tiers'->>'accumulator') = 'AMOUNT'
-      AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps') = 'array' THEN "commission_plan_versions"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) = 1
-      AND ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
-      AND ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
-      AND CASE
-        WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->'value') = 'number'
-          THEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-        WHEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\.[0-9]+)?$'
-          THEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
-        ELSE false
-      END
+      ("commission_plan_versions"."plan"->'tiers'->>'mode') IS DISTINCT FROM 'WHOLE'
+      OR (
+        ("commission_plan_versions"."plan"->'tiers'->>'accumulator') = 'AMOUNT'
+        AND jsonb_array_length(CASE WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps') = 'array' THEN "commission_plan_versions"."plan"->'tiers'->'steps' ELSE '[]'::jsonb END) = 1
+        AND ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'kind') = 'AMOUNT'
+        AND ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'calc'->>'kind') = 'PCT'
+        AND CASE
+          WHEN jsonb_typeof("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->'value') = 'number'
+            THEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          WHEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value') ~ '^[0-9]+(\.[0-9]+)?$'
+            THEN ("commission_plan_versions"."plan"->'tiers'->'steps'->0->'from'->>'value')::numeric = 0
+          ELSE false
+        END
+      )
     ),
     false
   )),

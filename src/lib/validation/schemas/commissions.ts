@@ -192,7 +192,23 @@ const planComponentSchema = z
     path: ['calc'],
   })
 
-/** The tiers of the plan: the bands of a period. */
+/**
+ * The tiers of the plan: the bands of a period.
+ *
+ * The tiers are read only when they are on: a plan whose tiers are off
+ * carries no bands, so there is nothing to shape. The schema reads them the
+ * same way as the rules and as the columns do: the mode, the accumulator and
+ * the steps belong to the tiers that are on, and a tier that is off either
+ * drops its configuration or keeps all of it.
+ *
+ * The whole mode of 4.4 (one band, from zero, measured by the amount, in
+ * percent) is not decided here: it belongs to the rules of the API
+ * (wholeTiersAreSingleBand in src/lib/commissions/rules.ts) and to the
+ * columns (the whole_shape_check of commission_plans and of
+ * commission_plan_versions), and both read the tiers only when they are on.
+ * A body that breaks that shape is refused with the stable code of the
+ * rules, and not with a message of the schema.
+ */
 const planTiersSchema = z
   .object({
     enabled: z.boolean(),
@@ -237,7 +253,14 @@ const planTiersSchema = z
     }
   })
 
-/** The body of a plan, in the shape the engine validates. */
+/**
+ * The body of a plan, in the shape the engine validates.
+ *
+ * The three parts are objects, exactly as the columns check them: a part
+ * that is a JSON null is not a part. The shape of the whole mode is the
+ * decision of the rules of the API and of the columns, and both read the
+ * tiers only when they are on.
+ */
 export const commissionPlanBodySchema = z.object({
   base: planComponentSchema,
   tiers: planTiersSchema,
