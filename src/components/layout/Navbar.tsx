@@ -23,6 +23,7 @@ import { useChatStore } from '@/lib/stores/chat-store'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { MODULE_TABS, getModuleFromPathname, isModuleTabVisible } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
+import { useMyScope } from '@/hooks/useMyScope'
 import { getTerms } from '@/lib/terminology'
 import { ICON_MAP } from '@/components/workspace/icon-map'
 import { cn } from '@/lib/utils'
@@ -40,6 +41,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const company = useCompanyOptional()
   const { mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
+  const { scope } = useMyScope()
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)
   const [bugReportOpen, setBugReportOpen] = useState(false)
@@ -144,7 +146,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
   // Filter tabs based on business type, permissions, and module access
   const visibleTabs = MODULE_TABS.filter((tab) => {
-    return isModuleTabVisible(tab, businessType, userRole, isModuleEnabled)
+    return isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)
   }).map((tab) => ({
     ...tab,
     label: moduleTabLabelOverrides[tab.key] || tab.label,

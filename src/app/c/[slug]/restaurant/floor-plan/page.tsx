@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
@@ -32,7 +33,7 @@ const GRID_SIZE = 10
 const DEFAULT_TABLE_WIDTH = 80
 const DEFAULT_TABLE_HEIGHT = 60
 
-export default function FloorPlanPage() {
+function FloorPlanPageInner() {
   const params = useParams()
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const slug = params.slug as string
@@ -426,5 +427,13 @@ export default function FloorPlanPage() {
         )}
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function FloorPlanPage() {
+  return (
+    <CompanyScopeGuard>
+      <FloorPlanPageInner />
+    </CompanyScopeGuard>
   )
 }

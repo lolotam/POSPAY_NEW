@@ -55,6 +55,7 @@ import {
   isModuleTabVisible,
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
+import { useMyScope } from '@/hooks/useMyScope'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { useChatStore } from '@/lib/stores/chat-store'
@@ -129,6 +130,10 @@ export function TenantShell({
   // One module-access lookup feeds every navigation surface.
   const { isModuleEnabled } = useModuleAccess()
 
+  // The branch scope of the person: a branch-limited person is not offered
+  // the company-only screens (station 1.9c, part C, R-C3).
+  const { scope } = useMyScope()
+
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
   const isTablet = isMdUp && !isXlUp
@@ -183,7 +188,7 @@ export function TenantShell({
 
   // The visible modules, in the order the rail and the drawer show them.
   const visibleTabs = MODULE_TABS.filter((tab) =>
-    isModuleTabVisible(tab, businessType, userRole, isModuleEnabled),
+    isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope),
   ).map((tab) => ({
     ...tab,
     label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label),
@@ -197,7 +202,7 @@ export function TenantShell({
 
   const rawSections =
     showsModuleSidebar && currentModule
-      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled)
+      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope)
       : []
 
   const navSections: NavSection[] = rawSections.map((section) => ({

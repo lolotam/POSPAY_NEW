@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -100,7 +101,7 @@ const defaultSettings: AccountingSettings = {
   autoPostPurchases: false,
 }
 
-export default function AccountingSettingsPage() {
+function AccountingSettingsPageInner() {
   const t = useTranslations('accounting')
   const [settings, setSettings] = useState<AccountingSettings>(defaultSettings)
   const [savedSettings, setSavedSettings] = useState<AccountingSettings>(defaultSettings)
@@ -495,5 +496,13 @@ export default function AccountingSettingsPage() {
         </div>
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function AccountingSettingsPage() {
+  return (
+    <CompanyScopeGuard>
+      <AccountingSettingsPageInner />
+    </CompanyScopeGuard>
   )
 }

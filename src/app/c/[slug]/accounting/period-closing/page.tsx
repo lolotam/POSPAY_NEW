@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
@@ -45,7 +46,7 @@ const emptyForm = {
   closingAccountId: '',
 }
 
-export default function PeriodClosingPage() {
+function PeriodClosingPageInner() {
   const t = useTranslations('accounting')
   const params = useParams()
   const _slug = params.slug as string
@@ -436,5 +437,13 @@ export default function PeriodClosingPage() {
         processing={processing}
       />
     </ListPageLayout>
+  )
+}
+
+export default function PeriodClosingPage() {
+  return (
+    <CompanyScopeGuard>
+      <PeriodClosingPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -82,7 +83,7 @@ const emptyItem: BudgetItem = {
   controlAction: 'warn',
 }
 
-export default function BudgetDetailPage() {
+function BudgetDetailPageInner() {
   const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const params = useParams()
@@ -592,5 +593,13 @@ export default function BudgetDetailPage() {
         return a
       })()} />
     </div>
+  )
+}
+
+export default function BudgetDetailPage() {
+  return (
+    <CompanyScopeGuard>
+      <BudgetDetailPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -76,7 +77,7 @@ interface ReconciliationSummary {
   unmatchedCreditTotal: string
 }
 
-export default function BankAccountDetailPage() {
+function BankAccountDetailPageInner() {
   const t = useTranslations('accountingDocs')
 
   // The stored status code stays untouched; only its display label is translated.
@@ -1218,5 +1219,13 @@ export default function BankAccountDetailPage() {
         hasLinkedAccount={!!account.accountId}
       />
     </div>
+  )
+}
+
+export default function BankAccountDetailPage() {
+  return (
+    <CompanyScopeGuard>
+      <BankAccountDetailPageInner />
+    </CompanyScopeGuard>
   )
 }

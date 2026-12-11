@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -49,7 +50,7 @@ const emptyForm = {
   sortOrder: 0,
 }
 
-export default function SalaryComponentsPage() {
+function SalaryComponentsPageInner() {
   const t = useTranslations('staff')
   const { currency } = useCurrency()
   const [typeFilter, setTypeFilter] = useState('')
@@ -820,5 +821,13 @@ export default function SalaryComponentsPage() {
         </Modal>
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function SalaryComponentsPage() {
+  return (
+    <CompanyScopeGuard>
+      <SalaryComponentsPageInner />
+    </CompanyScopeGuard>
   )
 }

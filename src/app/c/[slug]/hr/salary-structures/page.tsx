@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
@@ -43,7 +44,7 @@ interface SalaryStructure {
   updatedAt: string
 }
 
-export default function SalaryStructuresPage() {
+function SalaryStructuresPageInner() {
   const t = useTranslations('staff')
   const {
     data: structures,
@@ -402,5 +403,13 @@ export default function SalaryStructuresPage() {
         </Modal>
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function SalaryStructuresPage() {
+  return (
+    <CompanyScopeGuard>
+      <SalaryStructuresPageInner />
+    </CompanyScopeGuard>
   )
 }

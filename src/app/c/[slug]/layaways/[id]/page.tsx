@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, use, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -72,7 +73,7 @@ const statusColors: Record<string, string> = {
   forfeited: 'bg-pp-warning-soft text-pp-warning',
 }
 
-export default function LayawayDetailPage({ params }: { params: Promise<{ id: string }> }) {
+function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> }) {
   const t = useTranslations('sales')
   const { id } = use(params)
   const router = useRouter()
@@ -538,5 +539,13 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
       <CancellationReasonModal isOpen={showCancelModal} onClose={() => setShowCancelModal(false)} onConfirm={handleCancel} title={t('layawayDetail.cancelLayawayTitle')} itemName={t('layawayDetail.cancelLayawayItem', { layawayNo: layaway.layawayNo })} processing={processing} documentType="sales_order" />
       <AlertModal isOpen={alertModal.open} onClose={() => setAlertModal(prev => ({ ...prev, open: false }))} title={alertModal.title} message={alertModal.message} variant={alertModal.variant} />
     </div>
+  )
+}
+
+export default function LayawayDetailPage(props: Parameters<typeof LayawayDetailPageInner>[0]) {
+  return (
+    <CompanyScopeGuard>
+      <LayawayDetailPageInner {...props} />
+    </CompanyScopeGuard>
   )
 }

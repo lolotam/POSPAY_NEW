@@ -48,5 +48,11 @@
       "refunded": "Refunded",
       "charged_back": "Charged back"
     }
+  },
+  "companyOnly": {
+    "title": "This screen is available at company level only",
+    "body": "Your account is limited to specific branches, and this screen shows the whole company.",
+    "hint": "Ask a company administrator if you need it.",
+    "back": "Back to dashboard"
   }
 }

@@ -14,6 +14,10 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
+}))
+
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
   useCompany: () => ({
     tenantId: 'tenant-1',

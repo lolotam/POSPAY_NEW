@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -31,7 +32,7 @@ function formatCurrency(amount: number, currency: string): string {
   return displayMoney(amount, currency)
 }
 
-export default function ExpenseReportPage() {
+function ExpenseReportPageInner() {
   const t = useTranslations('reports.expenseReport')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -157,5 +158,13 @@ export default function ExpenseReportPage() {
         </div>
       )}
     </ReportPageLayout>
+  )
+}
+
+export default function ExpenseReportPage() {
+  return (
+    <CompanyScopeGuard>
+      <ExpenseReportPageInner />
+    </CompanyScopeGuard>
   )
 }

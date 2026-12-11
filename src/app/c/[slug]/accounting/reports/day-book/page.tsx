@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -57,7 +58,7 @@ const VOUCHER_TYPE_KEYS: Record<string, string> = {
   stock_adjustment: 'voucherTypes.stockAdjustment',
 }
 
-export default function DayBookPage() {
+function DayBookPageInner() {
   const t = useTranslations('reports.dayBook')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -220,5 +221,13 @@ export default function DayBookPage() {
         </>
       )}
     </ReportPageLayout>
+  )
+}
+
+export default function DayBookPage() {
+  return (
+    <CompanyScopeGuard>
+      <DayBookPageInner />
+    </CompanyScopeGuard>
   )
 }

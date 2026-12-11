@@ -7,6 +7,7 @@ import { Search, ChevronDown, ChevronRight } from 'lucide-react'
 import { getIcon } from './icon-map'
 import { buildShortcutCatalog, toRelativeHref } from '@/lib/workspace/shortcut-catalog'
 import type { ShortcutCatalogGroup } from '@/lib/workspace/shortcut-catalog'
+import type { NavScope } from '@/lib/navigation/module-sidebar'
 
 interface ShortcutData {
   label: string
@@ -24,6 +25,8 @@ interface ShortcutPickerModalProps {
   businessType?: string
   role?: string
   isModuleEnabled?: (moduleKey: string, role?: string) => boolean
+  /** The branch scope of the person: a company-only screen is not offered. */
+  scope?: NavScope
 }
 
 export function ShortcutPickerModal({
@@ -34,6 +37,7 @@ export function ShortcutPickerModal({
   businessType,
   role,
   isModuleEnabled,
+  scope,
 }: ShortcutPickerModalProps) {
   const t = useTranslations('workspace')
   const [search, setSearch] = useState('')
@@ -41,8 +45,8 @@ export function ShortcutPickerModal({
 
   // Build catalog from module navigation
   const catalog = useMemo(
-    () => buildShortcutCatalog(businessType, role, isModuleEnabled),
-    [businessType, role, isModuleEnabled]
+    () => buildShortcutCatalog(businessType, role, isModuleEnabled, scope),
+    [businessType, role, isModuleEnabled, scope]
   )
 
   // Normalize current shortcuts to relative hrefs for comparison

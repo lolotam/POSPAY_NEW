@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
@@ -39,7 +40,7 @@ const statusColors: Record<string, string> = {
   forfeited: 'bg-pp-warning-soft text-pp-warning',
 }
 
-export default function LayawaysPage() {
+function LayawaysPageInner() {
   const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
   const { tenantSlug, businessType } = useCompany()
@@ -250,5 +251,13 @@ export default function LayawaysPage() {
         }}
       />
     </ListPageLayout>
+  )
+}
+
+export default function LayawaysPage() {
+  return (
+    <CompanyScopeGuard>
+      <LayawaysPageInner />
+    </CompanyScopeGuard>
   )
 }

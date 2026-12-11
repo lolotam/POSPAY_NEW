@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import Link from 'next/link'
@@ -52,7 +53,7 @@ const statusLabels: Record<string, string> = {
   registered: 'Registered',
 }
 
-export default function VehicleImportsPage() {
+function VehicleImportsPageInner() {
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -233,5 +234,13 @@ export default function VehicleImportsPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function VehicleImportsPage() {
+  return (
+    <CompanyScopeGuard>
+      <VehicleImportsPageInner />
+    </CompanyScopeGuard>
   )
 }

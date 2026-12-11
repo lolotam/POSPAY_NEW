@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -24,7 +25,7 @@ interface JournalEntry {
   createdAt: string
 }
 
-export default function JournalEntriesPage() {
+function JournalEntriesPageInner() {
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -254,5 +255,13 @@ export default function JournalEntriesPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function JournalEntriesPage() {
+  return (
+    <CompanyScopeGuard>
+      <JournalEntriesPageInner />
+    </CompanyScopeGuard>
   )
 }

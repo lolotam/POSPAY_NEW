@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import React, { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -65,7 +66,7 @@ function formatNetAmount(amount: number, currency: string): string {
   return formatCurrency(amount, currency)
 }
 
-export default function AccountsReceivablePage() {
+function AccountsReceivablePageInner() {
   const t = useTranslations('reports.accountsReceivable')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -409,5 +410,13 @@ export default function AccountsReceivablePage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function AccountsReceivablePage() {
+  return (
+    <CompanyScopeGuard>
+      <AccountsReceivablePageInner />
+    </CompanyScopeGuard>
   )
 }

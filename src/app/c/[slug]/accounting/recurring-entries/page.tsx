@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -24,7 +25,7 @@ interface RecurringTemplate {
   createdAt: string
 }
 
-export default function RecurringEntriesPage() {
+function RecurringEntriesPageInner() {
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const router = useRouter()
@@ -235,5 +236,13 @@ export default function RecurringEntriesPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function RecurringEntriesPage() {
+  return (
+    <CompanyScopeGuard>
+      <RecurringEntriesPageInner />
+    </CompanyScopeGuard>
   )
 }

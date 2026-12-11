@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -40,7 +41,7 @@ function fmt(val: string | number, currency: string) {
   return displayMoney(val, currency)
 }
 
-export default function PayrollRunsPage() {
+function PayrollRunsPageInner() {
   const t = useTranslations('staff')
   const { short: months } = useStaffMonths()
   const statusLabel = useStaffStatusLabel()
@@ -250,5 +251,13 @@ export default function PayrollRunsPage() {
         </Modal>
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function PayrollRunsPage() {
+  return (
+    <CompanyScopeGuard>
+      <PayrollRunsPageInner />
+    </CompanyScopeGuard>
   )
 }

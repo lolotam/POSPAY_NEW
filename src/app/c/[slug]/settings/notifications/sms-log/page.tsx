@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
@@ -38,7 +39,7 @@ const statusLabels: Record<string, string> = {
   failed: 'Failed',
 }
 
-export default function SmsLogPage() {
+function SmsLogPageInner() {
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
   const [logs, setLogs] = useState<SmsLog[]>([])
@@ -306,5 +307,13 @@ export default function SmsLogPage() {
         )}
       </Modal>
     </ListPageLayout>
+  )
+}
+
+export default function SmsLogPage() {
+  return (
+    <CompanyScopeGuard>
+      <SmsLogPageInner />
+    </CompanyScopeGuard>
   )
 }

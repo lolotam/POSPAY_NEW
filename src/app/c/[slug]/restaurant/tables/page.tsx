@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -54,7 +55,7 @@ const statusColors: Record<string, string> = {
   unavailable: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
-export default function RestaurantTablesPage() {
+function RestaurantTablesPageInner() {
   const t = useTranslations('restaurant')
   const tNav = useTranslations('nav')
   const statusLabels: Record<string, string> = {
@@ -859,5 +860,13 @@ export default function RestaurantTablesPage() {
         </div>
       </Modal>
     </>
+  )
+}
+
+export default function RestaurantTablesPage() {
+  return (
+    <CompanyScopeGuard>
+      <RestaurantTablesPageInner />
+    </CompanyScopeGuard>
   )
 }

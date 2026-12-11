@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
 import { Star, Save, Loader2, ChevronLeft } from 'lucide-react'
@@ -25,7 +26,7 @@ const DEFAULT_TIERS: LoyaltyTier[] = [
   { name: 'Platinum', tier: 'platinum', minPoints: 5000, earnRate: 2, redeemRate: 1.5, isActive: true },
 ]
 
-export default function LoyaltySettingsPage() {
+function LoyaltySettingsPageInner() {
   const { tenantSlug } = useCompany()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -330,5 +331,13 @@ export default function LoyaltySettingsPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function LoyaltySettingsPage() {
+  return (
+    <CompanyScopeGuard>
+      <LoyaltySettingsPageInner />
+    </CompanyScopeGuard>
   )
 }

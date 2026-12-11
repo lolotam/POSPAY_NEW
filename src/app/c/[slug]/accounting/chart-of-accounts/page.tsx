@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -208,7 +209,7 @@ function AccountTreeNode({
   )
 }
 
-export default function ChartOfAccountsPage() {
+function ChartOfAccountsPageInner() {
   const t = useTranslations('accounting')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -681,5 +682,13 @@ export default function ChartOfAccountsPage() {
         processing={deleting}
       />
     </ListPageLayout>
+  )
+}
+
+export default function ChartOfAccountsPage() {
+  return (
+    <CompanyScopeGuard>
+      <ChartOfAccountsPageInner />
+    </CompanyScopeGuard>
   )
 }

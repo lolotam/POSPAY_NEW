@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -54,7 +55,7 @@ function getComparisonAmount(rows: AccountRow[], accountName: string, accountNum
   return match?.amount ?? 0
 }
 
-export default function BalanceSheetPage() {
+function BalanceSheetPageInner() {
   const t = useTranslations('reports.balanceSheet')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -623,5 +624,13 @@ export default function BalanceSheetPage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function BalanceSheetPage() {
+  return (
+    <CompanyScopeGuard>
+      <BalanceSheetPageInner />
+    </CompanyScopeGuard>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
@@ -58,7 +59,7 @@ interface ActivityRow {
   updatedAt: string
 }
 
-export default function ActivitiesSettingsPage() {
+function ActivitiesSettingsPageInner() {
   const { data: session, status: sessionStatus } = useSession()
   const { tenantSlug, role: companyRole } = useCompany()
   const locale = useLocale()
@@ -756,5 +757,13 @@ export default function ActivitiesSettingsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+export default function ActivitiesSettingsPage() {
+  return (
+    <CompanyScopeGuard>
+      <ActivitiesSettingsPageInner />
+    </CompanyScopeGuard>
   )
 }

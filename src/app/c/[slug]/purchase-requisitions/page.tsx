@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -26,7 +27,7 @@ interface Requisition {
   createdAt: string
 }
 
-export default function PurchaseRequisitionsPage() {
+function PurchaseRequisitionsPageInner() {
   const t = useTranslations('purchasing')
   const tUi = useTranslations('ui')
   const router = useRouter()
@@ -218,5 +219,13 @@ export default function PurchaseRequisitionsPage() {
         />
       </div>
     </div>
+  )
+}
+
+export default function PurchaseRequisitionsPage() {
+  return (
+    <CompanyScopeGuard>
+      <PurchaseRequisitionsPageInner />
+    </CompanyScopeGuard>
   )
 }

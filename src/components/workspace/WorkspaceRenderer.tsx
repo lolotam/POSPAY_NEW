@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { RefreshCw, Settings2, Loader2 } from 'lucide-react'
 import { useRealtimeData, useModuleAccess } from '@/hooks'
+import { useMyScope } from '@/hooks/useMyScope'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import type { WorkspaceConfig, WorkspaceBlock, MetricValues } from '@/lib/workspace/types'
 import { stripBasePathFromBlocks, toRelativeHref } from '@/lib/workspace/shortcut-catalog'
@@ -51,6 +52,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const businessType = company?.businessType || session?.user?.businessType
   const role = session?.user?.role
   const { isModuleEnabled } = useModuleAccess()
+  // A branch-limited person is not offered the company-only screens.
+  const { scope } = useMyScope()
 
   // Fetch workspace config
   const fetchConfig = useCallback(async () => {
@@ -317,6 +320,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
           businessType={businessType}
           role={role}
           isModuleEnabled={isModuleEnabled}
+          scope={scope}
         />
       )}
     </div>

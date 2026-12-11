@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useMemo } from 'react'
 import { useSession } from 'next-auth/react'
@@ -55,7 +56,7 @@ const BUSINESS_TYPE_MODULES: Record<string, string[]> = {
   restaurant: ['restaurant'],
 }
 
-export default function ModuleAccessPage() {
+function ModuleAccessPageInner() {
   const { data: session } = useSession()
   const businessType = session?.user?.businessType || 'retail'
   const [rows, setRows] = useState<ModuleAccessRow[]>([])
@@ -207,5 +208,13 @@ export default function ModuleAccessPage() {
         </div>
       </div>
     </PermissionGuard>
+  )
+}
+
+export default function ModuleAccessPage() {
+  return (
+    <CompanyScopeGuard>
+      <ModuleAccessPageInner />
+    </CompanyScopeGuard>
   )
 }

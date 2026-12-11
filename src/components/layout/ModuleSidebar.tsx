@@ -8,6 +8,7 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 import { useSidebar } from './Sidebar'
 import { getModuleFromPathname, getModuleSidebar, isDetailPage } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
+import { useMyScope } from '@/hooks/useMyScope'
 import { ICON_MAP } from '@/components/workspace/icon-map'
 import { translateNavLabel } from '@/i18n/nav-label'
 import { X } from 'lucide-react'
@@ -22,6 +23,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   const company = useCompanyOptional()
   const { mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
+  const { scope } = useMyScope()
 
   const businessType = company?.businessType || session?.user?.businessType
   const userRole = session?.user?.role
@@ -41,7 +43,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   }
 
   // Get sidebar sections for this module, filtered by role and module access
-  const sections = getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled)
+  const sections = getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope)
 
   if (sections.length === 0) {
     return null

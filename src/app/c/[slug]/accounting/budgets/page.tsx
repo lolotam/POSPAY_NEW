@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { Plus, FileSpreadsheet } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -24,7 +25,7 @@ interface Budget {
   } | null
 }
 
-export default function BudgetsPage() {
+function BudgetsPageInner() {
   const t = useTranslations('accounting')
   const params = useParams()
   const slug = params.slug as string
@@ -149,5 +150,13 @@ export default function BudgetsPage() {
         />
       </div>
     </ListPageLayout>
+  )
+}
+
+export default function BudgetsPage() {
+  return (
+    <CompanyScopeGuard>
+      <BudgetsPageInner />
+    </CompanyScopeGuard>
   )
 }

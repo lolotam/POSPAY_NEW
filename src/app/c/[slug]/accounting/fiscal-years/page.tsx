@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -25,7 +26,7 @@ const emptyForm = {
   endDate: '',
 }
 
-export default function FiscalYearsPage() {
+function FiscalYearsPageInner() {
   const t = useTranslations('accounting')
   const [showModal, setShowModal] = useState(false)
   const [editingFY, setEditingFY] = useState<FiscalYear | null>(null)
@@ -376,5 +377,13 @@ export default function FiscalYearsPage() {
         processing={deleting}
       />
     </ListPageLayout>
+  )
+}
+
+export default function FiscalYearsPage() {
+  return (
+    <CompanyScopeGuard>
+      <FiscalYearsPageInner />
+    </CompanyScopeGuard>
   )
 }

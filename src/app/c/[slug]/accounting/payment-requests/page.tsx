@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -52,7 +53,7 @@ const inputClass =
 const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
-export default function PaymentRequestsPage() {
+function PaymentRequestsPageInner() {
   const t = useTranslations('accountingDocs')
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
@@ -363,5 +364,13 @@ export default function PaymentRequestsPage() {
         </div>
       )}
     </ListPageLayout>
+  )
+}
+
+export default function PaymentRequestsPage() {
+  return (
+    <CompanyScopeGuard>
+      <PaymentRequestsPageInner />
+    </CompanyScopeGuard>
   )
 }

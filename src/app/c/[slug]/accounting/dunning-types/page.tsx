@@ -1,4 +1,5 @@
 'use client'
+import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -42,7 +43,7 @@ const initialForm = {
   isActive: true,
 }
 
-export default function DunningTypesPage() {
+function DunningTypesPageInner() {
   const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
@@ -348,5 +349,13 @@ export default function DunningTypesPage() {
         </div>
       )}
     </ListPageLayout>
+  )
+}
+
+export default function DunningTypesPage() {
+  return (
+    <CompanyScopeGuard>
+      <DunningTypesPageInner />
+    </CompanyScopeGuard>
   )
 }

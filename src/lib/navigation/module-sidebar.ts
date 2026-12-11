@@ -2,6 +2,7 @@
 // Defines sidebar links per module, with route-to-module mapping
 import { getTerms } from '@/lib/terminology'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
+import { COMPANY_ONLY_SCREENS } from '@/lib/navigation/company-only'
 
 /**
  * Returns true if the business type supports service center operations
@@ -825,19 +826,49 @@ const LABEL_OVERRIDES: Record<string, string> = {
 }
 
 /**
- * Check if a module tab should be visible based on business type, permissions, and module access config.
+ * The branch scope of the person, as the client knows it (station 1.9c, part
+ * C, R-C3). `null` and `undefined` mean "not known yet": nothing is hidden.
+ */
+export type NavScope = { mode: 'company' | 'scoped' } | null | undefined
+
+const COMPANY_ONLY_PATHS = new Set(COMPANY_ONLY_SCREENS)
+
+/** True when a sidebar item points at a screen a branch-limited person may not open. */
+function isCompanyOnlyItem(href: string): boolean {
+  return COMPANY_ONLY_PATHS.has(href.split('?')[0])
+}
+
+/**
+ * Check if a module tab should be visible based on business type, permissions,
+ * module access config and, for a branch-limited person, the scope.
+ *
+ * A scoped person loses the tab only when every item of its sidebar is a
+ * company-only screen (R-C3); a module whose sidebar has no item at all keeps
+ * its tab, exactly as today.
  */
 export function isModuleTabVisible(
   tab: ModuleTab,
   businessType?: string,
   role?: string,
-  isModuleEnabled?: (moduleKey: string, role?: string) => boolean
+  isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
+  scope?: NavScope
 ): boolean {
   if (tab.autoServiceOnly && businessType !== 'auto_service') return false
   if (tab.dealershipOnly && businessType !== 'dealership') return false
   if (tab.restaurantOnly && businessType !== 'restaurant') return false
   if (tab.permission && role && !hasModulePermission(role, tab)) return false
   if (isModuleEnabled && role && !isModuleEnabled(tab.key, role)) return false
+
+  if (scope?.mode === 'scoped') {
+    const items = getModuleSidebar(tab.key, businessType, role, isModuleEnabled).flatMap(
+      (section) => section.items
+    )
+    if (items.length > 0) {
+      const kept = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope)
+      if (kept.length === 0) return false
+    }
+  }
+
   return true
 }
 
@@ -868,13 +899,15 @@ function restrictedEntryPermissions(moduleKey: string, role?: string): Permissio
 
 /**
  * Get sidebar sections for a given module, filtered by business type, user role,
- * and optional module access configuration.
+ * optional module access configuration and, for a branch-limited person, the
+ * scope: an item whose screen is company-only is dropped (R-C3).
  */
 export function getModuleSidebar(
   moduleKey: string,
   businessType?: string,
   role?: string,
-  isModuleEnabled?: (moduleKey: string, role?: string) => boolean
+  isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
+  scope?: NavScope
 ): SidebarSection[] {
   // If module access check is provided and module is disabled, return empty
   if (isModuleEnabled && role && !isModuleEnabled(moduleKey, role)) {
@@ -906,6 +939,7 @@ export function getModuleSidebar(
           // The restricted view keeps only the entries the opening permission
           // governs.
           if (restrictedPermissions && (!item.permission || !restrictedPermissions.includes(item.permission))) return false
+          if (scope?.mode === 'scoped' && isCompanyOnlyItem(item.href)) return false
           return true
         })
         .map((item) => {
