@@ -1,0 +1,603 @@
+/** @jest-environment node */
+
+/**
+ * Station 4.5, step 5: the ordinary sale posts its earnings inside its own
+ * transaction (docs/pospay/specs/salon-4-5-plan.md, sections 1.2, 1.4, 1.8 and
+ * the acceptance of step 5).
+ *
+ * The route is the real one: the test only seeds the company and reads the
+ * database afterwards, so the marks of the invoice, the earnings, the expected
+ * staff and every rollback are observed where they are written.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import * as schema from '@/lib/db/schema'
+import { createMigratedPglite, pgliteAsPool, applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+let failNextLedgerInsert = false
+
+type QueryConfig = string | { text: string; values?: unknown[]; rowMode?: 'array' }
+
+let testPool: {
+  connect: () => Promise<{
+    query: (queryOrText: QueryConfig, values?: unknown[]) => Promise<unknown>
+    release: () => void
+  }>
+  query: (queryOrText: QueryConfig, values?: unknown[]) => Promise<unknown>
+}
+
+function getTestPool() {
+  if (!testPool) {
+    throw new Error('PGlite testPool is not initialized yet')
+  }
+  return testPool
+}
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => getTestPool(),
+  getTenantPool: () => getTestPool(),
+  closeSharedPool: jest.fn(),
+}))
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(),
+  resolveUserIdRequired: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  adjustFileStorage: jest.fn(async () => {}),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditSaleIntegrity: jest.fn(),
+}))
+
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { withoutTenant } from '@/lib/db'
+import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
+import { POST as createSale } from '@/app/api/sales/route'
+import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+
+const TENANT_ID = '11111111-1111-4111-8111-111111114701'
+
+const ACT_SALON = 'aaaa1111-1111-4111-8111-111111114701'
+const ACT_RETAIL = 'aaaa2222-2222-4222-8222-111111114702'
+const BRANCH_SALON = 'bbbb1111-1111-4111-8111-111111114701'
+const BRANCH_RETAIL = 'bbbb2222-2222-4222-8222-111111114702'
+const WH_SALON = 'cccc1111-1111-4111-8111-111111114701'
+const WH_RETAIL = 'cccc2222-2222-4222-8222-111111114702'
+
+const USER_OWNER = 'dddd1111-1111-4111-8111-111111114701'
+const USER_STYLIST_A = 'dddd2222-2222-4222-8222-111111114702'
+const USER_STYLIST_B = 'dddd3333-3333-4333-8333-111111114703'
+const USER_NO_PLAN = 'dddd4444-4444-4444-8444-111111114704'
+
+const CUSTOMER_ID = 'eeee1111-1111-4111-8111-111111114701'
+const SERVICE_ITEM_ID = 'ffff1111-1111-4111-8111-111111114701'
+
+const PLAN_ID = '9999aaaa-1111-4111-8111-111111114701'
+const VERSION_A = '9999bbbb-1111-4111-8111-111111114702'
+const VERSION_B = '9999cccc-1111-4111-8111-111111114703'
+
+function planBody(bps: number): CommissionPlanWire {
+  return {
+    base: { enabled: true, calc: { kind: 'PCT', bps } },
+    tiers: { enabled: false },
+    package_sale: { enabled: false },
+    commissionableLines: 'services',
+  }
+}
+
+function actAsOwner(userId = USER_OWNER) {
+  mockAuthWithCompany.mockImplementation(async () => ({
+    user: {
+      id: userId,
+      accountId: null,
+      email: 'owner@salon45.test',
+      name: 'Owner',
+      role: 'owner',
+      tenantId: TENANT_ID,
+      tenantSlug: 'salon-45',
+      tenantName: 'Salon 4.5',
+      businessType: 'salon',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      mode: 'company' as const,
+    },
+  }))
+  mockResolveUserIdRequired.mockResolvedValue(userId)
+}
+
+function makeRequest(url: string, body: unknown, headers?: Record<string, string>): NextRequest {
+  return new NextRequest(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+}
+
+function salePayload(overrides: Record<string, unknown> = {}) {
+  return {
+    customerId: CUSTOMER_ID,
+    warehouseId: WH_SALON,
+    cartItems: [
+      {
+        itemId: SERVICE_ITEM_ID,
+        name: 'Blowout',
+        quantity: 1,
+        unitPrice: 10,
+        discount: 0,
+        performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+      },
+    ],
+    paymentMethod: 'cash',
+    subtotal: 10,
+    discount: 0,
+    tax: 0,
+    total: 10,
+    amountPaid: 10,
+    ...overrides,
+  }
+}
+
+async function cleanState() {
+  await withoutTenant(async (tx) => {
+    await tx.delete(schema.salonCommissionEntries)
+    await tx.delete(schema.salonCommissionPeriods)
+    await tx.delete(schema.idempotencyKeys)
+    await tx.delete(schema.saleItemPerformers)
+    await tx.delete(schema.saleItems)
+    await tx.delete(schema.payments)
+    await tx.delete(schema.sales)
+    await tx.delete(schema.documentCounters)
+    await tx.delete(schema.stockMovements)
+  })
+}
+
+async function setActivation(present: boolean) {
+  await withoutTenant(async (tx) => {
+    await tx.delete(schema.salonCommissionActivations)
+    if (present) {
+      await tx.insert(schema.salonCommissionActivations).values({
+        tenantId: TENANT_ID,
+        epoch: 1,
+        activatedAt: new Date('2026-01-01T00:00:00.000Z'),
+        writerVersion: 'salon-4-5/1',
+        poolZone: 'Asia/Kuwait',
+      })
+    }
+  })
+}
+
+describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite)', () => {
+  const originalAppRole = process.env.DATABASE_APP_ROLE
+
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    await applySalon45Draft(pglite)
+    const basePool = pgliteAsPool(pglite)
+
+    testPool = {
+      connect: async () => {
+        const client = await basePool.connect()
+        return {
+          release: () => client.release(),
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            if (failNextLedgerInsert && /insert\s+into\s+"?salon_commission_entries"?/i.test(text)) {
+              failNextLedgerInsert = false
+              throw new Error('Injected ledger insert failure')
+            }
+            return client.query(queryOrText, values)
+          },
+        }
+      },
+      async query(queryOrText: QueryConfig, values?: unknown[]) {
+        const client = await testPool.connect()
+        try {
+          return await client.query(queryOrText, values)
+        } finally {
+          client.release()
+        }
+      },
+    }
+
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
+
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.tenants).values({
+        id: TENANT_ID,
+        name: 'Salon 4.5',
+        slug: 'salon-45',
+        email: 'owner@salon45.test',
+        businessType: 'salon',
+        currency: 'KWD',
+        taxRate: '0',
+        taxInclusive: false,
+        timezone: 'Asia/Kuwait',
+      })
+
+      await tx.insert(schema.activities).values([
+        { id: ACT_SALON, tenantId: TENANT_ID, name: 'Salon', businessType: 'salon', isDefault: true, isActive: true },
+        { id: ACT_RETAIL, tenantId: TENANT_ID, name: 'Retail', businessType: 'retail', isDefault: false, isActive: true },
+      ])
+
+      await tx.insert(schema.branches).values([
+        { id: BRANCH_SALON, tenantId: TENANT_ID, activityId: ACT_SALON, name: 'Salon branch', code: 'BR-S', isDefault: true, isActive: true, timezone: 'Asia/Kuwait' },
+        { id: BRANCH_RETAIL, tenantId: TENANT_ID, activityId: ACT_RETAIL, name: 'Retail branch', code: 'BR-R', isDefault: false, isActive: true, timezone: 'Asia/Kuwait' },
+      ])
+
+      await tx.insert(schema.warehouses).values([
+        { id: WH_SALON, tenantId: TENANT_ID, branchId: BRANCH_SALON, name: 'WH salon', code: 'WH-S', isDefault: true, isActive: true },
+        { id: WH_RETAIL, tenantId: TENANT_ID, branchId: BRANCH_RETAIL, name: 'WH retail', code: 'WH-R', isDefault: false, isActive: true },
+      ])
+
+      await tx.insert(schema.users).values([
+        { id: USER_OWNER, tenantId: TENANT_ID, email: 'owner@s45.test', passwordHash: 'h', fullName: 'Owner', role: 'owner', accessMode: 'company', isActive: true },
+        { id: USER_STYLIST_A, tenantId: TENANT_ID, email: 'a@s45.test', passwordHash: 'h', fullName: 'Stylist A', role: 'cashier', accessMode: 'company', isActive: true },
+        { id: USER_STYLIST_B, tenantId: TENANT_ID, email: 'b@s45.test', passwordHash: 'h', fullName: 'Stylist B', role: 'cashier', accessMode: 'company', isActive: true },
+        { id: USER_NO_PLAN, tenantId: TENANT_ID, email: 'c@s45.test', passwordHash: 'h', fullName: 'Stylist C', role: 'cashier', accessMode: 'company', isActive: true },
+      ])
+
+      await tx.insert(schema.customers).values({ id: CUSTOMER_ID, tenantId: TENANT_ID, name: 'Noura' })
+
+      await tx.insert(schema.items).values({
+        id: SERVICE_ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'Blowout',
+        sellingPrice: '10.000',
+        costPrice: '0',
+        kind: 'service',
+        durationMinutes: 30,
+        trackStock: false,
+        trackBatches: false,
+        trackSerialNumbers: false,
+      })
+
+      await tx.insert(schema.commissionPlans).values({
+        id: PLAN_ID,
+        tenantId: TENANT_ID,
+        name: 'Salon plan',
+        plan: planBody(1000),
+      })
+
+      await tx.insert(schema.commissionPlanVersions).values([
+        {
+          id: VERSION_A,
+          tenantId: TENANT_ID,
+          planId: PLAN_ID,
+          userId: USER_STYLIST_A,
+          version: 1,
+          effectiveFrom: '2020-01-01',
+          plan: planBody(1000),
+        },
+        {
+          id: VERSION_B,
+          tenantId: TENANT_ID,
+          planId: PLAN_ID,
+          userId: USER_STYLIST_B,
+          version: 1,
+          effectiveFrom: '2020-01-01',
+          plan: planBody(2000),
+        },
+      ])
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    __resetAppRoleCheckForTests()
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    failNextLedgerInsert = false
+    actAsOwner()
+    await cleanState()
+    await setActivation(true)
+  })
+
+  it('stamps the invoice, marks the expected staff and posts the earning of a salon line', async () => {
+    const res = await createSale(
+      makeRequest('http://localhost/api/sales', salePayload(), {
+        'Idempotency-Key': '11111111-1111-4111-8111-111111114801',
+      }),
+    )
+    expect(res.status).toBe(200)
+    const created = (await res.json()) as { id: string }
+
+    const state = await withoutTenant(async (tx) => {
+      const [sale] = await tx.select().from(schema.sales).where(eq(schema.sales.id, created.id))
+      const lines = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, created.id))
+      const entries = await tx
+        .select()
+        .from(schema.salonCommissionEntries)
+        .where(eq(schema.salonCommissionEntries.sourceSaleId, created.id))
+      const periods = await tx
+        .select()
+        .from(schema.salonCommissionPeriods)
+        .where(eq(schema.salonCommissionPeriods.tenantId, TENANT_ID))
+      return { sale, lines, entries, periods }
+    })
+
+    expect(state.sale.salonPostingEpoch).toBe(1)
+    expect(state.sale.salonPostingWriter).toBe('pos')
+    expect(state.sale.salonCommissionOwner).toBe('salon_v1')
+
+    expect(state.lines).toHaveLength(1)
+    expect(state.lines[0].salonCommissionExpectedCount).toBe(1)
+    expect(state.lines[0].salonCommissionExpectedStaff).toEqual([
+      { userId: USER_STYLIST_A, shareBps: 10000 },
+    ])
+
+    expect(state.entries).toHaveLength(1)
+    expect(state.entries[0].kind).toBe('earn')
+    expect(state.entries[0].userId).toBe(USER_STYLIST_A)
+    expect(state.entries[0].baseDelta).toBe('10.000')
+    expect(state.entries[0].commissionAmount).toBe('1.000')
+    expect(state.entries[0].sessionDelta).toBe(1)
+    expect(state.entries[0].seq).toBe(1)
+    expect(state.entries[0].ruleKind).toBe('FOLLOW_PLAN')
+    expect(state.entries[0].versionId).toBe(VERSION_A)
+
+    expect(state.periods).toHaveLength(1)
+    expect(state.periods[0].qualifyingAmount).toBe('10.000')
+    expect(state.periods[0].sessions).toBe(1)
+    expect(state.periods[0].lastSeq).toBe(1)
+  })
+
+  it('pays two employees of one line by their own plans and expects both of them', async () => {
+    const res = await createSale(
+      makeRequest(
+        'http://localhost/api/sales',
+        salePayload({
+          cartItems: [
+            {
+              itemId: SERVICE_ITEM_ID,
+              name: 'Blowout',
+              quantity: 1,
+              unitPrice: 10,
+              discount: 0,
+              performers: [
+                { userId: USER_STYLIST_A, shareBps: 5000 },
+                { userId: USER_STYLIST_B, shareBps: 5000 },
+              ],
+            },
+          ],
+        }),
+        { 'Idempotency-Key': '11111111-1111-4111-8111-111111114802' },
+      ),
+    )
+    expect(res.status).toBe(200)
+    const created = (await res.json()) as { id: string }
+
+    const state = await withoutTenant(async (tx) => {
+      const lines = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, created.id))
+      const entries = await tx
+        .select()
+        .from(schema.salonCommissionEntries)
+        .where(eq(schema.salonCommissionEntries.sourceSaleId, created.id))
+      return { lines, entries }
+    })
+
+    expect(state.lines[0].salonCommissionExpectedCount).toBe(2)
+    expect(state.lines[0].salonCommissionExpectedStaff).toEqual([
+      { userId: USER_STYLIST_A, shareBps: 5000 },
+      { userId: USER_STYLIST_B, shareBps: 5000 },
+    ])
+
+    const byUser = new Map(state.entries.map((entry) => [entry.userId, entry]))
+    expect(byUser.get(USER_STYLIST_A)?.commissionAmount).toBe('0.500')
+    expect(byUser.get(USER_STYLIST_B)?.commissionAmount).toBe('1.000')
+    expect(byUser.get(USER_STYLIST_A)?.baseDelta).toBe('5.000')
+    expect(byUser.get(USER_STYLIST_B)?.baseDelta).toBe('5.000')
+  })
+
+  it('marks an unassigned salon line with a checked expected count of zero and posts no earning', async () => {
+    const res = await createSale(
+      makeRequest(
+        'http://localhost/api/sales',
+        salePayload({
+          cartItems: [
+            {
+              itemId: SERVICE_ITEM_ID,
+              name: 'Blowout',
+              quantity: 1,
+              unitPrice: 10,
+              discount: 0,
+            },
+          ],
+        }),
+        { 'Idempotency-Key': '11111111-1111-4111-8111-111111114803' },
+      ),
+    )
+    expect(res.status).toBe(200)
+    const created = (await res.json()) as { id: string }
+
+    const state = await withoutTenant(async (tx) => {
+      const lines = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, created.id))
+      const entries = await tx
+        .select()
+        .from(schema.salonCommissionEntries)
+        .where(eq(schema.salonCommissionEntries.sourceSaleId, created.id))
+      return { lines, entries }
+    })
+
+    expect(state.lines[0].salonCommissionExpectedCount).toBe(0)
+    expect(state.lines[0].salonCommissionExpectedStaff).toEqual([])
+    expect(state.entries).toEqual([])
+  })
+
+  it('refuses an assigned line without an eligible version with 409 NO_PLAN and writes nothing', async () => {
+    const res = await createSale(
+      makeRequest(
+        'http://localhost/api/sales',
+        salePayload({
+          cartItems: [
+            {
+              itemId: SERVICE_ITEM_ID,
+              name: 'Blowout',
+              quantity: 1,
+              unitPrice: 10,
+              discount: 0,
+              performers: [{ userId: USER_NO_PLAN, shareBps: 10000 }],
+            },
+          ],
+        }),
+        { 'Idempotency-Key': '11111111-1111-4111-8111-111111114804' },
+      ),
+    )
+
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { code: string; reason: string; lineId: string; userId: string }
+    expect(body.code).toBe('NO_PLAN')
+    expect(body.reason).toBe('NO_PLAN')
+    expect(body.userId).toBe(USER_NO_PLAN)
+    expect(typeof body.lineId).toBe('string')
+
+    const state = await withoutTenant(async (tx) => ({
+      sales: await tx.select().from(schema.sales),
+      lines: await tx.select().from(schema.saleItems),
+      performers: await tx.select().from(schema.saleItemPerformers),
+      entries: await tx.select().from(schema.salonCommissionEntries),
+      keys: await tx.select().from(schema.idempotencyKeys),
+      periods: await tx.select().from(schema.salonCommissionPeriods),
+    }))
+
+    expect(state.sales).toEqual([])
+    expect(state.lines).toEqual([])
+    expect(state.performers).toEqual([])
+    expect(state.entries).toEqual([])
+    expect(state.keys).toEqual([])
+    expect(state.periods).toEqual([])
+  })
+
+  it('fails the checkout atomically when the company has no activation record', async () => {
+    await setActivation(false)
+
+    const res = await createSale(
+      makeRequest('http://localhost/api/sales', salePayload(), {
+        'Idempotency-Key': '11111111-1111-4111-8111-111111114805',
+      }),
+    )
+
+    expect(res.status).toBeGreaterThanOrEqual(400)
+
+    const state = await withoutTenant(async (tx) => ({
+      sales: await tx.select().from(schema.sales),
+      lines: await tx.select().from(schema.saleItems),
+      entries: await tx.select().from(schema.salonCommissionEntries),
+      keys: await tx.select().from(schema.idempotencyKeys),
+      activations: await tx.select().from(schema.salonCommissionActivations),
+    }))
+
+    // No invoice at all: neither an epoch-1 one nor a silent epoch-0 one, and
+    // the checkout never creates the record it is missing.
+    expect(state.sales).toEqual([])
+    expect(state.lines).toEqual([])
+    expect(state.entries).toEqual([])
+    expect(state.keys).toEqual([])
+    expect(state.activations).toEqual([])
+  })
+
+  it('rolls the invoice, its lines, its performers, its tenders, its stock and its key back when the ledger insert fails', async () => {
+    failNextLedgerInsert = true
+
+    const res = await createSale(
+      makeRequest('http://localhost/api/sales', salePayload(), {
+        'Idempotency-Key': '11111111-1111-4111-8111-111111114806',
+      }),
+    )
+    expect(res.status).toBeGreaterThanOrEqual(400)
+
+    const state = await withoutTenant(async (tx) => ({
+      sales: await tx.select().from(schema.sales),
+      lines: await tx.select().from(schema.saleItems),
+      performers: await tx.select().from(schema.saleItemPerformers),
+      payments: await tx.select().from(schema.payments),
+      movements: await tx.select().from(schema.stockMovements),
+      counters: await tx.select().from(schema.documentCounters),
+      entries: await tx.select().from(schema.salonCommissionEntries),
+      keys: await tx.select().from(schema.idempotencyKeys),
+    }))
+
+    expect(state.sales).toEqual([])
+    expect(state.lines).toEqual([])
+    expect(state.performers).toEqual([])
+    expect(state.payments).toEqual([])
+    expect(state.movements).toEqual([])
+    expect(state.counters).toEqual([])
+    expect(state.entries).toEqual([])
+    expect(state.keys).toEqual([])
+  })
+
+  it('posts nothing for a sale of a branch that is not a salon activity', async () => {
+    const res = await createSale(
+      makeRequest(
+        'http://localhost/api/sales',
+        salePayload({
+          warehouseId: WH_RETAIL,
+          cartItems: [
+            {
+              itemId: SERVICE_ITEM_ID,
+              name: 'Blowout',
+              quantity: 1,
+              unitPrice: 10,
+              discount: 0,
+              performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+            },
+          ],
+        }),
+        { 'Idempotency-Key': '11111111-1111-4111-8111-111111114807' },
+      ),
+    )
+    expect(res.status).toBe(200)
+    const created = (await res.json()) as { id: string }
+
+    const state = await withoutTenant(async (tx) => {
+      const [sale] = await tx.select().from(schema.sales).where(eq(schema.sales.id, created.id))
+      const lines = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, created.id))
+      const entries = await tx
+        .select()
+        .from(schema.salonCommissionEntries)
+        .where(eq(schema.salonCommissionEntries.sourceSaleId, created.id))
+      return { sale, lines, entries }
+    })
+
+    expect(state.sale.salonPostingEpoch).toBe(1)
+    expect(state.sale.salonCommissionOwner).not.toBe('salon_v1')
+    expect(state.lines[0].salonCommissionExpectedCount).toBeNull()
+    expect(state.lines[0].salonCommissionExpectedStaff).toBeNull()
+    expect(state.entries).toEqual([])
+  })
+})

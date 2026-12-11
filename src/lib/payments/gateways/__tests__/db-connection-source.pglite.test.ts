@@ -127,6 +127,7 @@ import { handleGatewayWebhook } from '@/lib/payments/gateways/webhook'
 import { countConnectedTenantsByProvider } from '@/lib/payments/tenant-connectors/connected-count'
 import { upaymentsSignature } from '@/lib/payments/gateways/upayments'
 import type { GatewayFetch, GatewayHttpResponse } from '@/lib/payments/gateways/types'
+import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const ACCOUNT_ID = '22222222-2222-4222-8222-222222222222'
@@ -164,6 +165,11 @@ async function replayMigrations(): Promise<void> {
       await pglite.exec(piece)
     }
   }
+  // Station 4.5: the unnumbered draft of the station
+  // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
+  // journal, because schema.ts declares its columns and its tables.
+  await applySalon45Draft(pglite)
+
 }
 
 /** The blob of the credentials of a mode of a row. */

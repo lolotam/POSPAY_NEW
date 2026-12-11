@@ -119,6 +119,7 @@ import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createWorkOrder } from '@/app/api/work-orders/route'
 import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
+import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_KWD = 'b0000000-0000-4000-8000-000000000001'
@@ -477,6 +478,11 @@ describe('work order money at the currency decimals (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
+    // Station 4.5: the unnumbered draft of the station
+    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
+    // journal, because schema.ts declares its columns and its tables.
+    await applySalon45Draft(pglite)
+
 
     testDb = drizzle(fakeClient as never, { schema })
 

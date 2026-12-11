@@ -3,6 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
+import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -486,6 +487,13 @@ export async function POST(
           // Fix round 2, P1-2: the money of this invoice belongs to the
           // drawer of the shift of the cashier.
           posOpeningEntryId: invoiceShiftId,
+          // Station 4.5 (section 1.8): the marks of the invoice. This writer is not
+          // the salon one, so its invoice stays claimable by the legacy calculator.
+          ...(await invoiceMarksFor(tx as unknown as TenantDb, {
+            tenantId: session.user.tenantId,
+            writer: 'work_order_invoice',
+            owner: 'legacy',
+          })),
         })).returning()
         const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 

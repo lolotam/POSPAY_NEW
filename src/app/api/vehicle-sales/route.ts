@@ -9,6 +9,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { nextCounterNumber } from '@/lib/db/document-number'
+import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleSalesListSchema, createVehicleSaleSchema } from '@/lib/validation/schemas/vehicles'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
@@ -319,6 +320,12 @@ export async function POST(request: NextRequest) {
           status: 'completed',
           notes: notes || null,
           createdBy: session.user.id,
+          // Station 4.5 (section 1.8): the marks of the invoice.
+          ...(await invoiceMarksFor(tx as unknown as TenantDb, {
+            tenantId: session.user.tenantId,
+            writer: 'vehicle_sale',
+            owner: 'legacy',
+          })),
         })).returning()
 
         // Create vehicle sale details

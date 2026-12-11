@@ -369,6 +369,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrderItems', count: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrders', count: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/serial-numbers/[id]/route.ts', table: 'itemSerialNumbers', count: 1 },
   { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'warehouseStock', count: 1 },

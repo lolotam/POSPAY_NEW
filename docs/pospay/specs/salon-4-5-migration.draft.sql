@@ -13,8 +13,10 @@
 --   - step 3: the parent keys, the activation records, the accumulators of the
 --     pooled month, the immutable entries, their isolation and their
 --     privileges.
--- The source marks of section 2.2 (the epoch and the expected staff of an
--- invoice) arrive with the writer that stamps them (steps 5 and 6).
+--   - step 5: the source marks of section 2.2 (the epoch, the writer and the
+--     classified ownership of an invoice, the expected staff of a line), the
+--     live classifier of an invoice, the immutability of the marks and the
+--     completeness check of the earnings against the mark of their line.
 --
 -- The lock timeout comes first: a busy table must fail fast instead of
 -- blocking the whole migration. Every statement is rerun-safe.
@@ -598,4 +600,365 @@ GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_in_effect(uuid, date, timesta
 REVOKE EXECUTE ON FUNCTION public.pospay_salon_rule_posted(uuid, uuid) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.pospay_salon_rule_posted(uuid, uuid) TO app_user;
+--> statement-breakpoint
+-- The source marks of an invoice (section 2.2): the epoch of the fence, the
+-- writer that inserted the invoice and the classified ownership of its
+-- commission.
+--
+-- Epoch 0 is the historical side of the fence: an invoice that was written
+-- before the station went live keeps its null ownership and is never claimed by
+-- it. Epoch 1 is the live side: every invoice carries the writer that wrote it
+-- and the owner of its commission.
+ALTER TABLE public.sales
+  ADD COLUMN IF NOT EXISTS salon_posting_epoch smallint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS salon_posting_writer text,
+  ADD COLUMN IF NOT EXISTS salon_commission_owner text;
+--> statement-breakpoint
+-- The marks of a line (section 2.2): how many people the line was expected to
+-- earn for, and who they were with their original share.
+--
+-- A line of an invoice the salon commission owns carries a mark; a line of any
+-- other invoice carries none. The mark is written by the writer that posts the
+-- earnings, so the completeness check of the database can compare the two.
+ALTER TABLE public.sale_items
+  ADD COLUMN IF NOT EXISTS salon_commission_expected_count smallint,
+  ADD COLUMN IF NOT EXISTS salon_commission_expected_staff jsonb;
+--> statement-breakpoint
+-- The epoch and the ownership of an invoice agree with each other.
+--
+-- The constraint is added NOT VALID and validated separately, like the checks
+-- of step 1 (section 2.1).
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'sc_sale_epoch_ck' AND conrelid = 'public.sales'::regclass
+  ) THEN
+    ALTER TABLE public.sales
+      ADD CONSTRAINT sc_sale_epoch_ck CHECK (
+        (salon_posting_epoch = 0 AND salon_posting_writer IS NULL
+         AND salon_commission_owner IS NULL)
+        OR
+        (salon_posting_epoch = 1
+         AND salon_posting_writer IS NOT NULL
+         AND salon_commission_owner IS NOT NULL
+         AND salon_commission_owner IN ('salon_v1', 'legacy', 'outside'))
+      ) NOT VALID;
+  END IF;
+END $$;
+--> statement-breakpoint
+-- The mark of a line agrees with its own shape: the staff is an array whose
+-- length is the count, and the count stays inside the roster of a line (0 to
+-- 10 performers).
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'sc_line_expectation_ck' AND conrelid = 'public.sale_items'::regclass
+  ) THEN
+    ALTER TABLE public.sale_items
+      ADD CONSTRAINT sc_line_expectation_ck CHECK (
+        (salon_commission_expected_count IS NULL
+         AND salon_commission_expected_staff IS NULL)
+        OR
+        (salon_commission_expected_count IS NOT NULL
+         AND salon_commission_expected_count BETWEEN 0 AND 10
+         AND salon_commission_expected_staff IS NOT NULL
+         AND CASE WHEN jsonb_typeof(salon_commission_expected_staff) = 'array'
+                  THEN jsonb_array_length(salon_commission_expected_staff)
+                         = salon_commission_expected_count
+                  ELSE false END)
+      ) NOT VALID;
+  END IF;
+END $$;
+--> statement-breakpoint
+-- The read of the ownership guard: the invoices of a company on one side of the
+-- fence, and the invoices a work order was invoiced with.
+CREATE INDEX IF NOT EXISTS sc_sale_owner_idx
+  ON public.sales (tenant_id, salon_posting_epoch, salon_commission_owner);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS sc_sale_work_order_idx
+  ON public.sales (tenant_id, work_order_id) WHERE work_order_id IS NOT NULL;
+--> statement-breakpoint
+-- The live classifier of an invoice (section 1.8 and section 2.4, item 3).
+--
+-- A company that carries an activation record is on the live side: every
+-- invoice it inserts carries epoch 1, one of the six known writers and a
+-- classified owner. A writer that omits the protocol, and a stale binary that
+-- never learned it, are both refused here, whatever the application says.
+--
+-- A company without an activation record is on the historical side: it may not
+-- claim the live epoch, so a tenant-creation race lands wholly on one side.
+--
+-- The function reads the activation record of the company as the caller: the
+-- record is readable by its own tenant and by nobody else.
+CREATE OR REPLACE FUNCTION public.pospay_salon_invoice_writer_check()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $func$
+DECLARE
+  live boolean;
+BEGIN
+  SELECT EXISTS (
+    SELECT 1 FROM public.salon_commission_activations a
+     WHERE a.tenant_id = NEW.tenant_id
+  ) INTO live;
+
+  IF live THEN
+    IF NEW.salon_posting_epoch <> 1 THEN
+      RAISE EXCEPTION 'A company on the live side stamps every invoice with epoch 1 (invoice %)', NEW.invoice_no
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.salon_posting_writer IS NULL
+       OR NEW.salon_posting_writer NOT IN ('pos', 'work_order_invoice', 'layaway_completion',
+                                           'sales_order_invoice', 'restaurant_order', 'vehicle_sale') THEN
+      RAISE EXCEPTION 'An invoice of a company on the live side names no known writer (invoice %, writer %)',
+        NEW.invoice_no, NEW.salon_posting_writer
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.salon_commission_owner IS NULL
+       OR NEW.salon_commission_owner NOT IN ('salon_v1', 'legacy', 'outside') THEN
+      RAISE EXCEPTION 'An invoice of a company on the live side names no classified owner (invoice %, owner %)',
+        NEW.invoice_no, NEW.salon_commission_owner
+        USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    IF NEW.salon_posting_epoch <> 0
+       OR NEW.salon_posting_writer IS NOT NULL
+       OR NEW.salon_commission_owner IS NOT NULL THEN
+      RAISE EXCEPTION 'A company without an activation record cannot claim the live epoch (invoice %)', NEW.invoice_no
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$func$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'salon_invoice_writer_check_trigger'
+      AND tgrelid = 'public.sales'::regclass
+  ) THEN
+    CREATE TRIGGER salon_invoice_writer_check_trigger
+      BEFORE INSERT ON public.sales
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_invoice_writer_check();
+  END IF;
+END $$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_salon_invoice_writer_check() FROM PUBLIC, app_user;
+--> statement-breakpoint
+-- The marks of an invoice and of a line are immutable once they are written
+-- (section 2.2: protect ownership, epoch and finalized expectations from
+-- ordinary edits).
+--
+-- The first mark of a line is written by the writer that posts its earnings,
+-- inside the transaction that inserted the line, so a line that carries no mark
+-- yet may still receive one. A mark that exists is never changed.
+CREATE OR REPLACE FUNCTION public.pospay_salon_invoice_marks_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $func$
+BEGIN
+  IF TG_TABLE_NAME = 'sales' THEN
+    IF NEW.salon_posting_epoch IS DISTINCT FROM OLD.salon_posting_epoch
+       OR NEW.salon_posting_writer IS DISTINCT FROM OLD.salon_posting_writer
+       OR NEW.salon_commission_owner IS DISTINCT FROM OLD.salon_commission_owner THEN
+      RAISE EXCEPTION 'The epoch, the writer and the owner of an invoice are immutable (invoice %)', OLD.id
+        USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.salon_commission_expected_count IS NOT NULL
+     AND (NEW.salon_commission_expected_count IS DISTINCT FROM OLD.salon_commission_expected_count
+          OR NEW.salon_commission_expected_staff IS DISTINCT FROM OLD.salon_commission_expected_staff) THEN
+    RAISE EXCEPTION 'The expected staff of a line is immutable once it is marked (line %)', OLD.id
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
+END;
+$func$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'salon_invoice_marks_immutable_trigger'
+      AND tgrelid = 'public.sales'::regclass
+  ) THEN
+    CREATE TRIGGER salon_invoice_marks_immutable_trigger
+      BEFORE UPDATE ON public.sales
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_invoice_marks_immutable();
+  END IF;
+END $$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'salon_line_marks_immutable_trigger'
+      AND tgrelid = 'public.sale_items'::regclass
+  ) THEN
+    CREATE TRIGGER salon_line_marks_immutable_trigger
+      BEFORE UPDATE ON public.sale_items
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_invoice_marks_immutable();
+  END IF;
+END $$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_salon_invoice_marks_immutable() FROM PUBLIC, app_user;
+--> statement-breakpoint
+-- The completeness of the earnings of a line against its mark (section 1.8 and
+-- section 2.2).
+--
+-- Every line of an invoice the salon commission owns carries the staff it was
+-- expected to earn for. The check is deferred to the end of the transaction,
+-- so the line, its performers and its earnings keep their normal order and the
+-- check reads the final state: a missing mark, an incomplete set and an
+-- earning for a person the line does not expect all abort the transaction.
+--
+-- A checked expected count of zero is valid: a line nobody was assigned earns
+-- nothing and carries an empty array.
+CREATE OR REPLACE FUNCTION public.pospay_salon_line_expectation_check()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $func$
+DECLARE
+  line_id uuid;
+  line_tenant uuid;
+  line_sale uuid;
+  line_count smallint;
+  line_staff jsonb;
+  line_owner text;
+  line_is_return boolean;
+  posted_count integer;
+BEGIN
+  IF TG_TABLE_NAME = 'sale_items' THEN
+    line_id := NEW.id;
+  ELSE
+    line_id := NEW.source_line_id;
+  END IF;
+
+  SELECT si.tenant_id, si.sale_id, si.salon_commission_expected_count, si.salon_commission_expected_staff
+    INTO line_tenant, line_sale, line_count, line_staff
+    FROM public.sale_items si
+   WHERE si.id = line_id;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT s.salon_commission_owner, s.is_return INTO line_owner, line_is_return
+    FROM public.sales s
+   WHERE s.id = line_sale AND s.tenant_id = line_tenant;
+
+  -- A return names no expected staff of its own: it reverses the earnings of
+  -- the lines of the invoice it answers to (section 1.8), so its own lines are
+  -- never compared to a mark.
+  IF line_owner IS DISTINCT FROM 'salon_v1' OR line_is_return THEN
+    RETURN NULL;
+  END IF;
+
+  IF line_count IS NULL OR line_staff IS NULL THEN
+    RAISE EXCEPTION 'A line of a salon invoice carries no expected staff mark (line %)', line_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(line_staff) e
+     WHERE jsonb_typeof(e) <> 'object'
+        OR NOT (e ? 'userId') OR NOT (e ? 'shareBps')
+        OR jsonb_typeof(e -> 'userId') <> 'string'
+        OR jsonb_typeof(e -> 'shareBps') <> 'number'
+  ) THEN
+    RAISE EXCEPTION 'The expected staff of a line is not a list of {userId, shareBps} pairs (line %)', line_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF (
+    SELECT count(DISTINCT e ->> 'userId') FROM jsonb_array_elements(line_staff) e
+  ) <> jsonb_array_length(line_staff) THEN
+    RAISE EXCEPTION 'The expected staff of a line names a person twice (line %)', line_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(line_staff) e
+     WHERE (e ->> 'shareBps')::integer NOT BETWEEN 1 AND 10000
+  ) THEN
+    RAISE EXCEPTION 'The expected staff of a line carries a share outside 1..10000 (line %)', line_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT count(*) INTO posted_count
+    FROM public.salon_commission_entries en
+   WHERE en.tenant_id = line_tenant
+     AND en.source_line_id = line_id
+     AND en.kind = 'earn';
+
+  IF posted_count <> line_count THEN
+    RAISE EXCEPTION 'The earnings of a line do not match its expected staff: % expected, % posted (line %)',
+      line_count, posted_count, line_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.salon_commission_entries en
+     WHERE en.tenant_id = line_tenant
+       AND en.source_line_id = line_id
+       AND en.kind = 'earn'
+       AND NOT EXISTS (
+         SELECT 1 FROM jsonb_array_elements(line_staff) e
+          WHERE e ->> 'userId' = en.user_id::text
+            AND (e ->> 'shareBps')::integer = en.share_bps
+       )
+  ) THEN
+    RAISE EXCEPTION 'An earning of a line names a person or a share the line does not expect (line %)', line_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NULL;
+END;
+$func$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'salon_line_expectation_items_trigger'
+      AND tgrelid = 'public.sale_items'::regclass
+  ) THEN
+    CREATE CONSTRAINT TRIGGER salon_line_expectation_items_trigger
+      AFTER INSERT OR UPDATE ON public.sale_items
+      DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_line_expectation_check();
+  END IF;
+END $$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'salon_line_expectation_entries_trigger'
+      AND tgrelid = 'public.salon_commission_entries'::regclass
+  ) THEN
+    CREATE CONSTRAINT TRIGGER salon_line_expectation_entries_trigger
+      AFTER INSERT ON public.salon_commission_entries
+      DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_line_expectation_check();
+  END IF;
+END $$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.pospay_salon_line_expectation_check() FROM PUBLIC, app_user;
 

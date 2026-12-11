@@ -131,6 +131,7 @@ jest.mock('@/lib/billing/detach-billing-history', () => ({
 }))
 
 import { DELETE as deleteCompany } from '@/app/api/account/companies/route'
+import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 const adminState = (jest.requireMock('pg') as { __adminState: { unsettledCount: number } })
   .__adminState
@@ -177,6 +178,11 @@ beforeAll(async () => {
       await pglite.exec(piece)
     }
   }
+  // Station 4.5: the unnumbered draft of the station
+  // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
+  // journal, because schema.ts declares its columns and its tables.
+  await applySalon45Draft(pglite)
+
 
   testDb = drizzle(fakeClient as never, { schema })
 

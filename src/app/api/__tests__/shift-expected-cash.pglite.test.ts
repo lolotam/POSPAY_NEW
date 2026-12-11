@@ -137,6 +137,7 @@ import { GET as getPosOpeningEntry } from '@/app/api/pos-opening-entries/[id]/ro
 import { POST as closePosShift } from '@/app/api/pos-opening-entries/[id]/close/route'
 import { PUT as updatePosClosingEntry } from '@/app/api/pos-closing-entries/[id]/route'
 import { POST as postCustomerCredit } from '@/app/api/customers/[id]/credit/route'
+import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -529,6 +530,11 @@ describe('POS shift expected cash scenario (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
+    // Station 4.5: the unnumbered draft of the station
+    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
+    // journal, because schema.ts declares its columns and its tables.
+    await applySalon45Draft(pglite)
+
 
     testDb = drizzle(fakeClient as never, { schema })
 

@@ -13,6 +13,7 @@
  * priced facts of its lines, and it reads the ledger back afterwards.
  */
 
+import { randomUUID } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import type { PoolClient } from 'pg'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
@@ -33,7 +34,11 @@ import {
   __setOperationClockSourceForTests,
 } from '@/lib/commissions/posting-rules'
 import { SalonPostingError, postSalonCommission } from '@/lib/commissions/posting'
-import type { SalonPostingRequest } from '@/lib/commissions/posting'
+import type {
+  SalonPostedEntry,
+  SalonPostingRequest,
+  SalonPostingResult,
+} from '@/lib/commissions/posting'
 
 const TENANT = '11111111-1111-4111-8111-111111114601'
 const ACTIVITY = 'aaaa1111-1111-4111-8111-111111114601'
@@ -154,59 +159,135 @@ interface SeedLine {
   performers: readonly { userId: string; shareBps: number }[]
 }
 
-interface SeededSale {
-  saleId: string
-  lines: { lineId: string; ordinal: number; itemId: string; quantity: string; total: string }[]
+interface SeededLine {
+  lineId: string
+  ordinal: number
+  itemId: string
+  quantity: string
+  total: string
+  performers: readonly { userId: string; shareBps: number }[]
 }
 
+interface SeededSale {
+  saleId: string
+  invoiceNo: string
+  branchId: string
+  discount: string
+  lines: SeededLine[]
+}
+
+/** The raw query of the transaction the callback runs in. */
+type TxQuery = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>
+
+/**
+ * Describes the invoice of a test: the identifiers are generated here and the
+ * rows are written by postSale, inside the transaction that posts the earnings.
+ *
+ * The company of this fixture is on the live side of the fence (it carries an
+ * activation record), so an invoice of it is stamped with epoch 1, the writer
+ * of the POS and the salon ownership of its commission, and the lines are marked
+ * with the staff they were expected to earn for once the earnings are posted.
+ */
 async function seedSale(
   branchId: string,
   lines: readonly SeedLine[],
   discount = '0.000',
 ): Promise<SeededSale> {
   invoiceCounter += 1
-  const [sale] = await query<{ id: string }>(
-    'INSERT INTO public.sales (tenant_id, invoice_no, branch_id, subtotal, discount_amount, tax_amount,' +
-      ' total, paid_amount, status, is_return)' +
-      " VALUES ($1, $2, $3, '0.000', $4, '0.000', '0.000', '0.000', 'completed', false) RETURNING id",
-    [TENANT, 'INV-' + invoiceCounter, branchId, discount],
-  )
-
-  const seeded: SeededSale = { saleId: sale.id, lines: [] }
-  for (const [ordinal, line] of lines.entries()) {
-    const [row] = await query<{ id: string }>(
-      'INSERT INTO public.sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)' +
-        ' VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-      [TENANT, sale.id, line.itemId, 'line ' + ordinal, line.quantity, line.total, line.total],
-    )
-    seeded.lines.push({
-      lineId: row.id,
+  return {
+    saleId: randomUUID(),
+    invoiceNo: 'INV-' + invoiceCounter,
+    branchId,
+    discount,
+    lines: lines.map((line, ordinal) => ({
+      lineId: randomUUID(),
       ordinal,
       itemId: line.itemId,
       quantity: line.quantity,
       total: line.total,
-    })
+      performers: line.performers,
+    })),
+  }
+}
+
+/** Writes the invoice, its lines and their rosters inside the transaction of the caller. */
+async function seedSaleWithin(run: TxQuery, sale: SeededSale): Promise<void> {
+  await run(
+    'INSERT INTO public.sales (id, tenant_id, invoice_no, branch_id, subtotal, discount_amount, tax_amount,' +
+      ' total, paid_amount, status, is_return, salon_posting_epoch, salon_posting_writer,' +
+      ' salon_commission_owner)' +
+      " VALUES ($1, $2, $3, $4, '0.000', $5, '0.000', '0.000', '0.000', 'completed', false, 1, 'pos'," +
+      " 'salon_v1')",
+    [sale.saleId, TENANT, sale.invoiceNo, sale.branchId, sale.discount],
+  )
+
+  for (const line of sale.lines) {
+    await run(
+      'INSERT INTO public.sale_items (id, tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)' +
+        ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [
+        line.lineId,
+        TENANT,
+        sale.saleId,
+        line.itemId,
+        'line ' + line.ordinal,
+        line.quantity,
+        line.total,
+        line.total,
+      ],
+    )
     if (line.performers.length > 0) {
       // The whole roster of a line goes in ONE statement: the deferred check of
       // 0152 verifies the shares of a line at the end of the transaction that
-      // wrote them, and one statement is one transaction here.
+      // wrote them.
       const count = line.performers.length
       const tuples = line.performers
         .map((_, index) => '($1, $2, $' + String(index + 3) + ', $' + String(index + 3 + count) + ')')
         .join(', ')
-      await query(
+      await run(
         'INSERT INTO public.sale_item_performers (tenant_id, sale_item_id, user_id, share_bps)' +
           ' VALUES ' + tuples,
         [
           TENANT,
-          row.id,
+          line.lineId,
           ...line.performers.map((performer) => performer.userId),
           ...line.performers.map((performer) => performer.shareBps),
         ],
       )
     }
   }
-  return seeded
+}
+
+/**
+ * Marks the expected staff of every line the way the sale route of step 5 does:
+ * the people the writer posted an earn for, with their original share, and a
+ * checked count of zero for a line that earned nothing.
+ */
+async function markExpectedStaffWithin(
+  run: TxQuery,
+  sale: SeededSale,
+  entries: readonly SalonPostedEntry[],
+): Promise<void> {
+  const earnersByLine = new Map<string, Set<string>>()
+  for (const entry of entries) {
+    const earners = earnersByLine.get(entry.lineId) ?? new Set<string>()
+    earners.add(entry.userId)
+    earnersByLine.set(entry.lineId, earners)
+  }
+
+  for (const line of sale.lines) {
+    const expected = line.performers
+      .filter((performer) => earnersByLine.get(line.lineId)?.has(performer.userId) === true)
+      .map((performer) => ({ userId: performer.userId, shareBps: performer.shareBps }))
+      .sort((left, right) =>
+        left.userId < right.userId ? -1 : left.userId > right.userId ? 1 : 0,
+      )
+    await run(
+      'UPDATE public.sale_items SET salon_commission_expected_count = $1,' +
+        ' salon_commission_expected_staff = $2::jsonb WHERE id = $3 AND tenant_id = $4',
+      [expected.length, JSON.stringify(expected), line.lineId, TENANT],
+    )
+  }
 }
 
 function requestFor(
@@ -292,11 +373,21 @@ async function periods(): Promise<PeriodRow[]> {
 }
 
 /** Runs the callback in a transaction of the tenant role, with every branch in scope. */
-async function inTenantTransaction<T>(callback: (tx: TenantDb) => Promise<T>): Promise<T> {
+async function inTenantTransaction<T>(
+  callback: (tx: TenantDb, run: TxQuery) => Promise<T>,
+): Promise<T> {
   return pglite.transaction(async (pgTx) => {
     await pgTx.exec('SET LOCAL ROLE app_user')
     await pgTx.query("SELECT set_config('app.tenant_id', $1, true)", [TENANT])
     await pgTx.query("SELECT set_config('app.branch_ids', $1, true)", ['*'])
+    /** The raw query of this transaction, for the rows the writer reads. */
+    async function run<R = Record<string, unknown>>(
+      text: string,
+      params: unknown[] = [],
+    ): Promise<R[]> {
+      const res = await pgTx.query(text, params)
+      return res.rows as R[]
+    }
     const client = {
       async query(
         queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
@@ -321,7 +412,29 @@ async function inTenantTransaction<T>(callback: (tx: TenantDb) => Promise<T>): P
       release: () => {},
     }
     const db = drizzle(client as unknown as PoolClient, { schema })
-    return callback(db as unknown as TenantDb)
+    return callback(db as unknown as TenantDb, run)
+  })
+}
+
+/**
+ * Writes the invoice and posts its earnings in ONE tenant transaction, the way
+ * the sale route of step 5 does: the deferred completeness check of the
+ * database then reads the final state of the lines, their rosters, the earnings
+ * and the marks that describe them.
+ */
+async function postSale(
+  sale: SeededSale,
+  options: { request?: (request: SalonPostingRequest) => SalonPostingRequest } = {},
+): Promise<SalonPostingResult> {
+  return inTenantTransaction(async (tx, run) => {
+    await seedSaleWithin(run, sale)
+    const request = requestFor(sale)
+    const result = await postSalonCommission(
+      tx,
+      options.request ? options.request(request) : request,
+    )
+    await markExpectedStaffWithin(run, sale, result.entries)
+    return result
   })
 }
 
@@ -480,7 +593,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       { itemId: SERVICE_1, quantity: '1.000', total: '25.000', performers: [{ userId: USER_2, shareBps: 10000 }] },
     ])
 
-    const result = await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sale)))
+    const result = await postSale(sale)
     expect(result.kind).toBe('posted')
 
     const rows = await ledger()
@@ -545,7 +658,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const zeroSale = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_2, quantity: '1.000', total: '40.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(zeroSale)))
+    await postSale(zeroSale)
     let rows = await ledger()
     expect(rows).toHaveLength(1)
     expect(rows[0]?.commission_amount).toBe('0.000')
@@ -586,11 +699,11 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const first = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '90.000', performers: [{ userId: USER_2, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(first)))
+    await postSale(first)
     const crossing = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '30.000', performers: [{ userId: USER_2, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(crossing)))
+    await postSale(crossing)
     rows = await ledger()
     const bySeq = rows
       .filter((row) => row.user_id === USER_2)
@@ -630,7 +743,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       const sessionSale = await seedSale(BRANCH_KW, [
         { itemId: SERVICE_1, quantity: '1.000', total, performers: [{ userId: USER_3, shareBps: 10000 }] },
       ])
-      await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sessionSale)))
+      await postSale(sessionSale)
     }
     rows = await ledger()
     const sessionRows = rows
@@ -666,7 +779,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const whole = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '200.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(whole)))
+    await postSale(whole)
     rows = await ledger()
     expect(rows).toHaveLength(1)
     expect(rows[0]?.commission_amount).toBe('30.000')
@@ -741,7 +854,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
         ],
       },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(tie)))
+    await postSale(tie)
     let rows = await ledger()
     expect(rows.find((row) => row.user_id === USER_1)?.commission_amount).toBe('10.000')
     expect(rows.find((row) => row.user_id === USER_1)?.version_id).toBe(
@@ -755,12 +868,12 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const before = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '100.000', performers: [{ userId: USER_3, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(before)))
+    await postSale(before)
     __setOperationClockSourceForTests(async () => '2026-12-21T10:00:00.000Z')
     const after = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '100.000', performers: [{ userId: USER_3, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(after)))
+    await postSale(after)
 
     rows = await ledger()
     const three = rows
@@ -805,7 +918,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       const sale = await seedSale(BRANCH_KW, [
         { itemId: SERVICE_1, quantity: '1.000', total: '100.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
       ])
-      await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sale)))
+      await postSale(sale)
       const rows = await ledger()
       expect(rows[rows.length - 1]?.commission_amount).toBe(expected)
     }
@@ -822,9 +935,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const orphan = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '100.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await expect(
-      inTenantTransaction((tx) => postSalonCommission(tx, requestFor(orphan))),
-    ).rejects.toMatchObject({
+    await expect(postSale(orphan)).rejects.toMatchObject({
       name: 'SalonPostingError',
       code: 'NO_PLAN',
       details: { lineId: orphan.lines[0]?.lineId, userId: USER_1 },
@@ -848,7 +959,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const dubai = await seedSale(BRANCH_DX, [
       { itemId: SERVICE_1, quantity: '1.000', total: '90.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(dubai)))
+    await postSale(dubai)
     let rows = await ledger()
     expect(rows).toHaveLength(1)
     expect(rows[0]?.posting_zone).toBe('Asia/Dubai')
@@ -862,7 +973,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const kuwait = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '30.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(kuwait)))
+    await postSale(kuwait)
     rows = await ledger()
     expect(rows[1]?.business_date).toBe('2027-01-01')
     expect(rows[1]?.source_tier_month).toBe('2027-01-01')
@@ -915,7 +1026,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       return afterTheWait
     })
 
-    const result = await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sale)))
+    const result = await postSale(sale)
 
     expect(result.kind).toBe('posted')
 
@@ -960,7 +1071,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const sale = await seedSale(BRANCH_KW, [
       { itemId: SERVICE_1, quantity: '1.000', total: '100.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sale)))
+    await postSale(sale)
 
     const rows = await ledger()
     expect(rows[0]?.business_date).toBe('2026-12-31')
@@ -996,7 +1107,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       { itemId: GIFT_CARD, quantity: '1.000', total: '10.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
 
-    await inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sale)))
+    await postSale(sale)
     const rows = await ledger()
     expect(rows).toHaveLength(1)
     expect(rows[0]?.user_id).toBe(USER_2)
@@ -1010,9 +1121,10 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     const sale = await seedSale(BRANCH_KW, [
       { itemId: PRODUCT_1, quantity: '1.000', total: '40.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
-    await expect(
-      inTenantTransaction((tx) => postSalonCommission(tx, requestFor(sale))),
-    ).rejects.toMatchObject({ name: 'SalonPostingError', code: 'NO_PLAN' })
+    await expect(postSale(sale)).rejects.toMatchObject({
+      name: 'SalonPostingError',
+      code: 'NO_PLAN',
+    })
     expect(await ledger()).toHaveLength(0)
 
     await seedVersion({
@@ -1024,11 +1136,15 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       body: planBody(1000, 'both'),
       createdAt: '2026-12-01T00:00:00Z',
     })
-    const request = requestFor(sale)
+    // The first refusal rolled its invoice back, so the mismatching request
+    // is posted against an invoice of its own.
+    const mismatched = await seedSale(BRANCH_KW, [
+      { itemId: PRODUCT_1, quantity: '1.000', total: '40.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
+    ])
     await expect(
-      inTenantTransaction((tx) =>
-        postSalonCommission(tx, { ...request, lines: request.lines.slice(0, 0) }),
-      ),
+      postSale(mismatched, {
+        request: (request) => ({ ...request, lines: request.lines.slice(0, 0) }),
+      }),
     ).rejects.toBeInstanceOf(SalonPostingError)
     expect(await ledger()).toHaveLength(0)
   })
@@ -1047,7 +1163,7 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
       { itemId: SERVICE_1, quantity: '1.000', total: '100.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
     ])
     const request = requestFor(sale)
-    await inTenantTransaction((tx) => postSalonCommission(tx, request))
+    await postSale(sale)
     const first = await ledger()
     const second = await inTenantTransaction((tx) => postSalonCommission(tx, request))
 

@@ -159,6 +159,10 @@ function salePayload(overrides: Record<string, unknown> = {}) {
 
 async function seedCleanState() {
   await withoutTenant(async (tx) => {
+    // Station 4.5: the ledger of the salon commission names the lines and the
+    // invoices, so it is emptied before them.
+    await tx.delete(schema.salonCommissionEntries)
+    await tx.delete(schema.salonCommissionPeriods)
     await tx.delete(schema.idempotencyKeys)
     await tx.delete(schema.refunds)
     await tx.delete(schema.payments)
@@ -281,6 +285,7 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
           email: 'owner@salon43.test',
           businessType: 'salon',
           currency: 'KWD',
+          timezone: 'Asia/Kuwait',
           taxRate: '0',
           taxInclusive: false,
         },
@@ -291,6 +296,7 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
           email: 'other@salon43.test',
           businessType: 'salon',
           currency: 'KWD',
+          timezone: 'Asia/Kuwait',
           taxRate: '0',
           taxInclusive: false,
         },
@@ -358,6 +364,60 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
           isGiftCard: true,
         },
       ])
+
+      // Station 4.5: the companies of this fixture are on the live side of the
+      // fence, so each of them carries the activation record of its pool
+      // calendar, and every stylist of the company carries a version of a plan
+      // that pays a percentage of the line: a salon checkout posts the earnings
+      // of the staff it names.
+      await tx.insert(schema.salonCommissionActivations).values([
+        {
+          tenantId: TENANT_ID,
+          epoch: 1,
+          activatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          writerVersion: 'salon-4-5/1',
+          poolZone: 'Asia/Kuwait',
+        },
+        {
+          tenantId: OTHER_TENANT_ID,
+          epoch: 1,
+          activatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          writerVersion: 'salon-4-5/1',
+          poolZone: 'Asia/Kuwait',
+        },
+      ])
+
+      const planBody = {
+        base: { enabled: true, calc: { kind: 'PCT' as const, bps: 1000 } },
+        tiers: { enabled: false },
+        package_sale: { enabled: false },
+        commissionableLines: 'both' as const,
+      }
+      const [plan] = await tx
+        .insert(schema.commissionPlans)
+        .values({ tenantId: TENANT_ID, name: 'Performers fixture plan', plan: planBody })
+        .returning()
+
+      await tx.insert(schema.commissionPlanVersions).values(
+        [
+          USER_OWNER,
+          USER_COMPANY,
+          USER_BRANCH_GRANT,
+          USER_ACT_GRANT,
+          USER_OTHER_BRANCH,
+          USER_SCOPED_EMPTY,
+          USER_INACTIVE,
+        ].map((userId) => ({
+          tenantId: TENANT_ID,
+          planId: plan.id,
+          userId,
+          version: 1,
+          effectiveFrom: '2020-01-01',
+          wholePeriod: false,
+          plan: planBody,
+          createdAt: new Date('2020-01-01T00:00:00.000Z'),
+        })),
+      )
     })
 
     // The cashier works in an open shift: a sale that takes cash needs one
@@ -807,6 +867,11 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
           paidAmount: '20.000',
           paymentMethod: 'cash',
           status: 'completed',
+          // Station 4.5: the company is on the live side, so the invoice carries
+          // the writer that wrote it and the salon ownership of its commission.
+          salonPostingEpoch: 1,
+          salonPostingWriter: 'pos',
+          salonCommissionOwner: 'salon_v1',
         })
         await tx.insert(schema.saleItems).values({
           id: gcOrigLineId,
@@ -817,6 +882,10 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
           quantity: '1.000',
           unitPrice: '20.000',
           total: '20.000',
+          // Station 4.5: a gift card line earns nothing and carries a checked
+          // expected count of zero.
+          salonCommissionExpectedCount: 0,
+          salonCommissionExpectedStaff: [],
         })
       })
 

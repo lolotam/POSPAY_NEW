@@ -11,8 +11,22 @@ const { PGlite } = (
   }
 )._load(require.resolve('@electric-sql/pglite'), null, false)
 
-/** A fresh in-process database with every journaled migration applied, as the superuser. */
-export async function createMigratedPglite(): Promise<PGliteType> {
+/**
+ * A fresh in-process database with every journaled migration applied, as the
+ * superuser, and the unnumbered draft of station 4.5 on top of them.
+ *
+ * The draft is applied here because schema.ts already declares its columns:
+ * a database that stops at the journal cannot serve a Drizzle select on sales
+ * or on sale_items. Every statement of the draft is rerun-safe, so a suite
+ * that applies it again by hand (applySalon45Draft, or its own reader of the
+ * file) keeps working.
+ *
+ * A suite that reads the catalog of the journaled migrations alone (the grants
+ * and the policies the numbered files create) asks for `salonDraft: false`.
+ */
+export async function createMigratedPglite(
+  options: { salonDraft?: boolean } = {},
+): Promise<PGliteType> {
   const pglite = new PGlite()
   const drizzleDir = path.join(process.cwd(), 'drizzle')
   const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
@@ -34,7 +48,19 @@ export async function createMigratedPglite(): Promise<PGliteType> {
       }
     }
   }
+
+  if (options.salonDraft !== false) {
+    await applySalon45Draft(pglite)
+  }
   return pglite
+}
+
+/**
+ * The part of a PGlite session the draft needs: a suite may hand over its own
+ * instance, whatever the type it declared it with.
+ */
+export interface SalonDraftTarget {
+  exec: (sql: string) => Promise<unknown>
 }
 
 /**
@@ -45,7 +71,7 @@ export async function createMigratedPglite(): Promise<PGliteType> {
  * The draft is not in the journal: the PM assigns its number at PR time, after
  * the deployment window of section 2.1 of the plan is accepted.
  */
-export async function applySalon45Draft(pglite: PGliteType): Promise<void> {
+export async function applySalon45Draft(pglite: SalonDraftTarget): Promise<void> {
   const draftPath = path.join(
     process.cwd(),
     'docs',

@@ -4,6 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
+import { invoiceMarksFor } from '@/lib/commissions/ownership'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { eq, and, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
@@ -521,6 +523,12 @@ export async function PUT(
                 // Owner decision A: the money of this invoice belongs to the
                 // drawer of the shift of the cashier.
                 posOpeningEntryId: invoiceShiftId,
+                // Station 4.5 (section 1.8): the marks of the invoice.
+                ...(await invoiceMarksFor(tx as unknown as TenantDb, {
+                  tenantId: session.user.tenantId,
+                  writer: 'restaurant_order',
+                  owner: 'legacy',
+                })),
               })).returning()
               const sale = (saleResult as typeof sales.$inferSelect[])[0]
 

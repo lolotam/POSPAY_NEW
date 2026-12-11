@@ -30,7 +30,9 @@ const WRITES = ['INSERT', 'UPDATE', 'DELETE'] as const
 let pglite: PGliteType
 
 beforeAll(async () => {
-  pglite = await createMigratedPglite()
+  // The grants of this suite are the ones of the journaled migrations: the
+  // privileges of the salon ledger are asserted by the suite of its station.
+  pglite = await createMigratedPglite({ salonDraft: false })
 }, 120000)
 
 afterAll(async () => {

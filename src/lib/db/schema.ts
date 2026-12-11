@@ -2571,6 +2571,13 @@ export const sales = pgTable('sales', {
   createdBy: uuid('created_by').references(() => users.id),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  // Station 4.5 (section 2.2): the side of the fence the invoice was written
+  // on, the writer that wrote it and who owns its commission. Epoch 0 is the
+  // historical side and carries no ownership; epoch 1 is the live side and
+  // always carries a known writer and a classified owner.
+  salonPostingEpoch: smallint('salon_posting_epoch').notNull().default(0),
+  salonPostingWriter: text('salon_posting_writer'),
+  salonCommissionOwner: text('salon_commission_owner'),
 }, (table) => [
   foreignKey({
     name: 'sales_restaurant_order_id_fkey',
@@ -2627,7 +2634,32 @@ export const sales = pgTable('sales', {
   // Station 4.5: the target of the foreign key of the ledger that names the
   // invoice a return was made against.
   uniqueIndex('sc_return_sale_origin_uq').on(table.tenantId, table.id, table.returnAgainst),
+  // Station 4.5: the epoch and the ownership of an invoice agree with each
+  // other; the live classifier of the database enforces the same rule.
+  check(
+    'sc_sale_epoch_ck',
+    sql`(${table.salonPostingEpoch} = 0 AND ${table.salonPostingWriter} IS NULL
+         AND ${table.salonCommissionOwner} IS NULL)
+        OR
+        (${table.salonPostingEpoch} = 1
+         AND ${table.salonPostingWriter} IS NOT NULL
+         AND ${table.salonCommissionOwner} IS NOT NULL
+         AND ${table.salonCommissionOwner} IN ('salon_v1', 'legacy', 'outside'))`
+  ),
+  // Station 4.5: the reads of the ownership guard (the invoices of a company
+  // on one side of the fence, and the invoices of a work order).
+  index('sc_sale_owner_idx').on(table.tenantId, table.salonPostingEpoch, table.salonCommissionOwner),
+  index('sc_sale_work_order_idx')
+    .on(table.tenantId, table.workOrderId)
+    .where(sql`${table.workOrderId} IS NOT NULL`),
 ])
+
+/** One person a line of a salon invoice was expected to earn for (station 4.5). */
+export interface SalonExpectedStaffMember {
+  userId: string
+  /** The original share of the line, in basis points. */
+  shareBps: number
+}
 
 export const saleItems = pgTable('sale_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2650,6 +2682,11 @@ export const saleItems = pgTable('sale_items', {
   // partial return is matched on this id, so a second return of the same
   // invoice is not taken from the first line of the same item and price.
   originalSaleItemId: uuid('original_sale_item_id'),
+  // Station 4.5 (section 2.2): the staff a line of a salon invoice was
+  // expected to earn for, with the original share of every person. A line of
+  // any other invoice carries no mark.
+  salonCommissionExpectedCount: smallint('salon_commission_expected_count'),
+  salonCommissionExpectedStaff: jsonb('salon_commission_expected_staff').$type<SalonExpectedStaffMember[]>(),
 }, (table) => [
   // Station 4.3: the target of the composite foreign key of sale_item_performers.
   // The line and the performer of a line always belong to the same tenant.
@@ -2671,6 +2708,21 @@ export const saleItems = pgTable('sale_items', {
   uniqueIndex('sc_line_document_uq').on(table.tenantId, table.saleId, table.id),
   uniqueIndex('sc_return_line_origin_uq').on(table.tenantId, table.id, table.originalSaleItemId),
   uniqueIndex('sc_line_item_uq').on(table.tenantId, table.id, table.itemId),
+  // Station 4.5: the mark of a line agrees with its own shape: the staff is
+  // an array as long as the count, and a line carries at most ten people.
+  check(
+    'sc_line_expectation_ck',
+    sql`(${table.salonCommissionExpectedCount} IS NULL
+         AND ${table.salonCommissionExpectedStaff} IS NULL)
+        OR
+        (${table.salonCommissionExpectedCount} IS NOT NULL
+         AND ${table.salonCommissionExpectedCount} BETWEEN 0 AND 10
+         AND ${table.salonCommissionExpectedStaff} IS NOT NULL
+         AND CASE WHEN jsonb_typeof(${table.salonCommissionExpectedStaff}) = 'array'
+                  THEN jsonb_array_length(${table.salonCommissionExpectedStaff})
+                         = ${table.salonCommissionExpectedCount}
+                  ELSE false END)`
+  ),
 ])
 
 // The performers of a sale line (station 4.3).

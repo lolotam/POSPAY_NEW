@@ -308,7 +308,10 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
-    pglite = await createMigratedPglite()
+    // The policy catalog of this suite is the one of the journaled migrations
+    // (0148 and 0150): the branch policy of the salon ledger is asserted by the
+    // suite of the station that owns it.
+    pglite = await createMigratedPglite({ salonDraft: false })
     const basePool = pgliteAsPool(pglite)
     testPool = {
       ...basePool,

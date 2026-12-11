@@ -122,6 +122,7 @@ import { POST as validateCoupon } from '@/app/api/public/coupons/validate/route'
 import { POST as billingCheckout } from '@/app/api/billing/checkout/route'
 import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import type { GatewayFetch, GatewayHttpResponse } from '@/lib/payments/gateways/types'
+import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 // The card gateway is configured for the tests, and the provider is a stub: no
 // test ever reaches the network.
@@ -201,6 +202,11 @@ describe('D6: the billing surface works without tiers (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
+    // Station 4.5: the unnumbered draft of the station
+    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
+    // journal, because schema.ts declares its columns and its tables.
+    await applySalon45Draft(pglite)
+
 
     testDb = drizzle(drizzleClient as never, { schema })
 
