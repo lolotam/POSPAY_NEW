@@ -1,7 +1,5 @@
 /** @jest-environment node */
 
-import fs from 'node:fs'
-import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
@@ -159,25 +157,6 @@ function validPlanBody(bps = 1500) {
   }
 }
 
-async function applyDraft44Migration(db: PGliteType) {
-  const draftPath = path.join(
-    process.cwd(),
-    'docs',
-    'pospay',
-    'specs',
-    'salon-4-4-migration.draft.sql',
-  )
-  const statements = fs
-    .readFileSync(draftPath, 'utf8')
-    .split('--> statement-breakpoint')
-    .map((s) => s.trim())
-    .filter(Boolean)
-
-  for (const statement of statements) {
-    await db.exec(statement)
-  }
-}
-
 async function seedCleanState() {
   queryIntercept = null
   serializePool = false
@@ -201,8 +180,9 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
+    // The tables of the station are created by migration 0154, which the
+    // journaled migrations of the replay apply like any other migration.
     pglite = await createMigratedPglite()
-    await applyDraft44Migration(pglite)
 
     const basePool = pgliteAsPool(pglite)
     const wrapClient = (

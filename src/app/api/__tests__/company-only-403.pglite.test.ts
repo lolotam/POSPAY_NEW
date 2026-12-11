@@ -234,8 +234,17 @@ type ForeignKeyGroup = { refTable: string; columns: Array<{ column: string; refC
  * refuses a row that is neither a folder nor a file with its size and its
  * type) is answered here.
  */
+const EMPTY_COMMISSION_PLAN = JSON.stringify({
+  base: { enabled: false },
+  tiers: { enabled: false },
+  package_sale: { enabled: false },
+})
+
 const COLUMN_VALUE_OVERRIDES: Record<string, Record<string, unknown>> = {
   files: { is_folder: true },
+  commission_plans: { plan: EMPTY_COMMISSION_PLAN },
+  commission_plan_versions: { version: 1, plan: EMPTY_COMMISSION_PLAN },
+  commission_service_overrides: { rule_kind: 'ZERO' },
 }
 
 /** The rows the seeder could not write, and the tables it did write. */

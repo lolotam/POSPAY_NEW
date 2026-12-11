@@ -342,17 +342,9 @@ describe('the deletion of a company that took money online (PGlite)', () => {
   })
 
   it('removes 4.4 commission plans, versions, and overrides for the deleted tenant without touching other tenants', async () => {
-    const draftSql = fs.readFileSync(
-      path.join(process.cwd(), 'docs', 'pospay', 'specs', 'salon-4-4-migration.draft.sql'),
-      'utf8',
-    )
-    for (const statement of draftSql
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      await pglite.exec(statement)
-    }
-
+    // The tables of the station are created by migration 0154, which the
+    // journaled migrations of the replay above apply like any other
+    // migration.
     const targetTenantId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     const survivorTenantId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
     const targetUserId = 'aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

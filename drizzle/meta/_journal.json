@@ -1072,6 +1072,13 @@
       "when": 1796915000000,
       "tag": "0152_salon_sale_item_performers",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796962113561,
+      "tag": "0154_salon_commission_plans",
+      "breakpoints": true
     }
   ]
 }

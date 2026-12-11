@@ -1,9 +1,8 @@
 -- Station 4.4 (docs/pospay/specs/salon.md, section 4.4): the commission rules of the staff.
 --
--- DRAFT: the migration number is assigned by the PM later, so this file lives
--- outside drizzle/ and the journal is not touched. It is written in the shape
--- of drizzle/0152_salon_sale_item_performers.sql so the generated migration
--- and this draft say the same thing.
+-- The migration is numbered 0154 and lives in drizzle/, so the journaled
+-- migrations apply it like any other migration. It is written in the shape
+-- of drizzle/0152_salon_sale_item_performers.sql.
 --
 -- Three tables, one decision of the owner (2026-12-10, choice S4, option 2):
 -- the old commission_rates, commissions and commission_payouts stay exactly as
