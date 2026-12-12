@@ -54,7 +54,7 @@ These are design assessments. Implementation and runtime verification remain out
 | IV. Migration discipline | PASS. PM-assigned contiguous journaled migrations after 5.0. | PASS. Additive schema installation, transactional replay, complete rollback and lifecycle tests. No historical print generation or production cleanup. |
 | V. Arabic-first, responsive UI | PASS. Require ui-sdk, paired translations and all eight viewport combinations. | PASS in design. Verify shaped mixed text in the Linux image and on physical paper. Preserve internal phone table scrolling, every column, smaller text and 44 × 44 px targets below 1024 px. |
 | VI. Production and secret safety | PASS. Planning is read-only. | PASS. Use isolated fixtures. Keep credentials and printable content out of replay records and diagnostics. No production testing, deployment changes or printer traffic. |
-| VII. Spec-driven delivery | JUSTIFIED PLANNING DEVIATION. The PM requested a complete conditional Q1 design. Drawer recommendations remain unanswered. | PLANNING HOLD. Keep the proposed answers separate from recorded decisions. Resolve Q1 and D1–D3 before final planning approval and task generation. Apply K3 directly for independent review at every tier. |
+| VII. Spec-driven delivery | JUSTIFIED PLANNING DEVIATION for Q1 only. The PM requested a complete conditional transport design. D1–D3 are decided (PM, 2026-12-12). | PASS outside the transport. Tasks cover only bridge-independent work; transport tasks are written after the owner confirms Q1. Apply K3 for independent review at every tier. |
 
 K1, K2 and K3 are constitutional rules under version 1.1.0. They require no interim interpretation or exception in this station.
 
