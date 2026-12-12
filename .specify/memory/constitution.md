@@ -1,5 +1,14 @@
 <!--
 Sync Impact Report
+- 1.1.0 (2026-12-12): MINOR. Owner approved amendments K1–K4 in chat (decision cards, recommended
+  option each), recorded by the PM. K1 (II): money is stored at scale 3 and each amount is rounded to its
+  currency's minor unit per src/lib/money/currencies.ts. K2 (III): `*.pg.test.ts` against a local throwaway
+  Postgres is allowed for real concurrency races only. K3 (VII): the reviewer is never from the
+  implementer's family at any tier; MiniMax-implemented work is reviewed by Codex sol, Codex-implemented
+  work by M4. K4 (II): a scoped exception for dealership import purchase currencies
+  (src/lib/dealership/import-currencies.ts). Also recorded: local review rounds 4–5 on 1.9c.iv and on 2.6
+  were granted by the PM under the owner's delegated authority, and the owner has seen this.
+  Templates: no change needed; their "Constitution Check" gate reads the principles below.
 - 1.0.0 (2026-12-12): first ratified constitution for POSPAY_NEW. It collects the owner's standing
   decisions (CLAUDE.md, docs/pospay/PIPELINE.md, and the PM's decision records up to 2026-12-12) into
   seven principles. Templates: .specify/templates/{spec,plan,tasks}-template.md are used as shipped by
@@ -28,8 +37,13 @@ owner's Dokploy server.
 
 ### II. Money Correctness (NON-NEGOTIABLE)
 
-- Money is exact: KWD and the other GCC currencies only, 3 decimals, stored as numeric(14,3) or
-  numeric(16,3) and moved as bigint fils where code computes. No floating-point money.
+- Money is exact: KWD and the other GCC currencies only, stored at numeric scale 3 (numeric(14,3) or
+  numeric(16,3)) and moved as bigint minor units where code computes. No floating-point money.
+- Each amount is rounded to its currency's minor unit, as defined in `src/lib/money/currencies.ts`:
+  KWD, BHD and OMR to 3 decimals; SAR, AED and QAR to 2.
+- Scoped exception: dealership import purchases may use the foreign currencies listed in
+  `src/lib/dealership/import-currencies.ts`, for those purchases only. Sales, wallets and the company
+  currency stay GCC.
 - Rounding is half-up, per line. The server computes every total and refuses a client total that does not
   match.
 - Each cash movement is counted once in the drawer and posted once in the ledger. Cash needs an open shift
@@ -40,8 +54,10 @@ owner's Dokploy server.
 
 ### III. Test-Backed Delivery
 
-- Database behaviour is tested on PGlite (`*.pglite.test.ts`), never against a shared or production
-  database, and never with a mocked database when persistence is the subject.
+- Database behaviour is tested on PGlite (`*.pglite.test.ts`) by default, never against a shared or
+  production database, and never with a mocked database when persistence is the subject.
+- A `*.pg.test.ts` against a local throwaway Postgres is allowed only to prove a real concurrency race
+  that PGlite cannot reproduce (precedent: `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`).
 - A bug fix comes with a test that fails before the fix. Tests are never weakened, skipped or deleted to
   make a run pass.
 - The four gates must pass before review: `npx tsc --noEmit --incremental false -p .`, `npx eslint .`
@@ -88,11 +104,13 @@ owner's Dokploy server.
 - Every open question is settled before the plan. Product, money and behaviour questions go to the owner
   as decision cards in Arabic, with the recommended option first. Technical questions are settled by the
   PM. Answers are written into the spec with their date and "owner (card)" or "PM".
-- Implementers never commit. The lead commits, the PM numbers migrations and merges. The reviewer is never
-  from the implementer's model family.
-- Review depth follows the tier: docs none; light M4 ×1; medium M4 ×2; heavy (money, security, tenancy)
-  Codex sol then M4 debate, at most 3 local rounds (a 4th needs the owner's yes), then the GitHub Codex
-  bot.
+- Implementers never commit. The lead commits, the PM numbers migrations and merges.
+- The reviewer is never from the implementer's model family, at every tier.
+- Review depth follows the tier: docs none; light one review; medium two; heavy (money, security,
+  tenancy) a first review then a debate, at most 3 local rounds (more need the owner's yes, which the PM
+  may grant under delegated authority), then the GitHub Codex bot. When MiniMax implements, the reviews
+  are Codex sol and the heavy debate is a model outside MiniMax (for example carbon). When Codex
+  implements, M4 reviews.
 - Keep it simple: no option, flag, abstraction or table without a present-day caller.
 
 ## Product Scope Constraints
@@ -122,4 +140,4 @@ owner's Dokploy server.
 - Every spec's "Constitution Check" and every review checks compliance. A deviation is written in the
   plan's Complexity Tracking with its reason, or it is not allowed.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 1.1.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
