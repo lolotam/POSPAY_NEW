@@ -75,12 +75,14 @@ Sale: 10.000 total = 4.000 cash + 6.000 on account. Link for the remaining 6.000
 
 | ID | Sev | Summary |
 |---|---|---|
-| QA-058 | P1 | UPayments platform success return URL is `.../api/billing/return?orderRef=PP-X?payment_id=...&result=CAPTURED`: a second `?`, and the id param is `payment_id` while `readTrackId()` reads `track_id`. `orderRef` parses as `PP-X?payment_id=...`, the user gets `transaction_not_found`, the row stays `pending`. Only the webhook can activate. Code: `src/app/api/billing/return/route.ts`. |
+| QA-058 | P1 | UPayments platform success return URL is `.../api/billing/return?orderRef=PP-X?payment_id=...&result=CAPTURED`: a second `?`, and the id param is `payment_id` while `readTrackId()` reads `track_id`. `orderRef` parses as `PP-X?payment_id=...`, the user gets `transaction_not_found`, the row stays `pending`. Only the webhook can activate. Code: `src/app/api/billing/return/route.ts`. **Tenant payment-link return is not affected by the malformed `?`**: it lands on `/pay/<orderRef>?payment_id=...&result=CAPTURED` (single `?`, because that return url carries no query of its own); the cancel/failure return of the platform checkout (`...&status=cancelled?payment_id=...`) is malformed the same way but `orderRef` still parses. The tenant return only shows state and ignores `payment_id` (see QA-061). |
 | QA-059 | P2 | Tenant link for a customer without email returns `502 could not be reached` (Tap 400). Validate the email first and answer 422 with a clear message. |
 | QA-060 | P3 | Tap hosted page ignores the app language (platform checkout sends `language=en` for ar and en); tenant links hard-code `language: 'EN'`. |
 | QA-061 | P2/P3 | UPayments tenant link: staff "check" cannot confirm a captured payment (UPayments can only be queried by track id, the link row has none, the return carries `payment_id`). Whole completion depends on the webhook. Needs a decision: store/use the id from the return URL or show "waiting for webhook". |
 
-Notes (not defects): N1 Tap sandbox declined the published Visa 4508750015741019 with `515 Declined, Tap`
+### Notes / not bugs
+
+N1 Tap sandbox declined the published Visa 4508750015741019 with `515 Declined, Tap`
 while Mastercard approved: provider-side. N2 see C1. N3 the local return redirect goes to
 `http://app.localhost/account` without `:3000` (host config for local dev only; the app return pages were
 verified from the HTTP redirect chain). N4 the account is limited to 5 pending companies; abandoned
