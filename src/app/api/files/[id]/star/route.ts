@@ -43,13 +43,22 @@ export async function POST(
         return NextResponse.json({ error: 'File not found' }, { status: 404 })
       }
 
+      // Station 1.9c.iv (review round 2, finding 4): the answer is bounded to
+      // what the toggle changed. `returning()` without a column list answered
+      // the whole row, and with it the stored url of the object of an
+      // attachment of a branch document.
       const [updated] = await db.update(files)
         .set({
           isStarred: !file.isStarred,
           updatedAt: new Date(),
         })
         .where(eq(files.id, id))
-        .returning()
+        .returning({
+          id: files.id,
+          fileName: files.fileName,
+          isStarred: files.isStarred,
+          updatedAt: files.updatedAt,
+        })
 
       logAndBroadcast(session.user.tenantId, 'file', 'updated', id)
 

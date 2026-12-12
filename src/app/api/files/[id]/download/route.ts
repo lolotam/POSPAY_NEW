@@ -11,6 +11,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 // GET download/stream a file (handles private files with auth)
 export async function GET(
@@ -68,13 +69,18 @@ export async function GET(
         userAgent,
       })
 
+      // Station 1.9c.iv, R-A4: a row of a branch document is never
+      // redirected to a CDN URL. The object behind that URL is readable by
+      // anyone who has it, so the bytes are streamed through the app instead.
+      const branchParented = isBranchParentedAttachmentType(file.attachedToType)
+
       // For public files with CDN URL, redirect
-      if (!file.isPrivate && file.fileUrl.startsWith('http')) {
+      if (!branchParented && !file.isPrivate && file.fileUrl.startsWith('http')) {
         return NextResponse.redirect(file.fileUrl)
       }
 
       // For public files with legacy local path, redirect to CDN
-      if (!file.isPrivate && file.fileUrl.startsWith('/uploads/')) {
+      if (!branchParented && !file.isPrivate && file.fileUrl.startsWith('/uploads/')) {
         const key = keyFromUrl(file.fileUrl)
         if (key) {
           const { cdnUrl } = await import('@/lib/files')
@@ -97,7 +103,9 @@ export async function GET(
         'Content-Type': file.fileType || r2File.contentType,
         'Content-Disposition': `attachment; filename="${encodeURIComponent(file.fileName)}"`,
         'Content-Length': String(r2File.buffer.length),
-        'Cache-Control': 'private, max-age=86400',
+        // A branch document is never kept by a shared cache.
+        'Cache-Control': branchParented ? 'private, no-store' : 'private, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
       }
       if (etag) headers['ETag'] = etag
 

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { branches, posProfiles, warehouses } from '@/lib/db/schema'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { branches, files, insuranceEstimates, posProfiles, warehouses } from '@/lib/db/schema'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -263,6 +263,53 @@ export async function PATCH(
               and(
                 eq(warehouses.tenantId, tenantId),
                 inArray(warehouses.id, movedWarehouseIds)
+              )
+            )
+
+          // Station 1.9c.iv (review round 1, finding 3): the attachments of
+          // the estimates of a stock location that moves follow it, in the
+          // same transaction as the move, so the stamp of the row never names
+          // the branch the estimate left.
+          //
+          // The access check does not depend on this stamp: the resolver reads
+          // the branch of an estimate from its current stock location
+          // (PARENT_RESOLVED_ATTACHMENT_TYPES), so an upload or a link that
+          // raced with the move and stamped the old branch cannot widen the
+          // access of anybody. The re-stamp keeps the stamp true for every
+          // other reader.
+          //
+          // Station 1.9c.iv (review round 2, finding 3): only the rows that
+          // were UPLOADED on the estimate follow the move. A linked row keeps
+          // the branch of its source and is read from its own stamp: the
+          // people of the branch the estimate arrives in may not read a
+          // document of the branch the source stayed in.
+          //
+          // Station 1.9c.iv (review round 3, finding 2): the mark of a link is
+          // durable — it carries no foreign key — so a source that was deleted
+          // since never turns its link into a row that follows the estimate.
+          // The scope written on the row is read as a mark too, so a link
+          // whose source had no branch is never re-stamped either.
+          await db
+            .update(files)
+            .set({ branchId: branchId, updatedAt: new Date() })
+            .where(
+              and(
+                eq(files.tenantId, tenantId),
+                eq(files.attachedToType, 'estimate'),
+                isNull(files.linkedFromFileId),
+                isNull(files.linkSourceBranchId),
+                inArray(
+                  files.attachedToId,
+                  db
+                    .select({ id: insuranceEstimates.id })
+                    .from(insuranceEstimates)
+                    .where(
+                      and(
+                        eq(insuranceEstimates.tenantId, tenantId),
+                        inArray(insuranceEstimates.warehouseId, movedWarehouseIds)
+                      )
+                    )
+                )
               )
             )
         }

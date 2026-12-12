@@ -11,6 +11,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 // GET serve a file inline for in-browser viewing (not as download)
 export async function GET(
@@ -69,7 +70,13 @@ export async function GET(
       })
 
       // Always stream from R2 — redirecting to CDN causes CORS failures
-      // when viewers (Excel, CSV, DOCX) fetch via JS
+      // when viewers (Excel, CSV, DOCX) fetch via JS.
+      //
+      // Station 1.9c.iv, R-A4: this route never redirects, so a branch
+      // document is never handed out as a CDN URL here either. The row of a
+      // branch document is not kept by a shared cache.
+      const branchParented = isBranchParentedAttachmentType(file.attachedToType)
+
       const key = keyFromUrl(file.fileUrl)
       if (!key) {
         return NextResponse.json({ error: 'File not found on storage' }, { status: 404 })
@@ -93,7 +100,9 @@ export async function GET(
         'Content-Type': contentType,
         'Content-Disposition': disposition,
         'Content-Length': String(r2File.buffer.length),
-        'Cache-Control': file.isPrivate ? 'private, max-age=86400' : 'public, max-age=86400',
+        'Cache-Control': file.isPrivate || branchParented
+          ? 'private, no-store'
+          : 'public, max-age=86400',
         'X-Content-Type-Options': 'nosniff',
       }
       if (etag) headers['ETag'] = etag

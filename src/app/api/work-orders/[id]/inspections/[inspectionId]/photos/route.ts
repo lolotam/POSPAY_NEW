@@ -13,6 +13,12 @@ import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import {
+  serializeInspectionPhoto,
+  serializeInspectionPhotos,
+} from '@/lib/files/attachment-serialize'
 
 const MAX_PHOTOS_PER_INSPECTION = 20
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
@@ -63,7 +69,13 @@ export async function GET(
         orderBy: (photos, { asc }) => [asc(photos.createdAt)],
       })
 
-      return NextResponse.json(photos)
+      // Station 1.9c.iv, R-A7: the photo is read through the route that
+      // streams the object, never through the public URL of the object. The
+      // raw `photoUrl` of the row is not answered: it is the URL of the
+      // object, and that URL never leaves the server.
+      return NextResponse.json(
+        serializeInspectionPhotos(photos, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
@@ -170,14 +182,25 @@ export async function POST(
         where: eq(files.contentHash, contentHash),
       })
 
+      // Station 1.9c.iv, R-A3: a photo of an inspection is an attachment of
+      // a branch document (the work order), so it is stored under the
+      // `private/` prefix and carries the branch of that work order.
+      const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+
       let fileUrl: string
 
-      if (existingFile) {
+      // The object of another row with the same bytes is reused only when
+      // that object is in the class this row needs (review round 1, finding
+      // 5): a private row never points at an object the CDN serves, and a
+      // public row never points at an object under `private/`. Otherwise the
+      // bytes are stored again, so the object of the new row is private.
+      if (canReuseStoredObject(existingFile, privateMode)) {
         fileUrl = existingFile.fileUrl
       } else {
         // The stored name carries the detected extension: the client file name is a label.
         const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
           tenantSlug: session.user.tenantSlug,
+          isPrivate: privateMode,
         })
         fileUrl = stored.fileUrl
       }
@@ -190,10 +213,12 @@ export async function POST(
         fileSize: file.size,
         fileType: typeCheck.mime,
         contentHash,
-        isPrivate: false,
+        isPrivate: privateMode,
         isFolder: false,
         attachedToType: 'inspection',
         attachedToId: inspectionId,
+        // The branch of the work order of the inspection (R-A3).
+        branchId: workOrder.branchId ?? null,
         uploadedBy: session.user.id,
       }).returning()
 
@@ -213,7 +238,14 @@ export async function POST(
       })
       invalidateStorageCache(session.user.tenantId)
 
-      return NextResponse.json(newPhoto)
+      // R-A7: the answer carries the route that streams the object, never
+      // the URL of the object.
+      return NextResponse.json(
+        serializeInspectionPhoto(
+          { ...newPhoto, fileId: newPhoto.fileId ?? newFile.id },
+          privateMode
+        )
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

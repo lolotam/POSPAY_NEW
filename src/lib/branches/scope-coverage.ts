@@ -373,6 +373,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/appointments/check-customer/route.ts#POST': { d: 'F' },
   'src/app/api/appointments/route.ts#GET': { d: 'F' },
   'src/app/api/appointments/route.ts#POST': { d: 'B' },
+  'src/app/api/attachments/[fileId]/route.ts#GET': { d: 'P', reason: 'Station 1.9c.iv (R-A2): the object of an attachment is served through this route, and the branch of its parent decides who may read it. A row of a branch outside the scope answers like a row that does not exist; a company-only family answers 403 COMPANY_SCOPE_REQUIRED.' },
   'src/app/api/branches/[id]/assignments/route.ts#GET': { d: 'F' },
   'src/app/api/branches/[id]/assignments/route.ts#PATCH': { d: 'C', reason: 'Moving stock locations and registers between branches is hierarchy administration: the handler already refuses every scoped person with requireCompanyScope, but after the body is read and with the BRANCH_OUT_OF_SCOPE reason.' },
   'src/app/api/branches/route.ts#GET': { d: 'F' },

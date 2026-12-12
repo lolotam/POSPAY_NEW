@@ -12,6 +12,7 @@ import {
   CreditCard, CheckCircle, FileIcon
 } from 'lucide-react'
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
+import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { CancellationReasonModal, ItemModal, SupplierModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { SmartWarningBanner } from '@/components/ai/SmartWarningBanner'
@@ -217,7 +218,7 @@ export default function PurchaseDetailPage() {
   // Attachments
   const [attachments, setAttachments] = useState<Array<{
     id: string; fileName: string; fileType: string; fileSize: number;
-    filePath: string; createdAt: string; uploadedByUser?: { fullName: string } | null
+    contentUrl?: string | null; filePath?: string | null; createdAt: string; uploadedByUser?: { fullName: string } | null
   }>>([])
   const [uploadingAttachment, setUploadingAttachment] = useState(false)
 
@@ -1414,7 +1415,7 @@ export default function PurchaseDetailPage() {
               {attachments.map((attachment) => (
                 <div key={attachment.id} className="flex items-center justify-between text-sm group">
                   <a
-                    href={attachment.filePath}
+                    href={attachmentUrlOf(attachment) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-2 text-pp-primary hover:underline truncate min-h-[44px] xl:min-h-0"

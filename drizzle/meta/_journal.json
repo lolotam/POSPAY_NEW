@@ -1114,6 +1114,13 @@
       "when": 1797030930189,
       "tag": "0158_salon_automatic_commission",
       "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1797030990189,
+      "tag": "0159_attachment_branch_scope",
+      "breakpoints": true
     }
   ]
 }

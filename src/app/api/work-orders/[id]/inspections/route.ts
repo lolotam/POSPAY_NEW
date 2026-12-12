@@ -12,6 +12,11 @@ import { createInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import {
+  serializeInspectionAnswer,
+  serializeInspectionList,
+} from '@/lib/files/attachment-serialize'
 
 // GET inspections for a work order
 export async function GET(
@@ -66,7 +71,12 @@ export async function GET(
         orderBy: (insp, { desc }) => [desc(insp.createdAt)],
       })
 
-      return NextResponse.json(inspections)
+      // Station 1.9c.iv, R-A7: every answer of an inspection goes through
+      // the one serializer, so the URL of the object of a photo never leaves
+      // the server.
+      return NextResponse.json(
+        serializeInspectionList(inspections, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
@@ -252,7 +262,9 @@ export async function POST(
         branchIds: [workOrder.branchId],
       })
 
-      return NextResponse.json(createdInspection)
+      return NextResponse.json(
+        serializeInspectionAnswer(createdInspection, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

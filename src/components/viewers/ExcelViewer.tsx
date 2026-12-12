@@ -6,7 +6,7 @@ import { toast } from '@/components/ui/toast'
 import type { CellValue, Workbook, Worksheet } from 'exceljs'
 
 interface ExcelViewerProps {
-  filePath: string
+  contentUrl: string
   fileName: string
   fileType: string
 }
@@ -125,7 +125,7 @@ function isCellInRange(row: number, col: number, range: SelectionRange | null): 
   return row >= r.startRow && row <= r.endRow && col >= r.startCol && col <= r.endCol
 }
 
-export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
+export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) {
   // Core state
   const [workbook, setWorkbook] = useState<Workbook | null>(null)
   const [activeSheet, setActiveSheet] = useState<string>('')
@@ -161,7 +161,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
       setError(null)
       try {
         const [response, ExcelJS] = await Promise.all([
-          fetch(filePath),
+          fetch(contentUrl),
           import('exceljs'),
         ])
 
@@ -200,7 +200,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
 
     loadFile()
     return () => { cancelled = true }
-  }, [filePath, fileName])
+  }, [contentUrl, fileName])
 
   // Parse active sheet into 2D array
   useEffect(() => {
@@ -449,7 +449,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
         <p className="text-lg mb-2">Cannot preview spreadsheet</p>
         <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
-          href={filePath}
+          href={contentUrl}
           download={fileName}
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >

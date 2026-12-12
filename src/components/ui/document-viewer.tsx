@@ -87,7 +87,7 @@ interface Attachment {
   fileName: string
   fileType: string
   fileSize: number
-  filePath: string
+  contentUrl: string
   thumbnailPath?: string | null
   category?: string | null
   description?: string | null
@@ -204,7 +204,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
   const handleDownload = () => {
     if (currentAttachment) {
       const link = document.createElement('a')
-      link.href = currentAttachment.filePath
+      link.href = currentAttachment.contentUrl
       link.download = currentAttachment.fileName
       document.body.appendChild(link)
       link.click()
@@ -365,7 +365,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               )}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={currentAttachment.filePath}
+                src={currentAttachment.contentUrl}
                 alt={currentAttachment.fileName}
                 onLoad={() => setLoading(false)}
                 className="max-w-full max-h-full object-contain transition-transform duration-200"
@@ -383,7 +383,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {viewerType === 'pdf' && (
             <div className="w-full h-full flex items-center justify-center p-4">
               <iframe
-                src={`${currentAttachment.filePath}#toolbar=1&navpanes=0`}
+                src={`${currentAttachment.contentUrl}#toolbar=1&navpanes=0`}
                 className="w-full max-w-4xl h-full bg-pp-surface rounded shadow-pp-md"
                 title={currentAttachment.fileName}
               />
@@ -394,7 +394,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {viewerType === 'excel' && (
             <div className="w-full h-full p-2">
               <ExcelViewer
-                filePath={currentAttachment.filePath}
+                contentUrl={currentAttachment.contentUrl}
                 fileName={currentAttachment.fileName}
                 fileType={currentAttachment.fileType}
               />
@@ -404,7 +404,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {/* Word document viewer */}
           {viewerType === 'docx' && (
             <DocxViewer
-              filePath={currentAttachment.filePath}
+              contentUrl={currentAttachment.contentUrl}
               fileName={currentAttachment.fileName}
               fileType={currentAttachment.fileType}
             />
@@ -413,7 +413,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {/* Video player */}
           {viewerType === 'video' && (
             <VideoPlayer
-              filePath={currentAttachment.filePath}
+              contentUrl={currentAttachment.contentUrl}
               fileName={currentAttachment.fileName}
               fileType={currentAttachment.fileType}
             />
@@ -423,7 +423,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {viewerType === 'csv' && (
             <div className="w-full h-full">
               <TextViewer
-                filePath={currentAttachment.filePath}
+                contentUrl={currentAttachment.contentUrl}
                 fileName={currentAttachment.fileName}
                 fileType={currentAttachment.fileType}
                 mode="csv"
@@ -434,7 +434,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
           {/* Text viewer */}
           {viewerType === 'text' && (
             <TextViewer
-              filePath={currentAttachment.filePath}
+              contentUrl={currentAttachment.contentUrl}
               fileName={currentAttachment.fileName}
               fileType={currentAttachment.fileType}
               mode="text"
@@ -481,7 +481,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                     {isImg ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
-                        src={attachment.thumbnailPath || attachment.filePath}
+                        src={attachment.thumbnailPath || attachment.contentUrl}
                         alt={attachment.fileName}
                         className="w-full h-full object-cover"
                         loading="lazy"

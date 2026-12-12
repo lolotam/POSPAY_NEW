@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Loader2, AlertCircle, Download } from 'lucide-react'
 
 interface TextViewerProps {
-  filePath: string
+  contentUrl: string
   fileName: string
   fileType: string
   mode?: 'text' | 'csv'
@@ -23,7 +23,7 @@ function getColumnLabel(index: number): string {
   return label
 }
 
-export default function TextViewer({ filePath, fileName, fileType, mode: modeProp }: TextViewerProps) {
+export default function TextViewer({ contentUrl, fileName, fileType, mode: modeProp }: TextViewerProps) {
   const [content, setContent] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -38,7 +38,7 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
       setLoading(true)
       setError(null)
       try {
-        const res = await fetch(filePath)
+        const res = await fetch(contentUrl)
         if (!res.ok) throw new Error(`Failed to load file (${res.status})`)
         const text = await res.text()
         if (!cancelled) setContent(text)
@@ -51,7 +51,7 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
 
     loadFile()
     return () => { cancelled = true }
-  }, [filePath])
+  }, [contentUrl])
 
   // Parse CSV into rows
   const csvData = useMemo(() => {
@@ -115,7 +115,7 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
         <p className="text-lg mb-2">Failed to load file</p>
         <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
-          href={filePath}
+          href={contentUrl}
           download={fileName}
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >

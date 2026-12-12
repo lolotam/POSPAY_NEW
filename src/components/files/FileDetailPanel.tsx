@@ -27,11 +27,16 @@ import { FileTagInput } from './FileTagInput'
 interface FileRecord {
   id: string
   fileName: string
-  fileUrl: string
+  /**
+   * The route that streams the object of a row of a branch document
+   * (station 1.9c.iv): the URL of the object is not answered for those rows.
+   */
+  contentUrl?: string | null
+  fileUrl?: string | null
   fileSize: number | null
   fileType: string | null
   contentHash: string | null
-  thumbnailUrl: string | null
+  thumbnailUrl?: string | null
   isPrivate: boolean
   isFolder: boolean
   folderId: string | null
@@ -356,19 +361,24 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
   const handleDownload = useCallback(() => {
     if (!file) return
-    if (file.isPrivate) {
-      window.open(`/api/files/${file.id}/download`, '_blank')
-    } else {
-      window.open(file.fileUrl, '_blank')
-    }
+    // Station 1.9c.iv: a row of a branch document carries the route that
+    // streams the object and no URL of the object.
+    const url =
+      file.contentUrl ?? (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl)
+    window.open(url ?? '', '_blank')
   }, [file])
 
   if (!file) return null
 
   const isImage = file.fileType?.startsWith('image/')
-  const thumbnailUrl = file.thumbnailUrl
-    ? (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.thumbnailUrl)
-    : (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.fileUrl)
+  // A row of a branch document is previewed through the route that streams
+  // the object: neither its URL nor its thumbnail is answered (station 1.9c.iv).
+  const thumbnailUrl =
+    (file.contentUrl
+      ? file.contentUrl
+      : file.thumbnailUrl
+        ? (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.thumbnailUrl)
+        : (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.fileUrl)) ?? undefined
 
   return (
     <div className="fixed inset-0 z-50 md:static md:z-auto w-full md:w-80 border-s border-pp-border bg-pp-surface flex flex-col h-full overflow-hidden flex-shrink-0">

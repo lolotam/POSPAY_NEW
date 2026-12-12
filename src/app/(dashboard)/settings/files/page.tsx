@@ -29,7 +29,12 @@ import {
 interface FileRecord {
   id: string
   fileName: string
-  fileUrl: string
+  /**
+   * The route that streams the object of a row of a branch document
+   * (station 1.9c.iv). The URL of the object is not answered for those rows.
+   */
+  contentUrl?: string | null
+  fileUrl?: string | null
   fileSize: number | null
   fileType: string | null
   contentHash: string | null
@@ -144,10 +149,12 @@ export default function FileManagerPage() {
   function handleFileClick(file: FileRecord) {
     if (file.isFolder) {
       navigateToFolder(file)
-    } else if (!file.isPrivate) {
-      window.open(file.fileUrl, '_blank')
     } else {
-      window.open(`/api/files/${file.id}/download`, '_blank')
+      // Station 1.9c.iv: a row of a branch document carries the route that
+      // streams the object and no URL of the object.
+      const url =
+        file.contentUrl ?? (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl)
+      window.open(url ?? '', '_blank')
     }
   }
 
@@ -280,7 +287,11 @@ export default function FileManagerPage() {
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       {!file.isFolder && (
                         <a
-                          href={file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl}
+                          href={
+                            file.contentUrl ??
+                              (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl) ??
+                              undefined
+                          }
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-1 text-gray-400 hover:text-blue-600 rounded"

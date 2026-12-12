@@ -15,6 +15,10 @@ import { filesListSchema } from '@/lib/validation/schemas/files'
 import { checkUploadedFileType, MANAGED_FILE_TYPES } from '@/lib/uploads/file-signature'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 // GET list files with filters
 export async function GET(request: NextRequest) {
@@ -108,12 +112,19 @@ export async function GET(request: NextRequest) {
         offset,
       })
 
+      // Station 1.9c.iv (review round 1, finding 2): the rows of a branch
+      // document are attachments: they carry the route that streams the
+      // object, never the URL of the object. The rows of the file manager
+      // itself keep their fields.
+      const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+      const data = result.map((row) => serializeFileManagerRow({ ...row }, privateMode))
+
       if (all) {
-        return NextResponse.json(result)
+        return NextResponse.json(data)
       }
 
       return NextResponse.json({
-        data: result,
+        data,
         pagination: {
           page,
           pageSize,
@@ -161,6 +172,18 @@ export async function POST(request: NextRequest) {
     const category = formData.get('category') as string | null
     const description = formData.get('description') as string | null
 
+    // Station 1.9c.iv (review round 1, finding 2): the generic upload may not
+    // create an attachment of a branch document. Those rows carry the branch
+    // of their parent and are stored privately, and only the screen of the
+    // document knows that branch. The generic route would write a row with no
+    // branch and a public object.
+    if (isBranchParentedAttachmentType(attachedToType)) {
+      return NextResponse.json({
+        error: 'Attachments of a branch document are uploaded from the document screen',
+        reason: 'BRANCH_ATTACHMENT_NOT_ALLOWED',
+      }, { status: 400 })
+    }
+
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
@@ -202,7 +225,12 @@ export async function POST(request: NextRequest) {
       let imageWidth: number | null = null
       let imageHeight: number | null = null
 
-      if (existing) {
+      // The object of another row with the same bytes is reused only when
+      // that object is in the class this row needs (review round 1, finding
+      // 5): a public upload never points at an object under `private/` (the
+      // CDN does not serve it) and a private upload never points at a public
+      // object.
+      if (canReuseStoredObject(existing, isPrivate)) {
         // Reuse existing file on disk
         fileUrl = existing.fileUrl
         fileSize = buffer.length
@@ -274,7 +302,9 @@ export async function POST(request: NextRequest) {
         userAgent,
       })
 
-      return NextResponse.json(newFile)
+      return NextResponse.json(
+        serializeFileManagerRow({ ...newFile }, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.

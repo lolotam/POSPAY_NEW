@@ -9,22 +9,15 @@ import { validateSearchParams } from '@/lib/validation/helpers'
 import { browseAttachmentsSchema } from '@/lib/validation/schemas/insurance'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 
 interface GroupedResult {
   estimateId: string
   estimateNo: string
   customerName: string | null
   vehicleInfo: string | null
-  attachments: Array<{
-    id: string
-    fileName: string
-    fileType: string | null
-    fileSize: number | null
-    filePath: string
-    fileHash: string | null
-    category: string | null
-    createdAt: Date
-  }>
+  attachments: Array<Record<string, unknown>>
 }
 
 // GET all attachments for tenant, grouped by estimate
@@ -89,6 +82,7 @@ export async function GET(request: NextRequest) {
 
       // Group by estimate
       const grouped = new Map<string, GroupedResult>()
+      const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
 
       for (const f of attachmentFiles) {
         const estimateId = f.attachedToId
@@ -113,16 +107,20 @@ export async function GET(request: NextRequest) {
           })
         }
 
-        grouped.get(estimateId)!.attachments.push({
+        // Station 1.9c.iv, R-A1: the list answers the route that streams
+        // the object, never the public URL of the object. The one serializer
+        // answers the legacy field while the private mode is off (the
+        // rollback of section 2.6).
+        grouped.get(estimateId)!.attachments.push(serializeAttachmentRow({
           id: f.id,
           fileName: f.fileName,
           fileType: f.fileType,
           fileSize: f.fileSize,
-          filePath: f.fileUrl,
+          fileUrl: f.fileUrl,
           fileHash: f.contentHash,
           category: f.category,
           createdAt: f.createdAt,
-        })
+        }, privateMode))
       }
 
       const result = Array.from(grouped.values()).sort((a, b) =>

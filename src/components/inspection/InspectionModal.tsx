@@ -6,6 +6,7 @@ import {
   Loader2, Trash2, Check, RefreshCw, AlertCircle
 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import {
   ChecklistForm,
   ImageDiagramViewer,
@@ -76,7 +77,8 @@ interface DamageMark {
 
 interface Photo {
   id: string
-  photoUrl: string
+  contentUrl?: string | null
+  photoUrl?: string | null
   caption: string | null
   damageMarkId: string | null
   responseId: string | null
@@ -976,7 +978,7 @@ export function InspectionModal({
                         <div key={photo.id} className="relative group">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
-                            src={photo.photoUrl}
+                            src={attachmentUrlOf(photo) ?? undefined}
                             alt={photo.caption || 'Inspection photo'}
                             className="w-full h-32 object-cover rounded"
                           />

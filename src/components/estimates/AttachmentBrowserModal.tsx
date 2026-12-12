@@ -1,17 +1,20 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { Search, ChevronDown, ChevronRight, FileText, Check, Link2 } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { attachmentUrlOf } from '@/lib/files/attachment-url'
 
 interface Attachment {
   id: string
   fileName: string
   fileType: string
   fileSize: number
-  filePath: string
+  contentUrl?: string | null
+  filePath?: string | null
   fileHash: string | null
   category: string | null
   createdAt: Date
@@ -33,6 +36,7 @@ interface Props {
 }
 
 export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: Props) {
+  const t = useTranslations('ui.attachments')
   const [groups, setGroups] = useState<EstimateGroup[]>([])
   const [loading, setLoading] = useState(false)
   const [linking, setLinking] = useState(false)
@@ -138,34 +142,33 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
     <Modal
       isOpen={isOpen}
       onClose={() => { if (!linking) onClose() }}
-      title="Browse Existing Attachments"
+      title={t('browseTitle')}
       size="xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm text-pp-fg-soft">
             {selectedIds.size > 0 && (
-              <span className="font-medium">{selectedIds.size} file{selectedIds.size !== 1 ? 's' : ''} selected</span>
+              <span className="font-medium">{t('filesSelected', { count: selectedIds.size })}</span>
             )}
           </div>
           <div className="flex gap-2">
             <Button
               type="button"
-              variant="secondary"
+              data-variant="secondary"
               onClick={onClose}
               disabled={linking}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
             >
-              Cancel
+              {t('cancel')}
             </Button>
             <Button
               type="button"
-              variant="default"
               onClick={handleLinkSelected}
               disabled={selectedIds.size === 0 || linking}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
             >
               <Link2 size={16} aria-hidden="true" />
-              {linking ? 'Linking...' : 'Link Selected'}
+              {linking ? t('linking') : t('link')}
             </Button>
           </div>
         </div>
@@ -178,7 +181,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
             <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" />
             <Input
               type="text"
-              placeholder="Search files..."
+              placeholder={t('searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
@@ -189,10 +192,10 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
         {/* Content */}
         <div>
           {loading ? (
-            <div className="text-center py-8 text-pp-fg-muted">Loading...</div>
+            <div className="text-center py-8 text-pp-fg-muted">{t('loading')}</div>
           ) : filteredGroups.length === 0 ? (
             <div className="text-center py-8 text-pp-fg-muted">
-              {searchQuery ? 'No attachments match your search' : 'No attachments found in other estimates'}
+              {searchQuery ? t('noMatch') : t('empty')}
             </div>
           ) : (
             <div className="space-y-4">
@@ -217,7 +220,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
                       </div>
                     </div>
                     <span className="text-xs bg-pp-info-soft text-pp-info px-2 py-0.5 rounded-full">
-                      {group.attachments.length} file{group.attachments.length !== 1 ? 's' : ''}
+                      {t('fileCount', { count: group.attachments.length })}
                     </span>
                   </button>
 
@@ -242,7 +245,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
                               {attachment.fileType.startsWith('image/') ? (
                                 /* eslint-disable-next-line @next/next/no-img-element */
                                 <img
-                                  src={attachment.filePath}
+                                  src={attachmentUrlOf(attachment) ?? undefined}
                                   alt={attachment.fileName}
                                   className="w-full h-full object-cover"
                                 />

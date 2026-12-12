@@ -13,6 +13,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 
 // GET diagram for a vehicle type
 export async function GET(
@@ -149,7 +150,13 @@ export async function POST(
 
       let fileUrl: string
 
-      if (existingFile) {
+      // Station 1.9c.iv (review round 1, finding 5): a diagram of a vehicle
+      // type is master data every branch renders (R-A6), so it is stored
+      // under the public prefix. The object of another row with the same bytes
+      // is reused only when it is a public object: reusing an object under
+      // `private/` would give the diagram a path the CDN does not serve and
+      // the diagram would disappear from every screen that renders it.
+      if (canReuseStoredObject(existingFile, false)) {
         fileUrl = existingFile.fileUrl
       } else {
         // The stored name carries the detected extension: the client file name is a label.

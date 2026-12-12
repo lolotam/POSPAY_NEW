@@ -12,6 +12,8 @@ import { updateInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { serializeInspectionAnswer } from '@/lib/files/attachment-serialize'
 
 // GET single inspection
 export async function GET(
@@ -85,10 +87,18 @@ export async function GET(
       const vehicle = Array.isArray(inspection.vehicle) ? inspection.vehicle[0] : inspection.vehicle
       const vehicleType = vehicle ? (Array.isArray(vehicle.vehicleType) ? vehicle.vehicleType[0] : vehicle.vehicleType) : null
       const diagramViews = vehicleType?.diagramViews || []
-      const response = {
-        ...inspection,
-        diagramViews: Array.isArray(diagramViews) ? diagramViews : [],
-      }
+      // Station 1.9c.iv, R-A7: a photo of an inspection is an attachment of
+      // a branch document, so it is read through the route that streams the
+      // object. The raw `photoUrl` of the row is the URL of the object and
+      // is not answered. The one serializer covers the photos of the
+      // inspection, of its damage marks and of its responses.
+      const response = serializeInspectionAnswer(
+        {
+          ...inspection,
+          diagramViews: Array.isArray(diagramViews) ? diagramViews : [],
+        },
+        attachmentsPrivateEnabled(session.user.tenantSlug)
+      )
 
       return NextResponse.json(response)
     })
@@ -212,7 +222,9 @@ export async function PUT(
         branchIds: [workOrder.branchId],
       })
 
-      return NextResponse.json(updatedInspection)
+      return NextResponse.json(
+        serializeInspectionAnswer(updatedInspection, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
