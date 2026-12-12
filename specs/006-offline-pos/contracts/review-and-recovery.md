@@ -356,6 +356,7 @@ Use the same terminal coverage lock for report finalization and late attempt reg
 | Inconsistent or ambiguous transaction | `inconsistent`, flagged to a manager. |
 | Near miss without exact coverage | `inconsistent`. Flag for manager review. |
 | No covering report and no near miss | `awaiting_report`. |
+| No covering interval, but a report for the attempt's terminal business date was already reviewed and finalized | `unmatched`, flagged to a manager at once (delayed upload after a completed business date, FR-044a). Never auto-cancelled. A later supplementary report may still match it through manager review. |
 | Approved transaction with a closed opening | `matched_approved` plus late-sale review. |
 | Approved transaction with an existing different sale | Additional-money reconciliation. |
 
@@ -557,6 +558,8 @@ Detect closure before the first ordinary order mutation.
 Keep the complete unresolved order chain available for review. Validate its manifest and original action sequence.
 
 Use a historical-opening resolver inside the approved operation.
+
+A closed-opening chain that carries a card/KNET attempt is handled before any parent exists: register the terminal attempt on the review case, keyed by the original client order identity and protected by it (no second collection for that identity). Match it against the terminal report on the review case. Only after the match (or the manager's explicit decision) does the approved M1 operation create the historical parent and bind the verified attempt and its reconciliation to it, in one transaction.
 
 Validate:
 

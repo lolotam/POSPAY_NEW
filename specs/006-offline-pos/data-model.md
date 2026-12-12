@@ -808,6 +808,8 @@ Give every local disposition a revision.
 
 Before first replay, persist the frozen revision, complete disposition, evidence history digest and signature.
 
+Recoverability without unlock: at the moment each local action, chain manifest revision or kitchen handoff revision is accepted, append it to the installation's recovery log, sealed with the installation recovery key (not the personal unlock). The log is independently transferable from that moment, so a locked or revoked installation that never synchronized can still upload the complete chain to quarantine through the recovery-only challenge.
+
 The original submission body remains immutable.
 
 A later disposition is a separate revision. It cannot replace the first frozen evidence silently.
