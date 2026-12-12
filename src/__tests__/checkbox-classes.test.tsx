@@ -29,7 +29,7 @@ describe('the box of the consent of the register', () => {
     const classes = box.className.split(/\s+/)
 
     // The control is the size of the rule below 1280px.
-    expect(classes).toContain('size-11')
+    expect(classes).toContain('size-[44px]')
     expect(classes).toContain('xl:size-5')
     // The square is drawn by the control itself, so it keeps its look.
     expect(classes).toContain('before:size-3.5')

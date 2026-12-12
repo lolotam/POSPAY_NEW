@@ -66,8 +66,8 @@ import { SendMessageModal } from '@/components/notifications/SendMessageModal'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 
 /** The rule: the height of the control, and the width of an icon-only one. */
-const TOUCH_HEIGHT = /(^|\s)(min-h-\[44px\]|size-11)(\s|$)/
-const TOUCH_WIDTH = /(^|\s)(min-w-\[44px\]|size-11)(\s|$)/
+const TOUCH_HEIGHT = /(^|\s)(min-h-\[44px\]|size-\[44px\])(\s|$)/
+const TOUCH_WIDTH = /(^|\s)(min-w-\[44px\]|size-\[44px\])(\s|$)/
 
 /** The rule of the project: the control is 44px below 1280px and free above. */
 const TOUCH_UNTIL_DESKTOP = /(^|\s)xl:(min-h-0|size-5)(\s|$)/

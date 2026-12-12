@@ -19,7 +19,7 @@ export const touchBox = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
  * the look of the control never changes.
  */
 export const touchCheckbox =
-  'relative inline-flex size-11 xl:size-5 shrink-0 items-center justify-center rounded border-0 bg-transparent p-0 text-pp-primary-fg transition-colors ' +
+  'relative inline-flex size-[44px] xl:size-5 shrink-0 items-center justify-center rounded border-0 bg-transparent p-0 text-pp-primary-fg transition-colors ' +
   'before:absolute before:inset-0 before:m-auto before:size-5 before:rounded before:border before:border-pp-border-strong before:bg-pp-surface ' +
   'data-checked:before:border-pp-primary data-checked:before:bg-pp-primary data-disabled:opacity-50 ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring'
@@ -28,7 +28,7 @@ export const touchCheckbox =
  * The same checkbox on the dark theme of the pages of the account.
  */
 export const touchCheckboxDark =
-  'relative inline-flex size-11 xl:size-5 shrink-0 items-center justify-center rounded border-0 bg-transparent p-0 text-emerald-500 cursor-pointer transition-colors ' +
+  'relative inline-flex size-[44px] xl:size-5 shrink-0 items-center justify-center rounded border-0 bg-transparent p-0 text-emerald-500 cursor-pointer transition-colors ' +
   'before:absolute before:inset-0 before:m-auto before:size-3.5 before:rounded before:border before:border-white/20 before:bg-white/5 ' +
   'data-checked:before:border-emerald-500 data-checked:before:bg-emerald-500 data-checked:text-white ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500/60'
@@ -38,7 +38,7 @@ export const touchCheckboxDark =
  * a square of fourteen pixels.
  */
 export const touchCheckboxSmall =
-  'relative inline-flex size-11 xl:size-5 shrink-0 items-center justify-center rounded border-0 bg-transparent p-0 text-pp-primary-fg transition-colors ' +
+  'relative inline-flex size-[44px] xl:size-5 shrink-0 items-center justify-center rounded border-0 bg-transparent p-0 text-pp-primary-fg transition-colors ' +
   'before:absolute before:inset-0 before:m-auto before:size-3.5 before:rounded before:border before:border-pp-border before:bg-pp-surface ' +
   'data-checked:before:border-pp-primary data-checked:before:bg-pp-primary data-disabled:opacity-50 ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring'
