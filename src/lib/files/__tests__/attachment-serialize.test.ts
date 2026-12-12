@@ -226,3 +226,73 @@ describe('Station 1.9c.iv: the object a new row may reuse', () => {
     expect(canReuseStoredObject(undefined, false)).toBe(false)
   })
 })
+
+describe('Station 1.9c.v: a row of the file manager whose object lives under private/', () => {
+  const PRIVATE_FILE = '/storage/private/acme/ab/contract.png'
+  const PRIVATE_THUMB = '/storage/private/thumbnails/acme/ab/contract_thumb.jpg'
+
+  it.each([
+    ['a row of the file manager itself', null],
+    ['a company-only family', 'purchase-requisition'],
+    ['master data every branch shares', 'vehicle-type'],
+  ])('never answers the raw private path of %s, in either mode', (_label, attachedToType) => {
+    for (const mode of [true, false]) {
+      const row = serializeFileManagerRow(
+        {
+          id: FILE_ID,
+          fileName: 'contract.png',
+          fileUrl: PRIVATE_FILE,
+          thumbnailUrl: PRIVATE_THUMB,
+          isPrivate: true,
+          attachedToType,
+        },
+        mode
+      )
+
+      // The object is read through the route that streams it behind the
+      // session; the key of the storage never leaves the server.
+      expect(row.contentUrl).toBe(`/api/attachments/${FILE_ID}`)
+      expect(row.fileUrl).toBeUndefined()
+      expect(row.thumbnailUrl).toBeUndefined()
+      expect(row.fileName).toBe('contract.png')
+      expect(JSON.stringify(row)).not.toContain('private/')
+    }
+  })
+
+  it('answers the private row through the protected route while the private mode is off', () => {
+    // The switch is the rollback of the branch documents; a row that was born
+    // private has no public original to fall back to.
+    const row = serializeFileManagerRow(
+      { id: FILE_ID, fileUrl: PRIVATE_FILE, attachedToType: null },
+      false
+    )
+    expect(row.contentUrl).toBe(`/api/attachments/${FILE_ID}`)
+    expect(row.fileUrl).toBeUndefined()
+  })
+
+  it('drops the private thumbnail of a row whose object is public', () => {
+    for (const mode of [true, false]) {
+      const row = serializeFileManagerRow(
+        { id: FILE_ID, fileUrl: CDN, thumbnailUrl: PRIVATE_THUMB, attachedToType: null },
+        mode
+      )
+      expect(row.fileUrl).toBe(CDN)
+      expect(row.thumbnailUrl).toBeUndefined()
+      expect(row.contentUrl).toBeUndefined()
+      expect(JSON.stringify(row)).not.toContain('private/')
+    }
+  })
+
+  it('keeps a public row of the file manager as it was, in either mode', () => {
+    const PUBLIC_THUMB = 'https://cdn.example.com/thumbnails/acme/ab/object_thumb.jpg'
+    for (const mode of [true, false]) {
+      const row = serializeFileManagerRow(
+        { id: FILE_ID, fileUrl: CDN, thumbnailUrl: PUBLIC_THUMB, attachedToType: null },
+        mode
+      )
+      expect(row.fileUrl).toBe(CDN)
+      expect(row.thumbnailUrl).toBe(PUBLIC_THUMB)
+      expect(row.contentUrl).toBeUndefined()
+    }
+  })
+})

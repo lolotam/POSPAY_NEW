@@ -62,13 +62,32 @@ export function serializeAttachmentRow(
 }
 
 /**
+ * The row without a thumbnail whose object lives under `private/`.
+ *
+ * A thumbnail is an object of the same class as the file: a private one is a
+ * key of the storage of the server and leaves through no answer. Every other
+ * field of the row is kept.
+ */
+function withoutPrivateThumbnail(row: Record<string, unknown>): Record<string, unknown> {
+  if (!isPrivateStoredUrl(row.thumbnailUrl as string | null | undefined)) return row
+  const { thumbnailUrl: _thumbnailUrl, ...rest } = row
+  return rest
+}
+
+/**
  * The answer of the file manager for one row.
  *
- * Only the rows of a branch document are attachments: they are serialized like
+ * The rows of a branch document are attachments: they are serialized like
  * every attachment, and their thumbnail is an object of the same class, so it
  * is dropped as well. The rows of the file manager itself and of the master
  * data keep their fields: they are company-only screens and tenant-wide data
  * the station leaves public on purpose (R-A6, OD-A5).
+ *
+ * Station 1.9c.v: a row that is NOT tied to a branch document but whose
+ * object lives under `private/` is the exception. Its raw `fileUrl` is a key
+ * of the storage of the server — the CDN does not serve that prefix and the
+ * path is never answered — so the row is served through the route that
+ * streams the object, in both modes.
  */
 export function serializeFileManagerRow(
   row: AttachmentFileRow,
@@ -79,17 +98,25 @@ export function serializeFileManagerRow(
   // (review round 3, finding 1): it leaves through no answer of the file
   // manager, in either mode and whatever the type of the row.
   const { privateFileUrl: _privateFileUrl, ...safeRow } = row
-  if (!privateMode) {
-    // The rollback: a row born private is answered through the protected
-    // route, never as a raw `/storage/private/...` path (review round 2,
-    // finding 2).
-    if (isBranchRow && isPrivateStoredUrl(safeRow.fileUrl)) {
-      const { fileUrl: _fileUrl, thumbnailUrl: _thumbnailUrl, ...rest } = safeRow
-      return { ...rest, contentUrl: attachmentContentUrl(row.id) }
-    }
-    return { ...safeRow }
+
+  // Station 1.9c.v: a row whose object lives under `private/` is answered
+  // through the protected route and never as a raw `/storage/private/...`
+  // path, whatever its type and whatever the mode. A row born private has no
+  // public original to fall back to (review round 2, finding 2), and the
+  // switch of the rollout is the rollback of the branch documents: it says
+  // nothing about a row that is not tied to one. Its thumbnail is an object
+  // of the same class, so it is dropped as well.
+  if (isPrivateStoredUrl(safeRow.fileUrl)) {
+    const { fileUrl: _fileUrl, thumbnailUrl: _thumbnailUrl, ...rest } = safeRow
+    return { ...rest, contentUrl: attachmentContentUrl(row.id) }
   }
-  if (!isBranchRow) return { ...safeRow }
+
+  if (!privateMode) {
+    // The rollback: the rows of the file manager itself and of the master
+    // data keep their fields.
+    return withoutPrivateThumbnail(safeRow)
+  }
+  if (!isBranchRow) return withoutPrivateThumbnail(safeRow)
   const { fileUrl: _fileUrl, thumbnailUrl: _thumbnailUrl, ...rest } = safeRow
   return { ...rest, contentUrl: attachmentContentUrl(row.id) }
 }
