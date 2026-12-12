@@ -155,6 +155,11 @@ describe('the formatting performance of one and a hundred rows', () => {
       return SETTINGS
     }
 
+    // The resources of the money of the language are built once for the process
+    // and read by every context (review round 1, finding 2), so the warm-up
+    // pays for them before the two measurements are taken.
+    moneyOf(createFormatting(context()), '1234.500')
+
     // One row.
     resetCounts()
     const oneSettings = loadSettings()

@@ -171,14 +171,44 @@ describe('Station 2.7: the measured cost of the money of the formatting layer', 
       const formatting = createFormatting(context())
       formatMoney(formatting, '1234.500', { symbol: false })
 
+      // The resources of a language are built once for the process and read by
+      // every context of that language (review round 1, finding 2), so the
+      // count of this first amount is the count of a cold process at most: it
+      // is no longer a construction of the context.
       const warm = spy.mock.calls.length
-      expect(warm).toBeGreaterThan(0)
 
       for (let index = 0; index < 100; index += 1) {
         formatMoney(formatting, '1234.500', { symbol: false })
       }
 
       expect(spy.mock.calls.length).toBe(warm)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('builds the resources of a language once for every context of that language', () => {
+    const spy = jest
+      .spyOn(Intl, 'NumberFormat')
+      .mockImplementation(
+        ((locale?: string, options?: Intl.NumberFormatOptions) =>
+          new OriginalNumberFormat(locale, options)) as unknown as typeof Intl.NumberFormat,
+      )
+
+    try {
+      const first = createFormatting(context())
+      formatMoney(first, '1234.500', { symbol: false })
+
+      spy.mockClear()
+
+      // The context of another row of a list, with the settings of the same
+      // screen: it reads the resources the process already built.
+      const second = createFormatting(context())
+      for (let index = 0; index < 100; index += 1) {
+        formatMoney(second, '1234.500', { symbol: false })
+      }
+
+      expect(spy.mock.calls.length).toBe(0)
     } finally {
       spy.mockRestore()
     }

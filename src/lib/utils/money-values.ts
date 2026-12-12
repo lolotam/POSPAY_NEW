@@ -29,6 +29,36 @@ export function toAmountText(value: number | string): string {
 }
 
 /**
+ * The significant digits a JS number keeps when a screen shows it.
+ *
+ * It is the width the money module itself still reads exactly, so a number is
+ * never shortened below what the module keeps, and the representation noise a
+ * float sum carries beyond it is dropped.
+ */
+const DISPLAY_SIGNIFICANT_DIGITS = 15
+
+/**
+ * The amount a screen shows, as the money module reads it — and nothing else.
+ *
+ * A decimal text is handed over as it is, so the presentation rounds it once,
+ * at the decimals of the currency. A number is handed over as the number the
+ * money module can read exactly: only the noise a float sum carries below the
+ * fifteenth significant digit is dropped, and no digit above it is touched.
+ *
+ * {@link toAmountText} rounds at the sixth decimal instead, which is a second
+ * rounding in front of the currency's own one: `1.2344999` becomes `1.2345`
+ * there and `1.235` on the screen, while the amount rounded once is `1.234`.
+ * The display paths read their amount here, so the only rounding of an amount
+ * is the one of the presentation. The calculation, the storage and the parsing
+ * keep {@link toAmountText}.
+ */
+export function displayAmount(value: MoneyInput): MoneyInput {
+  if (typeof value === 'string') return value
+  if (!Number.isFinite(value)) return value
+  return Number(value.toPrecision(DISPLAY_SIGNIFICANT_DIGITS))
+}
+
+/**
  * The money value as decimal text at the currency's decimals.
  */
 export function moneyText(value: MoneyInput, currency: string): string {
@@ -61,6 +91,10 @@ export function moneyNumber(value: MoneyInput, currency: string): number {
  * `locale` picks the grouping and the digits of the text; the money module writes
  * the amount the way the language writes it (station 2.7b). The amount itself is
  * never changed by the presentation.
+ *
+ * The amount is rounded once, at the decimals of the currency: the display reads
+ * it with {@link displayAmount}, so nothing rounds it before the presentation
+ * does (review round 1, finding 1).
  */
 export function displayMoney(
   value: MoneyInput | null | undefined,
@@ -68,7 +102,7 @@ export function displayMoney(
   options?: { symbol?: boolean | 'code'; locale?: string },
 ): string {
   const amount =
-    value === null || value === undefined || value === '' ? '0' : toAmountText(value)
+    value === null || value === undefined || value === '' ? '0' : displayAmount(value)
 
   const prefix =
     options?.symbol === true ? true : options?.symbol === 'code' ? undefined : false

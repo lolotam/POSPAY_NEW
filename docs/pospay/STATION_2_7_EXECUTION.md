@@ -596,3 +596,67 @@ No call site of a screen changed, and the PM3 exclusion keeps its own count.
 | 13 | The characterization suites of the display policy, the K1 calculation matrix and the K1 storage matrix pass before the implementation. | The plan allows a characterization of an already-correct contract to pass at first (plan — Quickstart, 2. Establish failing regression evidence). They are kept as the guard of the K1 contract for the rest of the station. |
 | 14 | No production caller suppresses the digits of a KWD amount today, so no caller was migrated for that reason. | The hook presents the currency's own decimals (three for KWD), and no caller of `fCurrency` or `displayMoney` asks for another precision: `fCurrency` is called without a second argument everywhere outside its own test. The explicit precision of a caller is a legitimate compatibility contract and is kept. |
 
+## Phase 3 — the review round (2.7b, round 1)
+
+The review of `173037e7` (parent `ab5a2e7a`, tree `d7a60cfb`) returned NOT READY
+with four findings. The red suite of the round was committed first (`39497264`,
+`src/i18n/__tests__/review-2-7b-red.test.tsx`); it fails on `173037e7` and passes
+after the fixes below, without a change to its assertions.
+
+### The fail-before evidence
+
+`npx jest --ci --maxWorkers=4 --testTimeout=60000 src/i18n/__tests__/review-2-7b-red.test.tsx`
+on `173037e7` — 1 suite, 4 tests, **4 failed**, all of them assertion failures:
+
+| # | Assertion | Expected | Received |
+|---|---|---|---|
+| 1 | `displayMoney(1.2344999, 'KWD')` | `"1.234"` | `"1.235"` |
+| 1 | `fCurrency(1.2344999)` | contains `"1.234"` | `"د.ك 1.235"` |
+| 3 | `createFormatting(CONTEXT).formatMoney('')` | `"-"` | `"KWD 0.000"` |
+| 2 | one row against a hundred rows through `useFormatting` | `3` | `300` |
+
+The double rounding is on the parent `ab5a2e7a` as well: `displayMoney` and
+`fCurrency` both hand a number to `toAmountText`, whose `toFixed(6)` writes
+`1.2344999` as `1.2345` before the currency rounds at its own decimals. The
+assertion of the red suite therefore fails on the parent because of the displayed
+digits, and not because an operation is missing.
+
+The two assertions of finding 4 were checked against the wiring itself: with the
+`locale` of the layout context removed, the layout suite fails with
+`Expected: "ar" / Received: undefined`; with `locale: tag` removed from the call of
+`fCurrency`, the hook suite fails with
+`Expected: "1234.500", "KWD", ObjectContaining {"locale": "ar-KW-u-nu-latn"}` against
+`Received: "1234.500", "KWD", {"decimals": undefined, "symbol": true}`. Both files were
+restored after the check.
+
+### The findings and their fixes
+
+| # | Finding | Change | Files |
+|---|---|---|---|
+| 1 | A float amount is rounded twice (`toFixed(6)`, then the currency), so `1.2344999` KWD shows `1.235`. | A new `displayAmount()` reads the amount without rounding it: a decimal text is handed over as it is, and a number loses only the noise below the fifteenth significant digit — the width the money module still reads exactly. `displayMoney` and `fCurrency` read their amount with it, so the only rounding of an amount is the one of the presentation. `toAmountText` is untouched, and with it the calculation, the storage, the parsing and the serialization. | `src/lib/utils/money-values.ts`, `src/hooks/useCurrency.ts` |
+| 2 | The number formatters grow with the rows: one row built 3 `Intl.NumberFormat` and a hundred rows built 300, because every row builds its own context and its own money resources. | `createFormatting` reads the resources of its language from the bounded locale cache of the money module (`moneyLocaleOf`) instead of building a set of its own. The red suite measures one row against a hundred through the real `useFormatting` hook. | `src/i18n/formatting.ts` |
+| 3 | `formatMoney('')` of the factory showed `0.000` KWD, while `formatMoney(null)` showed `-`. | The factory treats an empty string as a value that is not there, like `null` and `undefined`. The legacy helpers of the money module keep reading an empty value as zero (`formatMoney('', 'KWD')` is still `KWD 0.000`). | `src/i18n/formatting.ts` |
+| 4 | The suites could pass with the locale wiring removed: the layout suite returned `ar` from the mock without reading the value that reached the context, and the hook suite compared the same text in Arabic and in English. | The layout suite reads the language of the request (`ar`, then `en`) all the way to the value of `CompanyContextProvider`. The hook suite asserts the locale tag handed to the money module after the language switches on the same hook instance (`ar-KW-u-nu-latn`, then `en-US`). | `src/app/c/[slug]/__tests__/layout-tenant-binding.test.tsx`, `src/hooks/__tests__/useCurrency.test.tsx` |
+
+### What the round changed in the suites that were already there
+
+Finding 2 moves the money resources from the context to the process, so two
+baselines of the measured cost no longer describe the layer:
+
+| Suite | Before | Now |
+|---|---|---|
+| `money-formatting.test.ts` — "builds no new formatter for an amount that is already warm" | `expect(warm).toBeGreaterThan(0)`: every context built resources of its own. | The assertion of the hundred further amounts is kept. The `> 0` baseline is dropped, because a language the process already presented builds nothing, and a new test asserts the invariant of the finding: a second context of the same language builds `0` formatters. |
+| `formatting-performance.test.tsx` — "reads the settings once and builds the same formatters for one and a hundred rows" | 11 constructions against 8 once the resources are shared, because the first context paid for them. | The suite warms the money resources before the two measurements, so both sides measure the same state and the equality is the same assertion as before. |
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 7 changed files | PASS, 0 problems |
+| Affected suites | `npx jest --ci --maxWorkers=4 --testTimeout=60000 src/i18n src/lib/money src/hooks src/lib/utils src/app/c` | PASS, 106 suites, 958 tests |
+
+No schema, migration or journal file is touched by the round, and no call site of
+a screen changed.
+
+

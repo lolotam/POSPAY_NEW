@@ -4,7 +4,7 @@ import { useCallback } from 'react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { intlLocaleOf } from '@/i18n/config'
 import { currencyDecimals, formatMoney, getCurrencySymbol } from '@/lib/money'
-import { toAmountText } from '@/lib/utils/money-values'
+import { displayAmount } from '@/lib/utils/money-values'
 
 /** The amount a screen shows when the value cannot be read. */
 function zeroAt(decimals: number): string {
@@ -36,10 +36,11 @@ export function useCurrency() {
     (amount: number | string | null | undefined, decimals?: number) => {
       const symbol = getCurrencySymbol(currency)
 
-      // A float that carries representation noise is read through its own text, so
-      // the money module can take the amount exactly instead of refusing it.
+      // The amount is handed over as the money module reads it, without a rounding
+      // of its own: the presentation rounds once, at the decimals of the currency
+      // (review round 1, finding 1).
       const value =
-        amount === null || amount === undefined || amount === '' ? '0' : toAmountText(amount)
+        amount === null || amount === undefined || amount === '' ? '0' : displayAmount(amount)
 
       try {
         // An explicit number of decimals wins over the currency's own.

@@ -4,8 +4,17 @@ import {
   CompanyContextProvider,
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
-import { roundMoney } from '@/lib/money'
+import { formatMoney, roundMoney } from '@/lib/money'
 import { useCurrency } from '../useCurrency'
+
+// The money module is the real one; its formatter is wrapped, so a test can
+// read the locale tag the hook hands to the presentation.
+jest.mock('@/lib/money', () => {
+  const actual: typeof import('@/lib/money') = jest.requireActual('@/lib/money')
+  return { ...actual, formatMoney: jest.fn(actual.formatMoney) }
+})
+
+const formatMoneyMock = formatMoney as unknown as jest.Mock
 
 const COMPANY = {
   tenantId: '33333333-3333-4333-8333-333333333333',
@@ -113,6 +122,33 @@ describe('useCurrency', () => {
     expect(arabic.result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
     expect(english.result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
     expect(arabic.result.current.currency).toBe(english.result.current.currency)
+  })
+
+  it('uses the locale tag of the screen after the language switches', () => {
+    let company = ARABIC_COMPANY
+    function SwitchingWrapper({ children }: { children: ReactNode }) {
+      return <CompanyContextProvider value={company}>{children}</CompanyContextProvider>
+    }
+
+    const { result, rerender } = renderHook(() => useCurrency(), { wrapper: SwitchingWrapper })
+
+    expect(result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
+    expect(formatMoneyMock).toHaveBeenLastCalledWith(
+      '1234.500',
+      'KWD',
+      expect.objectContaining({ locale: 'ar-KW-u-nu-latn' }),
+    )
+
+    // The same hook instance, after the language of the screen changed.
+    company = ENGLISH_COMPANY
+    rerender()
+
+    expect(result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
+    expect(formatMoneyMock).toHaveBeenLastCalledWith(
+      '1234.500',
+      'KWD',
+      expect.objectContaining({ locale: 'en-US' }),
+    )
   })
 
   it('does not change the amount it is given', () => {

@@ -16,7 +16,7 @@
 import { intlLocaleOf, type AppLocale } from './config'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { createMoneyLocale, formatMoneyWith, type MoneyLocale } from '@/lib/money/format'
+import { formatMoneyWith, moneyLocaleOf, type MoneyLocale } from '@/lib/money/format'
 
 /** The surface a value is shown on. */
 export type FormattingChannel = 'screen' | 'print' | 'receipt' | 'sms' | 'email'
@@ -485,14 +485,12 @@ export function createFormatting(context: FormattingContext): Formatting {
   /**
    * The resources of the money of the context.
    *
-   * They are built when the first amount is shown and kept inside the context,
-   * so a hundred rows of a list share one set of grouping resources.
+   * They are the resources of the locale, built once for the process and bounded
+   * by the money module: every context of one language reads the same grouping,
+   * separator and digits, so a list whose rows each read their own context
+   * builds no formatter of its own (review round 1, finding 2).
    */
-  let moneyResources: MoneyLocale | null = null
-  const moneyLocale = (): MoneyLocale => {
-    if (!moneyResources) moneyResources = createMoneyLocale(intlLocale)
-    return moneyResources
-  }
+  const moneyLocale = (): MoneyLocale => moneyLocaleOf(intlLocale)
 
   const relativeFormatter = (numeric: 'auto' | 'always'): Intl.RelativeTimeFormat => {
     const key = `relative:${numeric}`
@@ -869,7 +867,11 @@ export function createFormatting(context: FormattingContext): Formatting {
     value: string | number | null | undefined,
     options?: MoneyFormatOptions,
   ): string => {
-    if (value === null || value === undefined) return placeholder
+    // An empty stored amount is a value that is not there, not an amount of
+    // zero: a document of a time when the column held nothing must not read as
+    // 0.000 on the screen (review round 1, finding 3). The legacy helpers of
+    // the money module keep reading an empty value as zero.
+    if (value === null || value === undefined || value === '') return placeholder
 
     // The currency of the context is the currency of the amount, unless the
     // caller states the currency of its own document.

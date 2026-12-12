@@ -49,8 +49,9 @@ jest.mock('@/components/i18n/AppIntlProvider', () => ({
   AppIntlProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
 // The layout reads the language of the request for the shared context.
+let mockRequestLocale = 'ar'
 jest.mock('next-intl/server', () => ({
-  getLocale: async () => 'ar',
+  getLocale: async () => mockRequestLocale,
 }))
 jest.mock('next-auth/react', () => ({
   SessionProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -105,6 +106,11 @@ function renderLayout() {
   return CompanyLayout({ children: 'PAGE', params: Promise.resolve({ slug: 'acme' }) })
 }
 
+/** The language the layout handed to the shared context of the screen. */
+function localeOfContext(): unknown {
+  return companyContextValue?.locale
+}
+
 /** The layout of the company, rendered, so the context of the screen is built. */
 async function renderCompanyScreen() {
   const tree = await renderLayout()
@@ -115,6 +121,7 @@ describe('the company layout and the identity of the tenant', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     companyContextValue = null
+    mockRequestLocale = 'ar'
     currentPathname = '/c/acme/dashboard'
     mockAuth.mockResolvedValue(SESSION)
     loadCompanyTenant.mockResolvedValue(TENANT)
@@ -142,6 +149,18 @@ describe('the company layout and the identity of the tenant', () => {
     expect(companyContextValue).not.toBeNull()
     expect(companyContextValue?.dateFormat).toBe('')
     expect(companyContextValue?.timeFormat).toBe('nonsense')
+  })
+
+  it('hands the language of the request to the context of the screen', async () => {
+    mockRequestLocale = 'ar'
+    await renderCompanyScreen()
+    expect(localeOfContext()).toBe('ar')
+
+    // The same layout, with a request in the other language of the app.
+    companyContextValue = null
+    mockRequestLocale = 'en'
+    await renderCompanyScreen()
+    expect(localeOfContext()).toBe('en')
   })
 
   it('lets the language decide when the stored setting is not a choice', async () => {
