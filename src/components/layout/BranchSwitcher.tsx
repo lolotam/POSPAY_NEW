@@ -85,6 +85,12 @@ export function BranchSwitcher({ className }: { className?: string }) {
     tenantSlug: company?.tenantSlug,
   })
 
+  /**
+   * The scope of the person is known: the server filters the branches by it,
+   * so nothing is read and nothing is shown while it is not.
+   */
+  const scopeKnown = scope !== null
+
   // The effective permissions carry the grants and the revocations of the
   // company: the switcher is read by the people who read the reports or who
   // work on the register.
@@ -118,6 +124,10 @@ export function BranchSwitcher({ className }: { className?: string }) {
 
   useEffect(() => {
     if (!tenantId) return
+    // The scope of the person is not known yet: the branches are filtered by
+    // it, so the options of the old scope may not be read and may not be
+    // shown.
+    if (!scopeKnown) return
     // The effective permissions are not read yet: the person may be one who
     // may read the branches, so the request waits for them.
     if (!permissionsLoaded) return
@@ -139,7 +149,7 @@ export function BranchSwitcher({ className }: { className?: string }) {
     return () => {
       cancelled = true
     }
-  }, [tenantId, userId, permissionsLoaded, canReadBranches, contextKey])
+  }, [tenantId, userId, scopeKnown, permissionsLoaded, canReadBranches, contextKey])
 
   const items = useMemo(
     () => [
@@ -162,6 +172,8 @@ export function BranchSwitcher({ className }: { className?: string }) {
     setBranchId(null)
   }, [branches, loaded, setBranchId, tenantId, value])
 
+  // The scope of the person is not known yet: the switcher is not shown.
+  if (!scopeKnown) return null
   // The person may not read the branches: the switcher is not shown.
   if (!canReadBranches) return null
   // One branch needs no switcher: the reports are already of that branch.

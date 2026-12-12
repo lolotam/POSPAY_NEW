@@ -10,6 +10,7 @@ import {
 } from '@/lib/websocket/client'
 import { bumpSharedReadContext } from '@/lib/client/shared-read'
 import {
+  dropPostponedRealtimeRefreshes,
   flushPostponedRealtimeRefreshes,
   postponeAllRealtimeRefreshes,
 } from '@/lib/client/realtime-refresh'
@@ -228,10 +229,17 @@ function readScope(
     current.revalidating = false
     current.keeping = false
     current.inflight = null
-    notify()
     // The new scope is known: the surfaces that were waiting for a refresh
-    // read again under it.
-    flushPostponedRealtimeRefreshes()
+    // read again under it. The flush runs before the surfaces learn the new
+    // scope, and only while the scope stays the company scope: a surface
+    // that may not read under the new scope would ask the server for
+    // something the server refuses.
+    if (next?.mode === 'company') {
+      flushPostponedRealtimeRefreshes()
+    } else {
+      dropPostponedRealtimeRefreshes()
+    }
+    notify()
     return next
   })()
 

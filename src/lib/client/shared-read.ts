@@ -61,6 +61,27 @@ export interface SharedReadResult<T> {
   status: number
   /** The parsed body of a successful answer. */
   data: T | null
+  /**
+   * The moment the read that produced the answer started.
+   *
+   * The answers are ordered by the moment their read started, not by the
+   * moment they arrived: a read that started later knows more than a read
+   * that started earlier, even when it answers first. A surface that reads
+   * the same thing twice uses this to let the newer read win.
+   */
+  startedAt: number
+  /**
+   * Set when the answer may not be used: the read was superseded.
+   *
+   *   - 'invalidated': the answer was forgotten before it arrived (a write
+   *     changed the URL, the session ended, the context of the shell
+   *     changed). The answer belongs to a context that does not exist any
+   *     more, so the caller may not write it.
+   *   - 'context': the read that follows a change was not started, because
+   *     the context of the shell changed in the meantime. The change the
+   *     read was asked for is still waiting.
+   */
+  superseded?: 'invalidated' | 'context'
 }
 
 /** How long a successful answer is served before the server is asked again. */
@@ -144,8 +165,8 @@ function sweep(now: number): void {
 }
 
 /** The answer of a read that may not be used any more. */
-function dropped<T>(): SharedReadResult<T> {
-  return { ok: false, status: 0, data: null }
+function dropped<T>(superseded: 'invalidated' | 'context'): SharedReadResult<T> {
+  return { ok: false, status: 0, data: null, startedAt: 0, superseded }
 }
 
 /**
@@ -201,7 +222,12 @@ export async function sharedRead<T>(
 
   // A young answer is served as it is.
   if (entry.cached && now - entry.cached.at < SHARED_READ_TTL_MS) {
-    return { ok: true, status: entry.cached.status, data: entry.cached.data as T }
+    return {
+      ok: true,
+      status: entry.cached.status,
+      data: entry.cached.data as T,
+      startedAt: entry.cached.at,
+    }
   }
   // A read in flight is shared.
   if (entry.inflight) {
@@ -225,9 +251,12 @@ function startTrailingRead<T>(
   entryId: number,
   version: number,
 ): Promise<SharedReadResult<T>> {
-  if (contextVersion !== version) return Promise.resolve(dropped<T>())
+  // The context of the shell changed: the read that follows the change is
+  // not started under the old context. The caller learns that the change it
+  // was waiting for is still waiting.
+  if (contextVersion !== version) return Promise.resolve(dropped<T>('context'))
   const current = entries.get(key)
-  if (!current || current.id !== entryId) return Promise.resolve(dropped<T>())
+  if (!current || current.id !== entryId) return Promise.resolve(dropped<T>('invalidated'))
   return startRead<T>(key, url, method)
 }
 
@@ -242,29 +271,37 @@ function startRead<T>(key: string, url: string, method: string): Promise<SharedR
   const promise = (async (): Promise<SharedReadResult<T>> => {
     try {
       const response = method === 'GET' ? await fetch(url) : await fetch(url, { method })
+      const current = entries.get(key)
+      // The entry of this read is still the one of the key: the answer
+      // belongs to the context the read was made under.
+      const alive = !!current && current.id === entryId
       // Only the answer of the read that is still the current one is written:
       // a late answer never overwrites a newer one.
-      const current = entries.get(key)
-      const isCurrent =
-        !!current && current.id === entryId && current.readToken === readToken
+      const isCurrent = alive && current.readToken === readToken
+      if (!alive) {
+        // The entry was forgotten while the read was on its way: the answer
+        // belongs to a context that does not exist any more, so the caller
+        // may not write it.
+        return { ok: false, status: 0, data: null, startedAt, superseded: 'invalidated' }
+      }
       if (!response.ok) {
         // A refusal is not kept: the last success of the same key may not be
         // served any more, the permission behind it may be gone.
         if (isCurrent) current.cached = null
-        return { ok: false, status: response.status, data: null }
+        return { ok: false, status: response.status, data: null, startedAt }
       }
       const data = (await response.json()) as T
       if (isCurrent) {
         current.cached = { at: Date.now(), status: response.status, data }
       }
-      return { ok: true, status: response.status, data }
+      return { ok: true, status: response.status, data, startedAt }
     } catch {
       // A network failure is not kept either.
       const current = entries.get(key)
       if (current && current.id === entryId && current.readToken === readToken) {
         current.cached = null
       }
-      return { ok: false, status: 0, data: null }
+      return { ok: false, status: 0, data: null, startedAt }
     }
   })()
 

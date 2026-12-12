@@ -9,7 +9,12 @@ import {
   scheduleRealtimeRefresh,
   type RealtimeRefreshListener,
 } from '@/lib/client/realtime-refresh'
-import { invalidateSharedRead, sharedRead } from '@/lib/client/shared-read'
+import {
+  invalidateSharedRead,
+  sharedRead,
+  type SharedReadResult,
+} from '@/lib/client/shared-read'
+import { useMyScope } from './useMyScope'
 import type { RealtimeRefreshContext } from './useRealtimeData'
 import type { DataChangeEvent } from '@/lib/websocket/events'
 
@@ -24,20 +29,32 @@ function messagesKey(conversationId: string): string {
 /**
  * Merges the list of the server with the list on the screen.
  *
- * A message that arrived while the list was read is counted locally, and the
- * answer of the server may not know of it yet: the count of a conversation
- * never goes down because of a read that started before the message arrived.
+ * The count of a conversation that was raised on the screen is kept only
+ * while the read is older than the raise: a read that started after the
+ * message arrived carries the count of the server, and the server is the
+ * authority (the person may have read the conversation in another tab, and
+ * the count of the screen may not stay higher than the count of the server
+ * forever).
  */
 function mergeConversations(
   incoming: ChatConversation[],
   previous: ChatConversation[],
+  readStartedAt: number,
 ): ChatConversation[] {
   if (previous.length === 0) return incoming
   return incoming.map((conversation) => {
     const before = previous.find((item) => item.id === conversation.id)
     if (!before) return conversation
+    // The count on the screen was not raised here: the server is the only
+    // source of it.
+    const raisedAt = before.localUnreadAt
+    if (raisedAt === undefined) return conversation
+    // The read started after the message arrived: the server knows the count.
+    if (readStartedAt >= raisedAt) return conversation
+    // The raise is newer than the read: the answer of the server may not know
+    // of it yet, so the count of the screen stays.
     const unreadCount = Math.max(conversation.unreadCount ?? 0, before.unreadCount ?? 0)
-    return unreadCount === conversation.unreadCount ? conversation : { ...conversation, unreadCount }
+    return { ...conversation, unreadCount, localUnreadAt: raisedAt }
   })
 }
 
@@ -51,6 +68,33 @@ export function useStaffChat() {
   const failCountRef = useRef(0)
   const storeRef = useRef(store)
   /**
+   * The scope of the person: a refresh of the list that was cancelled by a
+   * change of the scope is asked once more when the new scope is known.
+   */
+  const { scope } = useMyScope({ userId: currentUserId, tenantId })
+  const scopeRef = useRef(scope)
+  useEffect(() => { scopeRef.current = scope }, [scope])
+  /** True while a refresh of the list waits for the new scope. */
+  const waitingForScopeRef = useRef(false)
+  /**
+   * The reads of the messages that hold the loading of the store, per
+   * conversation.
+   *
+   * The flag belongs to the conversation on the screen: a read of another
+   * conversation may not leave it on, and a read that was skipped may not
+   * leave it on either.
+   */
+  const pendingMessagesRef = useRef(new Map<string, number>())
+  /**
+   * The refreshes of the messages of a conversation that were asked for and
+   * did not answer yet.
+   *
+   * A listener stays in the map while a refresh of it waits, so the cleanup
+   * of the surface finds the window of a second event of the same
+   * conversation and no read starts after the surface is gone.
+   */
+  const pendingMessageRefreshesRef = useRef(new Map<string, number>())
+  /**
    * The person and the company of the session. A read that was started for
    * another one may not write its answer in the store.
    */
@@ -62,9 +106,16 @@ export function useStaffChat() {
     identityRef.current = [currentUserId, tenantId ?? ''].join('::')
   })
 
-  // Fetch conversations list. Every read but the one of the mount wants the
-  // list as it is now: a conversation may have been created since.
-  const fetchConversations = useCallback(async (context?: RealtimeRefreshContext) => {
+  /**
+   * Reads the list of the conversations of the person and writes it in the
+   * store.
+   *
+   * The answer of a read that was superseded is not written: the list on the
+   * screen stays the one of the read that is still the current one.
+   */
+  const readConversations = useCallback(async (
+    context?: RealtimeRefreshContext,
+  ): Promise<SharedReadResult<{ data?: ChatConversation[] }>> => {
     const identity = [currentUserId, tenantId ?? ''].join('::')
     const result = await sharedRead<{ data?: ChatConversation[] }>(
       { userId: currentUserId, tenantId },
@@ -73,11 +124,66 @@ export function useStaffChat() {
     )
     // The session changed while the read was on its way: the answer belongs
     // to the other person and may not be shown.
-    if (identityRef.current !== identity) return
-    if (!result.ok || !result.data) return
-    const previous = useChatStore.getState().conversations
-    useChatStore.getState().setConversations(mergeConversations(result.data.data || [], previous))
+    if (identityRef.current !== identity) return result
+    if (result.ok && result.data) {
+      const previous = useChatStore.getState().conversations
+      useChatStore.getState().setConversations(
+        mergeConversations(result.data.data || [], previous, result.startedAt),
+      )
+    }
+    return result
   }, [currentUserId, tenantId])
+
+  /**
+   * Fetches the conversations list. Every read but the one of the mount
+   * wants the list as it is now: a conversation may have been created since.
+   *
+   * A read that was cancelled by a change of the scope is asked once more
+   * when the new scope is known: the list of the person under the new scope
+   * may not be the list of the old one.
+   */
+  const fetchConversations = useCallback(async (context?: RealtimeRefreshContext) => {
+    const result = await readConversations(context)
+    if (result.ok || result.superseded !== 'context') return
+    if (scopeRef.current) {
+      // The new scope is known: the list is read again at once.
+      void readConversations({ source: 'manual', fresh: true, since: Date.now() })
+      return
+    }
+    // The new scope is not known yet: the refresh waits for it.
+    waitingForScopeRef.current = true
+  }, [readConversations])
+
+  // A refresh of the list that was cancelled by a change of the scope is
+  // asked once more as soon as the new scope is known.
+  useEffect(() => {
+    if (!waitingForScopeRef.current) return
+    // The new scope is not known yet: the refresh waits for it.
+    if (!scope) return
+    waitingForScopeRef.current = false
+    void fetchConversations({ source: 'manual', fresh: true, since: Date.now() })
+  }, [scope, fetchConversations])
+
+  /**
+   * Gives the loading of the store back.
+   *
+   * The flag belongs to the conversation on the screen: a read of another
+   * conversation, and a read that was skipped because the person opened
+   * another one, may not leave it on.
+   */
+  const releaseMessagesLoading = useCallback((conversationId: string, held: boolean) => {
+    if (!held) return
+    const pending = pendingMessagesRef.current
+    const left = (pending.get(conversationId) ?? 1) - 1
+    if (left > 0) {
+      pending.set(conversationId, left)
+      return
+    }
+    pending.delete(conversationId)
+    const activeId = useChatStore.getState().activeConversationId
+    const activePending = activeId ? pending.get(activeId) ?? 0 : 0
+    if (activePending === 0) storeRef.current.setMessagesLoading(false)
+  }, [])
 
   // Fetch messages for active conversation
   const fetchMessages = useCallback(async (
@@ -86,7 +192,14 @@ export function useStaffChat() {
     context?: RealtimeRefreshContext,
   ) => {
     const identity = [currentUserId, tenantId ?? ''].join('::')
-    storeRef.current.setMessagesLoading(true)
+    // The read holds the loading of the messages only while the conversation
+    // is the one on the screen.
+    const holdsLoading = useChatStore.getState().activeConversationId === conversationId
+    if (holdsLoading) {
+      const pending = pendingMessagesRef.current
+      pending.set(conversationId, (pending.get(conversationId) ?? 0) + 1)
+      storeRef.current.setMessagesLoading(true)
+    }
     const params = new URLSearchParams({ limit: '50' })
     if (before) params.set('before', before)
     const result = await sharedRead<{ messages?: ChatMessage[]; hasMore: boolean }>(
@@ -98,7 +211,7 @@ export function useStaffChat() {
     // to the other person and may not be shown.
     if (identityRef.current !== identity) {
       // The loading of the old session may not stay on the screen.
-      storeRef.current.setMessagesLoading(false)
+      releaseMessagesLoading(conversationId, holdsLoading)
       return null
     }
     // The person opened another conversation while the read was on its way:
@@ -112,9 +225,11 @@ export function useStaffChat() {
         storeRef.current.setMessages(result.data.messages || [])
       }
     }
-    if (isActive) storeRef.current.setMessagesLoading(false)
+    // The read is over: the loading of the store follows the conversation on
+    // the screen, even when the answer was skipped.
+    releaseMessagesLoading(conversationId, holdsLoading)
     return result.ok && isActive ? result.data : null
-  }, [currentUserId, tenantId])
+  }, [currentUserId, tenantId, releaseMessagesLoading])
 
   // Send message
   const sendMessage = useCallback(async (conversationId: string, content: string): Promise<ChatMessage | null> => {
@@ -209,9 +324,19 @@ export function useStaffChat() {
       listener = ({ fresh, since }) => {
         void fetchMessages(conversationId, undefined, { source: 'event', fresh, since })
           .finally(() => {
-            // The listener of a conversation is not kept after its read: the
-            // next event of the conversation asks for a new one, so the map
-            // does not grow with every conversation of the session.
+            // The refresh that was asked for is over. The listener of a
+            // conversation is not kept after its last refresh: the next event
+            // of the conversation asks for a new one, so the map does not grow
+            // with every conversation of the session. A refresh that is still
+            // waiting keeps the listener, so the cleanup of the surface finds
+            // its window and no read starts after the surface is gone.
+            const pending = pendingMessageRefreshesRef.current
+            const left = (pending.get(conversationId) ?? 1) - 1
+            if (left > 0) {
+              pending.set(conversationId, left)
+              return
+            }
+            pending.delete(conversationId)
             if (listeners.get(conversationId) === listener) listeners.delete(conversationId)
           })
       }
@@ -232,6 +357,14 @@ export function useStaffChat() {
       // New message received - refresh messages if viewing this conversation.
       // The messages of one conversation are read once for a burst of events.
       if (s.activeConversationId === data.conversationId) {
+        // The refresh is counted before it is asked for: the window of a
+        // second event keeps the listener, so the cleanup of the surface
+        // finds it.
+        const pending = pendingMessageRefreshesRef.current
+        pending.set(
+          data.conversationId,
+          (pending.get(data.conversationId) ?? 0) + 1,
+        )
         scheduleRealtimeRefresh(
           messagesKey(data.conversationId),
           messageListener(data.conversationId),
@@ -270,12 +403,19 @@ export function useStaffChat() {
   // A surface that is gone does not read anything any more.
   useEffect(() => {
     const messageListeners = messageListenersRef.current
+    const pendingRefreshes = pendingMessageRefreshesRef.current
+    const pendingMessages = pendingMessagesRef.current
     return () => {
       cancelRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener)
+      // Every window of the messages is closed: the window of a second event
+      // of a conversation is closed too, because the listener of a
+      // conversation is kept while a refresh of it waits.
       for (const [conversationId, listener] of messageListeners) {
         cancelRealtimeRefresh(messagesKey(conversationId), listener)
       }
       messageListeners.clear()
+      pendingRefreshes.clear()
+      pendingMessages.clear()
     }
   }, [conversationsListener])
 

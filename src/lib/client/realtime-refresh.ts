@@ -109,6 +109,27 @@ export function postponeAllRealtimeRefreshes(): void {
 }
 
 /**
+ * Throws the refreshes that waited for a new context away.
+ *
+ * Called when the new scope is known and the surface that waited for it may
+ * not read under the new scope any more (the scope was narrowed): the
+ * request would be refused by the server, so the listener is not called.
+ */
+export function dropPostponedRealtimeRefreshes(): void {
+  for (const [key, state] of [...states]) {
+    if (!state.postponed) continue
+    state.postponed = false
+    state.listeners.clear()
+    if (state.timer) {
+      clearTimeout(state.timer)
+      state.timer = null
+    }
+    // The key nobody listens to any more is dropped.
+    states.delete(key)
+  }
+}
+
+/**
  * Asks the refreshes that waited for a new context once more.
  *
  * Called when the new scope is known: every surface that was waiting for its

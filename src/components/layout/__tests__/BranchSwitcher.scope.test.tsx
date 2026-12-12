@@ -137,6 +137,47 @@ describe('the branch switcher when the scope or the grants change', () => {
     })
   })
 
+  it('does not read the branches while the scope of the person is not known', async () => {
+    // The scope of the person is still on its way.
+    const pending = deferred<{ mode: string }>()
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/my/scope') {
+        return { ok: true, status: 200, json: async () => pending.promise } as Response
+      }
+      if (url === '/api/branches/options') {
+        return { ok: true, status: 200, json: async () => BRANCHES } as Response
+      }
+      return { ok: false, status: 404, json: async () => ({ error: url }) } as Response
+    })
+
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <BranchSwitcher />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(countFetch('/api/my/scope')).toBe(1)
+    })
+
+    // The scope is not known: the branches are filtered by it, so they are
+    // neither read nor shown.
+    expect(countFetch('/api/branches/options')).toBe(0)
+    expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument()
+
+    // The scope is known: the branches are read under it.
+    await act(async () => {
+      pending.resolve({ mode: 'company' })
+    })
+    await waitFor(() => {
+      expect(countFetch('/api/branches/options')).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.getByLabelText('Branch')).toBeInTheDocument()
+    })
+  })
+
   it('hides the switcher when the grants no longer allow it', async () => {
     const { rerender } = renderWithIntl(
       <CompanyContextProvider value={COMPANY}>

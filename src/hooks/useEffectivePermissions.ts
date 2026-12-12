@@ -28,10 +28,21 @@ export function useEffectivePermissions() {
   /** The person and the company the permissions were read for. */
   const loadedForRef = useRef<string | null>(null)
   /**
-   * The generation of the read whose answer may still be applied. A read
-   * that a newer one superseded is ignored.
+   * The moment of the newest change the client knows of.
+   *
+   * A read that started before this moment does not carry the change, so its
+   * answer may not be applied: a poll that joins a read that was already on
+   * its way when the change arrived may not bring the old grants back.
    */
-  const generationRef = useRef(0)
+  const changeSinceRef = useRef(0)
+  /**
+   * The moment the answer on the screen was read.
+   *
+   * The answers are ordered by the moment their read started, not by the
+   * moment they arrived: a read that started later knows more than a read
+   * that started earlier, even when it answers first.
+   */
+  const appliedAtRef = useRef(0)
 
   /** The person and the company the answer on the screen belongs to. */
   const identity = [userId ?? '', tenantId ?? ''].join('::')
@@ -53,19 +64,37 @@ export function useEffectivePermissions() {
       setRead({ identity, permissions: null, loading: false })
       return
     }
-    const generation = ++generationRef.current
+    // A read that carries a change knows about it: no answer of a read that
+    // started before the change may be applied after it.
+    if (context?.fresh) {
+      const since = context.since ?? Date.now()
+      changeSinceRef.current = Math.max(changeSinceRef.current, since)
+    }
     const result = await sharedRead<{ permissions?: Record<string, boolean> }>(
       { userId, tenantId },
       '/api/role-permissions/effective',
       { fresh: context?.fresh, since: context?.since },
     )
-    // A read that a newer one superseded may not bring its answer back.
-    if (generationRef.current !== generation) return
+    const startedAt = result.startedAt
+    if (!result.superseded) {
+      // The read started before the newest change: its answer does not carry
+      // the change, so it may not be applied.
+      if (startedAt < changeSinceRef.current) return
+      // A read that started before the answer on the screen may not replace
+      // it.
+      if (startedAt < appliedAtRef.current) return
+    }
     if (result.ok && result.data?.permissions) {
+      appliedAtRef.current = Math.max(appliedAtRef.current, startedAt)
       setRead({ identity, permissions: result.data.permissions, loading: false })
     } else {
-      // The read failed: the grants of the other identity may not stay.
-      setRead({ identity, permissions: null, loading: false })
+      // The read failed: the last known good map stays, so a permission that
+      // was taken away does not come back through the defaults of the role.
+      setRead((previous) =>
+        previous.identity === identity
+          ? { ...previous, loading: false }
+          : { identity, permissions: null, loading: false },
+      )
     }
   }, [tenantId, userId, identity])
 

@@ -13,6 +13,15 @@ export interface ChatConversation {
   isMuted: boolean
   participants: ChatParticipant[]
   createdAt: string
+  /**
+   * The moment the unread count of the conversation was raised on the screen
+   * (client only, never sent by the server).
+   *
+   * A read of the list that started before this moment does not know of the
+   * message yet, so the count of the screen is kept. A read that started
+   * after it carries the count of the server, which is the authority.
+   */
+  localUnreadAt?: number
 }
 
 export interface ChatParticipant {
@@ -127,7 +136,9 @@ export const useChatStore = create<ChatStore>((set, _get) => ({
   incrementUnread: (conversationId) =>
     set((state) => ({
       conversations: state.conversations.map(c =>
-        c.id === conversationId ? { ...c, unreadCount: c.unreadCount + 1 } : c
+        c.id === conversationId
+          ? { ...c, unreadCount: c.unreadCount + 1, localUnreadAt: Date.now() }
+          : c
       ),
       totalUnreadCount: state.totalUnreadCount + 1,
     })),
@@ -138,7 +149,7 @@ export const useChatStore = create<ChatStore>((set, _get) => ({
       const unreadDelta = convo?.unreadCount || 0
       return {
         conversations: state.conversations.map(c =>
-          c.id === conversationId ? { ...c, unreadCount: 0 } : c
+          c.id === conversationId ? { ...c, unreadCount: 0, localUnreadAt: undefined } : c
         ),
         totalUnreadCount: Math.max(0, state.totalUnreadCount - unreadDelta),
       }

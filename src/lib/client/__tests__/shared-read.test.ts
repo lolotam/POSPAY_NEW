@@ -191,7 +191,7 @@ describe('the shared read helper', () => {
     expect(second.data).toEqual({ url: '/api/thing' })
   })
 
-  it('drops the cached data and asks the pending refresh once more when the scope is narrowed', async () => {
+  it('drops the cached data and throws the pending refresh away when the scope is narrowed', async () => {
     let scopeCalls = 0
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -228,12 +228,13 @@ describe('the shared read helper', () => {
     await sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
     expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThan(readsBefore)
 
-    // The refresh that waited for its window is asked once more under the
-    // new scope: the change it carries may not be lost.
+    // The refresh that waited for its window is not asked any more: the
+    // surface may not read under the narrowed scope, and the server would
+    // refuse the request.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400))
     })
-    expect(refreshed).toHaveBeenCalledTimes(1)
+    expect(refreshed).not.toHaveBeenCalled()
   })
 
   it('does not let a late answer overwrite a newer one', async () => {

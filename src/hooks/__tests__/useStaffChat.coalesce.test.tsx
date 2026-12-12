@@ -51,6 +51,14 @@ class FakeWebSocket {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 const CONVERSATION = {
   id: 'conv-1',
   type: 'direct',
@@ -239,7 +247,7 @@ describe('the staff chat', () => {
     expect(screen.getByTestId('message-id')).toHaveTextContent('msg-conv-2')
   })
 
-  it('keeps the unread count a message raised locally when the list is read again', async () => {
+  it('keeps the unread count a message raised locally while the list is read', async () => {
     render(<ChatSurface />)
 
     await waitFor(() => {
@@ -248,6 +256,27 @@ describe('the staff chat', () => {
 
     const socket = await connectedSocket()
 
+    // The list is read again, and the answer of the server is on its way.
+    const pending = deferred<{ data: typeof CONVERSATION[] }>()
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/chat/conversations') {
+        const calls = fetchMock.mock.calls.filter(([call]) => String(call) === url).length
+        if (calls > 1) {
+          return { ok: true, status: 200, json: async () => pending.promise } as Response
+        }
+      }
+      return answer(input, init)
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('refresh-list'))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    // A message arrives while the read is on its way: the count of the
+    // screen is raised.
     await act(async () => {
       socket.serverMessage({
         type: 'staff-chat',
@@ -266,9 +295,11 @@ describe('the staff chat', () => {
 
     expect(screen.getByTestId('conversation-unread')).toHaveTextContent('1')
 
-    // The list is read again and the server does not know of the message yet.
+    // The answer of the server arrives, and it does not know of the message
+    // yet: the raise is newer than the read, so the count of the screen
+    // stays.
     await act(async () => {
-      fireEvent.click(screen.getByTestId('refresh-list'))
+      pending.resolve({ data: [CONVERSATION] })
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
 

@@ -4,6 +4,7 @@ import { CompanyContextProvider, type CompanyContext } from '@/components/provid
 import { BranchSwitcher } from '@/components/layout/BranchSwitcher'
 import { ALL_BRANCHES_VALUE, useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
+import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
 
 const mockSession = jest.fn()
 
@@ -47,6 +48,7 @@ describe('BranchSwitcher + useSelectedBranch', () => {
   beforeEach(() => {
     window.localStorage.clear()
     __resetSharedReadsForTests()
+    __resetMyScopeCacheForTests()
     effectivePermissions = { managePOS: true, viewReports: true }
     branches = BRANCHES
     mockSession.mockReturnValue({
@@ -61,6 +63,11 @@ describe('BranchSwitcher + useSelectedBranch', () => {
           status: 200,
           json: async () => ({ permissions: effectivePermissions }),
         } as Response
+      }
+      if (url === '/api/my/scope') {
+        // The scope of the person decides whether the branches are read at
+        // all: the switcher waits for it.
+        return { ok: true, status: 200, json: async () => ({ mode: 'company' }) } as Response
       }
       if (url === '/api/branches/options') {
         if (!branches) {
