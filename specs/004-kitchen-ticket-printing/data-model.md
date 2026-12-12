@@ -289,7 +289,7 @@ Seed the baseline without calling the print executor. Consider buffered identiti
 An eligible batch must:
 
 - Belong to the current authorized tenant and branch.
-- Come from the selected printing screen.
+- Be destined for the selected printing screen (the screen is where it prints; batches sent from any authorized screen in the branch qualify).
 - Have a confirmed batch identity.
 - Have a submission time later than the activation boundary.
 - Be absent from the initial baseline.

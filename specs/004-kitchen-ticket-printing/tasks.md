@@ -52,7 +52,7 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 
 - [ ] T010 Extract prepared execution in `src/lib/print/browser-document.ts` using `src/lib/print/print-executor.ts` and `src/lib/print/types.ts`. Accept resolved content, locale and settings without remote reads.
 - [ ] T011 Update `src/lib/print/print-executor.ts` to support a single automatic invocation. Preserve appropriate manual pre-invocation fallback. Prevent automatic fallback after a possible first print call.
-- [ ] T012 Update `src/hooks/usePrint.ts` to reuse prepared execution while preserving public exports and the existing `quickPrint` signature. Keep settings lookup for existing callers that need it.
+- [ ] T012 Update `src/hooks/usePrint.ts` to reuse prepared execution while preserving public exports and the existing `quickPrint` signature. Keep settings lookup for existing callers that need it. The print settings read used for kitchen paper settings (`src/app/api/print-settings/route.ts` GET, today `eq(settings.key, PRINT_SETTINGS_KEY)` only) MUST filter explicitly by `settings.tenantId = session tenant OR settings.tenantId IS NULL`, keeping the tenant row first and the shared fallback; add a two-tenant PGlite regression in a new file `src/app/api/print-settings/__tests__/route.pglite.test.ts` proving tenant B never reads tenant A's row (constitution I).
 - [ ] T013 Implement shared escaped text, direction, identifier isolation, tenant date presentation and flowing thermal styles in `src/lib/print/documents.ts` and `src/lib/print/browser-document.ts`. Preserve A4 and unrelated document behaviour.
 - [ ] T014 Run T006–T008 and the existing print, preview and template suites. Verify prepared browser execution makes zero network requests.
 
@@ -77,8 +77,8 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 ### Implementation
 
 - [ ] T022 Add `branches.kitchenOutput` and its named constraint to `src/lib/db/schema.ts`. Create `drizzle/NNNN_branch_kitchen_output.sql` and the contiguous newer entry in `drizzle/meta/_journal.json` according to `data-model.md`.
-- [ ] T023 Implement the four kitchen values, fixed receipt mode and shared screen eligibility mapping in `src/lib/print/output-mode.ts`.
-- [ ] T024 Extend `updateBranchSchema` in `src/lib/validation/schemas/branches.ts`. Include `kitchenOutput` in field validation. Preserve strict parsing and exclusive branch actions.
+- [ ] T023 Implement the four kitchen values, fixed receipt mode and shared screen eligibility mapping in `src/lib/print/output-mode.ts`, following [data-model.md §2](data-model.md) for `BranchOutputMode.kitchen` (the four kitchen values) and `BranchOutputMode.receipt` (fixed `browser`).
+- [ ] T024 Extend `updateBranchSchema` in `src/lib/validation/schemas/branches.ts`. Include `updateBranchSchema.kitchenOutput` in field validation as defined in [data-model.md §4](data-model.md). Preserve strict parsing and exclusive branch actions.
 - [ ] T025 Extend `src/app/api/branches/route.ts` and `src/app/api/branches/[id]/route.ts`. Preserve permissions, tenant context, hierarchy locking, activity checks, explicit tenant filters and post-commit notification.
 - [ ] T026 Extend `src/lib/validation/schemas/restaurant.ts` and `src/app/api/kitchen-orders/route.ts` with the scoped output-options view. Preserve existing active ticket and reconciliation contracts. Verify the applicable disposition in `src/lib/branches/scope-coverage.ts`.
 - [ ] T027 Extend `src/app/api/restaurant-orders/[id]/route.ts` with the source branch and effective kitchen mode for authorized restaurant operators.
@@ -135,14 +135,14 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 - [ ] T053 [P] Create `e2e/tests/ui-workflows/12-browser-printing.spec.ts` with failing browser cases for two same-profile tabs, independent browser contexts, reload persistence, branch separation and repeated creation delivery.
 - [ ] T054 Extend `src/hooks/__tests__/useKitchenAutoPrint.test.tsx` with reconnects, visibility restoration, regular 5.0 cursor resets, lost notifications, delayed reconciliation, departures, full withdrawals, settlement batches and status updates.
 - [ ] T055 Extend `src/lib/print/__tests__/device-print-state.test.ts` with the 1,024-ID cap, safe terminal pruning, refusal to evict active IDs, quota failures, unavailable coordination and failed reset.
-- [ ] T056 Extend `e2e/tests/ui-workflows/12-browser-printing.spec.ts` with the same batch arriving simultaneously in two tabs, a manual action racing automatic observation, disabled automatic printing, storage corruption and safe clearing without backlog output.
+- [ ] T056 Extend `e2e/tests/ui-workflows/12-browser-printing.spec.ts` with the same batch arriving simultaneously in two tabs, a manual action racing automatic observation (manual first: 1 manual original, 0 automatic; automatic first: 1 automatic original, then the manual repeat is COPY), a delayed commit whose submission time predates the activation boundary (no automatic print; manual print available), disabled automatic printing, storage corruption and safe clearing without backlog output.
 - [ ] T057 Run T049–T056. Record failing evidence for duplicate invocations, first-open backlog suppression and local state persistence before implementation.
 
 ### Implementation
 
-- [ ] T058 Implement `src/lib/print/device-print-state.ts` with versioned tenant and branch localStorage keys, explicit eligible screen preference, validated batch IDs and the bounded printed set.
+- [ ] T058 Implement `src/lib/print/device-print-state.ts` with versioned tenant and branch localStorage keys, explicit eligible screen preference, validated batch IDs and the bounded printed set: `DevicePrintState.enabledFor` and `DevicePrintState.printedBatchIds` as defined in [data-model.md §6](data-model.md), with the retention rules of §8.
 - [ ] T059 Add exclusive Web Lock coordination to `src/lib/print/device-print-state.ts`. Re-read the current preference and IDs under the lock. Persist a successful claim before automatic invocation. Coordinate manual batch claims, reset and pruning through the same operation.
-- [ ] T060 Implement safe terminal pruning, the 1,024-ID cap, scoped reset and storage failure handling in `src/lib/print/device-print-state.ts`. Never clear unrelated browser state.
+- [ ] T060 Implement safe terminal pruning of `DevicePrintState.printedBatchIds` ([data-model.md §8](data-model.md)), the 1,024-ID cap, scoped reset and storage failure handling in `src/lib/print/device-print-state.ts`. Never clear unrelated browser state.
 - [ ] T061 Implement `src/hooks/useKitchenAutoPrint.ts` using the merged 5.0 observation and reconciliation paths. Subscribe before the initial snapshot, buffer identities, establish the server-time baseline and suppress pre-existing work.
 - [ ] T062 Add eligible confirmed batch checks in `src/hooks/useKitchenAutoPrint.ts`. Preserve the activation boundary through reconnects, visibility restoration and ordinary 5.0 cursor resets. Exclude departed work, historical submissions, VOID tickets and receipts.
 - [ ] T063 Connect `src/hooks/useKitchenAutoPrint.ts` to the prepared browser executor. Recheck current scope and mode before claiming. Handle uncertain outcomes without automatic replay. Stop stale listeners when scope or screen changes.
@@ -150,7 +150,7 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 - [ ] T065 [P] Add matching automation, storage, reset, warning, recovery and COPY messages in `messages/ar/restaurant.json` and `messages/en/restaurant.json`.
 - [ ] T066 Integrate the toggle and listener into `src/app/c/[slug]/restaurant/kitchen/page.tsx` for `kitchen_pc`. Preserve the KDS screen on iPad without a printing commitment.
 - [ ] T067 Integrate the toggle and listener into `src/app/c/[slug]/pos/page.tsx` for `cashier` and `cashier_kds`. Observe confirmed branch work even when the KDS is disabled. Do not depend solely on the currently selected bill or local send response.
-- [ ] T068 Update `src/components/restaurant/KitchenPrintActions.tsx` to coordinate manual batch requests with local automation. Mark an explicit repeat of a locally handled batch as COPY. Keep VOID tickets manual.
+- [ ] T068 Update `src/components/restaurant/KitchenPrintActions.tsx` to coordinate manual batch requests with local automation. Apply the COPY rule of FR-015: COPY when the batch is in the local printed set or was submitted before the current printing baseline (covers pruned IDs, reset and unavailable storage); test each condition. Keep VOID tickets manual.
 - [ ] T069 Run T049–T056 and `quickstart.md` section 11. Verify 20 pre-existing batches and 100 new eligible batches on each supported automatic screen.
 - [ ] T070 Verify the Windows shortcut and browser behaviour on the pilot machine using `quickstart.md` section 4. Test current Chrome and Edge separately with and without `--kiosk-printing`. Record the exact builds, default printer, driver, dialog behaviour, physical output, reload and restart results. Keep unverified configurations unapproved for unattended printing.
 
