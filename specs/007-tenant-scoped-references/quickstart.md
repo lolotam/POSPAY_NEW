@@ -290,3 +290,5 @@ For each operation record:
 
 Slice 1 is ready for heavy-tier review after its analysis and mandatory gates
 pass. Ticket A remains open through completion of the other four slices.
+
+- §7 addition: `npx jest src/app/api/__tests__/branch-round1-fixes.pglite.test.ts` (T036a, 404 → 400 contract).

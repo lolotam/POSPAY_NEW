@@ -95,8 +95,13 @@ export declare function referenceErrorResponse(
 ): Response | null
 ```
 
-This is the intended API shape. Extend the reference union with concrete
-caller-required kinds from `data-model.md`. If a domain helper requires an
+This is the intended API shape. The union is closed (see the rule above the type):
+a new kind is added only together with `data-model.md` §3 and T015. For slice 1,
+`file` and `inspectionCategory` are checked inside their parent relationships
+(`inspectionPhoto`/`estimateAttachment` and `inspectionTemplate`), not as separate
+kinds; `taxTemplate`, `activity`, `posOpeningEntry`, `warehouseStock`,
+`serialNumber`, `estimateRevision` and `estimateLegacyAttachment` belong to later
+slices and are added there with a present-day caller (constitution VII). If a domain helper requires an
 additional transaction capability, widen `ReferenceDb` only to the required
 Drizzle methods.
 
