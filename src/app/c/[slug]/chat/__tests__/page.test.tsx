@@ -287,6 +287,27 @@ describe('ChatPage and ChatHub', () => {
     })
   })
 
+  it.each([
+    '/c/acme/pos',
+    '/c/acme/pos/daily-summary',
+    '/c/acme/restaurant/floor-plan',
+    '/c/acme/restaurant/tables',
+    '/c/acme/restaurant/orders',
+  ])('keeps the chat button off %s so it never covers Pay Bill', (path) => {
+    currentPathname = path
+    render(<ChatHub />)
+    expect(screen.queryByRole('button', { name: 'Open chat' })).not.toBeInTheDocument()
+  })
+
+  it.each(['/c/acme/dashboard', '/c/acme/restaurant/kitchen', '/c/acme/posts'])(
+    'still shows the chat button on %s',
+    async (path) => {
+      currentPathname = path
+      render(<ChatHub />)
+      expect(await screen.findByRole('button', { name: 'Open chat' })).toBeInTheDocument()
+    },
+  )
+
   it('hides ChatHub on /chat route and lets user open staff chat, load messages, send a message, and open NewChatModal', async () => {
     const { unmount } = render(<ChatHub />)
     expect(screen.queryByRole('button', { name: 'Open chat' })).not.toBeInTheDocument()
