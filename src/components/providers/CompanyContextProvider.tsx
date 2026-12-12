@@ -14,6 +14,8 @@ export interface CompanyContext {
   currency: string
   dateFormat: string
   timeFormat: string
+  /** The business zone of the tenant (station 2.7). */
+  timezone?: string
   /** Business-type words already in the user's language (salon only today). */
   terms?: TerminologyMap
 }

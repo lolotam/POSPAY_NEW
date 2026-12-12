@@ -4,6 +4,7 @@ import { getLocale, getMessages } from 'next-intl/server'
 import { LOCALE_COOKIE, dirOf, toAppLocale } from '@/i18n/config'
 import { getSignedInAccountLanguage } from '@/i18n/account-language'
 import { AppLocale } from './AppLocale'
+import { FormattingClockProvider } from './FormattingClockProvider'
 
 /**
  * The translation provider of the app-side layouts (company app, account,
@@ -12,6 +13,10 @@ import { AppLocale } from './AppLocale'
  */
 export async function AppIntlProvider({ children }: { children: React.ReactNode }) {
   const [locale, messages, store] = await Promise.all([getLocale(), getMessages(), cookies()])
+
+  // One clock for the whole request: every relative time of the screen is
+  // measured from the same instant, and the client hydrates with it.
+  const referenceTime = new Date()
 
   // Only a language taken from the account is cached in the cookie. The
   // product default is not a choice: caching it would hide the account's
@@ -28,7 +33,7 @@ export async function AppIntlProvider({ children }: { children: React.ReactNode 
     <NextIntlClientProvider locale={locale} messages={messages}>
       {fromAccount ? <script dangerouslySetInnerHTML={{ __html: htmlScript }} /> : null}
       <AppLocale persist={fromAccount} />
-      {children}
+      <FormattingClockProvider referenceTime={referenceTime}>{children}</FormattingClockProvider>
     </NextIntlClientProvider>
   )
 }

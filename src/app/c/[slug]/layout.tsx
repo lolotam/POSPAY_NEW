@@ -19,7 +19,7 @@ import { ChatHub } from '@/components/chat/ChatHub'
 import { SubdomainUrlCleaner } from '@/components/layout/SubdomainUrlCleaner'
 import { TenantShell } from '@/components/pospay/TenantShell'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
 import { getSalonTerms } from '@/lib/terminology-salon'
@@ -155,6 +155,7 @@ async function CompanyLayoutContent({
     currency: tenant.currency || DEFAULT_CURRENCY_CODE,
     dateFormat: tenant.dateFormat || 'DD/MM/YYYY',
     timeFormat: tenant.timeFormat || '12h',
+    timezone: tenant.timezone || DEFAULT_TIMEZONE,
     terms: tenant.businessType === 'salon' ? await getSalonTerms() : undefined,
   }
 

@@ -4,6 +4,7 @@ import { getLocale, getMessages } from 'next-intl/server'
 import { getSignedInAccountLanguage } from '@/i18n/account-language'
 import { AppIntlProvider } from '../AppIntlProvider'
 import { AppLocale } from '../AppLocale'
+import { FormattingClockProvider } from '../FormattingClockProvider'
 
 jest.mock('next/headers', () => ({ cookies: jest.fn() }))
 jest.mock('next-intl/server', () => ({
@@ -22,6 +23,15 @@ function withCookie(value?: string) {
   cookieStore.mockImplementation(async () => ({
     get: (name: string) => (value !== undefined && name === 'pp_locale' ? { value } : undefined),
   }))
+}
+
+/** The reference clock the provider hands to the screen. */
+function clockOf(tree: React.ReactElement): Date | null {
+  const children = React.Children.toArray((tree.props as { children?: React.ReactNode }).children)
+  const clock = children.find(
+    (child) => React.isValidElement(child) && child.type === FormattingClockProvider,
+  ) as React.ReactElement<{ referenceTime: Date }> | undefined
+  return clock?.props.referenceTime ?? null
 }
 
 /** Whether the provider asks the client to cache the language. */
@@ -77,5 +87,44 @@ describe('AppIntlProvider: what reaches the cookie', () => {
     locale.mockResolvedValue('ar')
 
     await expect(persistFlag()).resolves.toBe(false)
+  })
+})
+
+describe('AppIntlProvider: the locale and the clock of the request', () => {
+  beforeEach(() => {
+    cookieStore.mockReset()
+    accountLanguage.mockReset()
+    locale.mockReset()
+    messages.mockReset()
+    withCookie(undefined)
+    locale.mockResolvedValue('ar')
+    messages.mockResolvedValue({})
+    accountLanguage.mockResolvedValue(null)
+  })
+
+  it('keeps the locale of the request', async () => {
+    locale.mockResolvedValue('en')
+    const tree = await AppIntlProvider({ children: React.createElement('div') })
+    expect((tree.props as { locale?: unknown }).locale).toBe('en')
+  })
+
+  it('supplies one reference clock to the screen', async () => {
+    const tree = await AppIntlProvider({ children: React.createElement('div') })
+    const clock = clockOf(tree)
+
+    expect(clock).toBeInstanceOf(Date)
+    expect(Number.isFinite((clock as Date).getTime())).toBe(true)
+    expect(Math.abs(Date.now() - (clock as Date).getTime())).toBeLessThan(60_000)
+  })
+
+  it('keeps the same clock for every consumer of the request', async () => {
+    const tree = await AppIntlProvider({ children: React.createElement('div') })
+    const children = React.Children.toArray((tree.props as { children?: React.ReactNode }).children)
+    const clocks = children.filter(
+      (child) => React.isValidElement(child) && child.type === FormattingClockProvider,
+    ) as React.ReactElement<{ referenceTime: Date }>[]
+
+    expect(clocks).toHaveLength(1)
+    expect(clocks[0].props.referenceTime).toBe(clockOf(tree))
   })
 })
