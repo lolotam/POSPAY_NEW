@@ -21,7 +21,8 @@ import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
-import { SCREEN_SALE_IDS, SCREEN_VAT_SALE_BODY } from '@/lib/pos/test-support/screen-sale-bodies'
+import { SCREEN_SALE_IDS, SCREEN_SERVER_PRICED_SALE_BODY, SCREEN_VAT_SALE_BODY } from '@/lib/pos/test-support/screen-sale-bodies'
+import { computeReturnAmount } from '@/lib/sales/return-amount'
 
 const { PGlite } = (
   Module as unknown as {
@@ -437,6 +438,158 @@ describe('The route of the sale accepts the body of the screen of the invoice (P
 
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe('Cart total mismatch. Please refresh and try again.')
+  })
+
+  /**
+   * Review round 2, P1-1: the cashier of a company cannot read the tax
+   * templates of the accounting module. The screen then asks the server to
+   * price the invoice, and the server owns the tax and the total of it.
+   */
+  it('prices the invoice itself when the screen could not read the tax templates', async () => {
+    const response = await createSale(saleRequest({ ...SCREEN_SERVER_PRICED_SALE_BODY }))
+
+    // The route never refuses the invoice of the screen with a mismatch.
+    expect(response.status).toBe(200)
+
+    const [sale] = await testDb.select().from(schema.sales)
+    expect(sale.subtotal).toBe('1.000')
+    expect(sale.taxAmount).toBe('0.050')
+    expect(sale.total).toBe('1.050')
+
+    // The tax of the line is stored with it (review round 2, P1-2).
+    const [line] = await testDb.select().from(schema.saleItems)
+    expect(line.taxAmount).toBe('0.050')
+  })
+
+  /**
+   * Review round 2, P1-2: the tax of a line is the tax of that line.
+   *
+   * A screen that sends only the tax of the document leaves the tax of the
+   * lines at zero, and a partial return of a line then returns the line
+   * without its tax: 1.000 instead of 1.050.
+   */
+  it('keeps the tax of the line in a partial return', async () => {
+    // The body of a screen that sends only the tax of the document.
+    const response = await createSale(
+      saleRequest({
+        ...SCREEN_VAT_SALE_BODY,
+        cartItems: [
+          // The lines of a screen that sends only the tax of the document:
+          // the tax of the line is the tax the server computes.
+          {
+            itemId: SCREEN_SALE_IDS.itemId,
+            name: 'Widget',
+            quantity: 1,
+            unitPrice: 1,
+            discount: 0,
+          },
+          {
+            itemId: SCREEN_SALE_IDS.itemId,
+            name: 'Widget of the second row',
+            quantity: 1,
+            unitPrice: 1,
+            discount: 0,
+          },
+        ],
+        subtotal: '2.000',
+        tax: '0.100',
+        taxBreakdown: [
+          {
+            taxName: 'VAT',
+            rate: 5,
+            amount: 0.1,
+            accountId: null,
+            includedInPrice: false,
+          },
+        ],
+        total: '2.100',
+      }),
+    )
+    expect(response.status).toBe(200)
+
+    const lines = await testDb.select().from(schema.saleItems)
+    // The tax of every line is stored with it, even when the screen sent only
+    // the tax of the document.
+    expect(lines.map((line) => line.taxAmount)).toEqual(['0.050', '0.050'])
+
+    // The return of one of the two lines carries the tax of the line.
+    const [sale] = await testDb.select().from(schema.sales)
+    const computed = computeReturnAmount({
+      originalTotal: sale.total,
+      originalSubtotal: sale.subtotal,
+      originalDiscount: sale.discountAmount || '0',
+      originalLines: lines.map((line) => ({
+        id: line.id,
+        itemId: line.itemId,
+        itemName: line.itemName,
+        unitPrice: line.unitPrice,
+        quantity: line.quantity,
+        total: line.total,
+        discount: line.discount,
+        taxAmount: line.taxAmount,
+        taxBreakdown: line.taxBreakdown,
+      })),
+      existingReturns: [],
+      existingReturnLines: [],
+      cartLines: [
+        {
+          itemId: SCREEN_SALE_IDS.itemId,
+          name: 'Widget',
+          unitPrice: '1.000',
+          quantity: '1',
+        },
+      ],
+      currency: 'KWD',
+    })
+
+    expect(computed.ok).toBe(true)
+    if (computed.ok) {
+      expect(computed.amount.total).toBe('1.050')
+      expect(computed.amount.tax).toBe('0.050')
+    }
+  })
+
+  /**
+   * Review round 2, P1-1: the server that prices the invoice owns the tax of
+   * every line.
+   *
+   * A screen that asks the server to price the invoice sends no tax of its
+   * own. A screen that sends a tax of its own beside the flag would have that
+   * tax stored with the line, and the sale would not be the sale the server
+   * priced.
+   */
+  it('stores the tax it computed with the line when it prices the invoice itself', async () => {
+    const response = await createSale(
+      saleRequest({
+        ...SCREEN_SERVER_PRICED_SALE_BODY,
+        cartItems: [
+          {
+            itemId: SCREEN_SALE_IDS.itemId,
+            name: 'Widget',
+            quantity: 1,
+            unitPrice: 1,
+            discount: 0,
+            // The estimate of the screen, which the server does not keep.
+            taxAmount: '0.999',
+            taxRate: 99,
+            taxTemplateId: null,
+            taxBreakdown: [],
+          },
+        ],
+      }),
+    )
+
+    expect(response.status).toBe(200)
+
+    const [sale] = await testDb.select().from(schema.sales)
+    expect(sale.taxAmount).toBe('0.050')
+    expect(sale.total).toBe('1.050')
+
+    const [line] = await testDb.select().from(schema.saleItems)
+    // The tax of the line is the tax the server computed.
+    expect(line.taxAmount).toBe('0.050')
+    expect(Number(line.taxRate)).toBe(5)
+    expect(line.taxTemplateId).toBe(SCREEN_SALE_IDS.taxTemplateId)
   })
 
   it('writes nothing when the body of the screen is refused', async () => {

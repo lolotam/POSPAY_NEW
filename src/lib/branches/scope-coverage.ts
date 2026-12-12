@@ -622,6 +622,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/sales/dashboard-stats/route.ts#GET': { d: 'F' },
   'src/app/api/sales/route.ts#GET': { d: 'F' },
   'src/app/api/sales/route.ts#POST': { d: 'B', reason: 'Returns authorize both branches and prove origin-register assignment. Under the original invoice lock, read tenant- and original-bounded history for verified earns, then restore scope before writes. Completed replay resolves only the stored invoice identities and branch stamps and rechecks current authority.' },
+  'src/app/api/sales/tax-context/route.ts#GET': { d: 'T', reason: 'Authorized document pricing reads tenant-filtered tax rules and the default template shared by every branch, without reading branch transactions.' },
   'src/app/api/search/route.ts#GET': { d: 'F' },
   'src/app/api/serial-numbers/[id]/movements/route.ts#GET': { d: 'W' },
   'src/app/api/serial-numbers/[id]/route.ts#GET': { d: 'W' },

@@ -109,6 +109,7 @@ const ITEMS = [
     supplierPartNumber: null,
     alternatePartNumbers: null,
     categoryId: null,
+    taxTemplateId: null,
   },
   {
     id: 'item-2',
@@ -124,8 +125,12 @@ const ITEMS = [
     supplierPartNumber: null,
     alternatePartNumbers: null,
     categoryId: null,
+    taxTemplateId: null,
   },
 ]
+
+/** The items the register reads; a test may give a line a template of its own. */
+const itemsState: { value: unknown } = { value: ITEMS }
 
 /** The hold the cashier recalls: two lines of 2.300 at 0.255. */
 const HELD_SALE = {
@@ -157,6 +162,17 @@ function routeSubtotalOf(
 
 const fetchMock = jest.fn()
 
+/**
+ * The tax context of the company (review round 2, P2-6).
+ *
+ * The old register priced the cart with the setting of the tenant (a rate
+ * that was often zero), while the route of the sale prices the lines with the
+ * templates of the company.
+ */
+const taxContextState: { value: unknown } = {
+  value: { templates: [], defaultTemplateId: null },
+}
+
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
   Element.prototype.scrollIntoView = jest.fn()
@@ -187,18 +203,23 @@ beforeAll(() => {
 
 beforeEach(() => {
   window.localStorage.clear()
+  taxContextState.value = { templates: [], defaultTemplateId: null }
+  itemsState.value = ITEMS
   fetchMock.mockReset()
   global.fetch = fetchMock as unknown as typeof fetch
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()
     if (url.startsWith('/api/items')) {
-      return { ok: true, status: 200, json: async () => ({ data: ITEMS }) } as Response
+      return { ok: true, status: 200, json: async () => ({ data: itemsState.value }) } as Response
     }
     if (url === '/api/held-sales') {
       return { ok: true, status: 200, json: async () => [HELD_SALE] } as Response
     }
     if (url === '/api/tenant') {
       return { ok: true, status: 200, json: async () => ({ taxRate: '0', taxInclusive: false }) } as Response
+    }
+    if (url.startsWith('/api/sales/tax-context')) {
+      return { ok: true, status: 200, json: async () => taxContextState.value } as Response
     }
     if (url === '/api/pos-opening-entries?current=true') {
       return {
@@ -290,5 +311,183 @@ describe('The totals of the register of the old POS (station 2.7d)', () => {
       'KWD',
     )
     expect(compareMoney(body.total, routeTotal, 'KWD')).toBe(0)
+  })
+
+  /**
+   * Review round 2, P2-6: the register of the old POS prices the cart with
+   * the templates of the company, the way the route of the sale prices it.
+   *
+   * The old setting of the tenant (a rate of zero) priced the cart at
+   * 1.174, while the route applies the template of the company and asks for
+   * 1.232: the sale was refused with "Cart total mismatch".
+   */
+  it('prices the cart with the templates of the company, the way the route prices it', async () => {
+    taxContextState.value = {
+      templates: [
+        {
+          id: 'tt-vat',
+          name: 'VAT',
+          items: [
+            {
+              id: 'ttc-1',
+              taxName: 'VAT',
+              rate: '5',
+              accountId: null,
+              includedInPrice: false,
+            },
+          ],
+        },
+      ],
+      defaultTemplateId: 'tt-vat',
+    }
+
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const heldButton = await screen.findByRole('button', { name: /Held Sale/i })
+    await user.click(heldButton)
+    await user.click(await screen.findByRole('button', { name: /Recall/i }))
+
+    // The tax of the two lines of 0.587 is 5% of every one of them.
+    await waitFor(() => {
+      expect(screen.getAllByText('1.232').length).toBeGreaterThan(0)
+    })
+    // The tax of the cart is the tax of the templates of the company.
+    expect(screen.getAllByText('0.058').length).toBeGreaterThan(0)
+
+    await user.click(screen.getByRole('button', { name: 'Pay' }))
+    await user.click(await screen.findByRole('button', { name: /Complete Sale/i }))
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
+        ),
+      ).toBe(true)
+    })
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
+    )
+    const body = JSON.parse((postCall?.[1] as RequestInit).body as string)
+
+    // The breakdown travels with the request, so the route adds the same
+    // exclusive tax to the total it accepts.
+    expect(body.taxBreakdown).toHaveLength(1)
+    expect(compareMoney(String(body.tax), '0.058', 'KWD')).toBe(0)
+    expect(compareMoney(String(body.total), '1.232', 'KWD')).toBe(0)
+
+    const routeTotal = computePosTotal(
+      subMoney(routeSubtotalOf(body.cartItems, 'KWD'), toAmountText(body.discount), 'KWD'),
+      body.taxBreakdown ?? [],
+      'KWD',
+    )
+    expect(compareMoney(String(body.total), routeTotal, 'KWD')).toBe(0)
+  })
+
+  /**
+   * Review round 2, P2-6: the route of the sale prices a line with the
+   * template of its own item, and with the template of the company when the
+   * item has none.
+   *
+   * The register priced every line with the template of the company, so a
+   * line with a template of its own was priced at 5% while the route priced
+   * it at 10%: the route refused the sale with "Cart total mismatch".
+   */
+  it('prices a line with the template of its own item, the way the route prices it', async () => {
+    taxContextState.value = {
+      templates: [
+        {
+          id: 'tt-vat',
+          name: 'VAT',
+          items: [
+            {
+              id: 'ttc-1',
+              taxName: 'VAT',
+              rate: '5',
+              accountId: null,
+              includedInPrice: false,
+            },
+          ],
+        },
+        {
+          id: 'tt-vat-10',
+          name: 'VAT 10',
+          items: [
+            {
+              id: 'ttc-2',
+              taxName: 'VAT10',
+              rate: '10',
+              accountId: null,
+              includedInPrice: false,
+            },
+          ],
+        },
+      ],
+      defaultTemplateId: 'tt-vat',
+    }
+
+    // The second line has a template of its own.
+    itemsState.value = ITEMS.map((item) =>
+      item.id === 'item-2' ? { ...item, taxTemplateId: 'tt-vat-10' } : item,
+    )
+
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const heldButton = await screen.findByRole('button', { name: /Held Sale/i })
+    await user.click(heldButton)
+    await user.click(await screen.findByRole('button', { name: /Recall/i }))
+
+    await user.click(screen.getByRole('button', { name: 'Pay' }))
+    await user.click(await screen.findByRole('button', { name: /Complete Sale/i }))
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
+        ),
+      ).toBe(true)
+    })
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
+    )
+    const body = JSON.parse((postCall?.[1] as RequestInit).body as string)
+
+    // The first line is priced with the template of the company (5% of
+    // 0.587 = 0.029), the second with the template of its own item (10% of
+    // 0.587 = 0.059).
+    expect(compareMoney(String(body.cartItems[0].taxAmount), '0.029', 'KWD')).toBe(0)
+    expect(compareMoney(String(body.cartItems[1].taxAmount), '0.059', 'KWD')).toBe(0)
+    // The breakdown of the document is the summary of the lines: one entry
+    // per account of the tax.
+    expect(body.taxBreakdown).toHaveLength(1)
+    expect(compareMoney(String(body.taxBreakdown[0].amount), '0.088', 'KWD')).toBe(0)
+    expect(compareMoney(String(body.tax), '0.088', 'KWD')).toBe(0)
+    expect(compareMoney(String(body.total), '1.262', 'KWD')).toBe(0)
+    // The line travels with the template it was priced with.
+    expect(body.cartItems[0].taxTemplateId).toBe('tt-vat')
+    expect(body.cartItems[1].taxTemplateId).toBe('tt-vat-10')
+
+    // The route adds the exclusive tax of the breakdown to the subtotal.
+    const routeTotal = computePosTotal(
+      subMoney(routeSubtotalOf(body.cartItems, 'KWD'), toAmountText(body.discount), 'KWD'),
+      body.taxBreakdown ?? [],
+      'KWD',
+    )
+    expect(compareMoney(String(body.total), routeTotal, 'KWD')).toBe(0)
   })
 })

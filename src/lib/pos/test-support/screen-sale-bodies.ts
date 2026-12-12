@@ -28,6 +28,10 @@ export const SCREEN_SALE_IDS = {
 /**
  * The body of the invoice of a sale with a value added tax of 5% that is not
  * in the price: a line of 1.000 KWD is 1.050 KWD for the route.
+ *
+ * The line carries its own tax with its breakdown (review round 2, P1-2): the
+ * route stores the tax of every line, so a partial return of a line carries
+ * the tax of that line.
  */
 export const SCREEN_VAT_SALE_BODY = {
   customerId: SCREEN_SALE_IDS.customerId,
@@ -41,6 +45,21 @@ export const SCREEN_VAT_SALE_BODY = {
       quantity: 1,
       unitPrice: 1,
       discount: 0,
+      taxAmount: '0.050',
+      taxRate: 5,
+      taxTemplateId: SCREEN_SALE_IDS.taxTemplateId,
+      taxBreakdown: [
+        {
+          // The breakdown of a line names its component: the stable id of the
+          // component of the template.
+          taxComponentId: SCREEN_SALE_IDS.taxComponentId,
+          taxName: 'VAT',
+          rate: 5,
+          amount: 0.05,
+          accountId: null,
+          includedInPrice: false,
+        },
+      ],
     },
   ],
   subtotal: '1.000',
@@ -58,7 +77,50 @@ export const SCREEN_VAT_SALE_BODY = {
       includedInPrice: false,
     },
   ],
+  // The screen could read the tax templates of the company, so it priced the
+  // invoice itself (review round 2, P1-1).
+  taxComputedOnServer: false,
   total: '1.050',
+  amountPaid: 0,
+  paymentMethod: 'cash',
+  notes: null,
+} as const
+
+/**
+ * The body the screen sends when it could not read the tax templates of the
+ * company (review round 2, P1-1).
+ *
+ * A cashier has no `viewAccounting`, so the accounting module refuses the
+ * read of the templates. The screen then asks the server to price the
+ * invoice: it sends no tax and no total of its own, and the server computes
+ * the tax of the document and of every line of it.
+ */
+export const SCREEN_SERVER_PRICED_SALE_BODY = {
+  customerId: SCREEN_SALE_IDS.customerId,
+  customerName: 'John Doe',
+  warehouseId: SCREEN_SALE_IDS.warehouseId,
+  costCenterId: null,
+  cartItems: [
+    {
+      itemId: SCREEN_SALE_IDS.itemId,
+      name: 'Widget',
+      quantity: 1,
+      unitPrice: 1,
+      discount: 0,
+      // No tax of the line: the server prices the line and stores its tax
+      // with it.
+      taxAmount: undefined,
+      taxRate: undefined,
+      taxTemplateId: undefined,
+      taxBreakdown: undefined,
+    },
+  ],
+  subtotal: '1.000',
+  discount: '0.000',
+  tax: '0.000',
+  taxBreakdown: undefined,
+  taxComputedOnServer: true,
+  total: 0,
   amountPaid: 0,
   paymentMethod: 'cash',
   notes: null,

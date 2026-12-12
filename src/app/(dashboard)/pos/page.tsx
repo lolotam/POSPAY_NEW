@@ -5,6 +5,13 @@ import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { addMoney, extractInclusiveTax, moneyInputStep, mulMoney, percentOf, roundMoney, sumMoney } from '@/lib/money'
 import { amountTextOf, displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
+import {
+  aggregateTaxBreakdownForCurrency,
+  calculateItemTaxForCurrency,
+  type ResolvedTaxTemplate,
+  type TaxBreakdownItem,
+} from '@/lib/utils/tax-template'
+import { computePosTotal } from '@/lib/pos/cart-money'
 import { Search, Plus, Minus, Trash2, CreditCard, Banknote, X, CheckCircle, ShoppingBag, Pause, Play, Clock, Package, RotateCcw, Loader2, Warehouse } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -63,6 +70,8 @@ interface Item {
   supplierPartNumber: string | null
   alternatePartNumbers: string[] | null
   categoryId: string | null
+  /** The template of the item, the way the route of the sale reads it. */
+  taxTemplateId: string | null
 }
 
 interface Category {
@@ -77,6 +86,8 @@ interface CartItem {
   quantity: number
   unitPrice: number
   total: number
+  /** The template of the item, the way the route of the sale reads it. */
+  taxTemplateId: string | null
 }
 
 interface Customer {
@@ -258,6 +269,13 @@ export default function POSPage() {
   // Issue #1: Tenant tax settings
   const [tenantTaxRate, setTenantTaxRate] = useState(0)
   const [tenantTaxInclusive, setTenantTaxInclusive] = useState(false)
+  // The tax context of the company (review round 2, P2-6): the templates that
+  // price the lines of the cart, the way the route of the sale prices them.
+  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
+  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+  // Whether the screen could read the tax templates of the company. When it
+  // could not, the server prices the sale (review round 2, P1-1).
+  const [taxContextReadable, setTaxContextReadable] = useState(false)
 
   // Warn user if they try to leave with items in cart
   useUnsavedChangesWarning(cart.length > 0, 'You have items in your cart. Are you sure you want to leave?')
@@ -389,13 +407,54 @@ export default function POSPage() {
     }
   }, [])
 
+  /**
+   * The tax context of the company (review round 2, P2-6).
+   *
+   * The route of the sale prices a line with the template of its item, else
+   * with the default template of the company. The old setting of the tenant
+   * (a rate, a flag of inclusiveness) is not what the route reads, so a
+   * screen that priced the cart with it sent a total the route refused.
+   */
+  const fetchTaxContext = useCallback(async () => {
+    const res = await fetch('/api/sales/tax-context').catch(() => null)
+    if (!res?.ok) return
+
+    try {
+      const data = await res.json()
+      const map = new Map<string, ResolvedTaxTemplate>()
+      const list: Array<{ id: string; name: string; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
+        data?.templates ?? []
+      for (const template of list) {
+        map.set(template.id, {
+          id: template.id,
+          name: template.name,
+          items: template.items.map((component) => ({
+            taxComponentId: component.id ?? null,
+            taxName: component.taxName,
+            rate: Number(component.rate),
+            accountId: component.accountId,
+            includedInPrice: component.includedInPrice,
+          })),
+        })
+      }
+      setTaxTemplatesMap(map)
+      if (data?.defaultTemplateId && map.has(data.defaultTemplateId)) {
+        setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
+      }
+      setTaxContextReadable(true)
+    } catch {
+      // A body that cannot be read leaves the map empty: the server prices
+      // the sale.
+    }
+  }, [])
+
   useEffect(() => {
     // Only fetch when warehouse profile is ready
     if (warehouseLoading || needsSetup) return
-    Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTenantSettings()])
+    Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTenantSettings(), fetchTaxContext()])
       .finally(() => setLoading(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, warehouseLoading, needsSetup, posWarehouse])
+  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, fetchTaxContext, warehouseLoading, needsSetup, posWarehouse])
 
   // Station 1.8: the open shift of the cashier is read from the server. A
   // request that names no shift while a shift of the cashier is open is
@@ -584,6 +643,7 @@ export default function POSPage() {
             quantity: adjustedQty,
             unitPrice: cartItem.unitPrice,
             total: lineTotalOf(adjustedQty, cartItem.unitPrice, currencyCode),
+            taxTemplateId: cartItem.taxTemplateId ?? null,
           })
           if (item.trackStock && adjustedQty < cartItem.quantity) {
             toast.warning(`${cartItem.name}: quantity adjusted to ${adjustedQty} (stock limited)`)
@@ -928,6 +988,7 @@ export default function POSPage() {
           quantity: -1, // Negative for return
           unitPrice: price,
           total: lineTotalOf(-1, price, currencyCode), // Negative total
+          taxTemplateId: item.taxTemplateId ?? null,
         }])
         toast.success(`${item.name} added for return`)
       }
@@ -971,6 +1032,7 @@ export default function POSPage() {
         quantity: 1,
         unitPrice: price,
         total: lineTotalOf(1, price, currencyCode),
+        taxTemplateId: item.taxTemplateId ?? null,
       }])
       toast.success(`${item.name} added to cart`)
     }
@@ -1116,6 +1178,9 @@ export default function POSPage() {
       quantity: -Math.abs(parseFloat(item.quantity)), // Negative for return
       unitPrice: parseFloat(item.unitPrice),
       total: -Math.abs(parseFloat(item.total)), // Negative total
+      // A return keeps the tax of the line of the original sale; the screen
+      // does not price a return.
+      taxTemplateId: null,
     }))
 
     setCart(returnItems)
@@ -1171,18 +1236,74 @@ export default function POSPage() {
   // is not the one it computed: the register adds the lines the same way.
   const subtotalText = sumMoney(cart.map(item => amountTextOf(item.total)), currencyCode)
   const subtotal = moneyNumber(subtotalText, currencyCode)
-  // Issue #1: Calculate tax from tenant settings
-  let taxText = roundMoney('0', currencyCode)
+  // The tax of the cart, read the way the route of the sale reads it
+  // (review round 2, P2-6): the templates of the company decide the tax of
+  // every line, and the route applies the template of the company when the
+  // screen sends no breakdown. A screen that priced the cart with the old
+  // setting of the tenant (a rate of zero) sent 1.000 for a line the route
+  // priced at 1.050, and the route refused the sale.
+  const pricedWithTemplates = taxContextReadable && !isReturnMode
+  const lineTaxes: Array<{
+    taxAmount: number
+    taxRate: number
+    taxTemplateId: string | null
+    taxBreakdown: TaxBreakdownItem[] | null
+  }> = pricedWithTemplates
+    ? cart.map((item) => {
+        // The route of the sale prices a line with the template of its item,
+        // and with the template of the company when the item has none. The
+        // register prices the line the same way, so the total it sends is the
+        // total the route computes (review round 2, P2-6).
+        // The template of the line is the template of its item: the line
+        // carries it, or the catalogue of the register carries it.
+        const templateId =
+          item.taxTemplateId ??
+          items.find((catalogueItem) => catalogueItem.id === item.itemId)?.taxTemplateId ??
+          null
+        const template =
+          (templateId ? taxTemplatesMap.get(templateId) : undefined) ?? defaultTaxTemplate
+        const result = calculateItemTaxForCurrency(
+          amountTextOf(item.total),
+          currencyCode,
+          template,
+          false,
+        )
+        return {
+          taxAmount: result.totalTax,
+          taxRate: result.effectiveRate,
+          taxTemplateId: template?.id ?? null,
+          taxBreakdown: result.breakdown.length > 0 ? result.breakdown : null,
+        }
+      })
+    : []
+  const saleTaxBreakdown: TaxBreakdownItem[] = pricedWithTemplates
+    ? aggregateTaxBreakdownForCurrency(
+        lineTaxes.map((line) => line.taxBreakdown ?? []),
+        currencyCode,
+      )
+    : []
+  // Issue #1: the old setting of the tenant. It is the estimate of the
+  // screen when the templates of the company cannot be read: the server
+  // prices the sale then.
+  let legacyTaxText = roundMoney('0', currencyCode)
   if (tenantTaxRate > 0 && !isReturnMode) {
     const ratePercent = amountTextOf(tenantTaxRate * 100)
-    taxText = tenantTaxInclusive
+    legacyTaxText = tenantTaxInclusive
       ? extractInclusiveTax(subtotalText, ratePercent, currencyCode).tax
       : percentOf(subtotalText, ratePercent, currencyCode)
   }
+  const taxText = pricedWithTemplates
+    ? sumMoney(
+        saleTaxBreakdown.map((component) => amountTextOf(component.amount)),
+        currencyCode,
+      )
+    : legacyTaxText
   const tax = moneyNumber(taxText, currencyCode)
-  const totalText = tenantTaxInclusive
-    ? subtotalText
-    : addMoney(subtotalText, taxText, currencyCode)
+  const totalText = pricedWithTemplates
+    ? computePosTotal(subtotalText, saleTaxBreakdown, currencyCode)
+    : tenantTaxInclusive
+      ? subtotalText
+      : addMoney(subtotalText, taxText, currencyCode)
   const total = moneyNumber(totalText, currencyCode)
 
   /**
@@ -1207,11 +1328,26 @@ export default function POSPage() {
       customerName: selectedCustomer?.name,
       vehiclePlate: selectedVehicle?.licensePlate,
       vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
-      cartItems: cart,
+      cartItems: cart.map((item, index) => ({
+        ...item,
+        // The tax of the line with its breakdown (review round 2, P1-2): the
+        // route stores the tax of every line, so a partial return of a line
+        // carries the tax of that line.
+        taxAmount: lineTaxes[index]?.taxAmount,
+        taxRate: lineTaxes[index]?.taxRate,
+        taxTemplateId: lineTaxes[index]?.taxTemplateId ?? undefined,
+        taxBreakdown: lineTaxes[index]?.taxBreakdown ?? undefined,
+      })),
       paymentMethod,
       subtotal,
       discount: 0,
       tax,
+      // The breakdown the route prices the total with.
+      taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
+      // The screen could not read the tax templates of the company: the
+      // server prices the sale and owns the tax and the total of it (review
+      // round 2, P1-1).
+      taxComputedOnServer: !taxContextReadable,
       total,
       amountPaid: effectiveCashCardPaid,
       creditAmount: creditUsed,

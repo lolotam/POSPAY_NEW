@@ -1476,7 +1476,10 @@ export async function POST(request: NextRequest) {
         // The amounts the client sends are rounded at the currency's decimals.
         let finalSubtotal = isReturn ? 0 : moneyNumber(subtotal, currency)
         const finalDiscount = moneyNumber(discount || 0, currency)
-        const finalTax = moneyNumber(tax || 0, currency)
+        // The tax of the document. A screen that asks the server to price
+        // the invoice sends no tax of its own, and the server writes the tax
+        // it computed (review round 2, P1-1).
+        let finalTax = moneyNumber(tax || 0, currency)
         let finalTotal = isReturn ? 0 : moneyNumber(total, currency)
 
         // F3: the tier the loyalty discount was priced with. The discount is computed before
@@ -1486,6 +1489,9 @@ export async function POST(request: NextRequest) {
 
         // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
         let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
+        // The screen asks the server to price the invoice (review round 2,
+        // P1-1): the server then owns the tax and the total of the document.
+        const taxComputedOnServer = parsed.data.taxComputedOnServer === true
         // Station 4.5 (decision E1): the separately recorded redeemed loyalty value
         // is carried as evidence of the posting; it never reduces a base.
         let salonLoyaltyRedeemed = '0'
@@ -1506,10 +1512,32 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Discount cannot exceed subtotal' }, { status: 400 })
           }
 
+          // The tax of the document, computed by the server from the templates
+          // of the company. It is always computed: the tax of every line of
+          // the sale is stored with it, so a partial return of a line carries
+          // the tax of that line even when the screen sent only the tax of
+          // the document (review round 2, P1-2).
+          const saleLineItems = expandedCartItems.map(ci => ({
+            itemId: ci.itemId || null,
+            lineTotal: ci.total,
+          }))
+          serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, {
+            type: 'sales',
+            taxExempt: customer?.taxExempt === true,
+          })
+
           // Server-side tax validation and recalculation
           // If client sends taxBreakdown (modern POS), validate it.
           // If not, recalculate server-side using templates to ensure correct tax.
-          if (bodyTaxBreakdown && bodyTaxBreakdown.length > 0) {
+          //
+          // Review round 2, P1-1: a screen that could not read the tax
+          // templates (a cashier has no `viewAccounting`) asks the server to
+          // price the invoice. The server then owns the tax and the total of
+          // the document, and the tax of every line with it.
+          if (taxComputedOnServer) {
+            // The tax of the document is the tax the server computed.
+            finalTax = serverTaxResult.totalTax
+          } else if (bodyTaxBreakdown && bodyTaxBreakdown.length > 0) {
             // Template-based tax from client: validate total matches finalTax
             const breakdownTotal = moneyNumber(sumMoney(bodyTaxBreakdown.map(b => b.amount), currency), currency)
             // The tolerance is a money amount, not a percentage.
@@ -1519,15 +1547,8 @@ export async function POST(request: NextRequest) {
               }, { status: 400 })
             }
           } else {
-            // No client breakdown: compute server-side using tax templates
-            const saleLineItems = expandedCartItems.map(ci => ({
-              itemId: ci.itemId || null,
-              lineTotal: ci.total,
-            }))
-            serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, {
-              type: 'sales',
-              taxExempt: customer?.taxExempt === true,
-            })
+            // No client breakdown: the tax of the server is the tax of the
+            // document.
             // Validate server-computed tax vs client tax (allow small rounding diff)
             if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
               return NextResponse.json({
@@ -1536,9 +1557,14 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          storedBreakdown = bodyTaxBreakdown?.length
-            ? bodyTaxBreakdown.map(item => ({ ...item, accountId: item.accountId ?? null }))
-            : serverTaxResult?.taxBreakdown ?? null
+          // The screen that asks the server to price the invoice sends no
+          // breakdown of its own: the breakdown of the document is the one the
+          // server computed (review round 2, P1-1).
+          storedBreakdown = taxComputedOnServer
+            ? serverTaxResult?.taxBreakdown ?? null
+            : bodyTaxBreakdown?.length
+              ? bodyTaxBreakdown.map(item => ({ ...item, accountId: item.accountId ?? null }))
+              : serverTaxResult?.taxBreakdown ?? null
           const exclusiveTax = computePosExclusiveTax(storedBreakdown ?? [], currency)
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
@@ -1578,7 +1604,13 @@ export async function POST(request: NextRequest) {
             currency,
           )
           if (compareMoney(serverTotal, '0', currency) < 0) serverTotal = roundMoney('0', currency)
-          if (compareMoney(serverTotal, finalTotal, currency) !== 0) {
+          // A screen that asked the server to price the invoice sends no total
+          // of its own: the server answers the total it computed (review round
+          // 2, P1-1).
+          if (
+            !taxComputedOnServer &&
+            compareMoney(serverTotal, finalTotal, currency) !== 0
+          ) {
             return NextResponse.json({ error: 'Cart total mismatch. Please refresh and try again.' }, { status: 400 })
           }
           finalSubtotal = calculatedSubtotal
@@ -3251,16 +3283,37 @@ export async function POST(request: NextRequest) {
 
             // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
             const clientCartItem = cartItems[cartItem.cartIndex]
-            const itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
+            let itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
             let itemTaxAmount = cartItem.taxAmount ?? clientCartItem?.taxAmount ?? 0
-            const itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
+            let itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
             let itemTaxBreakdown = cartItem.taxBreakdown !== undefined ? cartItem.taxBreakdown : (clientCartItem?.taxBreakdown ?? null)
 
-            // If client didn't provide per-item tax, use server-computed template results
-            if (!clientCartItem?.taxAmount && serverTaxResult && !isReturn) {
-              const perItem = cartItem.expandedIndex !== undefined
+            const perItemTaxOfLine = () =>
+              serverTaxResult && cartItem.expandedIndex !== undefined
                 ? serverTaxResult.perItemTax[cartItem.expandedIndex]
                 : null
+
+            // The screen asked the server to price the invoice (review round 2,
+            // P1-1): the server owns the tax of every line, so the line keeps
+            // the tax the server computed and not the estimate of the screen.
+            // The saved sale is then equal to what the server computes, line by
+            // line, and a partial return of a line carries that tax.
+            if (taxComputedOnServer && serverTaxResult && !isReturn) {
+              const perItem = perItemTaxOfLine()
+              if (perItem) {
+                itemTaxAmount = perItem.taxAmount
+                itemTaxRate = perItem.taxRate
+                itemTaxBreakdown = perItem.taxBreakdown || null
+                itemTaxTemplateId = perItem.taxTemplateId
+              }
+            } else if (clientCartItem?.taxAmount === undefined && serverTaxResult && !isReturn) {
+              // If the client sent no tax for the line at all, the tax the
+              // server computed is stored with it (review round 2, P1-2): a
+              // screen that sends only the tax of the document leaves the tax of
+              // the lines at zero, and a partial return of a line then loses the
+              // tax of that line. A client that sends a tax of zero keeps it:
+              // the line is exempt on purpose.
+              const perItem = perItemTaxOfLine()
               if (perItem) {
                 itemTaxAmount = perItem.taxAmount
                 itemTaxBreakdown = perItem.taxBreakdown || null

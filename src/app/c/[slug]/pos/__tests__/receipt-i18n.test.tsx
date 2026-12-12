@@ -284,6 +284,8 @@ interface ReceiptSale {
   id: string
   invoiceNo: string
   createdAt: string
+  /** The branch the sale happened at (review round 2, P2-10). */
+  branchId?: string | null
   customerName?: string | null
   isReturn?: boolean
   subtotal: string
@@ -301,6 +303,10 @@ interface ReceiptSale {
  */
 const BRANCH_OPTIONS = [
   { id: 'branch-1', name: 'Main', nameAr: null, code: 'MAIN', timezone: 'Asia/Kuwait', isDefault: true },
+  // A branch that was closed: the register reads it with the open ones, so
+  // the receipt of an old sale prints the day of that branch (review round 2,
+  // P2-10).
+  { id: 'branch-closed', name: 'Closed', nameAr: null, code: 'CLOSED', timezone: 'Asia/Kuwait', isDefault: false },
 ]
 
 const SALE = {
@@ -422,7 +428,16 @@ describe('POS receipt i18n', () => {
       }
       if (url.startsWith('/api/print-settings')) return ok({})
       // The zones of the branches of the company (station 2.7d, P2-8).
-      if (url.startsWith('/api/branches/options')) return ok(BRANCH_OPTIONS)
+      if (url.startsWith('/api/branches/options')) {
+        // The route of the switcher lists the branches that are open; the
+        // register asks for the closed ones as well (review round 2, P2-10).
+        const includeInactive = url.includes('includeInactive=true')
+        return ok(
+          includeInactive
+            ? BRANCH_OPTIONS
+            : BRANCH_OPTIONS.filter((branch) => branch.id !== 'branch-closed'),
+        )
+      }
       if (url === '/api/sales' && method === 'POST') {
         return ok({ id: salePayload.id, invoiceNo: salePayload.invoiceNo, total: salePayload.total })
       }
@@ -633,6 +648,67 @@ describe('POS receipt i18n', () => {
     expect(html).toContain('06/12/2026 12:05 AM')
     // The day and the hour of the tenant are never printed.
     expect(html).not.toContain('05/12/2026 9:05 PM')
+  })
+
+  /**
+   * Review round 2, P2-10: the receipt of a sale of a branch that was closed
+   * prints the day and the hour of that branch.
+   *
+   * The switcher of the header lists the branches that are open, so the
+   * register used to lose the zone of a closed branch, and the receipt of an
+   * old sale printed the day of the tenant.
+   */
+  it('prints the day of a branch that was closed, in the zone of that branch', async () => {
+    const closedSale: ReceiptSale = {
+      ...SALE,
+      branchId: 'branch-closed',
+      createdAt: '2026-12-05T21:05:00.000Z',
+    }
+
+    mockApi(makeShift(), { sale: closedSale })
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...KWD_COMPANY, timezone: 'UTC' }}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // The day and the hour of the branch the sale happened at.
+    expect(html).toContain('06/12/2026 12:05 AM')
+    // The day and the hour of the tenant are never printed.
+    expect(html).not.toContain('05/12/2026 9:05 PM')
+    // The register reads the closed branches with the open ones.
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/api/branches/options?includeInactive=true'),
+      ),
+    ).toBe(true)
+  })
+
+  /**
+   * Review round 2, P2-10: the signed discounts of the lines and of the
+   * invoice are isolated as Latin runs, like the total of a return.
+   */
+  it('isolates the signed discounts of the line and of the invoice', async () => {
+    const user = await completeSale('en', makeShift())
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // The discount of the line and the discount of the invoice.
+    const isolated = html.match(/<bdi dir="ltr">-1\.000<\/bdi>/g) ?? []
+    expect(isolated).toHaveLength(2)
   })
 
   it('groups the money of the receipt at 58 mm and at 80 mm', async () => {

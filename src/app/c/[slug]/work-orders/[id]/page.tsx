@@ -3,8 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { amountTextOf, displayMoney } from '@/lib/utils/money-values'
-import { addMoney, mulMoney, sumMoney } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -32,6 +31,8 @@ import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { buildItemSearchOption, formatItemLabel } from '@/lib/utils/item-display'
+import { workOrderScreenTotals } from '@/lib/work-orders/screen-totals'
+import { type ResolvedTaxTemplate } from '@/lib/utils/tax-template'
 
 // ============================================
 // TYPES
@@ -105,6 +106,8 @@ interface WorkOrderService {
 interface Item {
   id: string
   name: string
+  /** The tax template of the item, when it carries one (review round 2, P2-7). */
+  taxTemplateId?: string | null
   barcode?: string
   sku?: string
   oemPartNumber?: string
@@ -302,6 +305,53 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const [categories, setCategories] = useState<Category[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [costCenters, setCostCenters] = useState<CostCenter[]>([])
+  // The tax context of the company (review round 2, P2-7): the templates that
+  // price the lines of the work order, the way the route of the work order
+  // prices them.
+  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
+  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+
+  // The tax context of the company (review round 2, P2-7): the templates
+  // that price the lines of the work order, the way the route of the work
+  // order prices them.
+  useEffect(() => {
+    let cancelled = false
+    async function loadTaxContext() {
+      try {
+        const res = await fetch('/api/sales/tax-context')
+        if (!res.ok) return
+        const data = await res.json()
+        const map = new Map<string, ResolvedTaxTemplate>()
+        const list: Array<{ id: string; name: string; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
+          data?.templates ?? []
+        for (const template of list) {
+          map.set(template.id, {
+            id: template.id,
+            name: template.name,
+            items: template.items.map((component) => ({
+              taxComponentId: component.id ?? null,
+              taxName: component.taxName,
+              rate: Number(component.rate),
+              accountId: component.accountId,
+              includedInPrice: component.includedInPrice,
+            })),
+          })
+        }
+        if (cancelled) return
+        setTaxTemplatesMap(map)
+        if (data?.defaultTemplateId && map.has(data.defaultTemplateId)) {
+          setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
+        }
+      } catch {
+        // A tax context that cannot be read leaves the map empty: the route
+        // prices the work order anyway.
+      }
+    }
+    void loadTaxContext()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Form state for header fields (used in both create and edit)
   const [formData, setFormData] = useState({
@@ -457,16 +507,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     // The routes of the services and of the parts round the amount of every line at
     // the decimals of the currency and add the rounded lines, so the screen adds the
     // lines the same way: a total of floats is a total the work order never carries.
-    const servicesTotal = sumMoney(
-      activeServices.map(s => mulMoney(amountTextOf(s.hours), amountTextOf(s.rate), currency)),
+    // The route of the work order adds the tax that is not in the price to the
+    // subtotal, so the screen adds it too (review round 2, P2-7).
+    return workOrderScreenTotals({
+      services: activeServices,
+      parts: activeParts,
       currency,
-    )
-    const partsTotal = sumMoney(
-      activeParts.map(p => mulMoney(amountTextOf(p.unitPrice), amountTextOf(p.quantity), currency)),
-      currency,
-    )
-    return { servicesTotal, partsTotal, total: addMoney(servicesTotal, partsTotal, currency) }
-  }, [services, parts, currency])
+      templates: taxTemplatesMap,
+      defaultTemplate: defaultTaxTemplate,
+    })
+  }, [services, parts, currency, taxTemplatesMap, defaultTaxTemplate])
 
   // Filter vehicles by selected customer
   const filteredVehicles = useMemo(() => {
@@ -1505,6 +1555,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       quantity: parseFloat(p.quantity) || 0,
       unitPrice: parseFloat(p.unitPrice) || 0,
       total: parseFloat(p.total) || 0,
+      taxTemplateId: p.item?.taxTemplateId ?? null,
       availableStock: parseFloat(p.item?.availableStock || '0') || 0,
     })))
     setDeletedPartNames([])
@@ -2177,6 +2228,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">Parts</span>
                   <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.partsTotal, currency)}</bdi></span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-pp-fg-soft">Tax</span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.exclusiveTax, currency)}</bdi></span>
                 </div>
                 <div className="border-t border-pp-border pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">

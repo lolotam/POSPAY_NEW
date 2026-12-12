@@ -258,6 +258,7 @@
     "discount": "الخصم",
     "tax": "الضريبة",
     "grandTotal": "الإجمالي النهائي",
+    "taxOnSave": "تُضاف عند حفظ الفاتورة",
     "selectCustomerError": "الرجاء اختيار عميل",
     "selectWarehouseError": "الرجاء اختيار مستودع",
     "addItemError": "الرجاء إضافة صنف واحد على الأقل",

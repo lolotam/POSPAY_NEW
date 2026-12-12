@@ -303,6 +303,51 @@ describe('The shift instants of the daily summary (T038)', () => {
     expect(screen.queryByText(/105\.000/)).toBeNull()
   })
 
+  it('never shows the numbers of a branch whose new read failed after the branch came back', async () => {
+    // Review round 2, P2-9: the key of the day and of the branch is not
+    // enough. A, then B, then A again gives the key of the first read back,
+    // so the numbers of the first read answered for the third selection
+    // when its read failed, and the print waited for them.
+    mockBranchStore.branchId = 'branch-1'
+    mockFetch.mockResolvedValue(makeResponse(SUMMARY, 'Asia/Kuwait'))
+
+    renderSummary()
+
+    expect(
+      await screen.findByText(/02\/01\/2026 00:05 - 02\/01\/2026 02:30/),
+    ).toBeInTheDocument()
+
+    const refused = {
+      ok: false,
+      status: 403,
+      headers: { get: () => null },
+      json: async () => ({ error: 'Forbidden' }),
+    }
+
+    mockFetch.mockResolvedValue(refused)
+    await act(async () => {
+      mockSetBranch('branch-2')
+    })
+    expect(await screen.findAllByRole('alert')).not.toHaveLength(0)
+
+    // The branch comes back, and its new read is refused as well.
+    mockFetch.mockResolvedValue(refused)
+    await act(async () => {
+      mockSetBranch('branch-1')
+    })
+
+    // The numbers of the first read of the branch never stay under the branch
+    // of the header when its new read failed.
+    await waitFor(() => {
+      expect(screen.queryByText('CL-0001')).toBeNull()
+    })
+    expect(screen.queryByText(/105\.000/)).toBeNull()
+    // The screen says that the read failed.
+    expect(screen.getAllByRole('alert')).not.toHaveLength(0)
+    // And the print waits for a summary that is on the screen.
+    expect(screen.getByRole('button', { name: /print/i })).toBeDisabled()
+  })
+
   it('ignores the answer of a superseded request that returns to the branch of the screen', async () => {
     mockBranchStore.branchId = 'branch-1'
     const first = deferred<ReturnType<typeof makeResponse>>()

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { compareMoney, moneyInputStep, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
 import {
   aggregateTaxBreakdownForCurrency,
@@ -158,6 +158,25 @@ interface EditableLine {
 }
 
 /**
+ * The tax of one line of the invoice, the way the route of the sale reads it.
+ *
+ * The route stores the tax of every line of the sale with its breakdown, so a
+ * partial return of a line carries the tax of that line (review round 2,
+ * P1-2). A screen that sends only the tax of the document leaves the tax of
+ * the lines at zero.
+ */
+interface EditableLineTax {
+  /** The tax of the line, at the decimals of the currency. */
+  taxAmount: string
+  /** The effective rate of the line, as a percentage. */
+  taxRate: number
+  /** The template the line was priced with. */
+  taxTemplateId: string | null
+  /** The tax of the line, split over the components of the template. */
+  taxBreakdown: TaxBreakdownItem[] | null
+}
+
+/**
  * The totals of the invoice the cashier creates.
  *
  * Station 2.7d: the route of the sale (`src/app/api/sales/route.ts`) rounds
@@ -201,6 +220,7 @@ function invoiceTax(
   taxExempt: boolean,
 ) {
   const lineAmounts: string[] = []
+  const lineTaxes: EditableLineTax[] = []
   const breakdowns: TaxBreakdownItem[][] = []
   for (const line of lines) {
     const lineTotal = mulMoney(toAmountText(line.unitPrice), String(line.quantity), currency)
@@ -210,13 +230,22 @@ function invoiceTax(
     // The amount of the line with its own tax: an inclusive tax is already in it.
     lineAmounts.push(toAmountText(result.totalAmount))
     if (result.breakdown.length > 0) breakdowns.push(result.breakdown)
+    // The tax of the line, with its breakdown (review round 2, P1-2): the
+    // route stores the tax of the line, so a partial return of the line keeps
+    // the tax of the line.
+    lineTaxes.push({
+      taxAmount: roundMoney(toAmountText(result.totalTax), currency),
+      taxRate: result.effectiveRate,
+      taxTemplateId: template?.id ?? null,
+      taxBreakdown: result.breakdown.length > 0 ? result.breakdown : null,
+    })
   }
   const breakdown = aggregateTaxBreakdownForCurrency(breakdowns, currency)
   const tax = sumMoney(
     breakdown.map((component) => toAmountText(component.amount)),
     currency,
   )
-  return { lineAmounts, breakdown, tax }
+  return { lineAmounts, lineTaxes, breakdown, tax }
 }
 
 export default function SalesInvoiceDetailPage() {
@@ -266,6 +295,9 @@ export default function SalesInvoiceDetailPage() {
   // The tax templates of the company and the default one: the tax of the invoice
   // is computed with them, the way the route of the sale computes it.
   const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
+  // Whether the screen could read the tax templates of the company. When it
+  // could not, the server prices the invoice (review round 2, P1-1).
+  const [taxContextReadable, setTaxContextReadable] = useState(false)
   const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
   const [customerTaxExempt, setCustomerTaxExempt] = useState(false)
 
@@ -384,12 +416,16 @@ export default function SalesInvoiceDetailPage() {
 
   useEffect(() => {
     async function fetchData() {
-      const [warehousesRes, categoriesRes, costCentersRes, templatesRes, settingsRes] = await Promise.all([
+      const [warehousesRes, categoriesRes, costCentersRes, taxContextRes] = await Promise.all([
         fetch('/api/warehouses?all=true'),
         fetch('/api/categories?all=true'),
         fetch('/api/accounting/cost-centers?all=true'),
-        fetch('/api/accounting/tax-templates?all=true').catch(() => null),
-        fetch('/api/accounting/settings').catch(() => null),
+        // The templates the route of the sale prices the invoice with. They
+        // are read from the tax context of the company, which every person
+        // who is allowed to price a document can read (review round 2, P1-1):
+        // the accounting module belongs to the people of the accounting, and
+        // a cashier has no `viewAccounting`.
+        fetch('/api/sales/tax-context').catch(() => null),
       ])
       if (warehousesRes.ok) setWarehouses(await warehousesRes.json())
       if (categoriesRes.ok) setCategories(await categoriesRes.json())
@@ -400,13 +436,13 @@ export default function SalesInvoiceDetailPage() {
 
       // The templates the route of the sale prices the invoice with.
       const map = new Map<string, ResolvedTaxTemplate>()
-      if (templatesRes?.ok) {
+      let readable = false
+      if (taxContextRes?.ok) {
         try {
-          const data = await templatesRes.json()
-          const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
-            Array.isArray(data) ? data : data.data || []
+          const data = await taxContextRes.json()
+          const list: Array<{ id: string; name: string; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
+            data?.templates ?? []
           for (const template of list) {
-            if (!template.isActive) continue
             map.set(template.id, {
               id: template.id,
               name: template.name,
@@ -421,22 +457,18 @@ export default function SalesInvoiceDetailPage() {
               })),
             })
           }
+          readable = true
+          if (data?.defaultTemplateId && map.has(data.defaultTemplateId)) {
+            setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
+          }
         } catch {
           // Tax templates are optional: a body that cannot be read leaves the map empty.
         }
       }
       setTaxTemplatesMap(map)
-
-      if (settingsRes?.ok) {
-        try {
-          const settings = await settingsRes.json()
-          if (settings.defaultTaxTemplateId && map.has(settings.defaultTaxTemplateId)) {
-            setDefaultTaxTemplate(map.get(settings.defaultTaxTemplateId) ?? null)
-          }
-        } catch {
-          // The default template is optional too.
-        }
-      }
+      // The screen could not read the tax templates: the server prices the
+      // invoice (review round 2, P1-1).
+      setTaxContextReadable(readable)
     }
     fetchData()
   }, [])
@@ -523,7 +555,7 @@ export default function SalesInvoiceDetailPage() {
           customerName: createFormData.customerName || null,
           warehouseId: createFormData.warehouseId,
           costCenterId: createFormData.costCenterId || null,
-          cartItems: editingItems.map(item => ({
+          cartItems: editingItems.map((item, index) => ({
             itemId: item.itemId,
             name: item.itemName,
             quantity: item.quantity,
@@ -531,6 +563,17 @@ export default function SalesInvoiceDetailPage() {
             // The discount of a line is the discount of the invoice: the
             // route takes it off the total of the invoice.
             discount: 0,
+            // The tax of the line with its breakdown (review round 2, P1-2):
+            // the route stores the tax of every line, so a partial return of
+            // a line carries the tax of that line.
+            //
+            // A screen that could not read the tax templates sends no tax of
+            // the line at all: the server prices the line and stores its tax
+            // with it.
+            taxAmount: taxContextReadable ? tax.lineTaxes[index]?.taxAmount : undefined,
+            taxRate: taxContextReadable ? tax.lineTaxes[index]?.taxRate : undefined,
+            taxTemplateId: taxContextReadable ? tax.lineTaxes[index]?.taxTemplateId ?? undefined : undefined,
+            taxBreakdown: taxContextReadable ? tax.lineTaxes[index]?.taxBreakdown ?? undefined : undefined,
           })),
           subtotal: totals.subtotal,
           discount: totals.discount,
@@ -538,11 +581,17 @@ export default function SalesInvoiceDetailPage() {
           // The breakdown the route prices the total with: it adds the exclusive
           // part of it to the subtotal less the discount.
           taxBreakdown: tax.breakdown.length > 0 ? tax.breakdown : undefined,
-          total: computePosTotal(
-            subMoney(totals.subtotal, totals.discount, currency),
-            tax.breakdown,
-            currency,
-          ),
+          // The screen could not read the tax templates: the server prices the
+          // invoice and owns the tax and the total of it (review round 2,
+          // P1-1). The screen sends no tax and no total of its own.
+          taxComputedOnServer: !taxContextReadable,
+          total: taxContextReadable
+            ? computePosTotal(
+                subMoney(totals.subtotal, totals.discount, currency),
+                tax.breakdown,
+                currency,
+              )
+            : 0,
           amountPaid: 0,
           paymentMethod: 'cash',
           notes: createFormData.notes || null,
@@ -941,6 +990,15 @@ export default function SalesInvoiceDetailPage() {
                       <div className="flex justify-between text-sm">
                         <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
                         <span>{displayMoney(totalTax, currency)}</span>
+                      </div>
+                    )}
+                    {!taxContextReadable && (
+                      // The screen could not read the tax templates of the
+                      // company: the server prices the invoice and adds the
+                      // tax to it (review round 2, P1-1).
+                      <div className="flex justify-between text-sm">
+                        <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
+                        <span className="text-pp-fg-muted">{t('salesInvoice.taxOnSave')}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">

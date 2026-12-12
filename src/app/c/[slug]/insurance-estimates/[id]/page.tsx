@@ -1357,11 +1357,16 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     const item = estimate?.items.find(i => i.id === itemId)
     if (!item) return
 
-    // Don't save if only approvedAmount changed but equals original
+    // The approval is saved only when it is another amount than the approval
+    // that is saved now (review round 2, P2-8). The guard used to compare
+    // with the original amount, so a markdown of 0% after a saved markdown
+    // was dropped: the amount of the original is another amount than the
+    // approval that is saved, and the approval of the original is what the
+    // assessor asked for.
     if (updates.approvedAmount && !updates.status && !updates.assessorNotes) {
       const newAmount = parseFloat(updates.approvedAmount)
-      const originalAmount = parseFloat(item.originalAmount)
-      if (newAmount === originalAmount) return
+      const currentAmount = parseFloat(item.approvedAmount || item.originalAmount)
+      if (newAmount === currentAmount) return
     }
 
     setUpdating(true)
@@ -2404,14 +2409,31 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   }
                                   onBlur={(e) => {
                                     const markdown = parseFloat(e.target.value) || 0
-                                    if (markdown >= 0 && markdown <= 100) {
-                                      // The routes of the labour and of the parts store the amount at
-                                      // the decimals of the currency, so the screen computes it the
-                                      // same way: a markdown of 0 leaves 1.234 as 1.234.
-                                      const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
-                                      if (moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
-                                        handleSaveItemReview(item.id, { approvedAmount: newTotal })
-                                      }
+                                    if (!(markdown >= 0 && markdown <= 100)) return
+                                    // Review round 2, P2-8: the field opens on the
+                                    // markdown of the approval that is saved, rounded
+                                    // for the screen. Leaving the field without
+                                    // touching it never changes the approval: an
+                                    // approval of 8.765 on an original of 10.000
+                                    // opens on 12%, and 12% of 10.000 is 8.800.
+                                    const opened = item.approvedAmount
+                                      ? Number(
+                                          formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), {
+                                            maximumFractionDigits: 0,
+                                          }),
+                                        )
+                                      : null
+                                    if (opened !== null && markdown === opened) return
+                                    // The routes of the labour and of the parts store the amount at
+                                    // the decimals of the currency, so the screen computes it the
+                                    // same way: a markdown of 0 leaves 1.234 as 1.234.
+                                    const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
+                                    // The guard compares with the approval that is
+                                    // saved, not with the original: a markdown of
+                                    // 0% after a saved markdown clears the
+                                    // approval.
+                                    if (moneyText(newTotal, currency) !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
+                                      handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                     }
                                   }}
                                   className={`w-12 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
@@ -2428,7 +2450,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   defaultValue={item.approvedAmount || ''}
                                   onBlur={(e) => {
                                     const newTotal = parseFloat(e.target.value) || 0
-                                    if (newTotal > 0 && moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
+                                    // The guard compares with the approval that is
+                                    // saved (review round 2, P2-8): leaving the
+                                    // field without touching it never changes the
+                                    // approval.
+                                    if (newTotal > 0 && moneyText(newTotal, currency) !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
                                       handleSaveItemReview(item.id, { approvedAmount: moneyText(newTotal, currency) })
                                     }
                                   }}
@@ -2753,14 +2779,25 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     }
                                     onBlur={(e) => {
                                       const markdown = parseFloat(e.target.value) || 0
-                                      if (markdown >= 0 && markdown <= 100) {
-                                        // The route of the parts stores the amount at the decimals of
-                                        // the currency, so the screen computes it the same way: a
-                                        // markdown of 0 leaves 1.234 as 1.234.
-                                        const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
-                                        if (moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
-                                          handleSaveItemReview(item.id, { approvedAmount: newTotal })
-                                        }
+                                      if (!(markdown >= 0 && markdown <= 100)) return
+                                      // Review round 2, P2-8: the field opens on the
+                                      // markdown of the approval that is saved, rounded
+                                      // for the screen. Leaving the field without
+                                      // touching it never changes the approval.
+                                      const opened = item.approvedAmount
+                                        ? Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)
+                                        : null
+                                      if (opened !== null && markdown === opened) return
+                                      // The route of the parts stores the amount at the decimals of
+                                      // the currency, so the screen computes it the same way: a
+                                      // markdown of 0 leaves 1.234 as 1.234.
+                                      const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
+                                      // The guard compares with the approval that is
+                                      // saved, not with the original: a markdown of
+                                      // 0% after a saved markdown clears the
+                                      // approval.
+                                      if (moneyText(newTotal, currency) !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
+                                        handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }}
                                     className={`w-12 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
@@ -2785,7 +2822,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                         mulMoney(amountTextOf(newPrice), amountTextOf(qty), currency),
                                         currency,
                                       )
-                                      if (newTotal !== moneyText(item.originalAmount, currency)) {
+                                      // The guard compares with the approval that is
+                                      // saved (review round 2, P2-8): leaving the
+                                      // field without touching it never changes the
+                                      // approval.
+                                      if (newTotal !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
                                         handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }}

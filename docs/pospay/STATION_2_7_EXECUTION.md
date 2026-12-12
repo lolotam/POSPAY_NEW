@@ -1231,3 +1231,124 @@ output of those runs.
 Both deviations are written in the Complexity Tracking of `plan.md` now (the
 findings P3-11).
 
+## Round 2.7g — the review round 2 of Codex sol (2026-12-13)
+
+**Branch**: `feat/i18n-2-7cd` (PR #165)
+**Base of the round**: `a0d8a97f` (review round 1, the last commit of the branch)
+**Review**: Codex sol, round 2, read only (`F:/Dev/Temp/claude/s/030428246104/scratchpad/revcd2.md`), against `pospay/main`
+**Result of the review**: NOT READY — four findings of P1, six of P2 and one of P3
+
+Every finding of the review is closed in this round. Nothing is committed: the
+working tree carries the whole round, and the owner forbids the commit, the
+stash and the push.
+
+### The findings and their fixes
+
+| Finding | What was wrong | The fix | The evidence |
+|---|---|---|---|
+| P1-1 | The invoice with a value added tax was refused for a person who may sell: the cashier has `createSales`, while the screen read the tax from a route that asks for `viewAccounting` and the scope of the company. At `403` the screen showed and sent `1.000 KWD` for a line with a 5% exclusive VAT, the server computed `1.050` and answered `Cart total mismatch`. The test of the round covered the loading of the settings. | A new route `GET /api/sales/tax-context` answers the tax templates of the company to the people who may price a document (`createSales`, `manageSales`, `invoiceWorkOrders`, `manageWorkOrders`), with an explicit predicate of the tenant inside `withTenant`. The screens read it and price every line the way the route of the sale prices it. A screen that may not read the templates sends `taxComputedOnServer`, and the server then owns the tax, the total and the breakdown of the document, and the tax of every line with it. | `src/app/api/__tests__/sales-tax-context.pglite.test.ts` (a cashier reads the templates of the company, never the ones of the other company, and a person who may not price a document is refused with 403) and `src/app/api/__tests__/sales-screen-body.pglite.test.ts` (the body of a screen that could not read the templates is accepted, and the tax the server computed is stored with the line). Fail-before: the invoice was refused with `Cart total mismatch` (400) and the tax of the line was `0.000` instead of `0.050` → pass-after: 6 tests pass. |
+| P1-2 | The tax of the invoice was lost from the lines, so the value of the partial return fell. The screen sent the `taxBreakdown` of the invoice only; that skipped the recalculation that fills the tax of the lines, so it was stored as zero. `computeReturnAmount` was run directly on an invoice of two lines of 1.000 KWD with a 5% tax: the return of one line gave `1.000` instead of `1.050`. | The screen of the invoice sends the tax of every line with its breakdown, and the route stores the tax of the line it computed with it. A screen that asks the server to price the invoice keeps no tax of its own: the server writes the tax it computed with every line. | `src/app/api/__tests__/sales-screen-body.pglite.test.ts`: the tax of every line is stored with it (`['0.050','0.050']`) and the partial return of one line carries `1.050` and `0.050`. Fail-before: the tax of the lines was `['0.000','0.000']` → pass-after. |
+| P1-3 | The recipe could fall with an ordinary waste percentage: `0.1%` turned the remaining percentage into `0.9990000000000001` before `roundDecimal`, and the module threw `TypeError`. The preview uses the same function while it shows, and the saved recipe with that value answered `500`. | `src/lib/recipes/cost.ts` computes the share of the line as an exact decimal (`costPrice × quantity × 100 / (100 − waste)`) through the money module, and never as a float (`1 − waste/100`). | `src/lib/recipes/__tests__/cost.test.ts` (8 tests). Fail-before: `TypeError: Money value has more than 15 significant digits and cannot be exact: 0.9990000000000001` (3 tests failed) → pass-after: 8 tests pass. |
+| P1-4 | The isolation of the ingredients of the recipe was incomplete: the POST checked the tenant of the recipe, then stored `ingredientItemId` without checking the ownership of the item; the foreign key names `items.id` only, so a link to an item of another tenant could be stored. The read of the ingredients and the update of the recipe in the same route carried no explicit `tenantId` predicate. | The POST verifies the item with `and(eq(items.id, …), eq(items.tenantId, …))` and answers `404 Ingredient item not found`; the read of the ingredients and the update of the recipe filter by the tenant; the read of the recipe filters its relation `ingredients` by the tenant as well. | `src/app/api/__tests__/recipes-ingredients-screen.pglite.test.ts` (a recipe of A with an item of B is refused, and the cost of the recipe never carries the item of the other tenant). Fail-before: 3 tests failed (200 instead of 404, the line of the other tenant answered, the cost `21.667` instead of `6.667`) → pass-after: 5 tests pass. The isolation of the update and of the delete of the recipe and of its line was closed with the same rule in this round: the `PUT` and the `DELETE` of `/api/recipes/[id]` and the `PUT` and the `DELETE` of `/api/recipes/[id]/ingredients/[ingredientId]` named the tenant in every query, and the update of a line checks the company of the item it writes (`src/app/api/__tests__/recipes-tenant-isolation.pglite.test.ts`, 5 tests: the recipe of B is never updated and never deleted, the item of B is refused on the update of a line). Fail-before: 3 tests failed (200 instead of 404) → pass-after: 5 tests pass. |
+| P2-5 | The current POS could compute the tax on a part of the discount: two lines of 0.005 KWD and a discount of 0.001 leave 0.009; the independent rounding gives the two lines 0.005 and 0.005, so the tax is 0.002 at 10%. The distribution of 0.009 that keeps the sum gives a tax of 0.001. | `src/app/c/[slug]/pos/page.tsx` distributes the discount over the lines with `allocate` of the money module (the sum of the lines is the sum, to the fil) and computes the tax of the distributed lines. | `src/app/c/[slug]/pos/__tests__/cart-tax-discount.test.tsx`. Fail-before: the tax of the cart was `0.002` and the total `0.011` → pass-after: the tax is `0.001`, 2 tests pass. |
+| P2-6 | The old POS matched the server only in the zero-tax case the test covered: with the old tax setting at zero and a 5% template of the company, the screen sent `1.000 KWD` for a line of one dinar; without a `taxBreakdown` the route of the sale applies the template and asks for `1.050`. | The old register reads the tax context of the company and prices every line the way the route of the sale prices it: the template of the item, else the template of the company. It sends the breakdown of the document with the tax of every line. | `src/app/(dashboard)/pos/__tests__/line-totals.test.tsx` (the tax is 0.058 and the total 1.232) with the new test of the line that has a template of its own (the tax of the line is 0.059 and the total 1.262). Fail-before: the test failed → pass-after: 3 tests pass. |
+| P2-7 | The total of the work order was apart from the saved one after the conversion of an insurance estimate: a part of a quantity of 3 and an approved amount of 1.234 KWD could be stored with a unit price of 0.411 and a total of 1.234; the screen multiplied again and showed 1.233. The field `Total` also added the services and the parts without the value added tax the server computes. | The totals of the screen live in `src/lib/work-orders/screen-totals.ts` (a module, so they can be tested without the screen): the part is priced the way the route of the parts prices it, and the total of the order carries the tax of the company. | `src/lib/work-orders/__tests__/screen-totals.test.ts` (4 tests: the old formula gives 1.233 where the saved line carries 1.234, and the tax is added to the total). Fail-before: the module multiplied the quantity again and the total of the order carried no tax (3 tests failed) → pass-after: 4 tests pass. |
+| P2-8 | Leaving the discount of the insurance could change an approved amount that is saved: an original of 10.000 KWD and an approved 8.765 open the field at 12%. Leaving it without an edit stored 8.800. Entering 0% after a saved discount left the old discount, because the guard compared with the original. Both cases, the labour and the parts. | The screen of the estimate compares the markdown with the approved amount that is open now, so leaving the field without an edit keeps the approved amount, and a markdown of 0% clears a discount that is saved. The same for the labour and for the parts. The guard of `handleSaveItemReview` compares the new approval with the approval that is saved now and not with the original amount, so the approval of the original is saved too. | `src/app/c/[slug]/insurance-estimates/[id]/__tests__/review-amounts.test.tsx` (`does not change the approved amount when the field is left at 0%`). Fail-before: the request carried the approved amount changed → pass-after: no request at all. The guard inside `handleSaveItemReview` was closed with the same rule in this round: it compared the new approval with the original, so a markdown of `0%` after a saved markdown was dropped and the old discount stayed (`src/app/c/[slug]/insurance-estimates/[id]/__tests__/review-amounts.test.tsx`, the two new tests of the markdown of a line that carries a saved approval). Fail-before: 2 tests failed (the request carried `approvedAmount: 8.8` when the field was left at `12%`, and no request at all when the markdown was `0%`) → pass-after: 5 tests pass. |
+| P2-9 | The summary could show old data after the return to a branch: A was loaded, the branch was switched to B and its read answered `403`, then the branch came back to A and the new read answered `403`. The old data of A came back and stayed printable, because the screen compared `loadedKey` only. The test of A→B→A started with a pending request of A, so it covered the late answer and left the loaded state of the data. | The screen keeps the number of the selection in its state (and not only in a ref), and the numbers on the screen belong to the selection that answered: a read that failed leaves no numbers under the ones of another selection, and the print waits for them. | `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx` (`never shows the numbers of a branch whose new read failed after the branch came back`). Fail-before: `CL-0001` stayed on the screen → pass-after: 11 tests pass. |
+| P2-10 | The reprint of a sale of a closed branch fell back to the zone of the tenant: `branches/options` excludes the branches that are not active, so after the branch of Kuwait was closed the receipt of an old sale at `21:05Z` printed the day before for a tenant on `UTC`. The isolation of the direction of the total of the refund was fixed, and the discounts of the line and of the signed invoice were still in a plain `<span>`. | The route of the branches answers the closed branches when the request asks for them, the modern register reads them, and the discount of the line and of the signed invoice is isolated with `<bdi dir="ltr">`. | `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` (the closed branch prints `06/12/2026 12:05 AM`, and the two discounts are isolated). Fail-before: the expected `06/12/2026 12:05 AM` was not found → pass-after: 30 tests pass. |
+| P3-11 | The `Timeline` still read a timestamp without an offset as the zone of the machine: the text uses the formatter that refuses the value, but `<time dateTime>` uses `new Date(...)`, so `2026-01-01T21:05:00` gives `21:05Z` on `UTC` and `18:05Z` on `Asia/Kuwait`, and the attribute may differ between the server and the hydration. | `src/components/ui/timeline.tsx` builds the `dateTime` of the attribute through `parseInstant` of the shared layer, so the attribute carries the same instant as the text, and the attribute is left out when the value is not an instant. | `src/components/ui/__tests__/timeline.test.tsx`. Fail-before: the attribute was `2026-01-02T05:57:00.000Z` (the zone of the machine) instead of absent → pass-after: 12 tests pass. |
+
+### The two hardenings the round adds on its own
+
+The review found the screens that price a document against the route that prices
+it. Two gaps were closed with the same rule, because the saved sale must equal
+what the server computes:
+
+- The server owns the tax of every line when it prices the invoice itself
+  (`taxComputedOnServer`): the tax of the line is the tax the server computed
+  and not the estimate of the screen, and the breakdown of the document is the
+  one the server computed. Fail-before: the tax of the line was `0.999` (the
+  estimate of the screen) instead of `0.050` → pass-after:
+  `src/app/api/__tests__/sales-screen-body.pglite.test.ts` passes.
+- The register of the old POS prices a line with the template of its own item,
+  the way the route of the sale prices it (the template of the item, else the
+  template of the company). Fail-before: the tax of the line was `0.029`
+  (the template of the company) instead of `0.059` (the template of the item)
+  → pass-after: `src/app/(dashboard)/pos/__tests__/line-totals.test.tsx` passes.
+
+### The fail-before evidence
+
+Every test of the round was run against the code without the fix of its own
+finding, one file at a time, and the file was put back after the run. The
+evidence is the output of those runs.
+
+| The file that was put back | The suites that were run | The result without the fix |
+|---|---|---|
+| `src/lib/recipes/cost.ts` | `src/lib/recipes/__tests__/cost.test.ts` | `Tests: 3 failed, 5 passed, 8 total` — the cost of a line with a waste of 0.1% threw `TypeError: Money value has more than 15 significant digits and cannot be exact: 0.9990000000000001` |
+| `src/app/api/recipes/[id]/ingredients/route.ts`, `src/app/api/recipes/[id]/route.ts` | `src/app/api/__tests__/recipes-ingredients-screen.pglite.test.ts` | `Tests: 3 failed, 2 passed, 5 total` — the item of the other tenant was answered with 200 instead of 404, the line of the other tenant was in the answer, and the cost of the recipe was `21.667` instead of `6.667` |
+| `src/app/api/recipes/[id]/route.ts`, `src/app/api/recipes/[id]/ingredients/[ingredientId]/route.ts` | `src/app/api/__tests__/recipes-tenant-isolation.pglite.test.ts` | `Tests: 3 failed, 2 passed, 5 total` — the update of a line with the item of the other company was answered with 200 instead of 404, the update of the recipe of the other company was answered with 200, and the delete of the recipe of the other company was answered with 200 |
+| `src/app/api/sales/route.ts`, `src/app/api/sales/tax-context/route.ts`, `src/app/(dashboard)/sales/[id]/page.tsx` | `src/app/api/__tests__/sales-screen-body.pglite.test.ts` | `Tests: 3 failed, 3 passed, 6 total` — the invoice that the server was asked to price was refused with 400 (`Cart total mismatch`), and the tax of the two lines was `['0.000','0.000']` instead of `['0.050','0.050']` |
+| `src/app/c/[slug]/pos/page.tsx` (the share of the discount alone) | `src/app/c/[slug]/pos/__tests__/cart-tax-discount.test.tsx` | `Tests: 1 failed, 1 passed, 2 total` — the tax of the cart was `0.002` and the total `0.011` instead of the tax `0.001` and the total `0.010` |
+| `src/app/(dashboard)/pos/page.tsx` | `src/app/(dashboard)/pos/__tests__/line-totals.test.tsx` | `Tests: 2 failed, 1 passed, 3 total` — the total `1.232` of the templates of the company was never shown, and the tax of the line was `undefined` |
+| `src/lib/work-orders/screen-totals.ts` (the total of the part and the tax of the order) | `src/lib/work-orders/__tests__/screen-totals.test.ts` | `Tests: 3 failed, 1 passed, 4 total` — the total of the part was `1.233` where the line saved carries `1.234`, and the total of the order carried no tax |
+| `src/app/c/[slug]/insurance-estimates/[id]/page.tsx` | `src/app/c/[slug]/insurance-estimates/[id]/__tests__/review-amounts.test.tsx` | `Tests: 2 failed, 3 passed, 5 total` — leaving the field at `12%` sent the approved amount changed to `8.8`, and a markdown of `0%` after a saved markdown sent no request at all |
+| `src/app/c/[slug]/pos/daily-summary/page.tsx` | `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx` | `Tests: 1 failed, 10 passed, 11 total` — `CL-0001` stayed on the screen |
+| `src/app/api/branches/options/route.ts`, `src/app/c/[slug]/pos/page.tsx` | `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` | `Tests: 2 failed, 28 passed, 30 total` — the closed branch printed the day before (`05/12/2026 9:05 PM`), and the discounts were not isolated |
+| `src/components/ui/timeline.tsx` | `src/components/ui/__tests__/timeline.test.tsx` | `Tests: 1 failed, 11 passed, 12 total` — the attribute was `2026-01-02T05:57:00.000Z` (the zone of the machine) instead of absent |
+
+### The suites of the round
+
+| The suite | The tests |
+|---|---|
+| `src/app/api/__tests__/sales-tax-context.pglite.test.ts` | 3 |
+| `src/app/api/__tests__/sales-screen-body.pglite.test.ts` | 6 |
+| `src/app/api/__tests__/recipes-ingredients-screen.pglite.test.ts` | 5 |
+| `src/app/api/__tests__/recipes-get-tenant.pglite.test.ts` | 2 |
+| `src/app/api/__tests__/recipes-tenant-isolation.pglite.test.ts` | 5 |
+| `src/app/(dashboard)/sales/[id]/__tests__/create-mode-vat.test.tsx` | 2 |
+| `src/app/(dashboard)/pos/__tests__/line-totals.test.tsx` | 3 |
+| `src/app/c/[slug]/pos/__tests__/cart-tax-discount.test.tsx` | 2 |
+| `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` | 30 |
+| `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx` | 11 |
+| `src/app/c/[slug]/insurance-estimates/[id]/__tests__/review-amounts.test.tsx` | 5 |
+| `src/components/ui/__tests__/timeline.test.tsx` | 12 |
+| `src/lib/recipes/__tests__/cost.test.ts` | 8 |
+| `src/lib/work-orders/__tests__/screen-totals.test.ts` | 4 |
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 17 changed files and the 5 new ones | PASS, 0 errors; 5 warnings, none of them in the diff of the round (the unused `isNull` and `notInArray` of the route of the sale, the dependency `t` of an effect of the register, the unused `History` of the work order and the dependency `businessType` of a memo) |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The whole suite | `npx jest --ci --maxWorkers=2 --testTimeout=60000` | NOT RUN in this round: the orchestrator runs the whole suite (the machine ran out of memory twice during the round). The 14 suites of the round pass together: `Test Suites: 14 passed, 14 total`, `Tests: 98 passed, 98 total`. The list is in the table below. |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and
+`drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`,
+`db:seed*` and `drizzle-kit` were never run.
+
+### The record of T045
+
+The record of T045 stays `partial`: the journeys of Playwright were not run in
+this round either, and the browser QA of the journeys is run separately. The
+project of Playwright starts `npm run dev`, which the owner forbade against
+any database that is not a throwaway, and the configuration of Playwright was
+not touched by this round.
+
+### The deviations of the round from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 34 | The tax templates of the company are read by a new route with pricing permissions (`GET /api/sales/tax-context`), and not by the accounting module. | The boundary of round 1 (`a branch-limited person reads neither the templates of the register nor the ones of the invoice`) made the invoice of a cashier impossible to save. The route reads the price rules of the company and no amount and no ledger, and it names the tenant in its query. |
+| 35 | The server owns the tax, the total and the breakdown of the document when the screen asks for it (`taxComputedOnServer`), and it owns the tax of every line with it. | The saved sale must be equal to what the server computes, and the partial return of a line must carry the tax of that line. The screen that cannot read the templates (a 403) sends no tax of its own and the server writes the tax it computed. |
+| 36 | The totals of the screen of the work order live in a module (`src/lib/work-orders/screen-totals.ts`) and not in the screen. | The screen of the work order is too large to be tested as a unit, and the totals of the screen are the money rule of the station. A module is the only place where the screen and the test can meet. |
+| 37 | The share of the ingredient of a recipe is an exact decimal (`costPrice × quantity × 100 / (100 − waste)`) and never the float `1 − waste/100`. | The money module refuses a value with more than 15 significant digits, and `0.9990000000000001` is one. The module of the money is not touched. |
+| 38 | The number of the selection of the daily summary is kept in the state of the screen and not only in a ref. | The render compares the answer with the selection it waits for, and a ref read during a render is an error of the lint gate (`react-hooks/refs`). The behaviour is the same: the answer of a superseded read never reaches the screen. |
+| 39 | The isolation of the update and of the delete of a recipe and of its line was closed in the routes of the recipe: every query names the tenant, and the update of a line checks the company of the item it writes. | The review of round 2 found the read and the add of a line isolated, and the update and the delete of the recipe and of its line isolated by RLS alone, which the principle I does not accept. | The `PUT` and the `DELETE` of `/api/recipes/[id]` and of `/api/recipes/[id]/ingredients/[ingredientId]` name the tenant in every query, and the update of a line refuses the item of another company. `src/app/api/__tests__/recipes-tenant-isolation.pglite.test.ts` carries the two companies. |
+| 40 | The guard of the screen of the estimate compares the new approval with the approval that is saved now, and not with the original amount. | A markdown of `0%` after a saved markdown is the approval of the original, and the guard that compared with the original dropped it. | The guard of `handleSaveItemReview` and the guard of the field of the markdown compare with the approval that is saved, so leaving the field alone changes nothing and a markdown of `0%` clears the discount. |
+
+The seven deviations are written in the Complexity Tracking of `plan.md` now
+(the findings P3-11 of the round 1 ask for it).
+
+

@@ -258,6 +258,7 @@
     "discount": "Discount",
     "tax": "Tax",
     "grandTotal": "Grand Total",
+    "taxOnSave": "added when the invoice is saved",
     "selectCustomerError": "Please select a customer",
     "selectWarehouseError": "Please select a warehouse",
     "addItemError": "Please add at least one item",

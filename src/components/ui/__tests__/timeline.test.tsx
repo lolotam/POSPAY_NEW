@@ -232,6 +232,28 @@ describe('the relative time of the activity', () => {
     expect(time?.getAttribute('datetime')).toBe('2026-01-02T08:57:00.000Z')
   })
 
+  it('names no moment for a timestamp without a zone', () => {
+    // Review round 2, P3-11: the shared layer refuses a text without a zone
+    // (it is the wall time of an unknown place, not an instant), so the row
+    // shows the placeholder. The attribute of `<time>` used to name the
+    // moment the machine of the rendering read, which differs between the
+    // server and the browser.
+    render(
+      <IntlTestProvider locale="en">
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <Timeline
+            items={[
+              { id: 'c', type: 'created', title: 'Civil', timestamp: '2026-01-02T08:57:00' },
+            ]}
+          />
+        </FormattingClockProvider>
+      </IntlTestProvider>,
+    )
+
+    const time = screen.getByText('-').closest('time')
+    expect(time?.getAttribute('datetime')).toBeNull()
+  })
+
   it('writes the relative time of the activity list', () => {
     render(
       <IntlTestProvider locale="en">

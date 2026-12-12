@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { recipes, recipeIngredients } from '@/lib/db/schema'
+import { items, recipes, recipeIngredients } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -35,25 +35,46 @@ export async function PUT(
       if (!parsed.success) return parsed.response
       const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
 
-      // Verify recipe exists (RLS scopes the query)
+      // Verify recipe exists. The tenant is named in the query itself, so the
+      // isolation of a recipe of another company never depends on RLS alone
+      // (principle I).
       const recipe = await db.query.recipes.findFirst({
-        where: eq(recipes.id, recipeId),
+        where: and(eq(recipes.id, recipeId), eq(recipes.tenantId, session!.user.tenantId)),
       })
 
       if (!recipe) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
       }
 
-      // Verify ingredient belongs to this recipe
+      // Verify ingredient belongs to this recipe, and to this company.
       const existing = await db.query.recipeIngredients.findFirst({
         where: and(
           eq(recipeIngredients.id, ingredientId),
-          eq(recipeIngredients.recipeId, recipeId)
+          eq(recipeIngredients.recipeId, recipeId),
+          eq(recipeIngredients.tenantId, session!.user.tenantId),
         ),
       })
 
       if (!existing) {
         return NextResponse.json({ error: 'Ingredient not found' }, { status: 404 })
+      }
+
+      // The item of the ingredient belongs to the company of the recipe
+      // (review round 2, P1-4): the foreign key of the line points at
+      // `items.id` alone, so a line could otherwise be written against the
+      // item of another company.
+      if (ingredientItemId !== undefined) {
+        const ingredientItem = await db.query.items.findFirst({
+          where: and(
+            eq(items.id, ingredientItemId),
+            eq(items.tenantId, session!.user.tenantId),
+          ),
+          columns: { id: true },
+        })
+
+        if (!ingredientItem) {
+          return NextResponse.json({ error: 'Ingredient item not found' }, { status: 404 })
+        }
       }
 
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
@@ -65,11 +86,14 @@ export async function PUT(
       if (notes !== undefined) updateData.notes = notes || null
       if (sortOrder !== undefined) updateData.sortOrder = sortOrder
 
+      // The tenant is named in the query itself, so a line of another company
+      // is never written here (principle I).
       const [updated] = await db.update(recipeIngredients)
         .set(updateData)
         .where(and(
           eq(recipeIngredients.id, ingredientId),
           eq(recipeIngredients.recipeId, recipeId),
+          eq(recipeIngredients.tenantId, session!.user.tenantId),
         ))
         .returning()
 
@@ -77,10 +101,15 @@ export async function PUT(
         return NextResponse.json({ error: 'Ingredient not found' }, { status: 404 })
       }
 
-      // Update recipe's updatedAt
+      // Update recipe's updatedAt. The tenant is named in the query itself, so
+      // the touch of a recipe never reaches the recipe of another company
+      // (principle I).
       await db.update(recipes)
         .set({ updatedAt: new Date() })
-        .where(eq(recipes.id, recipeId))
+        .where(and(
+          eq(recipes.id, recipeId),
+          eq(recipes.tenantId, session!.user.tenantId),
+        ))
 
       // Broadcast recipe change to connected clients
       logAndBroadcast(session!.user.tenantId, 'recipe', 'updated', recipeId)
@@ -117,19 +146,24 @@ export async function DELETE(
       const { id: recipeId, ingredientId } = paramsParsed.data
       const tenantId = session!.user.tenantId
 
-      // Verify recipe exists (RLS scopes the query)
+      // Verify recipe exists. The tenant is named in the query itself, so the
+      // isolation of a recipe of another company never depends on RLS alone
+      // (principle I).
       const recipe = await db.query.recipes.findFirst({
-        where: eq(recipes.id, recipeId),
+        where: and(eq(recipes.id, recipeId), eq(recipes.tenantId, session!.user.tenantId)),
       })
 
       if (!recipe) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
       }
 
+      // The tenant is named in the query itself, so a line of another company
+      // is never deleted here (principle I).
       const [deleted] = await db.delete(recipeIngredients)
         .where(and(
           eq(recipeIngredients.id, ingredientId),
           eq(recipeIngredients.recipeId, recipeId),
+          eq(recipeIngredients.tenantId, session!.user.tenantId),
         ))
         .returning()
 
@@ -137,10 +171,15 @@ export async function DELETE(
         return NextResponse.json({ error: 'Ingredient not found' }, { status: 404 })
       }
 
-      // Update recipe's updatedAt
+      // Update recipe's updatedAt. The tenant is named in the query itself, so
+      // the touch of a recipe never reaches the recipe of another company
+      // (principle I).
       await db.update(recipes)
         .set({ updatedAt: new Date() })
-        .where(eq(recipes.id, recipeId))
+        .where(and(
+          eq(recipes.id, recipeId),
+          eq(recipes.tenantId, session!.user.tenantId),
+        ))
 
       // Broadcast recipe change to connected clients
       logAndBroadcast(tenantId, 'recipe', 'updated', recipeId)

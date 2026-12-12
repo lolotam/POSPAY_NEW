@@ -197,6 +197,64 @@ const ESTIMATE = {
   ],
 }
 
+/**
+ * An estimate whose lines carry a saved markdown (review round 2, P2-8).
+ *
+ * An original of 10.000 KWD and an approval of 8.765 KWD open the field of
+ * the markdown at 12%, because the field shows whole percent. Leaving the
+ * field without touching it must never change the approval: 12% of 10.000 is
+ * 8.800, another amount.
+ */
+const ESTIMATE_WITH_APPROVAL = {
+  ...ESTIMATE,
+  id: 'est-2',
+  estimateNo: 'EST-0002',
+  items: [
+    {
+      id: 'item-service-approved',
+      itemType: 'service' as const,
+      serviceTypeId: null,
+      description: 'Labour with a markdown',
+      hours: '1.000',
+      rate: '10.000',
+      itemId: null,
+      partName: null,
+      quantity: null,
+      unitPrice: null,
+      originalAmount: '10.000',
+      approvedAmount: '8.765',
+      status: 'price_adjusted' as const,
+      rejectionReason: null,
+      assessorNotes: null,
+      convertedToWorkOrderId: null,
+      conversionSkippedReason: null,
+      serviceType: null,
+      item: null,
+    },
+    {
+      id: 'item-part-approved',
+      itemType: 'part' as const,
+      serviceTypeId: null,
+      description: null,
+      hours: null,
+      rate: null,
+      itemId: 'item-3',
+      partName: 'Brake disc',
+      quantity: '1.000',
+      unitPrice: '10.000',
+      originalAmount: '10.000',
+      approvedAmount: '8.765',
+      status: 'price_adjusted' as const,
+      rejectionReason: null,
+      assessorNotes: null,
+      convertedToWorkOrderId: null,
+      conversionSkippedReason: null,
+      serviceType: null,
+      item: { id: 'item-3', name: 'Brake disc', sku: 'BD-1', barcode: null, oemPartNumber: null, pluCode: null },
+    },
+  ],
+}
+
 const fetchMock = jest.fn()
 
 /** The requests that asked the server to save the review of a line. */
@@ -204,7 +262,7 @@ function reviewRequests(): Array<Record<string, unknown>> {
   return fetchMock.mock.calls
     .filter(
       ([url, init]) =>
-        url === '/api/insurance-estimates/est-1/review' &&
+        /^\/api\/insurance-estimates\/est-\d+\/review$/.test(String(url)) &&
         (init as RequestInit | undefined)?.method === 'PUT',
     )
     .map(([, init]) => JSON.parse((init as RequestInit).body as string))
@@ -247,6 +305,9 @@ beforeEach(() => {
     if (url === '/api/insurance-estimates/est-1') {
       return { ok: true, status: 200, json: async () => ESTIMATE } as Response
     }
+    if (url === '/api/insurance-estimates/est-2') {
+      return { ok: true, status: 200, json: async () => ESTIMATE_WITH_APPROVAL } as Response
+    }
     return { ok: true, status: 200, json: async () => [] } as Response
   })
 })
@@ -256,8 +317,8 @@ afterEach(() => {
 })
 
 /** Renders the estimate and waits for its lines. */
-async function renderEstimate(): Promise<HTMLElement> {
-  const params = Promise.resolve({ slug: 'acme', id: 'est-1' })
+async function renderEstimate(id = 'est-1'): Promise<HTMLElement> {
+  const params = Promise.resolve({ slug: 'acme', id })
   let container!: HTMLElement
   await act(async () => {
     const result = renderWithIntl(
@@ -270,7 +331,7 @@ async function renderEstimate(): Promise<HTMLElement> {
     )
     container = result.container
   })
-  await screen.findByText('EST-0001')
+  await screen.findByText(id === 'est-1' ? 'EST-0001' : 'EST-0002')
   return container
 }
 
@@ -318,6 +379,55 @@ describe('The discount of a line of an insurance estimate (review round 1, P1-4)
     expect(expected).toBe('1.111')
     const items = reviewRequests()[0].items as Array<{ approvedAmount: number }>
     expect(items[0].approvedAmount).toBe(1.111)
+  })
+})
+
+describe('The markdown of a line that carries a saved approval (review round 2, P2-8)', () => {
+  it('does not change the approved amount when the field is left at the markdown it opens on', async () => {
+    // The field opens on the markdown of the approval that is saved, rounded
+    // for the screen: an approval of 8.765 on an original of 10.000 opens on
+    // 12%. Leaving the field without touching it must not save 8.800.
+    const container = await renderEstimate('est-2')
+
+    const inputs = markdownInputs(container)
+    expect(inputs).toHaveLength(2)
+    // The field opens on 12%, for the labour and for the parts.
+    expect(inputs[0].value).toBe('12')
+    expect(inputs[1].value).toBe('12')
+
+    for (const input of inputs) {
+      fireEvent.blur(input)
+    }
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    // Nothing changed, so nothing is saved.
+    expect(reviewRequests()).toHaveLength(0)
+  })
+
+  it('clears the approval when the markdown is 0% after a saved markdown', async () => {
+    // The guard of the screen compares with the approval that is saved, not
+    // with the original: a markdown of 0% after a saved markdown clears the
+    // approval, and the approval of the original is saved.
+    const container = await renderEstimate('est-2')
+
+    const inputs = markdownInputs(container)
+    expect(inputs).toHaveLength(2)
+
+    for (const input of inputs) {
+      fireEvent.change(input, { target: { value: '0' } })
+      fireEvent.blur(input)
+    }
+
+    await waitFor(() => {
+      expect(reviewRequests()).toHaveLength(2)
+    })
+
+    for (const request of reviewRequests()) {
+      const items = request.items as Array<{ approvedAmount: number }>
+      expect(Number(items[0].approvedAmount)).toBe(10)
+    }
   })
 })
 

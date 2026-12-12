@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { recipes, recipeIngredients } from '@/lib/db/schema'
+import { items, recipes, recipeIngredients } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -41,9 +41,15 @@ export async function GET(
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
       }
 
-      // Get ingredients with ingredientItem relation
+      // Get ingredients with ingredientItem relation.
+      // The tenant is named in the query itself: the lines of a recipe of
+      // another company never answer here, even when the recipe itself is
+      // known (principle I).
       const ingredients = await db.query.recipeIngredients.findMany({
-        where: eq(recipeIngredients.recipeId, recipeId),
+        where: and(
+          eq(recipeIngredients.recipeId, recipeId),
+          eq(recipeIngredients.tenantId, session.user.tenantId),
+        ),
         with: {
           ingredientItem: true,
         },
@@ -95,6 +101,23 @@ export async function POST(
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
       }
 
+      // The item of the ingredient belongs to the company of the recipe
+      // (review round 2, P1-4): the foreign key of the line points at
+      // `items.id` alone, so a line could otherwise be written against the
+      // item of another company. The tenant is named in the query itself
+      // (principle I).
+      const ingredientItem = await db.query.items.findFirst({
+        where: and(
+          eq(items.id, ingredientItemId),
+          eq(items.tenantId, session!.user.tenantId),
+        ),
+        columns: { id: true },
+      })
+
+      if (!ingredientItem) {
+        return NextResponse.json({ error: 'Ingredient item not found' }, { status: 404 })
+      }
+
       const [newIngredient] = await db.insert(recipeIngredients).values({
         tenantId: session!.user.tenantId,
         recipeId,
@@ -106,10 +129,15 @@ export async function POST(
         sortOrder: sortOrder ?? 0,
       }).returning()
 
-      // Update recipe's updatedAt
+      // Update recipe's updatedAt. The tenant is named in the query itself,
+      // so the touch of a recipe never reaches the recipe of another company
+      // (principle I).
       await db.update(recipes)
         .set({ updatedAt: new Date() })
-        .where(eq(recipes.id, recipeId))
+        .where(and(
+          eq(recipes.id, recipeId),
+          eq(recipes.tenantId, session!.user.tenantId),
+        ))
 
       // Broadcast recipe change to connected clients
       logAndBroadcast(session!.user.tenantId, 'recipe', 'updated', recipeId)

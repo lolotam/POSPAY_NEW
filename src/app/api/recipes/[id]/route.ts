@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { recipes } from '@/lib/db/schema'
+import { recipes, recipeIngredients } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -39,6 +39,10 @@ export async function GET(
         with: {
           item: true,
           ingredients: {
+            // The lines of the recipe are named with their company too: the
+            // cost of the recipe is the cost of the lines of this company
+            // (principle I).
+            where: eq(recipeIngredients.tenantId, session.user.tenantId),
             with: {
               ingredientItem: true,
             },
@@ -101,9 +105,11 @@ export async function PUT(
       if (!parsed.success) return parsed.response
       const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions, isActive } = parsed.data
 
-      // Verify recipe exists (RLS scopes the query)
+      // Verify recipe exists. The tenant is named in the query itself, so the
+      // isolation of a recipe of another company never depends on RLS alone
+      // (principle I).
       const existing = await db.query.recipes.findFirst({
-        where: eq(recipes.id, id),
+        where: and(eq(recipes.id, id), eq(recipes.tenantId, session!.user.tenantId)),
       })
 
       if (!existing) {
@@ -122,7 +128,7 @@ export async function PUT(
           isActive: isActive !== undefined ? isActive : undefined,
           updatedAt: new Date(),
         })
-        .where(eq(recipes.id, id))
+        .where(and(eq(recipes.id, id), eq(recipes.tenantId, session!.user.tenantId)))
         .returning()
 
       if (!updated) {
@@ -164,8 +170,10 @@ export async function DELETE(
       const { id } = paramsParsed.data
       const tenantId = session!.user.tenantId
 
+      // The tenant is named in the query itself: a recipe of another company
+      // is never deleted here, even when RLS does not apply (principle I).
       const [deleted] = await db.delete(recipes)
-        .where(eq(recipes.id, id))
+        .where(and(eq(recipes.id, id), eq(recipes.tenantId, tenantId)))
         .returning()
 
       if (!deleted) {

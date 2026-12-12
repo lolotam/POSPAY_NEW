@@ -96,13 +96,17 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 
 import { authWithCompany } from '@/lib/auth'
 import { GET as getRecipe } from '@/app/api/recipes/[id]/route'
-import { POST as addIngredient } from '@/app/api/recipes/[id]/ingredients/route'
+import {
+  GET as getIngredients,
+  POST as addIngredient,
+} from '@/app/api/recipes/[id]/ingredients/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
 const TENANT_B_ID = '33333333-3333-4333-8333-333333333333'
 const ACCOUNT_ID = '44444444-4444-4444-8444-444444444444'
 const RECIPE_B_ID = '55555555-5555-4555-8555-555555555555'
+const ITEM_B_ID = '66666666-6666-4666-8666-666666666666'
 
 function buildSession(tenantId: string) {
   return {
@@ -216,16 +220,30 @@ describe('The save and the read of the recipe of the screen (PGlite, review roun
       },
     ])
 
-    // The item of the ingredient of the screen.
-    await testDb.insert(schema.items).values({
-      id: SCREEN_RECIPE_IDS.ingredientItemId,
-      tenantId: SCREEN_RECIPE_IDS.tenantId,
-      name: 'Butter',
-      sku: 'BUT-1',
-      costPrice: '4.000',
-      sellingPrice: '4.000',
-      trackStock: false,
-    })
+    // The item of the ingredient of the screen, and the item of the other
+    // company: the foreign key of the line of an ingredient points at
+    // `items.id` alone, so the line could name the item of another company
+    // (review round 2, P1-4).
+    await testDb.insert(schema.items).values([
+      {
+        id: SCREEN_RECIPE_IDS.ingredientItemId,
+        tenantId: SCREEN_RECIPE_IDS.tenantId,
+        name: 'Butter',
+        sku: 'BUT-1',
+        costPrice: '4.000',
+        sellingPrice: '4.000',
+        trackStock: false,
+      },
+      {
+        id: ITEM_B_ID,
+        tenantId: TENANT_B_ID,
+        name: 'Butter of B',
+        sku: 'BUT-B-1',
+        costPrice: '9.000',
+        sellingPrice: '9.000',
+        trackStock: false,
+      },
+    ])
   }, 240_000)
 
   afterAll(async () => {
@@ -282,6 +300,60 @@ describe('The save and the read of the recipe of the screen (PGlite, review roun
 
     expect(response.status).toBe(404)
     expect(await testDb.select().from(schema.recipeIngredients)).toHaveLength(1)
+  })
+
+  it('refuses the item of another company on the recipe of this company', async () => {
+    // Review round 2, P1-4: the route checks the company of the recipe, but it
+    // used to save the item without checking its company, and the foreign key
+    // of the line points at `items.id` alone.
+    mockAuthWithCompany.mockResolvedValue(buildSession(SCREEN_RECIPE_IDS.tenantId))
+
+    const request = new NextRequest(
+      `http://localhost/api/recipes/${SCREEN_RECIPE_IDS.recipeId}/ingredients`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...SCREEN_INGREDIENT_REQUEST,
+          ingredientItemId: ITEM_B_ID,
+        }),
+      },
+    )
+    const response = await addIngredient(request, {
+      params: Promise.resolve({ id: SCREEN_RECIPE_IDS.recipeId }),
+    })
+
+    expect(response.status).toBe(404)
+    const lines = await testDb.select().from(schema.recipeIngredients)
+    expect(lines.some((line) => line.ingredientItemId === ITEM_B_ID)).toBe(false)
+  })
+
+  it('answers only the lines of the company of the recipe', async () => {
+    // A line of another company that points at the recipe of this company:
+    // the read of the lines names the company in the query itself, so the line
+    // never answers here (principle I).
+    await testDb.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_B_ID,
+      recipeId: SCREEN_RECIPE_IDS.recipeId,
+      ingredientItemId: ITEM_B_ID,
+      quantity: '1.0000',
+      unit: 'pcs',
+      wastePercentage: '0.00',
+    })
+
+    mockAuthWithCompany.mockResolvedValue(buildSession(SCREEN_RECIPE_IDS.tenantId))
+
+    const request = new NextRequest(
+      `http://localhost/api/recipes/${SCREEN_RECIPE_IDS.recipeId}/ingredients`,
+    )
+    const response = await getIngredients(request, {
+      params: Promise.resolve({ id: SCREEN_RECIPE_IDS.recipeId }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as Array<{ ingredientItemId: string }>
+    expect(body.length).toBeGreaterThan(0)
+    expect(body.some((line) => line.ingredientItemId === ITEM_B_ID)).toBe(false)
   })
 
   it('answers the cost of the recipe on the recipe, the way the screen reads it', async () => {

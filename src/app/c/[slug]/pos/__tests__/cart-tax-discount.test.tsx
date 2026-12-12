@@ -21,7 +21,8 @@ import {
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
 import { quickPrint } from '@/hooks/usePrint'
-import { mulDivMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
+import { allocate, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { computePosExclusiveTax, computePosTotal } from '@/lib/pos/cart-money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 import POSPage from '../page'
@@ -102,6 +103,46 @@ jest.mock('@/components/pos', () => {
         >
           add-line-two
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            onAddToCart({
+              id: 'item-3',
+              name: 'Line three',
+              sku: null,
+              barcode: null,
+              sellingPrice: '0.005',
+              currentStock: '100.000',
+              reservedStock: '0',
+              availableStock: '100.000',
+              trackStock: true,
+              alternatePartNumbers: null,
+              categoryId: null,
+            })
+          }
+        >
+          add-line-three
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onAddToCart({
+              id: 'item-4',
+              name: 'Line four',
+              sku: null,
+              barcode: null,
+              sellingPrice: '0.005',
+              currentStock: '100.000',
+              reservedStock: '0',
+              availableStock: '100.000',
+              trackStock: true,
+              alternatePartNumbers: null,
+              categoryId: null,
+            })
+          }
+        >
+          add-line-four
+        </button>
       </div>
     ),
     CartPanel: ({
@@ -130,7 +171,7 @@ jest.mock('@/components/pos', () => {
     DiscountModal: ({ onApply }: { onApply: (discount: unknown) => void }) => (
       <button
         type="button"
-        onClick={() => onApply({ type: 'fixed', value: 0.038, reason: 'test' })}
+        onClick={() => onApply({ type: 'fixed', value: discountState.value, reason: 'test' })}
       >
         apply-discount
       </button>
@@ -178,23 +219,30 @@ const SHIFT = {
   },
 }
 
-/** The default template of the tenant: 15% added to the price. */
-const TAX_TEMPLATES = [
-  {
-    id: 'tt-vat',
-    name: 'VAT',
-    isActive: true,
-    items: [
-      {
-        id: 'ttc-1',
-        taxName: 'VAT',
-        rate: '15',
-        accountId: null,
-        includedInPrice: false,
-      },
-    ],
-  },
-]
+/** The rate of the template and the discount the suite applies. */
+const taxState = { rate: '15' }
+let scopeMode: 'company' | 'scoped'
+const discountState = { value: 0.038 }
+
+/** The default template of the tenant: the rate of the suite, added to the price. */
+function taxTemplates() {
+  return [
+    {
+      id: 'tt-vat',
+      name: 'VAT',
+      isActive: true,
+      items: [
+        {
+          id: 'ttc-1',
+          taxName: 'VAT',
+          rate: taxState.rate,
+          accountId: null,
+          includedInPrice: false,
+        },
+      ],
+    },
+  ]
+}
 
 const fetchMock = jest.fn()
 
@@ -233,6 +281,10 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  __resetMyScopeCacheForTests()
+  scopeMode = 'company'
+  taxState.rate = '15'
+  discountState.value = 0.038
   fetchMock.mockReset()
   ;(quickPrint as jest.Mock).mockClear()
   global.fetch = fetchMock as unknown as typeof fetch
@@ -240,7 +292,7 @@ beforeEach(() => {
     const url = String(input)
     const method = (init?.method || 'GET').toUpperCase()
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
-    if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
+    if (url.startsWith('/api/my/scope')) return ok({ mode: scopeMode, branchIds: ['branch-1'] })
     if (url.startsWith('/api/pos-opening-entries?current=true')) return ok({ shift: SHIFT })
     if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
     if (url.startsWith('/api/categories')) return ok([])
@@ -250,9 +302,12 @@ beforeEach(() => {
       return ok({ name: 'Test Shop', currency: 'KWD', taxRate: '0', taxInclusive: false })
     }
     if (url.startsWith('/api/loyalty-programs')) return ok(null)
-    if (url.startsWith('/api/accounting/cost-centers')) return ok([])
-    if (url.startsWith('/api/accounting/tax-templates')) return ok(TAX_TEMPLATES)
-    if (url.startsWith('/api/accounting/settings')) return ok({ defaultTaxTemplateId: 'tt-vat' })
+    if (url.startsWith('/api/accounting/')) return { ok: false, status: 403 }
+    // The tax context of the company: every person who is allowed to price
+    // a document reads it (review round 2, P1-1).
+    if (url.startsWith('/api/sales/tax-context')) {
+      return ok({ templates: taxTemplates(), defaultTemplateId: 'tt-vat' })
+    }
     if (url.startsWith('/api/print-settings')) return ok({})
     if (url === '/api/sales' && method === 'POST') {
       return ok({ id: 'sale-1', invoiceNo: 'INV-001', total: '1.107' })
@@ -279,7 +334,8 @@ afterEach(() => {
 })
 
 describe('the tax of a cart that carries a discount (station 2.7d)', () => {
-  it('prices every line with an exact share of the discount and sends what the route accepts', async () => {
+  it.each(['company', 'scoped'] as const)('prices every discounted line with tax-context for a %s cashier', async (mode) => {
+    scopeMode = mode
     const user = userEvent.setup({ delay: null })
 
     renderWithIntl(
@@ -294,13 +350,14 @@ describe('the tax of a cart that carries a discount (station 2.7d)', () => {
     await user.click(screen.getByRole('button', { name: 'apply-discount' }))
 
     // The share of the discount of every line is exact money: the base of the
-    // tax is an amount of the currency, never the product of two floats.
+    // tax is an amount of the currency, never the product of two floats, and
+    // the parts always add up to what is left of the cart (review round 2,
+    // P2-5).
     const subtotalText = '1.001'
     const discountText = '0.038'
     const afterDiscount = subMoney(subtotalText, discountText, 'KWD')
     expect(afterDiscount).toBe('0.963')
-    expect(mulDivMoney('0.461', afterDiscount, subtotalText, 'KWD')).toBe('0.443')
-    expect(mulDivMoney('0.540', afterDiscount, subtotalText, 'KWD')).toBe('0.520')
+    expect(allocate(afterDiscount, ['0.461', '0.540'], 'KWD')).toEqual(['0.443', '0.520'])
 
     // The tax of the cart is the tax of the exact bases: 15% of 0.443 and of
     // 0.520.
@@ -355,9 +412,49 @@ describe('the tax of a cart that carries a discount (station 2.7d)', () => {
     )
 
     expect(body.subtotal).toBe(routeSubtotal)
+    expect(body.taxComputedOnServer).toBe(false)
     expect(body.total).toBe(routeTotal)
     expect(routeTotal).toBe('1.107')
     // The exclusive tax of the route is the tax of the screen.
     expect(computePosExclusiveTax(body.taxBreakdown ?? [], 'KWD')).toBe(body.tax)
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/sales/tax-context')).toBe(true)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/accounting/'))).toBe(mode === 'company')
+  })
+
+  /**
+   * Review round 2, P2-5: the share of the discount of every line adds up to
+   * what is left of the cart.
+   *
+   * Two lines of 0.005 with a discount of 0.001 are 0.009. A share that is
+   * rounded on its own gives 0.005 and 0.005, and the tax of 0.010 at 10% is
+   * 0.002. The share that keeps the sum gives 0.005 and 0.004, and the tax
+   * of 0.009 at 10% is 0.001.
+   */
+  it('shares the discount over the lines without losing a fil of the base of the tax', async () => {
+    taxState.rate = '10'
+    discountState.value = 0.001
+
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-line-three' }))
+    await user.click(screen.getByRole('button', { name: 'add-line-four' }))
+    await user.click(screen.getByRole('button', { name: 'apply-discount' }))
+
+    // The base of the tax of the cart is what is left of the cart.
+    expect(allocate('0.009', ['0.005', '0.005'], 'KWD')).toEqual(['0.005', '0.004'])
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-tax')).toHaveTextContent('0.001')
+    })
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('0.010')
+    // The tax of the old share was a fil too much.
+    expect(screen.queryByText('0.002')).toBeNull()
   })
 })

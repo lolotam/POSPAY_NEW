@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { hasPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
@@ -18,7 +18,7 @@ import { branchFilter, scopeOf } from '@/lib/branches/scope'
  * Every query filters on the tenant (WSR-012), so a branch of another company
  * is never in the list.
  */
-export async function GET() {
+export async function GET(request?: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -45,6 +45,12 @@ export async function GET() {
       // A branch outside the scope would answer 403 on every report anyway.
       const branchCondition = branchFilter(scopeOf(session), branches.id)
 
+      // The register reads the branches that are closed as well (review round
+      // 2, P2-10): the receipt of a sale of a branch that was closed prints
+      // the day and the hour of that branch, and the zone of a closed branch
+      // is not in the list of the switcher.
+      const includeInactive = request?.nextUrl.searchParams.get('includeInactive') === 'true'
+
       const rows = await db
         .select({
           id: branches.id,
@@ -59,7 +65,11 @@ export async function GET() {
           isDefault: branches.isDefault,
         })
         .from(branches)
-        .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true), branchCondition))
+        .where(and(
+          eq(branches.tenantId, tenantId),
+          includeInactive ? undefined : eq(branches.isActive, true),
+          branchCondition,
+        ))
         .orderBy(desc(branches.isDefault), asc(branches.name), asc(branches.id))
 
       return NextResponse.json(rows)

@@ -7,7 +7,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, compareMoney, mulDivMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -231,6 +231,77 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
   }
 }
 
+type PosTaxTemplate = {
+  id: string
+  name: string
+  isActive?: boolean
+  items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }>
+}
+
+const emptyTaxTemplates = new Map<string, ResolvedTaxTemplate>()
+
+async function readPaymentData(url: string) {
+  try {
+    const response = await fetch(url)
+    return response.ok ? await response.json() : null
+  } catch {
+    return null
+  }
+}
+
+async function readPosTaxContext(isCompanyScope: boolean) {
+  let templates: PosTaxTemplate[] | null = null
+  let defaultTemplateId: string | null = null
+
+  if (isCompanyScope) {
+    // Wait for both accounting reads, even if one is refused.
+    const [result, settings] = await Promise.all([
+      readPaymentData('/api/accounting/tax-templates?all=true'),
+      readPaymentData('/api/accounting/settings'),
+    ])
+    const list = Array.isArray(result) ? result : result?.data
+    // Accounting caps the all-mode list at 1,000 templates.
+    if (Array.isArray(list) && list.length < 1000 && settings && !Array.isArray(settings)) {
+      templates = (list as PosTaxTemplate[]).filter((template) => template.isActive)
+      defaultTemplateId = settings.defaultTaxTemplateId ?? null
+    }
+  }
+
+  // A cashier can price a sale even when the company-only accounting reads
+  // are refused (review round 2, P1-1).
+  if (!templates) {
+    const context = await readPaymentData('/api/sales/tax-context')
+    if (Array.isArray(context?.templates)) {
+      templates = context.templates
+      defaultTemplateId = context.defaultTemplateId ?? null
+    }
+  }
+
+  if (!templates) return null
+
+  try {
+    const map = new Map<string, ResolvedTaxTemplate>()
+    for (const template of templates) {
+      map.set(template.id, {
+        id: template.id,
+        name: template.name,
+        items: template.items.map((item) => ({
+          // The server keys the breakdown amounts by the stable component id.
+          taxComponentId: item.id ?? null,
+          taxName: item.taxName,
+          rate: Number(item.rate),
+          accountId: item.accountId,
+          includedInPrice: item.includedInPrice,
+        })),
+      })
+    }
+    return { map, defaultTemplate: map.get(defaultTemplateId ?? '') ?? null }
+  } catch {
+    // An unreadable tax template leaves the server to price the invoice.
+    return null
+  }
+}
+
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
   const t = useTranslations('posCheckout')
@@ -253,7 +324,10 @@ export default function POSPage() {
   /** Reads the zone of every branch of the company the register may sell in. */
   const fetchBranchZones = useCallback(async () => {
     try {
-      const res = await fetch('/api/branches/options')
+      // The closed branches travel with the active ones (review round 2,
+      // P2-10): the receipt of a sale of a branch that was closed prints the
+      // day and the hour of that branch.
+      const res = await fetch('/api/branches/options?includeInactive=true')
       if (!res.ok) return
       const data = await res.json()
       if (!Array.isArray(data)) return
@@ -424,24 +498,16 @@ export default function POSPage() {
   const [lastSale, setLastSale] = useState<{ invoiceNo: string; total: number; isReturn: boolean } | null>(null)
   const [lastSaleId, setLastSaleId] = useState<string | null>(null)
 
-  // Tax template state
-  // Station 1.9c, part C: true once the three accounting reads (the tax
-  // templates, the accounting settings and the cost centers) have resolved,
-  // answered or refused. A sale started before the tax templates are known
-  // would be priced with zero tax, and the server refuses it with a tax
-  // mismatch; a sale started before the cost centers are known would skip the
-  // cost center the POS profile requires.
-  const [accountingReadsSettled, setAccountingReadsSettled] = useState(false)
-  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
-  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+  const [paymentData, setPaymentData] = useState<{
+    key: string
+    taxContext: Awaited<ReturnType<typeof readPosTaxContext>>
+    hasCostCenters: boolean
+  } | null>(null)
 
   // Loyalty state
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram | null>(null)
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState('')
   const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(false)
-
-  // Cost center check
-  const [hasCostCenters, setHasCostCenters] = useState(false)
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the staff the new lines of the cart start with.
@@ -775,57 +841,6 @@ export default function POSPage() {
     }
   }, [])
 
-  const fetchTaxTemplates = useCallback(async () => {
-    // The two reads are awaited side by side, each with its own failure: a
-    // read that fails must not end the wait for the other one, because the
-    // payment opens only when the tax templates, the accounting settings and
-    // the cost centers are all over.
-    const [ttRes, settingsRes] = await Promise.all([
-      fetch('/api/accounting/tax-templates?all=true').catch(() => null),
-      fetch('/api/accounting/settings').catch(() => null),
-    ])
-
-    const map = new Map<string, ResolvedTaxTemplate>()
-    if (ttRes?.ok) {
-      try {
-        const data = await ttRes.json()
-        const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
-        for (const t of list) {
-          if (t.isActive) {
-            map.set(t.id, {
-              id: t.id,
-              name: t.name,
-              items: t.items.map(i => ({
-                // The stable id of the component: the breakdown the screen
-                // sends carries it, so the server keys every amount by it.
-                taxComponentId: i.id ?? null,
-                taxName: i.taxName,
-                rate: Number(i.rate),
-                accountId: i.accountId,
-                includedInPrice: i.includedInPrice,
-              })),
-            })
-          }
-        }
-      } catch {
-        // Tax templates are optional: a body that cannot be read leaves the map empty.
-      }
-    }
-    setTaxTemplatesMap(map)
-
-    // Set default template from accounting settings
-    if (settingsRes?.ok) {
-      try {
-        const settings = await settingsRes.json()
-        if (settings.defaultTaxTemplateId && map.has(settings.defaultTaxTemplateId)) {
-          setDefaultTaxTemplate(map.get(settings.defaultTaxTemplateId)!)
-        }
-      } catch {
-        // The default template is optional too.
-      }
-    }
-  }, [])
-
   const fetchTables = useCallback(async () => {
     if (!config.showTableSelector) return
     try {
@@ -863,47 +878,38 @@ export default function POSPage() {
   // part C).
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
-  // The payment stays closed until the scope is known and, for a company-level
-  // cashier, until the accounting reads have resolved, so a sale is never sent
-  // with a total that was computed before the tax templates were known. An
-  // unknown scope (the read is on its way, or it failed) keeps the payment
-  // closed as well: the page cannot tell a company person from a branch-limited
-  // one, and a company person who pays before the reads are over is refused by
-  // the server. Only a scope that is confirmed as branch-limited skips the
-  // reads, and the server decides for that person.
-  const paymentBlocked = scope === null || (isCompanyScope && !accountingReadsSettled)
-
-  const fetchCostCenters = useCallback(async () => {
-    try {
-      const res = await fetch('/api/accounting/cost-centers?all=true')
-      if (!res.ok) return
-      const data = await res.json()
-      const list = Array.isArray(data) ? data : data.data || []
-      setHasCostCenters(list.filter((c: { isGroup?: boolean }) => !c.isGroup).length > 0)
-    } catch {
-      // Cost centers are optional
-    }
-  }, [])
+  const paymentDataKey = scope ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
+  // Wait for the known scope and its tax reads. Company payment also waits for
+  // cost centers so it cannot skip a cost center the POS profile requires.
+  const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
+  const paymentBlocked = currentPaymentData === null
+  const taxTemplatesMap = currentPaymentData?.taxContext?.map ?? emptyTaxTemplates
+  const defaultTaxTemplate = currentPaymentData?.taxContext?.defaultTemplate ?? null
+  const taxContextReadable = Boolean(currentPaymentData?.taxContext)
+  const hasCostCenters = currentPaymentData?.hasCostCenters ?? false
 
   useEffect(() => {
-    if (!isCompanyScope) return
-    setAccountingReadsSettled(false)
+    setPaymentData(null)
+    if (!paymentDataKey) return
     let cancelled = false
-    // The payment opens when the three reads are over, answered or refused:
-    // the tax templates and the accounting settings (both inside
-    // fetchTaxTemplates) and the cost centers. A cost center read that is
-    // still on its way would let a sale skip the cost center the profile
-    // requires, so the payment waits for it too.
+
+    // The reads settle independently, including network and HTTP failures.
     void Promise.all([
-      fetchTaxTemplates().catch(() => {}),
-      fetchCostCenters().catch(() => {}),
-    ]).then(() => {
-      if (!cancelled) setAccountingReadsSettled(true)
+      readPosTaxContext(isCompanyScope),
+      isCompanyScope ? readPaymentData('/api/accounting/cost-centers?all=true') : null,
+    ]).then(([taxContext, costCenters]) => {
+      if (cancelled) return
+      const list = Array.isArray(costCenters) ? costCenters : costCenters?.data
+      setPaymentData({
+        key: paymentDataKey,
+        taxContext,
+        hasCostCenters: Array.isArray(list) && list.some((center: { isGroup?: boolean }) => !center.isGroup),
+      })
     })
     return () => {
       cancelled = true
     }
-  }, [isCompanyScope, fetchTaxTemplates, fetchCostCenters])
+  }, [isCompanyScope, paymentDataKey])
 
   useEffect(() => {
     Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables(), fetchBranchZones()])
@@ -2255,14 +2261,21 @@ export default function POSPage() {
 
     const taxAmounts: string[] = []
     const allBreakdowns: TaxBreakdownItem[][] = []
-    const updatedCart = cart.map(item => {
+    // The share of the discount that falls on every line (review round 2,
+    // P2-5): the amount that is left of the cart is shared over the lines in
+    // proportion to what every line is worth, and the parts always add up to
+    // it. A share that is rounded on its own put a fil too much in the tax of
+    // the cart: two lines of 0.005 with a discount of 0.001 are 0.009, and
+    // the tax of 0.009 at 10% is 0.001, not 0.002.
+    const lineTotals = cart.map((item) => toAmountText(item.total))
+    const discountedLineTotals = hasDiscount
+      ? allocate(afterDiscountText, lineTotals, currencyCode)
+      : lineTotals
+    const updatedCart = cart.map((item, index) => {
       // Resolve template: item-level → default → null (zero tax)
       const templateId = item.taxTemplateId
       const template = templateId ? taxTemplatesMap.get(templateId) || defaultTaxTemplate : defaultTaxTemplate
-      const lineTotalText = toAmountText(item.total)
-      const discountedLineTotal = hasDiscount
-        ? mulDivMoney(lineTotalText, afterDiscountText, absSubtotalText, currencyCode)
-        : lineTotalText
+      const discountedLineTotal = discountedLineTotals[index]
       const result = calculateItemTaxForCurrency(discountedLineTotal, currencyCode, template, false)
       // The tax of the cart is the exact sum of the taxes of its lines.
       taxAmounts.push(toAmountText(result.totalTax))
@@ -2478,6 +2491,10 @@ export default function POSPage() {
       discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
       tax: moneyText(tax, currencyCode),
       taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
+      // The screen could not read the tax templates of the company: the
+      // server prices the invoice and owns the tax and the total of it
+      // (review round 2, P1-1).
+      taxComputedOnServer: !taxContextReadable,
       total: payableTotalText,
       creditAmount: creditVal,
       addOverpaymentToCredit: false,
@@ -3006,7 +3023,7 @@ export default function POSPage() {
             <span>${receiptFormatting.formatQuantity(item.quantity)} x ${receiptFormatting.formatMoney(item.unitPrice, { symbol: false })}</span>
             <span>${receiptFormatting.formatMoney(item.total, { symbol: false })}</span>
           </div>
-          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${receiptFormatting.formatMoney(item.discount, { symbol: false })}</span></div>` : ''}
+          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(item.discount, { symbol: false })}</bdi></span></div>` : ''}
           ${performerLine}
           ${serialLine}
         </div>
@@ -3056,7 +3073,7 @@ export default function POSPage() {
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(saleData.subtotal, { symbol: false })}</span></div>
-          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${receiptFormatting.formatMoney(saleData.discountAmount, { symbol: false })}</span></div>` : ''}
+          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(saleData.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
           ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(saleData.taxAmount, { symbol: false })}</span></div>` : ''}
           <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${currencyCode} ${receiptFormatting.formatMoney(signedTotalText, { symbol: false })}</bdi></span></div>
         </div>

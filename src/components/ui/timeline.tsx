@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFormatting } from '@/hooks/useFormatting'
+import { parseInstant } from '@/i18n/formatting'
 import { Button } from './button'
 
 // ============================================
@@ -112,8 +113,20 @@ function TimelineItem({ item, timeAgo, isLast = false, showLine = true }: Timeli
   const Icon = typeIcons[item.type] || Circle
   const colorClass = typeColors[item.type] || typeColors.default
 
-  const timestamp = typeof item.timestamp === 'string' ? new Date(item.timestamp) : item.timestamp
-  const dateTimeAttr = Number.isNaN(timestamp.getTime()) ? undefined : timestamp.toISOString()
+  // The instant of the row, read by the one parser of the instants (station
+  // 2.7): the attribute of `<time>` has to name the same moment the text of
+  // the row shows, whatever the zone of the machine that renders it. A text
+  // without a zone is not an instant, so it is read the way the shared layer
+  // reads it: the attribute is left out instead of naming a moment of the
+  // zone of the machine, which differs between the server and the browser
+  // (review round 2, P3-11).
+  const instant =
+    typeof item.timestamp === 'string'
+      ? parseInstant(item.timestamp)
+      : Number.isNaN(item.timestamp.getTime())
+        ? null
+        : item.timestamp
+  const dateTimeAttr = instant ? instant.toISOString() : undefined
 
   return (
     <SdkTimelineItem

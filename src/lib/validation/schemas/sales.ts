@@ -133,6 +133,15 @@ export const createSaleSchema = z.object({
   taxRate: z.coerce.number().min(0).optional(),
   taxInclusive: z.boolean().optional(),
   taxBreakdown: z.array(taxBreakdownItemSchema).optional(),
+  /**
+   * The screen asks the server to price the invoice (review round 2, P1-1).
+   *
+   * A screen that could not read the tax templates of the company (a cashier
+   * has no `viewAccounting`) sends no tax and no total of its own: the
+   * server computes the tax of the document and of every line of it, and
+   * answers the total it computed.
+   */
+  taxComputedOnServer: z.boolean().optional(),
   total: z.coerce.number(),
   amountPaid: z.coerce.number().min(0).optional(),
   creditAmount: z.coerce.number().min(0).default(0),
