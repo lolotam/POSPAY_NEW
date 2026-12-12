@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -265,6 +265,40 @@ describe('CartPanel', () => {
     await waitFor(() => {
       expect(props.onRemoveFromCart).toHaveBeenCalledWith('line-2')
     })
+  })
+
+  it('passes a three-decimal quantity typed by the cashier without truncating it', async () => {
+    // Station 4.5, P2: the quantity of a line is numeric(12,3). A manual edit
+    // that reads the field with parseInt turns -1.100 into -1, so the return
+    // line loses 0.100 of what was sold.
+    const user = userEvent.setup({ delay: null })
+    const { props } = renderCartPanel({
+      cart: [
+        {
+          cartLineId: 'line-return',
+          itemId: 'item-1',
+          name: 'Haircut',
+          quantity: -1.1,
+          unitPrice: 15,
+          total: -16.5,
+        },
+      ],
+      isReturnMode: true,
+      itemCount: 1,
+      subtotal: -16.5,
+      total: -16.5,
+    })
+
+    await screen.findByText('Haircut')
+
+    const qtyInput = screen.getAllByRole('spinbutton')[0] as HTMLInputElement
+    expect(qtyInput.value).toBe('-1.1')
+
+    await user.clear(qtyInput)
+    await user.type(qtyInput, '-1.200')
+    fireEvent.blur(qtyInput)
+
+    expect(props.onSetQuantityDirectly).toHaveBeenCalledWith('line-return', -1.2)
   })
 
   it('calls Pay Now, Hold, Clear, and Discount callbacks, and disables action buttons when cart is empty', async () => {
