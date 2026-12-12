@@ -22,7 +22,7 @@
 
 ### User Story 1 - Save work orders with authorized references only (Priority: P1)
 
-A service advisor creates or edits a work order using a customer, vehicle, warehouse, insurance information, assigned employee, services and parts available to their company and permitted scope.
+A service advisor creates or edits a work order with authorized customers, vehicles, warehouses, staff, services and parts. Insurance associations enter through estimates and linked records.
 
 When a supplied reference is unavailable to the advisor, the system refuses the operation without saving any part of the change or revealing information about the unavailable record.
 
@@ -34,11 +34,12 @@ When a supplied reference is unavailable to the advisor, the system refuses the 
 
 1. **Given** an advisor with permission to create work orders and authorized references for every supplied field, **When** the advisor creates a work order, **Then** the work order and its associated lines are saved successfully.
 2. **Given** a work order creation request containing a reference belonging to another tenant, **When** the advisor submits it, **Then** the entire operation is refused with the standard unavailable-reference response.
-3. **Given** an existing work order belonging to the advisor's tenant, **When** an update supplies an unavailable customer, vehicle, warehouse, employee, cost center or insurance reference, **Then** the update is refused and the existing work order remains unchanged.
+3. **Given** an authorized work order, **When** an update supplies an unavailable customer, vehicle, warehouse, assignee or cost center, **Then** the update is refused and the order remains unchanged.
 4. **Given** an advisor restricted to a branch, **When** a supplied reference requires access to a branch outside that scope, **Then** the operation is refused under the reference-disclosure rules.
 5. **Given** an otherwise valid work order containing several service or part lines, **When** any supplied line references an unavailable record, **Then** no portion of the operation is saved.
 6. **Given** a work order with valid existing relationships, **When** an advisor updates an unrelated field without resubmitting those relationships, **Then** the permitted update succeeds and the existing relationships are preserved.
 7. **Given** an appointment or insurance estimate that can produce a work order, **When** the conversion would establish an unauthorized relationship, **Then** no work order is created and the source document remains unchanged.
+8. **Given** an authorized estimate workflow, **When** create or update supplies an unavailable `insuranceCompanyId` or `assessorId`, or conversion consumes an unavailable insurance relationship, **Then** the standard refusal precedes any write or `checkOnly` stock disclosure.
 
 ---
 
@@ -110,7 +111,7 @@ A user submits a business record containing a reference that cannot be used. The
 - **FR-005**: Tenant-wide master records MUST remain available to authorized users across branches according to their existing classification.
 - **FR-006**: The system MUST refuse a branch-dependent reference when the required branch membership cannot be established for a scoped user.
 - **FR-007**: The system MUST preserve existing business rules for operations involving multiple branches, including transfers, returns and other explicitly permitted cross-branch workflows.
-- **FR-008**: Work-order creation and updates MUST enforce these requirements for every accepted relationship, including `customerId`, `vehicleId`, `warehouseId`, `assignedTo`, `costCenterId`, insurance relationships, service types, technicians and part items where applicable.
+- **FR-008**: The existing work-order schemas MUST remain unchanged. Direct writes MUST validate supplied `customerId`, `vehicleId`, `warehouseId`, `assignedTo` and `costCenterId` and service types, technicians and part items where accepted. Estimate creation and update MUST validate supplied `insuranceCompanyId` and `assessorId`. Conversion and work-order operations MUST validate insurance relationships they consume.
 - **FR-009**: Work orders created indirectly through appointments, insurance estimates or other document conversions MUST satisfy the same reference requirements as directly created work orders.
 - **FR-010**: The system MUST apply equivalent requirements to other API operations that store or use client-supplied tenant-owned references, including those listed in the route inventory.
 - **FR-011**: Reference requirements MUST apply to individual fields, nested objects, arrays, document lines, attachment associations, bulk submissions and identifiers supplied through route parameters.
@@ -186,7 +187,7 @@ The work-order write defect and Station 2.6 renderer protection are taken from t
 | Route family | File paths | References and relationships in scope | Baseline or coverage disposition |
 |---|---|---|---|
 | Work-order creation | `work-orders/route.ts` | Customer, vehicle, warehouse, assignee, cost center, service types and part items | Reported write-side defect. P1 regression required |
-| Work-order update | `work-orders/[id]/route.ts` | Replacement relationships and applicable insurance associations | Reported write-side defect. P1 regression required |
+| Work-order update | `work-orders/[id]/route.ts` | Replacement relationships and stored estimate links used by transitions. No direct insurance ID inputs | Reported write-side defect. P1 regression required |
 | Work-order parts | `work-orders/[id]/parts/route.ts` | Parent work order, part and inventory item | Acceptance coverage required |
 | Work-order services | `work-orders/[id]/services/route.ts` | Parent work order, service, service type and technician | Acceptance coverage required |
 | Work-order inspections | `work-orders/[id]/inspections/route.ts`, `work-orders/[id]/inspections/[inspectionId]/route.ts` | Work order, inspection and inspection template | Acceptance coverage required |
@@ -201,7 +202,7 @@ The work-order write defect and Station 2.6 renderer protection are taken from t
 | Branches and activities | `branches/route.ts`, `branches/[id]/route.ts`, `branches/[id]/assignments/route.ts`, `activities/route.ts`, `activities/[id]/route.ts` | Activity, branch, user, warehouse and POS profile assignments | Existing company-scope and hierarchy rules apply |
 | Suppliers | `suppliers/route.ts`, `suppliers/[id]/route.ts` | Payment terms and applicable supplier relationships | Acceptance coverage required |
 | Insurance companies and assessors | `insurance-companies/route.ts`, `insurance-companies/[id]/route.ts`, `insurance-assessors/route.ts`, `insurance-assessors/[id]/route.ts` | Insurance company and assessor relationships where accepted | Acceptance coverage required |
-| Insurance estimates | `insurance-estimates/route.ts`, `insurance-estimates/[id]/route.ts` | Customer, vehicle, warehouse, insurance company, assessor and estimate lines | Acceptance coverage required |
+| Insurance estimates | `insurance-estimates/route.ts`, `insurance-estimates/[id]/route.ts` | Customer, vehicle, warehouse scope and applicable lines. Test `insuranceCompanyId` and `assessorId` on POST and PUT and consumed insurance links on conversion | P1 regression required |
 | Estimate associations | `insurance-estimates/[id]/items/route.ts`, `insurance-estimates/[id]/apply-template/route.ts`, `insurance-estimates/[id]/attachments/link/route.ts` | Estimate, item, service type, template and attachments | Acceptance coverage required |
 | Estimate conversion and revision | `insurance-estimates/[id]/convert/route.ts`, `insurance-estimates/[id]/review/route.ts`, `insurance-estimates/[id]/revise/route.ts` | Source estimate, related lines and resulting work order | Existing conversion documented in Station 1.8. P1 regression required |
 | Appointments | `appointments/route.ts`, `appointments/[id]/route.ts` | Customer, vehicle, service type, warehouse and work order | Existing indirect work-order creation documented in Station 1.8. P1 regression required |

@@ -11,12 +11,19 @@ proposed.
 The new model is an in-memory description of the relationships required by
 one authenticated operation.
 
-| Field | Meaning |
+`TenantReference` is the closed discriminated union in `contracts/reference-validation.md` §1.
+Every variant requires a server-defined `TenantReference.kind` and a validated UUID `TenantReference.id`.
+Simple kinds carry only those fields. Each other variant requires its own context UUID.
+
+| Kind | Required context |
 |---|---|
-| `kind` | Closed, server-defined reference kind |
-| `id` | Validated UUID identifying the requested record |
-| `parentId` | Required parent UUID for a child relationship |
-| Additional relationship context | Only the typed context required by a particular kind, such as an attachment target or expected template |
+| `workOrderPart`, `workOrderService`, `inspection` | `TenantReference.workOrderId` |
+| `inspectionResponse`, `damageMark`, `inspectionPhoto` | `TenantReference.inspectionId` |
+| `checklistItem` | `TenantReference.templateId` |
+| `diagramView` | `TenantReference.vehicleTypeId` |
+| `estimateLine`, `estimateAttachment` | `TenantReference.estimateId` |
+| `attachmentSource` | `TenantReference.targetEstimateId` |
+| `payment` | `TenantReference.saleId` |
 
 Tenant identity and user scope come from the authenticated request context.
 They are never accepted as reference payload fields.
@@ -201,7 +208,8 @@ as the corresponding routes are implemented.
 | 5 | `vehicle_imports` 1709-1715 | `tenant_id` | Inventory vehicle, supplier and purchase order |
 | 5 | `test_drives` 1553-1565, `trade_in_vehicles` 1581-1596 | `tenant_id` | Existing operation permissions and related vehicle/sale |
 | 5 | `dealers` 1681-1691 | `tenant_id` | Preserve company-only classification |
-| 5 | `document_comments` 2489-2499, `activity_logs` 2467-2474 | `tenant_id` | Recognized document type and document ID |
+| 5 | `document_comments` 2489-2499 | `tenant_id` | `document_comments.document_type` and `document_comments.document_id` identify the document |
+| 5 | `activity_logs` 2467-2474 | `tenant_id` | `activity_logs.entity_type` identifies the kind. Resolve `activity_logs.entity_id` when present for a recognized relationship |
 | 5 | `restaurant_orders` 3032-3061 | `tenant_id` | Direct `branch_id` |
 | 5 | `kitchen_orders` 3089-3092 | `tenant_id` | Restaurant-order membership |
 | 5 | `layaways` 3195-3203 | `tenant_id` | Existing company-only operation rules |

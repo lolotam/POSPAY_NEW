@@ -161,7 +161,9 @@ All six suites must execute and pass.
 | Explicitly resubmitted unavailable ID | Generic 400 |
 | Unrelated edit with unused historical invalid relationship | Edit succeeds |
 | Invalid final line in a multi-line submission | No header or line persists |
-| Child belonging to a different authorized parent | Relationship refused |
+| Missing or hidden primary target, including direct inspection PUT/DELETE | Existing 404 under contract §4 |
+| Wrong-parent relationship on an authorized target, including nested inspection writes | Generic 400 |
+| Unavailable company or assessor on estimate POST/PUT or consumed on conversion | Generic 400, no estimate changes or new work order |
 | System inspection template | Accepted according to established catalogue rules |
 | Unavailable checklist, diagram, mark or response | No dependent write or external file operation |
 | Mixed-validity attachment list | No linked copies |
@@ -270,16 +272,16 @@ Required result:
 If a suite fails only under load, run it independently and record the result
 in the PR as required by Constitution III.
 
-A real concurrency test may use a local throwaway PostgreSQL instance only
-when PGlite cannot reproduce the race. Keep it in `*.pg.test.ts` and follow
-the precedent in `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`.
+Apply `research.md` R8 to FR-017. Record the PGlite results and lock evidence.
+For a real race PGlite cannot reproduce, run the required local throwaway
+Postgres `*.pg.test.ts` following `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`.
 
 ## 10. Record delivery evidence
 
 For each operation record:
 
 - Route and HTTP method.
-- Reference kinds and expected parents.
+- Each identifier's role, expected response, reference kind and required parent.
 - Scope classification.
 - Positive and negative test names.
 - Legacy and version 1 response-equivalence result.
