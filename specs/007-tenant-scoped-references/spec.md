@@ -122,7 +122,7 @@ A user submits a business record containing a reference that cannot be used. The
 - **FR-017**: The system MUST maintain reference validity through completion of the operation. A reference that becomes unavailable before completion MUST prevent the affected operation from establishing the invalid relationship.
 - **FR-018**: A nonexistent reference and a reference belonging to another tenant MUST produce indistinguishable public responses for equivalent requests.
 - **FR-019**: A reference outside the permitted branch scope MUST be refused without disclosing the referenced record's identity, owner or branch details.
-- **FR-020**: The proposed common refusal for an unavailable supplied reference MUST use HTTP `400` and the existing `VALIDATION_FAILED` error code, subject to the clarification decision below. The public message MUST be generic and consistent across route families.
+- **FR-020**: The common refusal for an unavailable supplied reference MUST use HTTP `400` and the existing `VALIDATION_FAILED` error code (Clarifications, 2026-12-12). The public message MUST be generic and consistent across route families.
 - **FR-021**: The system MUST preserve the existing distinction between reference validation, authentication failures, operation-level authorization failures, malformed input and a missing primary resource.
 - **FR-022**: Both legacy and version `1` error representations MUST follow the existing error contract. Structured errors MUST contain only approved catalogue codes and permitted parameters.
 - **FR-023**: Reference refusals MUST NOT expose submitted identifiers, tenant identifiers, other tenants' business data, database errors, constraint names or internal exception details.
@@ -175,7 +175,7 @@ A user submits a business record containing a reference that cannot be used. The
 - Identifiers belonging to genuinely global catalogues and external business identifiers are excluded from tenant ownership checks where their classification is documented.
 - Station 2.6 already introduced tenant filtering in `src/lib/notifications/templates/renderer.ts`. This feature preserves that behavior and addresses the write-side requirement.
 - No historical data migration, production cleanup, deployment or new user interface is assumed.
-- The proposed error status and treatment of historical relationships remain subject to clarification.
+- The error status and the treatment of historical relationships are decided in Clarifications (2026-12-12).
 
 ### Appendix A — Route inventory and acceptance coverage
 
