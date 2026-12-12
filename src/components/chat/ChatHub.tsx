@@ -142,9 +142,10 @@ interface AiMessage {
 
 /**
  * Routes where the floating chat button would sit on top of a payment control (Pay Bill)
- * and block the cashier: the register and the restaurant floor/order screens.
+ * and block the cashier: the register (Pay Bill) and the restaurant orders screen (the order
+ * drawer closes and settles an order). Other restaurant screens carry no payment control.
  */
-const HUB_HIDDEN_ROUTE = /^\/c\/[^/]+\/(pos|restaurant\/(floor-plan|tables|orders))(\/|$)/
+const HUB_HIDDEN_ROUTE = /^\/c\/[^/]+\/(pos|restaurant\/orders)(\/|$)/
 
 export function isChatHubHiddenRoute(pathname: string | null | undefined): boolean {
   return !!pathname && HUB_HIDDEN_ROUTE.test(pathname)
