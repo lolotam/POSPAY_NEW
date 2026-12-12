@@ -178,6 +178,8 @@ const OWN_SEGMENT_TABLES: Record<string, string> = {
   'payment-connectors': 'paymentConnections',
   invites: 'staffInvites',
   workspace: 'workspaceConfigs',
+  // Station 4.6: the [id] of a salon statement is the id of its payout.
+  'salon-statements': 'commissionPayouts',
 }
 
 /** The schema symbol of the table the `[id]` of a route names, or null. */

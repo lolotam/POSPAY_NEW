@@ -77,6 +77,12 @@ jest.mock('@/hooks', () => {
   }
 })
 
+// The pages mount the screens inside <CompanyScopeGuard>, which reads the
+// scope of the caller: the screens are rendered for a person at company level.
+jest.mock('@/hooks/useMyScope', () => ({
+  useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
+}))
+
 const LIST_SCREEN = '@/app/c/[slug]/settings/salon-statements/page'
 const DETAIL_SCREEN = '@/app/c/[slug]/settings/salon-statements/[id]/page'
 
@@ -397,13 +403,13 @@ describe('station 4.6 US1: the preparation screens of the salon commission state
 
     expect(await screen.findByText(message('en', 'salonStatements.evidence.title'))).toBeInTheDocument()
 
-    // Both events of the statement are readable.
-    expect(screen.getByText('2026-11-10')).toBeInTheDocument()
+    // Both events of the statement are readable. The earning date of 10 November
+    // reads twice, as the date of the earning and as the original date the
+    // reversal names: exactly two occurrences, no more.
+    expect(screen.getAllByText('2026-11-10')).toHaveLength(2)
     expect(screen.getByText('2026-11-12')).toBeInTheDocument()
     expect(screen.getByText('20.750')).toBeInTheDocument()
     expect(screen.getByText('-2.750')).toBeInTheDocument()
-    // The reversal names the business date of the earning it reverses.
-    expect(screen.getAllByText('2026-11-10').length).toBeGreaterThan(1)
   })
 
   it('shows the empty state and the no-activity state', async () => {

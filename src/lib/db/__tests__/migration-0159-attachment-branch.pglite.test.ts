@@ -194,8 +194,14 @@ describe('Station 1.9c.iv: migration 0159_attachment_branch_scope (PGlite)', () 
       expect(entry.when).toBeGreaterThan(earlier.when)
     }
 
-    // The migration under test is the last one of the journal.
-    expect(journal[journal.length - 1].tag).toBe(MIGRATION_TAG)
+    // The migration under test is not the last one of the journal any more:
+    // a later station appends its own entries, and every entry that follows
+    // keeps the order of the journal (the same rule migrations-integrity
+    // applies to the whole file).
+    for (const [offset, later] of journal.slice(index + 1).entries()) {
+      expect(later.idx).toBe(entry.idx + offset + 1)
+      expect(later.when).toBeGreaterThan(entry.when)
+    }
   })
 
   it('adds the column, the foreign key and the two indexes', async () => {

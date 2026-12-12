@@ -134,14 +134,12 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/recipes/[id]/ingredients/route.ts',
   'src/app/api/recipes/[id]/route.ts',
   'src/app/api/recipes/route.ts',
-  // Station 4.6: the salon commission statement family has no screen of its own
-  // yet (the screens are the tasks of the later phases), so it is an API-only
-  // family with nothing to guard. Every handler refuses a branch-limited person
-  // itself, before it reads the request.
-  'src/app/api/salon-statements/[id]/route.ts',
+  // Station 4.6: the settlement queue of the salon statements has no screen of
+  // its own yet, so it is an API-only family with nothing to guard; its handler
+  // refuses a branch-limited person itself, before it reads the request. The
+  // history, the staff picker and the statement of one id are read by the two
+  // guarded screens of /settings/salon-statements.
   'src/app/api/salon-statements/payable/route.ts',
-  'src/app/api/salon-statements/route.ts',
-  'src/app/api/salon-statements/staff/route.ts',
   'src/app/api/saved-reports/[id]/route.ts',
   'src/app/api/service-type-groups/[id]/route.ts',
   'src/app/api/service-type-groups/route.ts',
