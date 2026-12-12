@@ -20,6 +20,7 @@
  */
 
 import { NextRequest } from 'next/server'
+import { eq } from 'drizzle-orm'
 import {
   IDS,
   createTenantReferenceFixture,
@@ -34,6 +35,7 @@ import {
   contractHeaders,
   expectedBody,
   readRaw,
+  sameHeaders,
   variesByContract,
   withoutRequestId,
   type ContractMode,
@@ -240,6 +242,35 @@ function expectRefusal(raw: RawResponse, mode: ContractMode = 'absent'): void {
   expect(raw.status).toBe(400)
   expect(raw.body).toBe(expectedBody(mode))
   expect(variesByContract(raw.vary)).toBe(true)
+}
+
+/**
+ * The foreign row of an equivalence really exists.
+ *
+ * The comparison of a missing reference and a foreign reference only proves
+ * something when the foreign identifier names a row of another tenant: two
+ * identifiers that name no row would be refused for the same reason whatever
+ * the validator does, and the comparison would prove nothing.
+ */
+async function expectForeignCustomerExists(): Promise<void> {
+  const rows = await withoutTenant((tx) =>
+    tx
+      .select({ id: schema.customers.id, tenantId: schema.customers.tenantId })
+      .from(schema.customers)
+      .where(eq(schema.customers.id, IDS.customerB)),
+  )
+  expect(rows).toEqual([{ id: IDS.customerB, tenantId: IDS.tenantB }])
+}
+
+/** The foreign stock location of an equivalence really exists. */
+async function expectForeignWarehouseExists(): Promise<void> {
+  const rows = await withoutTenant((tx) =>
+    tx
+      .select({ id: schema.warehouses.id, tenantId: schema.warehouses.tenantId })
+      .from(schema.warehouses)
+      .where(eq(schema.warehouses.id, IDS.warehouseB1)),
+  )
+  expect(rows).toEqual([{ id: IDS.warehouseB1, tenantId: IDS.tenantB }])
 }
 
 interface AppointmentRow {
@@ -1194,12 +1225,14 @@ describe('spec 007 slice 1: appointment writes (WSR-012)', () => {
         await createAppointment(createRequest(authorizedCreate({ customerId: IDS.customerB }), mode)),
       )
 
+      await expectForeignCustomerExists()
       expect(missing.status).toBe(400)
       expect(missing.body).toBe(body)
       expect(foreign.status).toBe(400)
       expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
       expect(variesByContract(missing.vary)).toBe(true)
       expect(variesByContract(foreign.vary)).toBe(true)
+      expect(sameHeaders(missing, foreign)).toBe(true)
       expect(expectedBody(mode)).toBe(body)
     })
 
@@ -1217,12 +1250,14 @@ describe('spec 007 slice 1: appointment writes (WSR-012)', () => {
         (await updateAppointment(...updateRequest(IDS.appointmentA, { customerId: IDS.customerB }, mode))),
       )
 
+      await expectForeignCustomerExists()
       expect(missing.status).toBe(400)
       expect(missing.body).toBe(body)
       expect(foreign.status).toBe(400)
       expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
       expect(variesByContract(missing.vary)).toBe(true)
       expect(variesByContract(foreign.vary)).toBe(true)
+      expect(sameHeaders(missing, foreign)).toBe(true)
       expect(expectedBody(mode)).toBe(body)
     })
 
@@ -1248,12 +1283,14 @@ describe('spec 007 slice 1: appointment writes (WSR-012)', () => {
         ),
       )
 
+      await expectForeignWarehouseExists()
       expect(missing.status).toBe(400)
       expect(missing.body).toBe(body)
       expect(foreign.status).toBe(400)
       expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
       expect(variesByContract(missing.vary)).toBe(true)
       expect(variesByContract(foreign.vary)).toBe(true)
+      expect(sameHeaders(missing, foreign)).toBe(true)
       expect(expectedBody(mode)).toBe(body)
     })
   })
@@ -1290,6 +1327,16 @@ describe('spec 007 slice 1: appointment writes (WSR-012)', () => {
       const raw = await readRaw(response)
 
       expect(raw.status).toBe(200)
+
+      // The notification really happened and names the customer of the current
+      // tenant. An assertion that only forbids the identifiers of the other
+      // tenant would pass when no notification was sent at all.
+      expect(mockTriggerNotification).toHaveBeenCalledTimes(1)
+      expect(mockTriggerNotification).toHaveBeenCalledWith(IDS.tenantA, 'appointment_confirmed', {
+        tenantId: IDS.tenantA,
+        customerId: IDS.customerA,
+        appointmentId: IDS.appointmentA,
+      })
 
       const payloads = JSON.stringify(mockTriggerNotification.mock.calls)
       expect(payloads).not.toContain(IDS.customerB)

@@ -55,6 +55,21 @@ const TEMPLATE_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b1'
 const CATEGORY_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b2'
 const ITEM_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b3'
 
+/**
+ * The inventory items of tenant A the batch test reads.
+ *
+ * The identifiers are DISTINCT on purpose: the validator deduplicates the
+ * identifiers of a batch before it reads, so a batch of one identifier
+ * repeated would prove nothing about a read of one statement per table.
+ */
+const BATCH_ITEMS = [
+  '0d000000-0000-4000-8000-000000000001',
+  '0d000000-0000-4000-8000-000000000002',
+  '0d000000-0000-4000-8000-000000000003',
+  '0d000000-0000-4000-8000-000000000004',
+  '0d000000-0000-4000-8000-000000000005',
+] as const
+
 /** The statements the database received, to count the availability queries. */
 let statements: string[] = []
 
@@ -367,19 +382,41 @@ describe('assertReferencesAvailable (two tenants, PGlite)', () => {
 
   describe('batching', () => {
     it('runs one availability query per table whatever the number of references', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.items).values(
+          BATCH_ITEMS.map((id, index) => ({
+            id,
+            tenantId: IDS.tenantA,
+            name: `Alpha Batch Item ${index + 1}`,
+            trackStock: false,
+          })),
+        )
+      })
+
       recordStatements()
       const one: TenantReference[] = [{ kind: 'item', id: IDS.itemA }]
       await run(companyActorA(), one)
-      const afterOne = statements.filter((text) => /"items"/.test(text)).length
+      const afterOne = statements.filter((text) => /"items"/.test(text))
+      expect(afterOne).toHaveLength(1)
 
       statements = []
-      const many: TenantReference[] = []
-      for (let index = 0; index < 25; index += 1) many.push({ kind: 'item', id: IDS.itemA })
+      const many: TenantReference[] = [IDS.itemA, ...BATCH_ITEMS].map((id) => ({
+        kind: 'item',
+        id,
+      }))
+      // The identifiers of the batch are distinct, so a read of one statement
+      // per identifier would be visible in the count below.
+      expect(new Set(many.map((ref) => ref.id)).size).toBe(many.length)
       await run(companyActorA(), many)
-      const afterMany = statements.filter((text) => /"items"/.test(text)).length
+      const afterMany = statements.filter((text) => /"items"/.test(text))
 
-      expect(afterOne).toBeGreaterThan(0)
-      expect(afterMany).toBe(afterOne)
+      // One statement for the table, not one per identifier, and the statement
+      // carries every identifier of the batch.
+      expect(afterMany).toHaveLength(1)
+      expect(afterMany[0].match(/\$\d+/g)?.length ?? 0).toBeGreaterThanOrEqual(many.length)
+      // No other table took part in the read of a batch of inventory items.
+      expect(statements.filter((text) => /"customers"/.test(text))).toHaveLength(0)
+      expect(statements.filter((text) => /"service_types"/.test(text))).toHaveLength(0)
     })
 
     it('asks every participating table once for a mixed document', async () => {
@@ -409,7 +446,22 @@ describe('assertReferencesAvailable (two tenants, PGlite)', () => {
     })
   })
 
-  describe('transaction lifetime (FR-017)', () => {
+  /**
+   * The transaction lifetime of a reference, SEQUENTIALLY.
+   *
+   * The cases below read and write one transaction at a time: the row that
+   * becomes unavailable is written before the validating transaction starts,
+   * and the rollback happens inside the transaction itself. They prove the
+   * behaviour of the validator, not the behaviour of two transactions that
+   * overlap.
+   *
+   * The race of FR-017 — a writer that invalidates a reference while another
+   * writer validates it — needs two connections and a barrier between them,
+   * which PGlite cannot give (one session for every checkout). It is proved by
+   * `src/lib/validation/__tests__/tenant-references-concurrency.pg.test.ts` on a
+   * local throwaway PostgreSQL (constitution III, rule K2).
+   */
+  describe('transaction lifetime (FR-017, sequential)', () => {
     it('sees a reference that became unavailable before the authoritative read', async () => {
       await withoutTenant(async (tx) => {
         // The rows that reference the customer go first: the foreign keys of

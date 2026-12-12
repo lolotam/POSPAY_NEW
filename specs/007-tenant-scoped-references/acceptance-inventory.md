@@ -86,7 +86,9 @@ Deviation recorded on purpose: `SELECT ... FOR SHARE` applies the UPDATE RLS pol
 | `src/lib/validation/__tests__/tenant-reference-errors.test.ts` | 6 | pass |
 | `src/lib/validation/__tests__/tenant-references.pglite.test.ts` | 37 | pass |
 
-Covered: tenant ownership, branch scope (company, branch, activity and empty grants), parent membership, catalogue ancestry, attachments, batching and statement counts, transaction lifetime (FR-017), rollback without effects, and the exact legacy / version 1 refusals with `Vary` and no parameters.
+Covered: tenant ownership, branch scope (company, branch, activity and empty grants), parent membership, catalogue ancestry, attachments, batching and statement counts, the transaction lifetime of a reference (FR-017, sequentially — the race is proved in §4.8), rollback without effects, and the exact legacy / version 1 refusals with `Vary` and no parameters.
+
+The batch case of this suite uses several DISTINCT identifiers and asserts one statement per table, so a read of one statement per identifier fails it. The equivalence cases compare every header of the two answers, the request identifier apart, and they assert that the foreign row really exists in the fixture before they compare it.
 
 ### 4.2 WSR-012 — direct work-order writes (T027, T037)
 
@@ -230,16 +232,39 @@ Storage lifecycle (T054): references are validated before any object is written;
 Tests:       36 passed, 36 total
 ```
 
-### 4.8 Route-level concurrency of the estimate conversion (T067a)
+### 4.8 The estimate conversion against a concurrent line edit (T067a)
 
-`src/app/api/__tests__/tenant-refs-estimate-convert-concurrency.pglite.test.ts`, 4 tests, all passing.
+**Sequential behaviour — PGlite.**
+
+`src/app/api/__tests__/tenant-refs-estimate-convert-sequential.pglite.test.ts` (renamed from `tenant-refs-estimate-convert-concurrency.pglite.test.ts`), 4 tests, all passing.
 
 | Ordering | Outcome |
 |---|---|
 | conversion first, then a line edit | the edit is refused with the generic 400 and writes nothing; the converted line keeps its `CONVERTED_ITEM` answer |
 | line edit first, then the conversion | the conversion of the edited line is refused without a work order, a stock movement or a line link; the remaining eligible line converts |
 
-The header of the file records why no `*.pg.test.ts` was written: `pgliteAsPool` hands the same session to every checkout, so two transactions cannot interleave on PGlite. A real two-session race needs a local throwaway Postgres; the owner decides whether it is run.
+This suite is a SEQUENTIAL check: it waits for the first request to finish before it starts the second one, because `pgliteAsPool` hands the same session to every checkout. It was renamed so that it does not claim to prove the race any more; the header of the file records the same.
+
+**The race — a real PostgreSQL.**
+
+`src/lib/validation/__tests__/tenant-references-concurrency.pg.test.ts`, 5 tests, all passing against a local throwaway PostgreSQL 18 (constitution III, rule K2; the connection string is read from `TICKETA_PG_URL` in the environment of the run, the suite is skipped when it is not set, and the suite creates and drops its own database).
+
+The two transactions of every case run on two independent connections of the pool, and a barrier tells them when to meet: the first transaction stops right after it took the lock of the rows it reads, the second one starts, and the suite proves with `pg_stat_activity` that the second one really waits for the lock of the first one before it releases it.
+
+| Case | What it proves |
+|---|---|
+| the conversion holds the estimate, a line edit arrives | the edit waits for the lock of the estimate, and it is refused afterwards with `CONVERTED_ITEM`; the conversion keeps its work order, its movement and its line link |
+| a line removal holds the estimate, the conversion arrives | the conversion waits for the lock of the estimate, and it is refused afterwards with `No items to convert`; no work order, no movement and no line link is written |
+| a validated reference against an invalidation that moves the row | the invalidation waits for the lock of the validation, until the validation commits |
+| the same, with a rollback | the invalidation waits until the validation rolls back, and then runs |
+| the invalidation commits first | the validation refuses the reference (`ReferenceUnavailableError`) and writes nothing |
+
+**Failing-first evidence of the race.** The locks of the writers of an estimate were removed for one run — `lockEstimateForUpdate` lost its `FOR UPDATE` and `readEstimateLines` lost its lock — with the file copied aside (no stash). The suite failed:
+
+- `makes the edit wait for the conversion, and refuses it afterwards`: `The conversion returned before it locked the lines: 200` — without the lock the conversion never reaches the barrier, and the two writers no longer meet on a lock;
+- `makes the conversion wait for the removal of the line, and refuses it afterwards`: the conversion answered `500` instead of `400`, because it converted a line the concurrent removal had already deleted.
+
+The file was restored and the suite passed again (5/5). The three validator-level cases of the same file do not depend on the locks of the estimate writers, so they passed in both runs — as expected.
 
 ### 4.9 Cross-family public refusal contract (T031, T066)
 
@@ -287,7 +312,7 @@ Test Suites: 23 passed, 23 total
 Tests:       563 passed, 563 total
 ```
 
-Suites: the three validator suites of §4.1 (`tenant-references`, `tenant-reference-errors`, `tenant-references.pglite`), `tenant-refs-work-orders`, `tenant-refs-inspections`, `tenant-refs-estimates`, `tenant-refs-appointments`, `tenant-refs-error-contract`, `tenant-refs-estimate-convert-concurrency`, and the regression suites of `quickstart.md` §7 (`insurance-estimate-convert`, `money-work-orders`, `branch-scope-child-writes`, `branch-scope-cross-branch-writers`, `branch-scope-strict-404`, `branch-scope-stock-oracle`, `branch-scope-review2-fixes`, `attachment-inspection-photos`, `attachment-storage-private`, `attachment-link-move`, `scope-loader`, `error-contract`, `renderer.tenant`) with its addition `branch-round1-fixes`.
+Suites: the three validator suites of §4.1 (`tenant-references`, `tenant-reference-errors`, `tenant-references.pglite`), `tenant-refs-work-orders`, `tenant-refs-inspections`, `tenant-refs-estimates`, `tenant-refs-appointments`, `tenant-refs-error-contract`, `tenant-refs-estimate-convert-sequential`, and the regression suites of `quickstart.md` §7 (`insurance-estimate-convert`, `money-work-orders`, `branch-scope-child-writes`, `branch-scope-cross-branch-writers`, `branch-scope-strict-404`, `branch-scope-stock-oracle`, `branch-scope-review2-fixes`, `attachment-inspection-photos`, `attachment-storage-private`, `attachment-link-move`, `scope-loader`, `error-contract`, `renderer.tenant`) with its addition `branch-round1-fixes`.
 
 Gates of `quickstart.md` §9 that were run: `npx tsc --noEmit --incremental false -p .` (0 errors), `npx eslint .` (0 errors, 151 warnings that predate this pass), `npm run validate:migrations` (valid, 160 files). The fourth gate, the full `npx jest --ci`, belongs to T069 and was not run.
 
@@ -308,6 +333,7 @@ Gates of `quickstart.md` §9 that were run: `npx tsc --noEmit --incremental fals
 | SC-009 Covered notifications contain no foreign customer, vehicle or insurance information | the notification assertions of the work-order and estimate suites (a refused operation creates no notification) and `renderer.tenant` in §7 |
 | SC-010 No applicable operation remains unclassified and every exclusion has a reason | §2 (the method groups of the 22 files) and §3 (the five read-only dispositions) |
 | SC-011 Both supported public error representations pass equivalence checks for every applicable family | §4.9 and the equivalence groups of the four family suites |
+| FR-017 A reference stays valid through the completion of the operation, and an invalidation that wins is refused without effects | §4.8: the SEQUENTIAL PGlite checks (`tenant-references.pglite`, `tenant-refs-estimate-convert-sequential`) and the five cases of `src/lib/validation/__tests__/tenant-references-concurrency.pg.test.ts` on a real PostgreSQL, with the failing-first run of the same suite against the writers of an estimate without their locks |
 
 ### 8.1 Tested state
 

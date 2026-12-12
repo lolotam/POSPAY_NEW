@@ -27,7 +27,47 @@ export interface RawResponse {
   status: number
   /** The raw bytes of the body, as the client receives them. */
   body: string
+  /**
+   * Every header of the response, the identifier of the request apart.
+   *
+   * The comparison of two answers of the same request is made on this bag and
+   * not on the `Vary` header alone: a header that names the owner, the branch
+   * or the tenant of an unavailable record would disclose it, and `Vary` alone
+   * would never see it.
+   */
+  headers: Record<string, string>
+  /** The `Vary` header of the response, for the contract negotiation. */
   vary: string | null
+}
+
+/**
+ * The headers that name the request itself.
+ *
+ * A request identifier is different for every request, so two answers of the
+ * same request can never carry the same one. It is the only header the
+ * comparison of two answers leaves out.
+ */
+const REQUEST_ID_HEADERS = new Set([
+  'x-request-id',
+  'x-requestid',
+  'x-correlation-id',
+  'x-trace-id',
+])
+
+/**
+ * The headers of a response, the identifier of the request apart.
+ *
+ * The names are lower cased, so the comparison of two answers does not depend
+ * on the case a header was written with.
+ */
+export function comparableHeaders(headers: Headers): Record<string, string> {
+  const bag: Record<string, string> = {}
+  headers.forEach((value, name) => {
+    const key = name.toLowerCase()
+    if (REQUEST_ID_HEADERS.has(key)) return
+    bag[key] = value
+  })
+  return bag
 }
 
 /**
@@ -42,6 +82,7 @@ export async function readRaw(response: Response | undefined): Promise<RawRespon
   return {
     status: response.status,
     body: await response.text(),
+    headers: comparableHeaders(response.headers),
     vary: response.headers.get('Vary'),
   }
 }
@@ -65,4 +106,19 @@ export function variesByContract(vary: string | null): boolean {
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .includes(ERROR_CONTRACT_HEADER.toLowerCase())
+}
+
+/**
+ * True when two answers carry exactly the same headers.
+ *
+ * Every header counts, not only `Vary`: the whole point of the equivalence of
+ * a missing reference and a foreign reference is that a client cannot tell
+ * them apart, and a header is as much a part of the answer as the body.
+ */
+export function sameHeaders(left: RawResponse, right: RawResponse): boolean {
+  const names = new Set([...Object.keys(left.headers), ...Object.keys(right.headers)])
+  for (const name of names) {
+    if (left.headers[name] !== right.headers[name]) return false
+  }
+  return true
 }

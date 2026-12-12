@@ -25,6 +25,7 @@ import {
   contractHeaders,
   expectedBody,
   readRaw,
+  sameHeaders,
   variesByContract,
   withoutRequestId,
   type ContractMode,
@@ -744,6 +745,7 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
       expect(variesByContract(missing.vary)).toBe(true)
       expect(variesByContract(foreign.vary)).toBe(true)
+      expect(sameHeaders(missing, foreign)).toBe(true)
       expect(expectedBody(mode)).toBe(body)
     })
   })
@@ -939,6 +941,7 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
         expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
         expect(variesByContract(missing.vary)).toBe(true)
         expect(variesByContract(foreign.vary)).toBe(true)
+        expect(sameHeaders(missing, foreign)).toBe(true)
       }
     })
   })
@@ -1417,6 +1420,7 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
         expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
         expect(variesByContract(missing.vary)).toBe(true)
         expect(variesByContract(foreign.vary)).toBe(true)
+        expect(sameHeaders(missing, foreign)).toBe(true)
       }
     })
   })
@@ -1748,7 +1752,7 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
     try {
       return await readRaw(await run())
     } catch (error) {
-      return { status: 500, body: JSON.stringify({ thrown: String(error) }), vary: null }
+      return { status: 500, body: JSON.stringify({ thrown: String(error) }), headers: {}, vary: null }
     }
   }
 
@@ -1951,6 +1955,7 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
         expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(missing.body))
         expect(variesByContract(missing.vary)).toBe(true)
         expect(variesByContract(foreign.vary)).toBe(true)
+        expect(sameHeaders(missing, foreign)).toBe(true)
       }
     })
 

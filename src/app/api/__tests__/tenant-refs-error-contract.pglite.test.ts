@@ -30,6 +30,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { NextRequest } from 'next/server'
+import { eq } from 'drizzle-orm'
 import {
   IDS,
   createTenantReferenceFixture,
@@ -378,8 +379,60 @@ async function rawOf(run: () => Promise<Response | undefined>): Promise<RawRespo
   try {
     return await readRaw(await run())
   } catch (error) {
-    return { status: 500, body: JSON.stringify({ thrown: String(error) }), vary: null }
+    return { status: 500, body: JSON.stringify({ thrown: String(error) }), headers: {}, vary: null }
   }
+}
+
+/**
+ * The foreign rows the refusals name really exist.
+ *
+ * The equivalence of a missing reference and a foreign reference only proves
+ * something when the foreign identifier names a row of another company: two
+ * identifiers that name no row would be refused for the same reason whatever
+ * the validator does, and the comparison would prove nothing.
+ */
+async function expectForeignRowsExist(): Promise<void> {
+  const rows = await withoutTenant(async (tx) => {
+    const [customers, vehicles, warehouses, items, workOrders, appointments, estimates] = await Promise.all([
+      tx
+        .select({ id: schema.customers.id, tenantId: schema.customers.tenantId })
+        .from(schema.customers)
+        .where(eq(schema.customers.id, IDS.customerB)),
+      tx
+        .select({ id: schema.vehicles.id, tenantId: schema.vehicles.tenantId })
+        .from(schema.vehicles)
+        .where(eq(schema.vehicles.id, IDS.vehicleB)),
+      tx
+        .select({ id: schema.warehouses.id, tenantId: schema.warehouses.tenantId })
+        .from(schema.warehouses)
+        .where(eq(schema.warehouses.id, IDS.warehouseB1)),
+      tx
+        .select({ id: schema.items.id, tenantId: schema.items.tenantId })
+        .from(schema.items)
+        .where(eq(schema.items.id, IDS.itemB)),
+      tx
+        .select({ id: schema.workOrders.id, tenantId: schema.workOrders.tenantId })
+        .from(schema.workOrders)
+        .where(eq(schema.workOrders.id, IDS.workOrderB)),
+      tx
+        .select({ id: schema.appointments.id, tenantId: schema.appointments.tenantId })
+        .from(schema.appointments)
+        .where(eq(schema.appointments.id, IDS.appointmentB)),
+      tx
+        .select({ id: schema.insuranceEstimates.id, tenantId: schema.insuranceEstimates.tenantId })
+        .from(schema.insuranceEstimates)
+        .where(eq(schema.insuranceEstimates.id, IDS.estimateB)),
+    ])
+    return { customers, vehicles, warehouses, items, workOrders, appointments, estimates }
+  })
+
+  expect(rows.customers).toEqual([{ id: IDS.customerB, tenantId: IDS.tenantB }])
+  expect(rows.vehicles).toEqual([{ id: IDS.vehicleB, tenantId: IDS.tenantB }])
+  expect(rows.warehouses).toEqual([{ id: IDS.warehouseB1, tenantId: IDS.tenantB }])
+  expect(rows.items).toEqual([{ id: IDS.itemB, tenantId: IDS.tenantB }])
+  expect(rows.workOrders).toEqual([{ id: IDS.workOrderB, tenantId: IDS.tenantB }])
+  expect(rows.appointments).toEqual([{ id: IDS.appointmentB, tenantId: IDS.tenantB }])
+  expect(rows.estimates).toEqual([{ id: IDS.estimateB, tenantId: IDS.tenantB }])
 }
 
 /**
@@ -952,12 +1005,16 @@ describe('spec 007 slice 1: the public refusal contract across the families', ()
   describe('the refusal is byte-identical across the families', () => {
     it.each(MODES)('every family answers the same bytes in the %s representation', async (mode, body) => {
       const seen = new Map<string, string>()
+      const headers = new Map<string, string>()
+
+      await expectForeignRowsExist()
 
       for (const [title, refusal] of REFUSALS) {
         actAs(refusal.actor())
         const raw = await refusal.run(mode)
         expect(raw.status).toBe(400)
         seen.set(title, withoutRequestId(raw.body))
+        headers.set(title, JSON.stringify(raw.headers))
       }
 
       expect(seen.size).toBe(REFUSALS.length)
@@ -965,6 +1022,11 @@ describe('spec 007 slice 1: the public refusal contract across the families', ()
         expect({ title, value }).toEqual({ title, value: body })
       }
       expect(new Set(seen.values()).size).toBe(1)
+
+      // Every header counts, not only `Vary`: a header that names the owner,
+      // the branch or the tenant of an unavailable record would disclose it,
+      // and the comparison of the bodies alone would never see it.
+      expect(new Set(headers.values()).size).toBe(1)
       expectNoExternalEffects()
     })
   })

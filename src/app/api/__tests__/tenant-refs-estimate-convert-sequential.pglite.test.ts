@@ -1,22 +1,27 @@
 /** @jest-environment node */
 
 /**
- * Spec 007, T067a: the route half of FR-017 for the conversion of an insurance
- * estimate.
+ * Spec 007, T067a: the SEQUENTIAL behaviour of the conversion of an insurance
+ * estimate against an edit of one of its lines.
+ *
+ * What this suite proves, and what it does not:
  *
  * PGlite hands the same session to every checkout (`pgliteAsPool`), so two
  * overlapping tenant transactions cannot be interleaved on this fixture: the
  * second transaction would run on the session of the first. The suite
- * therefore proves both orderings deterministically — the conversion first and
- * the line edit afterwards, and the line edit first and the conversion
- * afterwards — and asserts the only two legal outcomes: the conversion happens
- * with references that were valid when it ran, or it is refused and no work
- * order, no stock movement and no line link is written.
+ * therefore proves the two SEQUENTIAL orderings deterministically — the
+ * conversion first and the line edit afterwards, and the line edit first and
+ * the conversion afterwards — and asserts the only two legal outcomes: the
+ * conversion happens with references that were valid when it ran, or it is
+ * refused and no work order, no stock movement and no line link is written.
  *
- * A real parallel interleaving of two sessions is not reproducible here. It
- * would belong in `tenant-refs-estimate-convert-concurrency.pg.test.ts` on a
- * local throwaway Postgres (constitution III); that file is not part of this
- * session and the owner decides whether it is written.
+ * It does NOT prove the race. A real parallel interleaving of two sessions is
+ * not reproducible on PGlite, and a suite that waits for the first request to
+ * finish before it starts the second one proves nothing about the locks: it
+ * would pass with the locks removed. The race is proved by
+ * `src/lib/validation/__tests__/tenant-references-concurrency.pg.test.ts`, on a
+ * local throwaway PostgreSQL (constitution III, rule K2), with two independent
+ * connections and a barrier between them.
  */
 
 import { NextRequest } from 'next/server'
@@ -227,7 +232,7 @@ async function conversionState(): Promise<ConversionState> {
   })
 }
 
-describe('spec 007 slice 1: the conversion of an estimate against a concurrent line edit (T067a)', () => {
+describe('spec 007 slice 1: the sequential behaviour of the conversion of an estimate and a line edit (T067a)', () => {
   beforeAll(async () => {
     fixture = await createTenantReferenceFixture()
     testPool = fixture.pool
@@ -248,7 +253,7 @@ describe('spec 007 slice 1: the conversion of an estimate against a concurrent l
     await fixture.reseed()
   })
 
-  describe('ordering 1: the conversion commits first', () => {
+  describe('ordering 1: the conversion commits first, the edit runs afterwards', () => {
     it('converts with valid references and refuses the later removal of the converted line', async () => {
       await seedEstimate()
       await seedLine({ id: LINE_ELIGIBLE, status: 'approved', quantity: '2.000' })
@@ -294,7 +299,7 @@ describe('spec 007 slice 1: the conversion of an estimate against a concurrent l
     })
   })
 
-  describe('ordering 2: the line edit commits first', () => {
+  describe('ordering 2: the line edit commits first, the conversion runs afterwards', () => {
     it('refuses the conversion and writes no work order, stock movement or line link', async () => {
       await seedEstimate()
       await seedLine({ id: LINE_ELIGIBLE, status: 'approved', quantity: '2.000' })

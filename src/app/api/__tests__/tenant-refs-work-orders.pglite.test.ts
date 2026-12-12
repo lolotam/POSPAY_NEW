@@ -26,6 +26,7 @@ import {
   contractHeaders,
   expectedBody,
   readRaw,
+  sameHeaders,
   variesByContract,
   withoutRequestId,
   type ContractMode,
@@ -414,6 +415,7 @@ describe('spec 007 slice 1: direct work-order writes (WSR-012)', () => {
       expect(withoutRequestId(outOfScope.body)).toBe(withoutRequestId(missing.body))
       expect(variesByContract(missing.vary)).toBe(true)
       expect(variesByContract(foreign.vary)).toBe(true)
+      expect(sameHeaders(missing, foreign)).toBe(true)
       expect(expectedBody(mode)).toBe(body)
     })
   })
@@ -1146,6 +1148,7 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
         expect(withoutRequestId(outOfScope.body)).toBe(withoutRequestId(missing.body))
         expect(variesByContract(missing.vary)).toBe(true)
         expect(variesByContract(foreign.vary)).toBe(true)
+        expect(sameHeaders(missing, foreign)).toBe(true)
         expect(variesByContract(outOfScope.vary)).toBe(true)
         expect(expectedBody(mode)).toBe(body)
       },
@@ -1477,6 +1480,7 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
         expect(withoutRequestId(foreignTechnician.body)).toBe(withoutRequestId(missingType.body))
         expect(variesByContract(missingType.vary)).toBe(true)
         expect(variesByContract(foreignType.vary)).toBe(true)
+        expect(sameHeaders(missingType, foreignType)).toBe(true)
         expect(variesByContract(foreignTechnician.vary)).toBe(true)
         expect(expectedBody(mode)).toBe(body)
       },
