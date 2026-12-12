@@ -750,9 +750,133 @@
 
 /* ===== Hero ===== */
 
+.lp-hero {
+  display: grid;
+  gap: 24px;
+  align-items: center;
+}
+
+@media (min-width: 1024px) {
+  .lp-hero {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: clamp(40px, 4vw, 64px);
+  }
+}
+
+.lp-hero__copy {
+  min-width: 0;
+}
+
+/* The pages of the landing keep their own hero; the home one is the one below. */
+.lp-hero--home .lp-hero__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 20px;
+  color: var(--pp-fg-muted);
+}
+
+.lp-hero--home .lp-hero__headline {
+  font-size: clamp(36px, 5vw, 70px);
+  margin-block-end: 18px;
+}
+
+/* The Arabic headline is set larger: the letters are taller and the line
+   needs the room. */
+.lp-root[lang='ar'] .lp-hero--home .lp-hero__headline {
+  font-size: clamp(44px, 6.4vw, 92px);
+}
+
+.lp-hero--home .lp-hero__lead {
+  max-width: 46ch;
+  color: var(--pp-fg-soft);
+}
+
+.lp-hero--home .lp-hero__actions {
+  margin-block-start: 30px;
+}
+
+/*
+ * Between the phone and the desktop the promise is centred: one column,
+ * one voice, the eye in the middle of the page.
+ */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lp-hero--home .lp-hero__copy {
+    text-align: center;
+  }
+
+  .lp-hero--home .lp-hero__eyebrow,
+  .lp-hero--home .lp-hero__actions,
+  .lp-hero--home .lp-hero__trust {
+    justify-content: center;
+  }
+
+  .lp-hero--home .lp-hero__lead {
+    margin-inline: auto;
+  }
+}
+
+/* On a phone the copy keeps the start of the line, and the two calls to
+   action share one row: equal, side by side, readable at 360 pixels. */
+@media (max-width: 767px) {
+  .lp-hero--home .lp-hero__copy {
+    text-align: start;
+  }
+
+  .lp-hero--home .lp-hero__actions {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .lp-root .lp-hero--home .lp-hero__actions > [data-slot='button'][data-size='lg'] {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+
+  .lp-hero--home .lp-hero__cta-arrow--secondary {
+    display: none;
+  }
+}
+
+/* Below 360 pixels the two calls to action no longer fit on one row. */
+@media (max-width: 359px) {
+  .lp-hero--home .lp-hero__actions {
+    flex-wrap: wrap;
+  }
+
+  .lp-root .lp-hero--home .lp-hero__actions > [data-slot='button'][data-size='lg'] {
+    flex-basis: 100%;
+  }
+}
+
+/* On a desktop the calls to action are never shorter than a finger. */
+@media (min-width: 768px) {
+  .lp-hero--home .lp-hero__actions > * {
+    min-height: 44px;
+  }
+}
+
 .lp-hero__eyebrow {
   margin-block-end: 16px;
   color: var(--pp-accent);
+}
+
+/* The mark of the eyebrow sits a little above the line of the rule. */
+.lp-hero__eyebrow-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--pp-accent);
+  transform: translateY(-2px);
+}
+
+.lp-hero__eyebrow-rule {
+  flex: none;
+  width: 36px;
+  height: 1px;
+  background-color: var(--pp-border-strong);
 }
 
 .lp-hero__headline {
@@ -765,12 +889,63 @@
   animation-delay: calc(var(--lp-i, 0) * 80ms);
 }
 
+/* The first line is the ink of the page, the second one the vermilion. */
+.lp-hero__line--ink {
+  color: var(--pp-fg);
+}
+
+.lp-hero__line--accent {
+  color: var(--pp-accent);
+}
+
 .lp-hero__lead {
   max-width: 54ch;
 }
 
+.lp-hero__cta-arrow {
+  flex: none;
+}
+
+/* The arrow points the way the page reads. */
+.lp-root[dir='rtl'] .lp-hero__cta-arrow {
+  transform: scaleX(-1);
+}
+
 .lp-hero__marquee {
-  margin-block-start: clamp(40px, 6vw, 72px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block-start: 58px;
+  padding-block: 10px;
+  border-block: 1px solid var(--pp-border);
+}
+
+/* The row of facts takes the room that is left, the control stays beside it. */
+.lp-hero__marquee .lp-marquee {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The control now sits in the row, so it is not pushed down any more. */
+.lp-root .lp-hero__marquee .lp-marquee__toggle[data-slot='button'] {
+  margin-block-start: 0;
+}
+
+@media (min-width: 768px) {
+  .lp-hero__marquee {
+    margin-block-start: 72px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .lp-hero__marquee {
+    margin-block-start: 86px;
+  }
+
+  /* The band of the home page is one screen tall, the ticker included. */
+  .lp-hero--home {
+    min-height: 100svh;
+  }
 }
 
 @keyframes lp-rise-in {
@@ -791,18 +966,6 @@
   }
 }
 
-.lp-hero {
-  display: grid;
-  gap: clamp(32px, 5vw, 64px);
-  align-items: center;
-}
-
-@media (min-width: 1024px) {
-  .lp-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-}
-
 .lp-hero__actions {
   display: flex;
   flex-wrap: wrap;
@@ -811,67 +974,355 @@
 }
 
 .lp-hero__trust {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-block-start: 16px;
   font-size: var(--pp-text-md);
   color: var(--pp-fg-muted);
 }
 
+.lp-hero__trust-mark {
+  flex: none;
+  color: var(--pp-accent);
+}
+
 .lp-hero__visual {
   position: relative;
   min-width: 0;
+  display: flex;
+  justify-content: center;
 }
 
-.lp-hero__frame {
-  overflow: hidden;
-  border-radius: var(--pp-radius-xl);
-  border: 1px solid var(--pp-border);
-  background-color: var(--pp-surface);
-  box-shadow: var(--pp-shadow-md);
+/* The facts of the marquee are words and a dot, never a box. */
+.lp-fact {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--pp-text-md);
+  color: var(--pp-fg-soft);
+  white-space: nowrap;
 }
 
-.lp-hero__frame img {
+.lp-fact + .lp-fact::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  margin-inline: 16px;
+  border-radius: 50%;
+  background-color: var(--pp-accent);
+  opacity: 0.55;
+}
+
+/* ===== The printer and the slip ===== */
+
+/*
+ * The picture of the printer is a cutout of 1024 by 688 pixels. The black
+ * slot of the machine sits between 20.6% and 24.8% of its height, so the
+ * slip is placed with its lower edge at 23.6%, inside the slot: the stage
+ * cuts everything under that line and the paper is drawn over the slot.
+ *
+ * The room above the machine is reserved, because the slip is taller than the
+ * picture and has to rise out of the slot.
+ */
+.lp-hero__printer {
+  --lp-printer-w: min(264px, 80vw);
+  /* The room above the machine is a third of its width, so the slip rises
+     out of the slot whole, and the feed never cuts it. */
+  --lp-sky: calc(var(--lp-printer-w) * 0.32);
+  padding-block-start: var(--lp-sky);
+}
+
+@media (min-width: 768px) {
+  .lp-hero__printer {
+    --lp-printer-w: 300px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .lp-hero__printer {
+    --lp-printer-w: 340px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .lp-hero__printer {
+    --lp-printer-w: 395px;
+  }
+}
+
+.lp-printer {
+  position: relative;
+  container-type: inline-size;
+  width: var(--lp-printer-w);
+}
+
+.lp-printer__image {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: auto;
 }
 
-.lp-hero__receipt {
+/* The sun and the orbit sit behind the machine. */
+.lp-printer__glow {
   position: absolute;
-  inset-block-end: -18px;
-  inset-inline-start: -12px;
-  width: min(240px, 62%);
-  padding: 14px;
-  border-radius: var(--pp-radius-lg);
-  border: 1px solid var(--pp-border);
-  background-color: var(--pp-surface);
-  box-shadow: var(--pp-shadow-lg);
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  color: rgb(255 173 122);
 }
 
-.lp-hero__switch {
+.lp-printer__sun {
   position: absolute;
-  inset-block-start: -14px;
-  inset-inline-end: -8px;
+  inset-block-start: -26%;
+  inset-inline-end: 4%;
+  width: 56%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 178 124 / 0.55), rgb(255 178 124 / 0) 68%);
+}
+
+.lp-printer__orbit {
+  position: absolute;
+  inset-block-start: -58%;
+  inset-inline-start: -9%;
+  width: 118%;
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 178 124 / 0.38);
+  border-radius: 50%;
+  overflow: visible;
+}
+
+.lp-printer__ticks {
+  position: absolute;
+  inset-block-start: -58%;
+  inset-inline-start: -9%;
+  width: 118%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 10deg, currentColor 0deg 0.25deg, transparent 0.25deg 15deg);
+  -webkit-mask-image: radial-gradient(circle closest-side, transparent 0 95%, #000 96% 99%, transparent 100%);
+  mask-image: radial-gradient(circle closest-side, transparent 0 95%, #000 96% 99%, transparent 100%);
+  opacity: 0.5;
+}
+
+/* The soft shadow of the machine on the ground it stands on. */
+.lp-printer::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  bottom: 7%;
+  left: 6%;
+  width: 88%;
+  height: 9%;
+  border-radius: 50%;
+  background: rgb(30 15 4 / 0.32);
+  filter: blur(11px);
+  pointer-events: none;
+}
+
+/*
+ * The three medallions that ride the orbit. They sit on the circumference,
+ * they are small, and they are behind the machine and the slip, so they
+ * never cover the paper.
+ */
+.lp-printer__medallion {
+  position: absolute;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: var(--pp-radius-full);
+  justify-content: center;
+  width: clamp(34px, 12cqw, 50px);
+  height: clamp(34px, 12cqw, 50px);
+  translate: -50% -50%;
   border: 1px solid var(--pp-border);
+  border-radius: 50%;
   background-color: var(--pp-surface);
-  box-shadow: var(--pp-shadow-md);
-  font-size: var(--pp-text-sm);
-  font-weight: 600;
-  color: var(--pp-fg);
+  color: var(--pp-accent);
+  box-shadow: 0 8px 18px -8px rgb(24 32 51 / 0.35);
 }
 
-.lp-receipt__line {
+.lp-printer__medallion svg {
+  width: 50%;
+  height: 50%;
+}
+
+.lp-printer__medallion--one {
+  left: 12%;
+  top: 18%;
+}
+
+.lp-printer__medallion--two {
+  left: 98%;
+  top: 36%;
+}
+
+.lp-printer__medallion--three {
+  left: 25%;
+  top: 93%;
+}
+
+/* On a touch screen the circle is drawn narrower, so it never leaves the page. */
+@media (pointer: coarse) {
+  .lp-printer__orbit,
+  .lp-printer__ticks {
+    width: 108%;
+    inset-inline-start: -4%;
+  }
+}
+
+/*
+ * On a phone the circle grows, so the disks keep their room, and the third
+ * one sits at the foot of the machine, tangent to the shadow of its base.
+ */
+@media (max-width: 767px) {
+  .lp-printer__orbit,
+  .lp-printer__ticks {
+    width: 114%;
+    inset-inline-start: -7%;
+  }
+
+  .lp-printer__medallion--three {
+    left: 50%;
+    top: 100%;
+  }
+
+  /* The machine keeps its distance from the trust line of the copy. */
+  .lp-hero__visual {
+    margin-block-start: 18px;
+  }
+
+  /* The ticker sits lower, so the third badge stays clear of the machine. */
+  .lp-hero__marquee {
+    margin-block-start: 70px;
+  }
+}
+
+/* The stage holds the slip over the slot and cuts it at the line of the slot. */
+.lp-printer__stage {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: calc(-1 * var(--lp-sky));
+  bottom: 0;
+  /* 51.34% of the width is the 76.4% of the height that the slot leaves. */
+  clip-path: inset(0 0 51.34cqw 0);
+}
+
+.lp-printer__paper {
+  position: absolute;
+  left: 49.5%;
+  bottom: 51.34cqw;
+  width: 65%;
+  translate: -50% 0;
+  padding-block: 0.9em 0.3em;
+  padding-inline: 0.6em;
+  background-color: #fffdf6;
+  color: #1a1712;
+  font-size: clamp(11px, 3.8cqw, 15px);
+  line-height: 1.2;
+  text-align: center;
+  box-shadow:
+    inset 0 1px 0 rgb(26 23 18 / 0.14),
+    0 14px 22px -16px rgb(24 32 51 / 0.5);
+}
+
+/* The slip of paper. */
+.lp-slip__perf {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 0.5em;
+  background-image: radial-gradient(circle at 0.3em 0, var(--lp-paper) 0.26em, transparent 0.32em);
+  background-size: 0.62em 0.5em;
+  background-repeat: repeat-x;
+}
+
+.lp-slip__company {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 700;
+  color: #1a1712;
+}
+
+.lp-slip__kind {
+  margin: 0.35em 0 0;
+  font-size: 0.8em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #6c6459;
+}
+
+.lp-slip__rule {
+  margin-block: 0.55em;
+  border-top: 1px dashed #bdb4a5;
+}
+
+.lp-slip__total {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  font-size: var(--pp-text-sm);
-  color: var(--pp-fg-soft);
-  padding-block: 3px;
+  gap: 0.5em;
+  font-size: 0.87em;
+  color: #6c6459;
+}
+
+.lp-slip__amount {
+  font-size: 1.35em;
+  font-weight: 700;
+  color: #1a1712;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.lp-slip__barcode {
+  display: block;
+  height: 1.7em;
+  margin-block-start: 1em;
+  background-image: repeating-linear-gradient(90deg, #1a1712 0 2px, transparent 2px 4px, #1a1712 4px 5px, transparent 5px 9px, #1a1712 9px 12px, transparent 12px 14px);
+}
+
+/*
+ * The signature of the band: the slip feeds out of the slot while the page
+ * is scrolled, and the barcode comes up with it. The glow behind the machine
+ * drifts on its own, at another speed.
+ */
+@media (min-width: 1024px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .lp-printer__paper {
+      animation: lp-slip-feed linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 250px;
+    }
+
+    .lp-printer__glow {
+      animation: lp-glow-drift linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 250px;
+    }
+  }
+}
+
+@keyframes lp-slip-feed {
+  from {
+    transform: translateY(2.25em);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes lp-glow-drift {
+  from {
+    transform: translateY(18px);
+  }
+
+  to {
+    transform: translateY(0);
+  }
 }
 
 .lp-receipt__total {
@@ -1605,9 +2056,17 @@
   display: inline-flex;
   align-items: center;
   min-height: 32px;
+  min-width: 44px;
   color: inherit;
   opacity: 0.82;
   text-decoration: none;
+}
+
+/* On a phone the link is a target of a finger, so it is a finger tall. */
+@media (max-width: 767px) {
+  .lp-footer__link {
+    min-height: 44px;
+  }
 }
 
 .lp-footer__link:hover {

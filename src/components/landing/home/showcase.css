@@ -1,0 +1,906 @@
+/*
+ * The styles of the chapters of the home page below the fold.
+ *
+ * Every rule names a class of the landing site and is scoped under the
+ * landing root, so the product screens and the other landing pages keep their
+ * own look. The styles of the bands themselves live in landing.css.
+ */
+
+/* ===== Companies ===== */
+
+.lp-root .lp-spread {
+  display: grid;
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+
+@media (min-width: 1024px) {
+  .lp-root .lp-spread {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  }
+}
+
+.lp-root .lp-spread__copy {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.lp-root .lp-spread__eyebrow {
+  color: var(--lp-accent-on-ink);
+}
+
+.lp-root .lp-spread__title {
+  font-size: clamp(34px, 4.4vw, 62px);
+  color: var(--lp-on-ink);
+}
+
+.lp-root .lp-spread__lead {
+  max-width: 48ch;
+  color: var(--lp-on-ink-soft);
+}
+
+.lp-root .lp-spread__notes {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-root .lp-spread__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: var(--pp-text-md);
+  color: var(--lp-on-ink-muted);
+}
+
+.lp-root .lp-spread__note-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-block-start: 8px;
+  border-radius: 999px;
+  background-color: var(--pp-gold);
+}
+
+/* The ledger: one login drawn down to the companies it holds. */
+
+.lp-root .lp-map {
+  display: grid;
+  gap: 18px;
+  padding: clamp(18px, 2.4vw, 28px);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: var(--pp-radius-xl);
+  background-color: rgb(255 255 255 / 0.05);
+}
+
+.lp-root .lp-map__account {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.lp-root .lp-map__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-block-start: 7px;
+  border-radius: 999px;
+  background-color: var(--pp-gold);
+  box-shadow: 0 0 0 4px rgb(217 154 58 / 0.18);
+}
+
+.lp-root .lp-map__account-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lp-root .lp-map__account-title {
+  font-size: var(--pp-text-lg);
+  font-weight: 700;
+  color: var(--lp-on-ink);
+}
+
+.lp-root .lp-map__account-body {
+  max-width: 42ch;
+  font-size: var(--pp-text-md);
+  color: var(--lp-on-ink-muted);
+}
+
+.lp-root .lp-map__list {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  padding-inline-start: 28px;
+  list-style: none;
+}
+
+/* The spine of the ledger, from the account down to the last company. */
+
+.lp-root .lp-map__list::before {
+  content: '';
+  position: absolute;
+  inset-block: -16px 12px;
+  inset-inline-start: 5px;
+  width: 1px;
+  background-color: rgb(255 255 255 / 0.24);
+}
+
+.lp-root .lp-map__row {
+  position: relative;
+}
+
+/* The fine connector from the spine to the company. */
+
+.lp-root .lp-map__row::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: -23px;
+  width: 23px;
+  height: 1px;
+  background-color: rgb(255 255 255 / 0.24);
+}
+
+.lp-root .lp-map .lp-company {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 12px 14px;
+  background-color: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.16);
+}
+
+.lp-root .lp-map .lp-company__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--pp-radius-md);
+  background-color: rgb(217 154 58 / 0.14);
+  color: var(--pp-gold);
+}
+
+.lp-root .lp-map .lp-company__main {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lp-root .lp-map .lp-company__name {
+  font-size: var(--pp-text-md);
+}
+
+.lp-root .lp-map .lp-company__address {
+  direction: inherit;
+  font-size: var(--pp-text-xs);
+}
+
+.lp-root .lp-map .lp-company__row {
+  flex: none;
+  justify-content: flex-start;
+  gap: 12px;
+  font-size: var(--pp-text-xs);
+}
+
+.lp-root .lp-map .lp-company__own {
+  flex: none;
+  font-size: var(--pp-text-xs);
+}
+
+/* ===== Business types ===== */
+
+.lp-root .lp-types-band .lp-scene {
+  gap: 20px;
+}
+
+/* The pinned stage: the steps take less of the stage, so the picture carries
+   the scene. The query is the one the pinned layout itself uses, so the two
+   agree on when the stage is pinned and when the scenes stack. */
+
+@media (min-width: 1024px) and (min-height: 720px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* The band is folded away with `:where`, so this rule weighs the same as
+     the no-script override that puts the scenes back in a column; the
+     no-script browser still wins, because it comes later in the page. */
+  .lp-root :where(.lp-types-band) .lp-scenes__stage {
+    grid-template-columns: minmax(0, 205px) minmax(0, 1fr);
+  }
+
+  .lp-root .lp-types-band .lp-scene {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: clamp(24px, 3vw, 40px);
+  }
+
+  /* The picture carries the scene, so it takes the room the stage has. */
+  .lp-root .lp-types-band .lp-scene__frame {
+    height: clamp(320px, 54svh, 570px);
+  }
+
+  .lp-root .lp-types-band .lp-scene__frame img {
+    height: clamp(320px, 54svh, 570px);
+    width: 100%;
+    object-fit: cover;
+  }
+}
+
+.lp-root .lp-scene__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--pp-text-sm);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pp-fg-muted);
+}
+
+.lp-root:lang(ar) .lp-scene__eyebrow {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.lp-root .lp-scene__index {
+  font-variant-numeric: tabular-nums;
+  color: var(--pp-accent);
+}
+
+.lp-root .lp-scene__title {
+  max-width: 24ch;
+  font-size: clamp(24px, 2.6vw, 38px);
+  line-height: 1.18;
+}
+
+.lp-root .lp-scene__claims {
+  gap: 10px;
+}
+
+/* On a phone the scenes are stories, and the steps are the links that reach
+   them. */
+
+@media (max-width: 1023px) {
+  .lp-root .lp-scenes__steps {
+    display: block;
+  }
+
+  .lp-root .lp-scenes__rail {
+    display: none;
+  }
+
+  .lp-root .lp-scenes__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .lp-root .lp-scenes__step {
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-full);
+    background-color: var(--pp-surface);
+    font-size: var(--pp-text-md);
+    color: var(--pp-fg-soft);
+    text-decoration: none;
+  }
+
+  .lp-root .lp-scenes__step::before {
+    display: none;
+  }
+
+  .lp-root .lp-scenes__scene {
+    overflow: hidden;
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-xl);
+    background-color: var(--pp-surface);
+    box-shadow: var(--pp-shadow-xs);
+  }
+
+  .lp-root .lp-types-band .lp-scene {
+    gap: 0;
+  }
+
+  .lp-root .lp-types-band .lp-scene__frame {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .lp-root .lp-types-band .lp-scene__copy {
+    gap: 12px;
+    padding: 20px;
+  }
+}
+
+/* ===== Modules ===== */
+
+.lp-root .lp-modules-tabs {
+  margin-block-start: 32px;
+}
+
+.lp-root .lp-modules-tabs [data-slot='tabs-list'] {
+  gap: 8px;
+  margin-block-end: 28px;
+  border-block-end: 0;
+}
+
+.lp-root .lp-modules-tabs [data-slot='tabs-tab'] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block-end: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-full);
+  background-color: var(--pp-surface);
+  font-size: var(--pp-text-md);
+  font-weight: 500;
+  color: var(--pp-fg-muted);
+  transition:
+    color var(--pp-duration-fast) var(--pp-ease),
+    border-color var(--pp-duration-fast) var(--pp-ease),
+    background-color var(--pp-duration-fast) var(--pp-ease);
+}
+
+.lp-root .lp-modules-tabs [data-slot='tabs-tab']:hover {
+  border-color: var(--pp-border-strong);
+  color: var(--pp-fg);
+}
+
+.lp-root .lp-modules-tabs [data-slot='tabs-tab'][data-selected] {
+  border-color: var(--pp-primary);
+  background-color: var(--pp-primary);
+  color: var(--pp-primary-fg);
+}
+
+/* The panel that is on its way out holds no place in the flow, or the
+   preview jumps while the tabs settle. */
+
+.lp-root .lp-modules-tabs [data-slot='tabs-panel'][data-ending-style] {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .lp-root .lp-modules {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+    align-items: start;
+    gap: 48px;
+  }
+}
+
+/* The frame every screen of the band is drawn in. */
+
+.lp-root .lp-demo {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-xl);
+  background-color: var(--pp-surface);
+  box-shadow: var(--pp-shadow-md);
+}
+
+.lp-root .lp-demo__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--pp-border);
+  background-color: var(--pp-surface-2);
+}
+
+.lp-root .lp-demo__dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.lp-root .lp-demo__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background-color: var(--pp-border-strong);
+}
+
+.lp-root .lp-demo__title {
+  font-size: var(--pp-text-sm);
+  font-weight: 600;
+  color: var(--pp-fg-soft);
+}
+
+.lp-root .lp-demo__example {
+  margin-inline-start: auto;
+  padding: 2px 10px;
+  border-radius: var(--pp-radius-full);
+  background-color: var(--pp-accent-soft);
+  color: var(--pp-accent-soft-fg);
+  font-size: var(--pp-text-xs);
+  font-weight: 600;
+}
+
+.lp-root .lp-demo__screen {
+  position: relative;
+  width: 100%;
+  height: 260px;
+  max-width: 420px;
+  margin-inline: auto;
+  overflow: hidden;
+  background-color: var(--pp-surface);
+}
+
+/* The old mocks are drawn wider than the frame and scaled into it. */
+
+.lp-root .lp-demo__scale {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 560px;
+  transform: scale(0.75);
+  transform-origin: top left;
+}
+
+@media (max-width: 767px) {
+  .lp-root .lp-demo__screen {
+    height: 215px;
+  }
+
+  .lp-root .lp-demo__scale {
+    width: 166.6667%;
+    max-width: 560px;
+    transform: scale(0.6);
+  }
+}
+
+.lp-root .lp-demo__live {
+  padding: 16px;
+}
+
+/* ===== The sample screens ===== */
+
+.lp-root .lp-preview__title {
+  margin-block-end: 10px;
+  font-size: var(--pp-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pp-fg-muted);
+}
+
+.lp-root:lang(ar) .lp-preview__title {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Payroll */
+
+.lp-root .lp-payroll {
+  display: grid;
+  gap: 14px;
+}
+
+.lp-root .lp-payroll__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lp-root .lp-payroll__title {
+  font-size: var(--pp-text-lg);
+  font-weight: 700;
+  color: var(--pp-fg);
+}
+
+.lp-root .lp-payroll__run {
+  font-size: var(--pp-text-xs);
+  color: var(--pp-fg-muted);
+}
+
+.lp-root .lp-payroll__status {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--pp-radius-full);
+  background-color: var(--pp-success-soft);
+  color: var(--pp-success);
+  font-size: var(--pp-text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lp-root .lp-payroll__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.lp-root .lp-payroll__metric {
+  padding: 8px 10px;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
+  background-color: var(--pp-surface-2);
+}
+
+.lp-root .lp-payroll__metric dt {
+  font-size: var(--pp-text-xs);
+  color: var(--pp-fg-muted);
+}
+
+.lp-root .lp-payroll__metric dd {
+  margin: 2px 0 0;
+  font-size: var(--pp-text-md);
+  font-weight: 700;
+  color: var(--pp-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-root .lp-payroll__slips {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-root .lp-payroll .lp-slip {
+  padding: 10px 12px;
+  border: 1px solid var(--pp-border);
+  border-inline-start: 3px solid var(--pp-accent);
+  border-radius: var(--pp-radius-md);
+  background-color: var(--pp-surface);
+  box-shadow: var(--pp-shadow-xs);
+}
+
+.lp-root .lp-payroll .lp-slip__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lp-root .lp-payroll .lp-slip__role {
+  font-size: var(--pp-text-md);
+  font-weight: 600;
+  color: var(--pp-fg);
+}
+
+.lp-root .lp-payroll .lp-slip__net {
+  font-size: var(--pp-text-md);
+  font-weight: 700;
+  color: var(--pp-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-root .lp-payroll .lp-slip__rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+}
+
+.lp-root .lp-payroll .lp-slip__row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.lp-root .lp-payroll .lp-slip__row dt {
+  font-size: var(--pp-text-xs);
+  color: var(--pp-fg-muted);
+}
+
+.lp-root .lp-payroll .lp-slip__row dd {
+  margin: 0;
+  font-size: var(--pp-text-xs);
+  font-weight: 600;
+  color: var(--pp-fg-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Access */
+
+.lp-root .lp-access {
+  display: grid;
+  gap: 16px;
+}
+
+.lp-root .lp-access__block {
+  min-width: 0;
+}
+
+.lp-root .lp-access__matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pp-text-sm);
+}
+
+.lp-root .lp-access__matrix th,
+.lp-root .lp-access__matrix td {
+  padding: 7px 8px;
+  border-block-end: 1px solid var(--pp-border);
+  text-align: center;
+}
+
+.lp-root .lp-access__matrix thead th {
+  font-size: var(--pp-text-xs);
+  font-weight: 600;
+  color: var(--pp-fg-muted);
+}
+
+.lp-root .lp-access__matrix tbody th {
+  text-align: start;
+  font-weight: 500;
+  color: var(--pp-fg-soft);
+}
+
+.lp-root .lp-access__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--pp-accent);
+}
+
+.lp-root .lp-access__mark[data-allowed='false'] {
+  color: var(--pp-fg-muted);
+  opacity: 0.55;
+}
+
+@media (min-width: 520px) {
+  .lp-root .lp-access__row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+.lp-root .lp-access__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-root .lp-access__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--pp-text-sm);
+  color: var(--pp-fg-soft);
+}
+
+.lp-root .lp-access__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--pp-accent);
+}
+
+/* Marketing */
+
+.lp-root .lp-marketing {
+  display: grid;
+  gap: 16px;
+}
+
+.lp-root .lp-marketing__cards {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+
+.lp-root .lp-loyalty {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 16px;
+  border-radius: var(--pp-radius-lg);
+  background-color: var(--pp-primary);
+  color: var(--pp-primary-fg);
+  transform: rotate(-2.5deg);
+  box-shadow: var(--pp-shadow-lg);
+}
+
+.lp-root[dir='rtl'] .lp-loyalty {
+  transform: rotate(2.5deg);
+}
+
+.lp-root .lp-loyalty__label {
+  font-size: var(--pp-text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.lp-root .lp-loyalty__member {
+  font-size: var(--pp-text-sm);
+  opacity: 0.85;
+}
+
+.lp-root .lp-loyalty__points {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-root .lp-loyalty__points-label {
+  font-size: var(--pp-text-xs);
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.lp-root .lp-loyalty__tier {
+  font-size: var(--pp-text-sm);
+  opacity: 0.9;
+}
+
+.lp-root .lp-gift {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.lp-root .lp-gift__card {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: var(--pp-radius-lg);
+  background-color: var(--pp-accent);
+  color: var(--pp-accent-fg);
+  transform: rotate(2deg);
+  box-shadow: var(--pp-shadow-lg);
+}
+
+.lp-root[dir='rtl'] .lp-gift__card {
+  transform: rotate(-2deg);
+}
+
+.lp-root .lp-gift__label {
+  font-size: var(--pp-text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.lp-root .lp-gift__number {
+  font-size: var(--pp-text-md);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-root .lp-gift__balance {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.lp-root .lp-gift__balance span {
+  font-size: var(--pp-text-xs);
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.lp-root .lp-gift__expiry {
+  font-size: var(--pp-text-xs);
+  opacity: 0.85;
+}
+
+.lp-root .lp-customers {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-root .lp-customers__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
+  font-size: var(--pp-text-sm);
+  color: var(--pp-fg-soft);
+}
+
+.lp-root .lp-customers__name {
+  font-weight: 600;
+  color: var(--pp-fg);
+}
+
+.lp-root .lp-customers__tier {
+  padding: 2px 8px;
+  border-radius: var(--pp-radius-full);
+  background-color: var(--pp-accent-soft);
+  color: var(--pp-accent-soft-fg);
+  font-size: var(--pp-text-xs);
+  font-weight: 600;
+}
+
+.lp-root .lp-customers__points {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Less motion: nothing of the sample screens moves, and nothing tilts. */
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-root .lp-loyalty,
+  .lp-root .lp-gift__card {
+    transform: none;
+  }
+}
+/* ===== Home lower bands: natural minimum sizing ===== */
+
+.lp-root main:has(.lp-hero--home) > .lp-band:has(.lp-money),
+.lp-root main:has(.lp-hero--home) > .lp-band:has(.lp-direction),
+.lp-root main:has(.lp-hero--home) > .lp-band:has(.lp-steps),
+.lp-root main:has(.lp-hero--home) > .lp-band:has([data-slot='accordion']),
+.lp-root main:has(.lp-hero--home) > .lp-band--accent {
+  min-height: auto;
+  padding-block: clamp(56px, 7vw, 104px);
+}
+
+@media (min-width: 1024px) {
+  .lp-root main:has(.lp-hero--home) .lp-band:has([data-slot='accordion']) > .lp-inner {
+    display: grid;
+    grid-template-columns: 0.85fr 1.15fr;
+    gap: 12px 56px;
+    align-content: start;
+  }
+  .lp-root main:has(.lp-hero--home) .lp-band:has([data-slot='accordion']) > .lp-inner > :nth-child(-n + 2) {
+    grid-column: 1;
+    align-self: start;
+  }
+  .lp-root main:has(.lp-hero--home) .lp-band:has([data-slot='accordion']) > .lp-inner > :nth-child(3) {
+    grid-area: 1 / 2 / 4 / 3;
+  }
+  .lp-root main:has(.lp-hero--home) .lp-band:has([data-slot='accordion']) > .lp-inner > :nth-child(3) [data-slot='accordion'] {
+    margin-block-start: 0;
+  }
+}
+
+/* The closing band: centred, under a torn paper edge. */
+
+.lp-root main:has(.lp-hero--home) > .lp-band--accent .lp-final {
+  justify-items: center;
+  max-width: 780px;
+  margin-inline: auto;
+  text-align: center;
+}
+.lp-root main:has(.lp-hero--home) > .lp-band--accent .lp-final__actions {
+  justify-content: center;
+}
+.lp-root main:has(.lp-hero--home) > .lp-band--accent::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 8px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 8px 3px, var(--lp-accent-band) 1.5px, transparent 1.5px) 0 0 / 16px 8px repeat-x,
+    conic-gradient(from -45deg at 50% 100%, #fff 90deg, transparent 0) 0 0 / 16px 8px repeat-x;
+}
+
+.lp-root main:has(.lp-hero--home) .lp-money .lp-receipt {
+  outline: 1px dashed var(--pp-border);
+  outline-offset: -7px;
+  box-shadow: var(--pp-shadow-lg);
+}

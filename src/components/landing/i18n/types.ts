@@ -42,6 +42,16 @@ export type BusinessTypeMockId =
   | 'work-orders'
   | 'deal-pipeline'
 
+/** The modules the home page shows in its tab list. */
+export type ModuleTabId =
+  | 'pos'
+  | 'inventory'
+  | 'accounting'
+  | 'hr'
+  | 'dashboard'
+  | 'it'
+  | 'marketing'
+
 /** A group of feature bullets, with the sentence that introduces it. */
 export interface FeatureGroup {
   title: string
@@ -61,6 +71,69 @@ export interface BusinessTypeContent {
   highlightsTitle: string
   /** The three things the page of today puts in front of the feature list. */
   highlights: { title: string; text: string }[]
+}
+
+/** The words of the payroll sample screen. */
+export interface PayrollPreviewLabels {
+  title: string
+  /** The line that marks the screen as a sample. */
+  example: string
+  runLabel: string
+  periodLabel: string
+  /** The period of the sample run. */
+  period: string
+  employeesLabel: string
+  grossLabel: string
+  netLabel: string
+  statusLabel: string
+  statusCompleted: string
+  statusDraft: string
+  slipsTitle: string
+  basicLabel: string
+  allowanceLabel: string
+  deductionLabel: string
+  /** The roles of the staff on the sample slips. */
+  roles: string[]
+}
+
+/** The words of the access sample screen. */
+export interface AccessPreviewLabels {
+  title: string
+  /** The line that marks the screen as a sample. */
+  example: string
+  matrixTitle: string
+  /** The roles the matrix is written for. */
+  roles: string[]
+  /** The modules the matrix is written for. */
+  modules: string[]
+  allowedLabel: string
+  blockedLabel: string
+  activityTitle: string
+  activityItems: string[]
+  usersTitle: string
+  /** The role of every member of the staff list. */
+  userRoles: string[]
+}
+
+/** The words of the marketing sample screen. */
+export interface MarketingPreviewLabels {
+  title: string
+  /** The line that marks the screen as a sample. */
+  example: string
+  loyaltyTitle: string
+  tierLabel: string
+  pointsLabel: string
+  memberLabel: string
+  giftTitle: string
+  cardLabel: string
+  balanceLabel: string
+  expiryLabel: string
+  customersTitle: string
+  customersLabel: string
+  /** The names of the loyalty tiers. */
+  tiers: string[]
+  /** The names of the customers on the sample records. */
+  members: string[]
 }
 
 export interface LandingDictionary {
@@ -114,7 +187,11 @@ export interface LandingDictionary {
 
   companies: {
     title: string
+    /** The short line above the title of the chapter. */
+    eyebrow: string
     lead: string
+    /** The short notes under the lead. */
+    notes: string[]
     /** The title of the card that holds the single login. */
     accountTitle: string
     /** The body of the account card. */
@@ -134,6 +211,8 @@ export interface LandingDictionary {
       type: string
       currency: string
       address: string
+      /** The kind of business, which picks the icon of the card. */
+      kind: BusinessTypeId
     }[]
   }
 
@@ -212,11 +291,17 @@ export interface LandingDictionary {
     /** The accessible name of the tab list. */
     tabsLabel: string
     tabs: {
-      id: string
+      id: ModuleTabId
       label: string
       description: string
       features: string[]
     }[]
+    /** The words the sample screens of the modules are written in. */
+    previews: {
+      hr: PayrollPreviewLabels
+      it: AccessPreviewLabels
+      marketing: MarketingPreviewLabels
+    }
   }
 
   start: {

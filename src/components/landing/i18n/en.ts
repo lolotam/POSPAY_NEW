@@ -55,8 +55,8 @@ export const en: LandingDictionary = {
 
   hero: {
     eyebrow: 'POS and ERP for the Gulf',
-    headline: 'One system. Every company you run.',
-    lead: 'Sell, stock, account and pay staff from one place. Built for retail, restaurants, supermarkets, auto service and dealerships, with money exact to the fils and this site in Arabic and English.',
+    headline: 'One system. Many companies.',
+    lead: 'Run sales, inventory and payroll from one login. Each company keeps its own team, books and settings.',
     primaryCta: 'Start free month',
     secondaryCta: 'See the features',
     trustLine: 'First month free · No card',
@@ -82,11 +82,17 @@ export const en: LandingDictionary = {
   },
 
   companies: {
-    title: 'One account. Many companies.',
-    lead: 'One login runs every business you own. Each company keeps its own address, its own business type, its own currency and its own data, and no record of one company is mixed with another.',
-    accountTitle: 'One login',
+    title: 'A separate workspace for each company.',
+    eyebrow: 'Multi-tenant by design',
+    lead: 'Switch from your shop to your restaurant without signing in again.',
+    notes: [
+      'Each company opens on its own address',
+      'A business type and a currency of its own',
+      'Records that never mix between companies',
+    ],
+    accountTitle: 'Your account',
     accountBody:
-      'You sign in once. Every company you run is under the same account, and each one stands on its own.',
+      'One account holds every company you run, and each one keeps the team, the books and the settings that belong to it.',
     addressLabel: 'Address',
     ownData: 'Its own data',
     lockLabel: 'This company keeps its own data',
@@ -98,31 +104,34 @@ export const en: LandingDictionary = {
         type: 'Retail',
         currency: 'KWD',
         address: 'alrawdah.pospay.systems',
+        kind: 'retail',
       },
       {
         name: 'Saffron Restaurant',
         type: 'Restaurant',
         currency: 'KWD',
         address: 'saffron.pospay.systems',
+        kind: 'restaurant',
       },
       {
         name: 'Fresh Basket Market',
         type: 'Supermarket',
         currency: 'AED',
         address: 'freshbasket.pospay.systems',
+        kind: 'supermarket',
       },
       {
         name: 'Auto Care Workshop',
         type: 'Auto service',
         currency: 'SAR',
         address: 'autocare.pospay.systems',
+        kind: 'auto-service',
       },
     ],
   },
-
   types: {
     title: 'Whatever you run, PosPay fits.',
-    lead: 'Pick the kind of business you run. PosPay opens with the screens and the setup that kind needs, and every other part of the system stays one click away.',
+    lead: 'Choose a business to see how its team uses PosPay, from the first order to the daily report.',
     stepsLabel: 'Business types',
     items: [
       {
@@ -200,7 +209,7 @@ export const en: LandingDictionary = {
         {
           id: 'laundry',
           label: 'Laundry',
-          tagline: 'Every order from drop-off to pick-up',
+          tagline: 'A laundry counter on the retail setup',
           claims: [
             'Point of sale and receipts',
             'Customer accounts',
@@ -255,8 +264,8 @@ export const en: LandingDictionary = {
   },
 
   modules: {
-    title: 'One ledger behind every till.',
-    lead: 'The till writes into the same books as the stock, the payroll and the accounts. One set of numbers, one place to look.',
+    title: 'Every department in one place.',
+    lead: 'The till, the stock, the accounts, the staff, the marketing and the IT tools all work in the same workspace, and every number stays where you can find it.',
     tabsLabel: 'Modules',
     tabs: [
       {
@@ -305,14 +314,14 @@ export const en: LandingDictionary = {
         id: 'hr',
         label: 'HR and payroll',
         description:
-          'Employee records, salary structures, payroll runs and advances, with attendance and leave kept beside them.',
+          'Employee records, salary components and payroll runs, in the same books as the sales that pay for them.',
         features: [
           'Employee records',
-          'Salary structures',
+          'Salary components and structures',
           'Payroll runs',
+          'Salary slips',
           'Employee advances',
-          'Attendance tracking',
-          'Leave management',
+          'A portal for each employee',
         ],
       },
       {
@@ -329,9 +338,87 @@ export const en: LandingDictionary = {
           'Role-based access',
         ],
       },
+      {
+        id: 'it',
+        label: 'IT and access',
+        description:
+          'Who opens which module, who signed in and what changed: access per role, the activity log and the staff list.',
+        features: [
+          'Module access per role',
+          'Activity log',
+          'Staff and user accounts',
+          'Notification settings',
+        ],
+      },
+      {
+        id: 'marketing',
+        label: 'Marketing and customers',
+        description:
+          'Points, tiers, gift cards and customer records, kept beside the sale they belong to.',
+        features: [
+          'Loyalty program and tiers',
+          'Points and balances',
+          'Gift cards',
+          'Customer records',
+          'Purchase history per customer',
+          'Loyalty settings per company',
+        ],
+      },
     ],
+    previews: {
+      hr: {
+        title: 'Payroll run',
+        example: 'Example',
+        runLabel: 'Run',
+        periodLabel: 'Period',
+        period: 'December 2026',
+        employeesLabel: 'Employees',
+        grossLabel: 'Gross pay',
+        netLabel: 'Net pay',
+        statusLabel: 'Status',
+        statusCompleted: 'Completed',
+        statusDraft: 'Draft',
+        slipsTitle: 'Salary slips',
+        basicLabel: 'Basic salary',
+        allowanceLabel: 'Allowances',
+        deductionLabel: 'Deductions',
+        roles: ['Cashier', 'Sales assistant', 'Storekeeper'],
+      },
+      it: {
+        title: 'Access and activity',
+        example: 'Example',
+        matrixTitle: 'Module access by role',
+        roles: ['Owner', 'Manager', 'Cashier'],
+        modules: ['Point of sale', 'Stock', 'Accounting', 'HR and payroll', 'Reports'],
+        allowedLabel: 'Allowed',
+        blockedLabel: 'Not allowed',
+        activityTitle: 'Activity log',
+        activityItems: [
+          'Sale invoice created at the till',
+          'Item price updated',
+          'Staff member signed in',
+        ],
+        usersTitle: 'Staff and access',
+        userRoles: ['Owner', 'Cashier', 'Manager'],
+      },
+      marketing: {
+        title: 'Marketing and customers',
+        example: 'Example',
+        loyaltyTitle: 'Loyalty program',
+        tierLabel: 'Tier',
+        pointsLabel: 'Points',
+        memberLabel: 'Member',
+        giftTitle: 'Gift cards',
+        cardLabel: 'Card',
+        balanceLabel: 'Balance',
+        expiryLabel: 'Expires',
+        customersTitle: 'Customer records',
+        customersLabel: 'Customer',
+        tiers: ['Bronze', 'Silver', 'Gold'],
+        members: ['Sara M.', 'Khaled A.', 'Layla N.'],
+      },
+    },
   },
-
   start: {
     title: 'Three steps to your first sale.',
     lead: 'You can be selling inside the month, and the first month costs you nothing.',
@@ -388,7 +475,7 @@ export const en: LandingDictionary = {
       {
         question: 'Which business types does PosPay cover?',
         answer:
-          'Retail, restaurants, supermarkets, auto service and vehicle dealerships. Each type opens with the screens and the setup that kind of business needs.',
+          'Retail, restaurants, supermarkets, auto service, vehicle dealerships and salons. A laundry, for instance, runs on the retail setup. Each type opens with the screens and the setup that kind of business needs.',
       },
       {
         question: "Is my company's data separate from other companies?",
