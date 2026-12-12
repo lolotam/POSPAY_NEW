@@ -5,7 +5,7 @@
  * float with representation noise is still read as the amount it means.
  */
 
-import { addMoney, sumMoney } from '@/lib/money'
+import { addMoney, formatMoneyPlain, sumMoney } from '@/lib/money'
 import { displayMoney, proratedRefund, toAmountText } from '../money-values'
 
 describe('toAmountText', () => {
@@ -60,6 +60,54 @@ describe('displayMoney', () => {
 
   it('keeps a negative amount negative', () => {
     expect(displayMoney('-1.5', 'KWD')).toBe('-1.500')
+  })
+})
+
+describe('the display policy of the money of the screen', () => {
+  /** The three-minor-digit currencies keep the third decimal. */
+  const THREE_DECIMALS = ['KWD', 'BHD', 'OMR']
+  /** The two-minor-digit currencies round at their own minor unit. */
+  const TWO_DECIMALS = ['SAR', 'AED', 'QAR']
+
+  it.each(THREE_DECIMALS)('writes 1234.566 as 1,234.566 for %s', (currency) => {
+    expect(displayMoney('1234.566', currency)).toBe('1,234.566')
+  })
+
+  it.each(TWO_DECIMALS)('writes 1234.566 as 1,234.57 for %s', (currency) => {
+    expect(displayMoney('1234.566', currency)).toBe('1,234.57')
+  })
+
+  it('rounds half away from zero on both sides of the boundary', () => {
+    // Below the half.
+    expect(displayMoney('1234.564', 'SAR')).toBe('1,234.56')
+    // The half itself.
+    expect(displayMoney('1234.565', 'SAR')).toBe('1,234.57')
+    // Above the half.
+    expect(displayMoney('1234.566', 'SAR')).toBe('1,234.57')
+    // A negative amount keeps its sign.
+    expect(displayMoney('-1234.565', 'SAR')).toBe('-1,234.57')
+  })
+
+  it('writes the same amount in Arabic and in English', () => {
+    expect(displayMoney('1234.500', 'KWD', { locale: 'ar-KW-u-nu-latn' })).toBe('1,234.500')
+    expect(displayMoney('1234.500', 'KWD', { locale: 'en-US' })).toBe('1,234.500')
+  })
+
+  it('does not change the amount it is given', () => {
+    const source = '1234.566'
+    displayMoney(source, 'KWD')
+
+    expect(source).toBe('1234.566')
+  })
+
+  it('keeps the plain serialization of the amount apart from the presentation', () => {
+    expect(formatMoneyPlain('1234.500', 'KWD')).toBe('1234.500')
+    expect(formatMoneyPlain('-1234.500', 'KWD')).toBe('-1234.500')
+    expect(formatMoneyPlain('1234.566', 'SAR')).toBe('1234.57')
+  })
+
+  it('refuses an amount it cannot read, as it always did', () => {
+    expect(() => displayMoney('abc', 'KWD')).toThrow(TypeError)
   })
 })
 

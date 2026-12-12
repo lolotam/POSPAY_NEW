@@ -1,9 +1,9 @@
 import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
-import { db, withTenant } from '@/lib/db'
-import { tenants, accounts, users } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { accounts } from '@/lib/db/schema'
+import { eq } from 'drizzle-orm'
 import { ConditionalSidebar } from '@/components/layout/ConditionalSidebar'
 import { Navbar } from '@/components/layout/Navbar'
 import { SessionProvider } from 'next-auth/react'
@@ -22,8 +22,10 @@ import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
+import { getLocale } from 'next-intl/server'
+import { toAppLocale } from '@/i18n/config'
 import { getSalonTerms } from '@/lib/terminology-salon'
-import { systemTenant } from '@/lib/db/system-tenant'
+import { loadCompanyMembership, loadCompanyTenant } from '@/lib/company/screen-context'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
@@ -87,8 +89,15 @@ async function CompanyLayoutContent({
   }
 
   // ── TENANT LOOKUP ──
-  const tenant = await db.query.tenants.findFirst({
-    where: eq(tenants.slug, slug),
+  // The tenant of the session, not the tenant of the slug alone: the slug of
+  // the address and the tenant of the session have to be the same company.
+  if (!session.user.tenantId) {
+    redirect(`/c/${slug}/login`)
+  }
+
+  const tenant = await loadCompanyTenant({
+    tenantId: session.user.tenantId,
+    slug,
   })
 
   if (!tenant) {
@@ -120,14 +129,11 @@ async function CompanyLayoutContent({
     redirect('/account?error=suspended')
   }
 
-  // Verify user has access to this company
-  const userRecord = await withTenant(systemTenant(tenant.id, 'the company setup layout finds the company by its slug'), async (tdb) => {
-    return tdb.query.users.findFirst({
-      where: and(
-        eq(users.id, session.user.id),
-        eq(users.isActive, true)
-      ),
-    })
+  // Verify user has access to this company. The tenant of the row is
+  // stated in the query, and not left to the row level security alone.
+  const userRecord = await loadCompanyMembership({
+    tenantId: session.user.tenantId,
+    userId: session.user.id,
   })
 
   if (!userRecord) {
@@ -153,8 +159,21 @@ async function CompanyLayoutContent({
     role: userRecord.role,
     isOwner: userRecord.role === 'owner',
     currency: tenant.currency || DEFAULT_CURRENCY_CODE,
-    dateFormat: tenant.dateFormat || 'DD/MM/YYYY',
-    timeFormat: tenant.timeFormat || '12h',
+    // The settings are handed over as they are stored: an empty or an
+    // unknown value is not a choice, and the language decides (decision D4).
+    dateFormat: tenant.dateFormat,
+    // The clock is the one exception: a company that never chose one keeps the
+    // product default of the column, the 12-hour clock, instead of falling
+    // back to the convention of the language.
+    timeFormat:
+      tenant.timeFormat === '' || tenant.timeFormat === null || tenant.timeFormat === undefined
+        ? '12h'
+        : tenant.timeFormat,
+    timezone: tenant.timezone,
+    // The language of the screen travels with the context, so the money and
+    // the dates of the company are written in the language of the person
+    // (station 2.7b).
+    locale: toAppLocale(await getLocale()) ?? undefined,
     terms: tenant.businessType === 'salon' ? await getSalonTerms() : undefined,
   }
 

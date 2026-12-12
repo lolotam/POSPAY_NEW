@@ -2,26 +2,9 @@
 
 import { useCallback } from 'react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { currencyDecimals, formatMoney, getCurrencySymbol, roundDecimal } from '@/lib/money'
-import { toAmountText } from '@/lib/utils/money-values'
-
-/**
- * Groups the whole part of a decimal string, without turning the value into a float.
- * The grouping is the `en-US` one the money module uses, so the server and the client
- * render the same text.
- */
-function groupDecimal(text: string): string {
-  const negative = text.startsWith('-')
-  const unsigned = negative ? text.slice(1) : text
-  const [whole, fraction] = unsigned.split('.')
-
-  const groupedWhole = new Intl.NumberFormat('en-US', {
-    useGrouping: true,
-    maximumFractionDigits: 0,
-  }).format(BigInt(whole || '0'))
-
-  return `${negative ? '-' : ''}${groupedWhole}${fraction ? `.${fraction}` : ''}`
-}
+import { intlLocaleOf } from '@/i18n/config'
+import { currencyDecimals, formatMoney, getCurrencySymbol } from '@/lib/money'
+import { displayAmount } from '@/lib/utils/money-values'
 
 /** The amount a screen shows when the value cannot be read. */
 function zeroAt(decimals: number): string {
@@ -32,39 +15,41 @@ function zeroAt(decimals: number): string {
  * Hook for formatting currency using tenant settings.
  * Uses the currency from CompanyContext.
  *
+ * The amount is presented by the shared money module, so the grouping and the
+ * digits of the text are the ones of the language of the screen (station 2.7b)
+ * and the amount keeps the decimals of its currency. The hook no longer groups
+ * by itself.
+ *
  * Usage:
  *   const { fCurrency, currency, currencySymbol } = useCurrency()
  *   fCurrency(1500)        // "د.ك 1,500.000"
  *   fCurrency(1500, 0)     // "د.ك 1,500"
  */
 export function useCurrency() {
-  const { currency } = useCompany()
+  const { currency, locale } = useCompany()
+
+  // The tag of the language of the screen; a context without a language keeps
+  // the default of the money module.
+  const tag = locale ? intlLocaleOf(locale) : undefined
 
   const fCurrency = useCallback(
     (amount: number | string | null | undefined, decimals?: number) => {
       const symbol = getCurrencySymbol(currency)
 
-      // A float that carries representation noise is read through its own text, so
-      // the money module can take the amount exactly instead of refusing it.
+      // The amount is handed over as the money module reads it, without a rounding
+      // of its own: the presentation rounds once, at the decimals of the currency
+      // (review round 1, finding 1).
       const value =
-        amount === null || amount === undefined || amount === '' ? '0' : toAmountText(amount)
-
-      if (decimals !== undefined) {
-        // An explicit number of decimals wins over the currency's own.
-        try {
-          return `${symbol} ${groupDecimal(roundDecimal(value, decimals))}`
-        } catch {
-          return `${symbol} ${groupDecimal(zeroAt(decimals))}`
-        }
-      }
+        amount === null || amount === undefined || amount === '' ? '0' : displayAmount(amount)
 
       try {
-        return formatMoney(value, currency, { symbol: true })
+        // An explicit number of decimals wins over the currency's own.
+        return formatMoney(value, currency, { symbol: true, locale: tag, decimals })
       } catch {
-        return `${symbol} ${groupDecimal(zeroAt(currencyDecimals(currency)))}`
+        return `${symbol} ${zeroAt(decimals ?? currencyDecimals(currency))}`
       }
     },
-    [currency]
+    [currency, tag]
   )
 
   return {

@@ -119,3 +119,51 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
     expect(config.messages?.nav?.labels?.layaways).toBe('الحجز بالدفعات')
   })
 })
+
+describe('request locale: two requests at the same time', () => {
+  beforeEach(() => {
+    cookieStore.mockReset()
+    accountLanguage.mockReset()
+    accountLanguage.mockResolvedValue(null)
+  })
+
+  it('keeps the language of each request apart', async () => {
+    // The two requests read the cookie store one after the other, each with
+    // its own language.
+    const cookiesInOrder = ['en', 'ar']
+    let call = 0
+    cookieStore.mockImplementation(async () => {
+      const value = cookiesInOrder[call]
+      call += 1
+      return {
+        get: (name: string) =>
+          value !== undefined && name === 'pp_locale' ? { value } : undefined,
+      }
+    })
+
+    const [english, arabic] = await Promise.all([
+      requestConfig({ requestLocale: Promise.resolve(undefined) }),
+      requestConfig({ requestLocale: Promise.resolve(undefined) }),
+    ])
+
+    expect(english.locale).toBe('en')
+    expect(arabic.locale).toBe('ar')
+    expect(english.messages?.common?.save).toBe(LOCALE_MARKERS.en)
+    expect(arabic.messages?.common?.save).toBe(LOCALE_MARKERS.ar)
+  })
+
+  it('never reads the account of another request', async () => {
+    cookieStore.mockImplementation(async () => ({
+      get: (name: string) => (name === 'pp_locale' ? { value: 'en' } : undefined),
+    }))
+
+    const [first, second] = await Promise.all([
+      requestConfig({ requestLocale: Promise.resolve(undefined) }),
+      requestConfig({ requestLocale: Promise.resolve(undefined) }),
+    ])
+
+    expect(first.locale).toBe('en')
+    expect(second.locale).toBe('en')
+    expect(accountLanguage).not.toHaveBeenCalled()
+  })
+})
