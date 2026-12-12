@@ -24,9 +24,13 @@
  * It is idempotent and resumable: a row whose `private_file_url` is already
  * written is counted and skipped (and its private object is proved with a
  * HeadObject in the dry run), and the rows are processed in batches ordered
- * by id. The log entry of a copy is written BEFORE the row is updated, so an
- * interruption between the two never loses the proof of a copy; a rerun
- * rebuilds the entries that are missing from the state of the database.
+ * by id. The update of a row is conditional on the values the listing read
+ * (PR #147, bot P1): a row a concurrent request changed between the read and
+ * the update is skipped and reported as SOURCE_CHANGED, and no entry is
+ * written for it. The log entry of a copy is written inside the transaction
+ * of that update and BEFORE it is committed, so an interruption between the
+ * two never loses the proof of a copy; a rerun rebuilds the entries that are
+ * missing from the state of the database.
  *
  * The purge deletes ONLY the public originals the log nominated AND the
  * database proves no row names any more. The log nominates the candidate keys
@@ -284,18 +288,22 @@ async function listTenants(client) {
  * is copied to the private prefix and recorded in
  * `inspection_photos.private_photo_url`, so the protected read keeps working
  * after the public original was purged.
+ *
+ * The content hash of a file is read WITH the row: the update of a copy is
+ * conditional on the url and the hash the listing read (PR #147, bot P1). A
+ * photo has no hash, so its column is null.
  */
-async function listRows(client, tenantId, limit, offset) {
+export async function listRows(client, tenantId, limit, offset) {
   const result = await client.query(
     `SELECT 'file' AS kind, f.id, f.file_url, f.private_file_url, f.attached_to_type,
-            f.branch_id, f.is_private, f.created_at, f.private_copied_at
+            f.branch_id, f.is_private, f.created_at, f.private_copied_at, f.content_hash
        FROM files f
       WHERE f.tenant_id = $1
         AND f.attached_to_type = ANY($2::text[])
      UNION ALL
      SELECT 'photo' AS kind, p.id, p.photo_url AS file_url, p.private_photo_url AS private_file_url,
             'inspection' AS attached_to_type, NULL::uuid AS branch_id, false AS is_private,
-            p.created_at, p.private_copied_at
+            p.created_at, p.private_copied_at, NULL::varchar AS content_hash
        FROM inspection_photos p
       WHERE p.tenant_id = $1
         AND p.file_id IS NULL
@@ -426,10 +434,11 @@ function hasCopyEntry(copies, row) {
 /**
  * Append an entry to the copy log and write the log to disk.
  *
- * The log is written per row and BEFORE the row is updated (review round 2,
- * finding 5): an interruption between the update and the log write would
+ * The log is written per row and BEFORE the update of the row is committed
+ * (review round 2, finding 5): an interruption between the two would
  * otherwise leave a copied row without its proof, and the purge only deletes
- * what the log proves.
+ * what the log proves. It is written only for a row the conditional update
+ * really changed (PR #147, bot P1).
  */
 export function appendCopyEntry(copies, entry, logPath) {
   const index = copies.findIndex(
@@ -485,33 +494,41 @@ export function recoverCopyEntry(row, tenant) {
 }
 
 /**
- * Copy the object of a row, prove the copy, write the log and update the row.
+ * Copy the object of a row, prove the copy, update the row and write the log.
  *
  * The original url stays in `file_url` (review round 2, finding 2): the
  * private object is recorded in its own column, so the rollback answers the
  * url the client rendered before the station.
+ *
+ * The update of a row is CONDITIONAL (PR #147, bot P1): it runs only while the
+ * row is still the row the listing read. A version uploaded by a concurrent
+ * `POST /api/files/[id]/versions` between the read and the update replaces
+ * the url and the content hash of the row, and an update that checks the id
+ * and the tenant alone records the private url of the PREVIOUS content on the
+ * new version: the protected read then serves the old bytes with the hash, the
+ * type and the size of the new version. A photo written before the unified
+ * `files` table has no hash and no version column: its content is identified
+ * by `photo_url`, and the guard keeps the private column and the legacy shape
+ * (`file_id IS NULL`) the listing read as well.
+ *
+ * A row that changed is skipped and reported as SOURCE_CHANGED: no column is
+ * written and no entry is added to the copy log, so no private object is
+ * recorded for a row that does not point at it. The object that was copied
+ * stays in the bucket: nothing names it, and the purge only deletes public
+ * originals.
+ *
+ * The conditional update and the log entry share ONE transaction: the entry
+ * is written only for a row the update really changed, and it is on disk
+ * before the update is committed, so an interruption between the two never
+ * loses the proof of a copy (review round 2, finding 5). The reverse writes
+ * no entry and is left as it was.
  */
 export async function applyCopyRow({ client, s3, row, tenant, plan, copies, logPath, reverse = false }) {
   const outcome = await copyObject(s3, plan.sourceKey, plan.targetKey, false)
   if (outcome.state !== 'copied') return outcome
 
-  if (!reverse) {
-    appendCopyEntry(
-      copies,
-      {
-        ...entryIdentity(row),
-        tenantId: tenant.id,
-        tenantSlug: tenant.slug,
-        publicKey: plan.sourceKey,
-        privateKey: plan.targetKey,
-        copiedAt: new Date().toISOString(),
-      },
-      logPath
-    )
-  }
-
-  if (row.kind === 'photo') {
-    if (reverse) {
+  if (reverse) {
+    if (row.kind === 'photo') {
       // The public destination is NOT a private copy (review round 3, finding
       // 7): writing it into `private_photo_url` made the next copy run count
       // the photo as already private, and the protected read then served the
@@ -529,23 +546,64 @@ export async function applyCopyRow({ client, s3, row, tenant, plan, copies, logP
       )
     } else {
       await client.query(
-        'UPDATE inspection_photos SET private_photo_url = $1, private_copied_at = now() WHERE id = $2 AND tenant_id = $3',
+        'UPDATE files SET file_url = $1, private_file_url = NULL, private_copied_at = NULL, updated_at = now() WHERE id = $2 AND tenant_id = $3',
         [outcome.nextUrl, row.id, tenant.id]
       )
     }
-  } else if (reverse) {
-    await client.query(
-      'UPDATE files SET file_url = $1, private_file_url = NULL, private_copied_at = NULL, updated_at = now() WHERE id = $2 AND tenant_id = $3',
-      [outcome.nextUrl, row.id, tenant.id]
+    return outcome
+  }
+
+  const isPhoto = row.kind === 'photo'
+  // The moment the copy was verified is stored with the copy (review round 3,
+  // finding 4), so a log entry that is lost later is rebuilt from a date the
+  // script wrote and never from the date the row happens to carry.
+  //
+  // `IS NOT DISTINCT FROM` compares a column that may be NULL with the value
+  // the listing read: a row whose hash is NULL is still the row that was read.
+  const statement = isPhoto
+    ? 'UPDATE inspection_photos SET private_photo_url = $1, private_copied_at = now() WHERE id = $2 AND tenant_id = $3 AND photo_url = $4 AND private_photo_url IS NOT DISTINCT FROM $5 AND file_id IS NULL RETURNING id'
+    : 'UPDATE files SET private_file_url = $1, private_copied_at = now(), updated_at = now() WHERE id = $2 AND tenant_id = $3 AND file_url = $4 AND content_hash IS NOT DISTINCT FROM $5 RETURNING id'
+  const values = [
+    outcome.nextUrl,
+    row.id,
+    tenant.id,
+    row.file_url,
+    isPhoto ? (row.private_file_url ?? null) : (row.content_hash ?? null),
+  ]
+
+  await client.query('BEGIN')
+  try {
+    const updated = await client.query(statement, values)
+
+    // No row matched: the row changed after the listing read it. Nothing is
+    // written for it, neither in the row nor in the copy log.
+    if (!updated.rows || updated.rows.length !== 1) {
+      await client.query('ROLLBACK')
+      return {
+        state: 'sourceChanged',
+        reason: 'SOURCE_CHANGED',
+        rowId: row.id,
+        targetKey: plan.targetKey,
+        nextUrl: null,
+      }
+    }
+
+    appendCopyEntry(
+      copies,
+      {
+        ...entryIdentity(row),
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        publicKey: plan.sourceKey,
+        privateKey: plan.targetKey,
+        copiedAt: new Date().toISOString(),
+      },
+      logPath
     )
-  } else {
-    // The moment the copy was verified is stored with the copy (review round
-    // 3, finding 4), so a log entry that is lost later is rebuilt from a date
-    // the script wrote and never from the date the row happens to carry.
-    await client.query(
-      'UPDATE files SET private_file_url = $1, private_copied_at = now(), updated_at = now() WHERE id = $2 AND tenant_id = $3',
-      [outcome.nextUrl, row.id, tenant.id]
-    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
   }
 
   return outcome
@@ -809,6 +867,7 @@ async function main() {
       missingObject: 0,
       unresolvedBranch: 0,
       unknownUrl: 0,
+      sourceChanged: 0,
       notPrivate: 0,
       skipped: 0,
     }
@@ -824,6 +883,7 @@ async function main() {
         alreadyPrivate: 0,
         missingObject: 0,
         unknownUrl: 0,
+        sourceChanged: 0,
         notPrivate: 0,
         unresolved: 0,
         skipped: 0,
@@ -879,7 +939,7 @@ async function main() {
                 continue
               }
 
-              await applyCopyRow({
+              const outcome = await applyCopyRow({
                 client,
                 s3,
                 row,
@@ -889,6 +949,15 @@ async function main() {
                 logPath: options.log,
                 reverse: options.reverse,
               })
+              // The row changed after the listing read it: it was skipped and
+              // nothing was written for it (PR #147, bot P1).
+              if (outcome.state === 'sourceChanged') {
+                counts.sourceChanged += 1
+                console.log(
+                  `  ! ${outcome.rowId}: skipped (${outcome.reason}): the row changed after it was read; nothing was written`
+                )
+                continue
+              }
               counts.copied += 1
             } catch (error) {
               counts.missingObject += 1
@@ -959,6 +1028,7 @@ async function main() {
       console.log(`  already private:   ${counts.alreadyPrivate}`)
       console.log(`  missing object:    ${counts.missingObject}`)
       console.log(`  unknown url:       ${counts.unknownUrl}`)
+      if (counts.sourceChanged) console.log(`  source changed:    ${counts.sourceChanged}`)
       if (counts.notPrivate) console.log(`  not private yet:   ${counts.notPrivate}`)
       if (counts.skipped) console.log(`  skipped:           ${counts.skipped}`)
       if (counts.recoveredLog) console.log(`  recovered log:    ${counts.recoveredLog}`)
@@ -975,6 +1045,7 @@ async function main() {
       totals.alreadyPrivate += counts.alreadyPrivate
       totals.missingObject += counts.missingObject
       totals.unknownUrl += counts.unknownUrl
+      totals.sourceChanged += counts.sourceChanged
       totals.notPrivate += counts.notPrivate
       totals.skipped += counts.skipped
       totals.unresolvedBranch += counts.unresolved
@@ -988,6 +1059,7 @@ async function main() {
     console.log(`  already private:   ${totals.alreadyPrivate}`)
     console.log(`  missing object:    ${totals.missingObject}`)
     console.log(`  unknown url:       ${totals.unknownUrl}`)
+    if (totals.sourceChanged) console.log(`  source changed:    ${totals.sourceChanged}`)
     if (totals.notPrivate) console.log(`  not private yet:   ${totals.notPrivate}`)
     if (totals.skipped) console.log(`  skipped:           ${totals.skipped}`)
     console.log(`  unresolved branch: ${totals.unresolvedBranch}`)

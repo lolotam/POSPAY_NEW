@@ -205,7 +205,8 @@ describe('Station 1.9c.iv: the copy and purge script', () => {
          const nodePath = await import('node:path');
          const logPath = nodePath.join(os.tmpdir(), 'copy-statement-' + Date.now() + '.json');
          const statements = [];
-         const client = { query: async (text) => { statements.push(text); return { rows: [] } } };
+         // The conditional update answers the row it changed (RETURNING id).
+         const client = { query: async (text) => { statements.push(text); return { rows: [{ id: 'f1' }] } } };
          const s3 = { send: async () => ({}) };
          const row = { kind: 'file', id: 'f1', file_url: '${CDN}/acme/ab/x.png', private_file_url: null };
          const plan = await mod.planCopyRow(s3, row, { isDryRun: false });
@@ -226,15 +227,17 @@ describe('Station 1.9c.iv: the copy and purge script', () => {
       expect(update).toContain('private_copied_at = now()')
     })
 
-    it('writes the log entry before the row is updated', () => {
+    it('writes the log entry before the row update is committed', () => {
       const answer = runInModule<{ entries: number; publicKey: string; privateKey: string; error: string }>(
         `const fs = await import('node:fs');
          const os = await import('node:os');
          const nodePath = await import('node:path');
          const logPath = nodePath.join(os.tmpdir(), 'copy-log-' + Date.now() + '.json');
          const client = { query: async (text) => {
-           if (text.startsWith('UPDATE')) throw new Error('connection lost');
-           return { rows: [] };
+           // The conditional update matched the row; the connection is lost
+           // before that update is committed.
+           if (text === 'COMMIT') throw new Error('connection lost');
+           return { rows: [{ id: 'f1' }] };
          } };
          const s3 = { send: async () => ({}) };
          const row = { kind: 'file', id: 'f1', file_url: '${CDN}/acme/ab/x.png', private_file_url: null };
@@ -250,8 +253,8 @@ describe('Station 1.9c.iv: the copy and purge script', () => {
       )
 
       expect(answer.ok).toBe(true)
-      // The run was interrupted before the row was updated, and the proof of
-      // the copy is already on disk: a rerun never loses it.
+      // The run was interrupted before the row update was committed, and the
+      // proof of the copy is already on disk: a rerun never loses it.
       expect(answer.value?.error).toContain('connection lost')
       expect(answer.value?.entries).toBe(1)
       expect(answer.value?.publicKey).toBe('acme/ab/x.png')
@@ -413,7 +416,8 @@ describe('Station 1.9c.iv: the copy and purge script', () => {
          const nodePath = await import('node:path');
          const logPath = nodePath.join(os.tmpdir(), 'reverse-photo-' + Date.now() + '.json');
          const statements = [];
-         const client = { query: async (text) => { statements.push(text); return { rows: [] } } };
+         // The conditional update answers the row it changed (RETURNING id).
+         const client = { query: async (text) => { statements.push(text); return { rows: [{ id: 'p1' }] } } };
          const s3 = { send: async () => ({}) };
          // The row as the script lists it: the private copy of a photo is read
          // from the same field as the private copy of a file.
