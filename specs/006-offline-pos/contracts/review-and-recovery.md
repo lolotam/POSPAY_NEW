@@ -93,9 +93,9 @@ A failed network request cannot establish revocation.
 
 This operation accepts sealed original evidence.
 
-It cannot sign in a user, issue a grant, read company records or post a sale.
+It cannot sign in a user, issue a grant, disclose company records or post a sale.
 
-**Permission.** Historical server-signed scope and valid enrolled installation signature. Current selling authorization is unnecessary.
+**Permission.** Historical server-signed scope and valid enrolled installation signature. Current selling authorization is unnecessary. Require a fresh `quarantine_upload` challenge and installation proof from device §3 for this exact batch. The example omits the challenge and sealed routing proof.
 
 **Request.**
 
@@ -127,15 +127,15 @@ Use the ordinary batch and size limits.
 **Processing.**
 
 1. Enforce bounded requests and rate limits.
-2. Decrypt and authenticate the protected envelope.
-3. Verify the trusted historical server signature and original scope.
-4. Derive the tenant and branch from verified evidence.
-5. Load only the matching enrolled installation.
-6. Verify its original installation signature and grant digest.
-7. Compare routing, action identity and immutable content.
-8. Open a narrowly justified `withTenantTransaction(systemTenant(...))` recovery context.
-9. Restrict every query by the verified tenant and original branch.
-10. Insert or recover the permanent action, review and history atomically.
+2. Authenticate the sealed envelope and verify the signed historical grant, issuer and audience without tenant-data access.
+3. Resolve tenant and original branch solely from verified claims. Reject routing mismatches.
+4. Enter `withTenantTransaction(systemTenant(tenantId, reason))` for protected recovery before the first tenant-data read. Keep all remaining reads and writes inside it.
+5. Load the enrollment and grant by tenant, branch and original identities. Never read by ID alone on a privileged connection.
+6. Verify grant digest, installation, retained key, historical actor, command signatures and original content.
+7. Verify the installation signature and consume the bound upload challenge once under lock.
+8. Compare permanent action identities and immutable evidence.
+9. Register interrupted cash protection under settlement §6. Never create a sale or order during intake.
+10. Insert or recover the action, review, history and opaque receipt atomically.
 11. Return an opaque durable receipt.
 
 A revoked installation key proves historical provenance only.
@@ -201,7 +201,7 @@ Do not issue a new original command or payment key.
 
 A revoked device, changed membership, inactive cashier or incompatible scope remains quarantined.
 
-A closed opening remains in late-sale review.
+A closed opening requires §9 for unpaid work or §11 for verified money.
 
 An uncertain physical payment still requires explicit disposition.
 
@@ -224,6 +224,7 @@ branchId
 category
 state
 terminalMatchState
+terminalReference
 flagged
 posOpeningEntryId
 userId
@@ -239,7 +240,7 @@ pageSize
 
 **Permission.** Effective `manageSales` and access to the original branch.
 
-Apply tenant and branch filters before counts, monetary totals and pagination.
+Apply tenant and branch filters before counts, monetary totals and pagination. Match `terminalReference` by exact normalized reference. Preserve leading zeros. Restrict results to authorized original branches.
 
 Return up to 100 cases in stable server-receipt and case-ID order.
 
@@ -312,7 +313,11 @@ A manually reviewed standalone terminal report is sufficient for the pilot.
 
 Require the terminal identity, original business date, complete coverage interval, reviewer confirmation, current revisions and original transaction facts.
 
-Use an inclusive start and exclusive end for coverage.
+Use the first durable server receipt of the synced attempt (`pos_offline_actions.received_at`) as the coverage instant. Freeze it on first intake, including quarantine. Interpret report bounds in the original tenant time zone. Require explicit offsets. Compare instants in `[coverageFrom, coverageTo)`. Retries cannot move the instant.
+
+Require the same tenant, branch and terminal. Use the terminal business date as a secondary key. Require exact date agreement with the report, including across midnight. Use a fixed five-minute tolerance only to flag near misses. A receipt in the five minutes before the start or in `[coverageTo, coverageTo + 5 minutes)` needs manager review if no exact interval covers it. Never widen automatic coverage. Outside that window await a covering or supplementary report. Conflicting dates or overlapping candidates require review.
+
+Keep device capture time for audit only. Record suspected clock skew, including capture more than five minutes ahead of receipt. Offline delay alone does not prove skew. Never shift coverage, dates or financial attribution using the device clock. Hold uncertain evidence. A missing reference cannot establish a match.
 
 Preserve the display reference and compare its canonical normalized form.
 
@@ -337,7 +342,7 @@ A single report may cover many attempts. An empty report is valid only when the 
 
 Use an immutable bounded report event. Preserve enough reviewed facts to re-evaluate a later upload.
 
-An attempt arriving after its report is checked against retained coverage. Flag it immediately when absent or inconsistent.
+Check a later upload against these same retained intervals and keys. Flag covered missing or inconsistent entries immediately. A report for the same date alone cannot establish coverage.
 
 Use the same terminal coverage lock for report finalization and late attempt registration.
 
@@ -349,7 +354,8 @@ Use the same terminal coverage lock for report finalization and late attempt reg
 | Explicit decline | Leave the bill unpaid. Release its protected attempt after confirmed disposition. |
 | Missing transaction | `unmatched`, flagged to a manager. |
 | Inconsistent or ambiguous transaction | `inconsistent`, flagged to a manager. |
-| No covering report | `awaiting_report`. |
+| Near miss without exact coverage | `inconsistent`. Flag for manager review. |
+| No covering report and no near miss | `awaiting_report`. |
 | Approved transaction with a closed opening | `matched_approved` plus late-sale review. |
 | Approved transaction with an existing different sale | Additional-money reconciliation. |
 
@@ -442,12 +448,22 @@ Re-evaluate affected dependencies explicitly.
 | Original settlement exists | Recover its sale. | Finish the original completion. |
 | Different settlement exists | Refuse a second sale. | Reconcile additional money. |
 | Completed or cancelled bill | Refuse automatic mutation. | Preserve evidence and record an explicit disposition. |
-| Closed opening | Hold the complete unresolved chain. | Apply the approved late-sale operation. |
+| Closed opening | Hold the complete unresolved chain. | Use the unpaid disposition below or §11 for verified money. |
 | Credit exposure changed | Retain original reservation evidence. | Reconcile under current credit authority. |
 | Stock shortage | Preserve the accepted local sale. | Resolve the applicable inventory exception. |
 | Unknown kitchen handoff | Suppress another original instruction. | Confirm historic handoff or explicitly require delivery. |
 
 Do not automatically merge bills, cancel an unmatched terminal attempt or assign late cash to another shift.
+
+### Unpaid closed-opening disposition from 5.6b
+
+Use the same `resolve` route, original-branch `manageSales`, applicable restaurant permissions, decision ID, reason, expected revision and complete chain digest. Lock and verify the original opening, order, dependencies and frozen kitchen facts. Recover a committed prefix. Reject incomplete evidence, competing changes and any paid or uncertain financial chain.
+
+- `keep` preserves the unpaid bill and kitchen history against the original opening as a read-only record.
+- `transfer` requires explicit manager approval and a target opening ID. Lock and verify the current open shift in the same tenant, activity and branch with a valid profile and table. Continue one unpaid bill under that shift. Retain the original opening, order and action identities in history.
+- `cancel` records an audited cancellation under existing restaurant rules. Preserve prior preparation, withdrawal and handoff evidence.
+
+Record the outcome for each action and replay the original decision without repeated effects. Keep unresolved delivery visible until explicitly disposed. Do not issue a second instruction. Apply to existing kitchen evidence in 5.6b and offline submissions in 5.6c. Create no sale, tender, drawer movement, ledger entry or late-sale event. Never alter the submitted closure.
 
 ## 10. Approve quarantine
 
@@ -493,7 +509,7 @@ Ordinary `resolveShiftBranch` and `checkOpenShiftForCash` remain unchanged for c
 
 A manager-approved open-shift reconciliation validates the historical opening through its dedicated trusted context. It cannot be invoked as an ordinary sale request.
 
-A closed opening requires section 11. Quarantine approval alone cannot bypass late-sale review.
+A closed opening requires §9 for unpaid work and §11 for verified money. Quarantine approval cannot bypass either disposition.
 
 An existing matching sale is recovered. A competing sale requires money disposition.
 
@@ -753,7 +769,7 @@ Apply a financial reference once. Reduce the outstanding amount only by a confir
 
 **Permission.** Effective `manageSales` in the original branch.
 
-Require the immutable original payment preparation, expected revision, physical evidence and reason.
+Require the immutable original payment preparation, expected revision, physical evidence and reason. Require the decision ID and original action ID. For terminal recovery retain the requested amount, method, currency, terminal and business date. Record known reference, actual amount, approval code if shown and evidence source. Mark missing facts unknown. Append evidence without changing the preparation. Keep incomplete attempts protected. Complete evidence still requires a report. Never operate the terminal again.
 
 Allowed outcomes:
 
@@ -768,7 +784,7 @@ Never create a new original payment identity.
 
 An uncertain electronic attempt cannot become an approved sale through this endpoint.
 
-Record the manager independently of the historical cashier.
+Record the manager independently of the historical cashier. Apply settlement §6 under the parent lock. Release only the matching cash guard after verified final disposition. A received amount awaiting M1 remains protected.
 
 ## 14. Final acknowledgement and reset
 
@@ -776,9 +792,9 @@ Record the manager independently of the historical cashier.
 
 **Permission.** Enrolled installation proof and original opaque intake receipts. No business-session disclosure.
 
-**Request.** Original device ID, intake receipts, fresh installation-signed challenge and original evidence digests.
+**Request.** Supply the original device, sealed routing proof, opaque receipts, evidence digests and installation signature over a fresh `quarantine_ack` challenge from device §3.
 
-Verify the signed receipt and installation binding.
+Verify the historical signed grant before tenant reads. Within the §4 tenant boundary verify original enrollment, grant, receipts, payload digest and signature. Consume this purpose-bound challenge atomically once. Never accept an upload challenge here.
 
 **Response.** Return only original action IDs and signed acknowledgement states:
 
@@ -792,7 +808,7 @@ A final acknowledgement binds the original tenant, device, action, digest, final
 
 Do not return customer, tender, sale or reviewer detail to a revoked installation.
 
-A lost response can be recovered by resubmitting the same receipt.
+Retry a lost response with the same receipts and a fresh acknowledgement challenge.
 
 The endpoint cannot authorize selling or expose ordinary tenant data.
 
@@ -813,6 +829,12 @@ Clear the encrypted partition and obsolete key material only when all conditions
 A sign-out, update or company switch cannot perform this operation implicitly.
 
 ## 15. Audit and search
+
+`GET /api/pos/offline/audit`
+
+Require current company authentication, effective `manageSales` and original branch access. Apply §6 filters including `terminalReference`, both receipt references and the server receipt range. Require a matching review only for review-specific filters. Return 401 without authentication, 403 without permission and 404 for concealed references.
+
+Start from permanent actions. Include all synced and recovered work and delayed direct submissions. Use recorded submission and recovery history, never a device clock comparison, to identify late work. Include direct confirmations with no review. Include offline and recovered actions regardless of clock skew. Join authorized reviews optionally. Group events by action. Return one result per original action, including its ordered history, optional review, final outcome and distinct unresolved and posted amounts. Count each sale once. Apply scope before filters, totals and cursor pagination. Order by `received_at` and action ID. Limit to 100. This read has no business effects.
 
 Append every original late receipt, retry, recovered result, conflict, quarantine, report review, unmatched flag, financial decision and final disposition.
 

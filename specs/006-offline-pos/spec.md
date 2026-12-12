@@ -12,11 +12,11 @@
 
 ### Session 2026-12-12
 
-- Q1: How does kitchen work reach the kitchen during an outage? → A: The POS shows each sent ticket and offers browser printing at the cashier during the outage. The kitchen screen catches up from the synced queue on reconnect and shows each batch once. Re-check when the owner settles the per-branch output modes (kitchen screen, browser print, print agent). (PM, 2026-12-12)
-- Q2: Which tenders complete offline? → A (owner, 2026-12-12): cash; card/KNET taken on the standalone terminal, recorded as "pending verification" and reconciled against the terminal report after sync; and on-account for known customers, capped per customer and per device. Conditions:
+- Q1: How does kitchen work reach the kitchen during an outage? → A: The POS shows each sent ticket and offers browser printing at the cashier during the outage. The kitchen screen catches up from the synced queue on reconnect and shows each batch once. Station 5.3 uses browser printing. (PM, 2026-12-12)
+- Q2: Which tenders complete offline? → A (owner (card), 2026-12-12, relayed by PM): cash; card/KNET taken on the standalone terminal, recorded as "pending verification" and reconciled against the terminal report after sync; and on-account for known customers, capped per customer and per device. Conditions:
   - After sync, every pending-verification card/KNET sale stays in a reconciliation queue until it is matched to the terminal report.
   - A sale still unmatched after the terminal report is flagged to a manager. It is never cancelled automatically.
-  - The per-customer and per-device on-account caps are tenant settings with conservative defaults (proposed in the plan).
+  - The per-customer and per-device on-account caps are tenant settings with conservative defaults (M2).
 - M1: How is cash from an offline sale handled when it syncs after its shift closed? → A (PM, 2026-12-12): the closed shift, its submitted closure and variance are never changed. A manager approves an append-only late-sale reconciliation entry linked to that shift, the sale and the amount. The general ledger posts it only when auto-post is on, through the shared helper `postIfEnabled` (`src/lib/accounting/post-if-enabled.ts`, ratified 2026-12-12, created by whichever of layaway, 3.5 or 4.6 lands first; with auto-post on, a missing posting result raises `PostingRequiredError`). This station uses `postIfEnabled` once it has landed; the posting function itself lives in `src/lib/accounting/auto-post.ts`. No second posting rule. The shift's variance report shows it as a separate "late sales" line, not inside the counted variance. The same rule applies to on-account sales and to card/KNET verified after the close.
 - M2: Default offline on-account caps? → A (PM, 2026-12-12; the owner may change the numbers): KWD/BHD/OMR 10.000 per customer and 50.000 per device; SAR/AED/QAR 100.00 per customer and 500.00 per device. The per-customer cap never exceeds the customer's remaining credit limit at the last sync. One balance per device, shared by all cashiers on it, across branches.
 - M3: Who resolves the offline review queues and changes the settings? → A (PM, 2026-12-12): the card/KNET reconciliation queue, unmatched flags, quarantine and late-sale reviews need `manageSales`; the two caps need `manageCustomerCredit`; the idle-lock time needs `manageSettings`. Every decision is audited.
@@ -189,14 +189,14 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 
 1. **Given** an open shift with KWD 20.000 opening cash and KWD 35.750 retained offline cash, **When** all eligible sales synchronize, **Then** expected cash is KWD 55.750 in the absence of other movements.
 2. **Given** a sale replayed several times, **When** the manager inspects its history, **Then** the original sale and its retries are distinguishable and its money appears once.
-3. **Given** an offline cash sale whose original shift has closed, **When** it reaches the server, **Then** the manager sees a reconciliation exception and the system neither changes the submitted closure silently nor assigns the sale to another shift.
+3. **Given** an offline cash sale whose original shift has closed, **When** it reaches the server, **Then** the manager sees a reconciliation exception and the system neither changes the submitted closure nor assigns the sale to another shift.
 4. **Given** an offline receipt presented by a guest after sync, **When** an authorized user searches its original reference, **Then** the corresponding final invoice and settlement history are available.
 
 ### Edge Cases
 
 - **Connection flapping**: Preserve unanswered actions and their identities. Resume from the earliest unresolved dependency. A brief connection must not reset the offline limit.
 - **Reload or device restart**: Restore locally accepted work, outstanding attempts, receipt references and the remaining offline allowance. Require online recovery if authorization cannot be established.
-- **Browser storage cleared externally**: The device loses its offline readiness. Require online preparation before selling again. Flag any detectable gap for manager reconciliation. Work destroyed before upload cannot be recovered from the server.
+- **Browser storage cleared externally**: The device loses its offline readiness. Require online preparation before selling again. Flag any detectable gap for manager reconciliation. Work destroyed before upload cannot be recovered from the server. Require a manager disposition before restoring readiness.
 - **Storage full or unavailable**: Stop accepting actions that cannot be preserved. Never report an unsaved order, kitchen submission or payment as successful.
 - **Two offline devices use the same table**: Preserve both bills separately. Keep the confirmed table assignment until an authorized resolution.
 - **Sale arrives after shift closure**: Preserve the original shift and cash evidence. Require the approved late-cash reconciliation process.
@@ -239,7 +239,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **FR-014**: The cashier MUST be able to add items, choose available modifiers, enter preparation notes and correct unsent quantities using the last confirmed selling information.
 - **FR-015**: The POS MUST support parking and reopening locally available restaurant bills through the running-bills flow. It MUST preserve their existing restaurant order identity.
 - **FR-016**: The POS MUST identify locally available bills and last-known table availability as potentially outdated. It MUST NOT imply that another device can see offline changes.
-- **FR-017**: A restaurant order created on the POS MUST receive a stable client order id on the device before its first saved action. That identity MUST survive parking, editing, settlement, reload and sync.
+- **FR-017**: A restaurant order created on a prepared register MUST receive a stable client order id on the device before its first saved action. That identity MUST survive parking, editing, settlement, reload and sync.
 - **FR-018**: An existing restaurant order taken offline MUST retain its confirmed order identity and the last confirmed version known to the device.
 - **FR-019**: The POS MUST durably save each accepted action before displaying local success, clearing the bill, instructing the cashier to accept payment or presenting a new kitchen instruction.
 - **FR-020**: Each queued action MUST retain its original order identity, action identity, idempotency key, content, sequence, dependencies, capture time and authorization scope.
@@ -263,9 +263,9 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 
 #### Durable duplicate protection
 
-- **FR-035**: Every order submission MUST include the originating device identity, client order id and an idempotency key. Each distinct order action MUST have a stable identity and its own idempotency key.
-- **FR-036**: The combination of tenant and client order id MUST identify at most one restaurant order permanently. Duplicate protection MUST remain effective after ordinary retry records expire.
-- **FR-037**: A repeated action with the same identity and original content MUST recover its existing result without repeating its business effects, including when submitted days later.
+- **FR-035**: A prepared register MUST send its device identity, client order ID, stable action ID and distinct idempotency key from the first online or offline submission of each order action. Ordinary connected clients keep their existing online path.
+- **FR-036**: For prepared registers, the combination of tenant and client order id MUST identify at most one restaurant order permanently. Duplicate protection MUST remain effective after ordinary retry records expire.
+- **FR-037**: A repeated prepared-register action with the same identity and original content MUST recover its existing result without repeating its business effects, including when submitted days later.
 - **FR-038**: Reusing an action identity or idempotency key with different content MUST produce a visible conflict. It MUST NOT alter the original result.
 - **FR-039**: An unanswered checkout MUST retain its original submission details. The POS MUST NOT rebuild it from an edited bill, issue a new payment identity or discard it because the usual pending-attempt period elapsed.
 - **FR-040**: Duplicate protection MUST cover order creation, line changes, kitchen submissions, settlement, invoice creation, tenders, customer balances, drawer movements, ledger postings and inventory deductions.
@@ -280,28 +280,27 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **FR-044b**: The per-customer and per-device offline on-account caps MUST be tenant settings with conservative defaults.
 - **FR-045**: Where offline on-account sales are allowed, the POS MUST require an eligible existing customer and enforce both a per-customer cap and an aggregate per-device cap.
 - **FR-046**: Offline credit MUST NOT exceed the smaller of the customer's remaining authorized allowance and the device's remaining allowance. Missing or exhausted allowances MUST prevent further offline credit.
-- **FR-047**: Outstanding offline credit MUST consume its allowance across bills, reloads and retries. Allowances MUST NOT reset until the server confirms the corresponding reconciliation.
+- **FR-047**: Outstanding offline credit MUST consume its allowance across bills, reloads and retries. Allowances MUST NOT reset until the server confirms the corresponding reconciliation. One installation balance MUST cover all cashiers and branches. An authorized branch transition MUST retain installation identity and require prior reconciliation of outstanding consumption.
 - **FR-048**: Customer allowances assigned to different devices MUST collectively remain within the customer's authorized offline credit cap.
 - **FR-049**: An on-account sale MUST record the receivable once and MUST NOT increase cash received or expected drawer cash.
-- **FR-050**: A card or KNET payment without confirmed approval MUST NOT count as paid, increase received funds or produce a paid receipt. A permitted pending payment MUST retain its original verification reference.
+- **FR-050**: A card or KNET payment without confirmed approval MUST NOT count as paid, increase received funds or produce a paid receipt. The POS MUST preserve the attempt before terminal use. Capture confirmation MUST retain the terminal reference, amount and approval code if shown. Incomplete evidence MUST remain protected.
 - **FR-051**: Reconnection MUST verify a pending electronic payment before settlement. Unknown outcomes MUST remain pending. Declined payments MUST remain unpaid. The POS MUST NOT initiate another charge automatically.
 - **FR-052**: Offline refunds, post-payment voids, shift opening, shift closing and reports MUST be refused. Refused operations MUST NOT be queued for automatic execution later.
 - **FR-053**: The POS MUST prevent shift closure through the register while it holds unresolved financial actions belonging to that shift.
 - **FR-054**: The server MUST recompute each synchronized order's line amounts, discounts, taxes, adjustments, total, tender allocation and change from validated order details. It MUST reject inconsistent submitted amounts.
 - **FR-055**: Money MUST use exact values stored at scale 3. Each line MUST round half-up to the currency's minor unit. KWD, BHD and OMR use three decimal places. SAR, AED and QAR use two. Floating-point money calculations MUST NOT be used.
 - **FR-056**: Offline settlement MUST preserve station 5.0's ring-time price and settlement rules. The server MUST validate the captured item and modifier prices against the selling information authorized for the device.
-- **FR-057**: Each accepted cash payment MUST contribute exactly the money retained after change to its original shift's expected cash. It MUST produce one drawer movement and one corresponding ledger posting.
-- **FR-058**: A cash sale received after its original shift closed MUST enter reconciliation review. The system MUST preserve the original shift, cashier and amount. It MUST NOT reopen a closed shift, change a submitted closure silently or assign cash to another shift automatically.
+- **FR-057**: Count retained cash after change exactly once. An open shift MUST include it once in expected cash. A closed shift MUST show approved late cash only on its separate “late sales” line. Submitted expected cash, actual cash and variance MUST stay unchanged. GL posting MUST occur at most once. An approved late sale MUST use `postIfEnabled`. Auto-post off creates no GL entry. Auto-post on requires exactly one successful posting.
+- **FR-058**: A cash sale received after its original shift closed MUST enter reconciliation review. The system MUST preserve the original shift, cashier and amount. It MUST NOT reopen a closed shift, change a submitted closure or move cash to another shift.
 - **FR-059**: An authorized resolution of late cash MUST account for the money exactly once and show its relationship to the original shift's submitted and reconciled amounts. It MUST preserve the original closure and any recorded variance.
-- **FR-060**: A bill with a locally completed or uncertain payment MUST remain protected against a second settlement until the original outcome is established.
+- **FR-060**: A bill with a locally completed or uncertain payment MUST remain protected against a second settlement until the original outcome is established. On receipt the server MUST register interrupted cash attempts and block competing collection through both settlement writers until verified resolution.
 
 #### Offline receipts
 
 - **FR-061**: A completed offline sale MUST produce a printable receipt without requiring access to the hosted service.
-- **FR-062**: Each offline receipt MUST carry a unique device-prefixed offline number. On sync it MUST be linked to the server invoice number, and staff MUST be able to find the sale by either number (Clarifications Q4).
+- **FR-062**: Each offline receipt MUST carry a unique device-prefixed number. Sync MUST link it permanently to the server invoice number. Authorized users MUST be able to find the sale by either reference (Q4).
 - **FR-063**: The receipt MUST clearly identify its offline status and show the original transaction time, branch, cashier, bill details, amounts, tender and change. It MUST preserve the receipt details required by station 5.0.
 - **FR-064**: An offline receipt reference MUST never be reused for another sale, including after a restart, retry or device replacement.
-- **FR-065**: Synchronization MUST preserve the link between the original offline receipt and the final invoice. Authorized users MUST be able to find the sale using either reference.
 - **FR-066**: A reprint MUST identify itself as a copy and preserve the original sale details. Printing failure or reprinting MUST NOT repeat payment.
 - **FR-067**: A pending electronic payment MAY produce a pending-payment acknowledgement. It MUST clearly state that payment remains unverified and MUST NOT appear to be a paid receipt.
 
@@ -327,7 +326,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **FR-082**: A conflicting change to an existing order MUST show the latest confirmed bill alongside the outstanding local change. An authorized user MUST be able to resolve the difference without overwriting unrelated confirmed work.
 - **FR-083**: If the same settlement was already confirmed, the system MUST recover it. If a different settlement already exists, the system MUST prevent another sale and identify any additional money received for manager reconciliation.
 - **FR-084**: The system MUST refuse automatic changes to completed or cancelled orders. It MUST retain the affected offline actions and explain the conflict.
-- **FR-085**: A manager MUST be able to accept a valid outstanding action, correct its permitted association or record a rejection with a reason. Resolution MUST preserve the original evidence and follow existing financial permissions.
+- **FR-085**: A manager MUST be able to accept a valid outstanding action, correct its permitted association or record a rejection with a reason. Resolution MUST preserve the original evidence and follow existing financial permissions. From 5.6b a manager MUST be able to keep an unpaid closed-opening chain, approve transfer to the current open shift or cancel with audit. Preserve kitchen evidence. This decision MUST have no financial effect.
 - **FR-086**: A rejected action involving received money MUST remain unresolved until the money has an explicit, auditable disposition. Rejecting an order alone MUST NOT clear its payment evidence.
 - **FR-087**: The POS MUST explain that disconnected devices do not share live stock or table changes. A stock conflict discovered on sync MUST be visible for reconciliation without silently deleting a sale.
 
@@ -354,7 +353,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **FR-103**: Financial audit entries MUST identify original and confirmed amounts, currency, tender, cash retained, receipt references and resulting sale or reconciliation records.
 - **FR-104**: Kitchen audit entries MUST identify the original batch, local handoff disposition and confirmed recovery outcome.
 - **FR-105**: Manager resolutions MUST record the reviewer, time, reason, original evidence and resulting business records. A correction MUST NOT remove earlier audit evidence.
-- **FR-106**: Authorized managers MUST be able to find late transactions by branch, shift, cashier, device, order or receipt reference and distinguish unresolved amounts from posted amounts.
+- **FR-106**: Authorized managers MUST be able to find directly confirmed and reviewed late actions by branch, shift, cashier, device, order, either receipt number or terminal reference and distinguish unresolved amounts from posted amounts.
 - **FR-107**: The audit history MUST preserve the device-reported capture time separately from the server-confirmed time. Clock discrepancies MUST NOT silently change financial attribution.
 
 #### Language and responsive behaviour
@@ -367,7 +366,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 
 ### Key Entities *(include if feature involves data)*
 
-- **Device**: A recognized restaurant POS installation. It has an identity, authorized business scope, current cashier, register, last successful sync and offline readiness.
+- **Device**: A restaurant POS installation with a stable identity across authorized branch enrollments. It has an identity, authorized business scope, current cashier, register, last successful sync and offline readiness.
 - **Offline queue**: The durable collection of unresolved actions belonging to a device and its original business and user scope.
 - **Queued action**: One saved restaurant or payment operation. It carries its identity, idempotency key, original content, sequence, dependencies, capture time, status and eventual outcome.
 - **Client order id**: The permanent device-generated identity of a restaurant order. Together with its tenant, it identifies one order across all retries and synchronizations.
@@ -398,7 +397,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **SC-013**: Across 10 revoked-device and 10 expired-authority scenarios, zero unauthorized sales are posted. All outstanding financial actions remain protected until authorized reconciliation. No unresolved money is silently erased.
 - **SC-014**: Tests with two tenants, two branches per tenant and different user permissions demonstrate zero unauthorized reads, uploads, replays, receipt access, kitchen deliveries or review decisions, including after a company switch.
 - **SC-015**: Every synchronized offline receipt can be traced to its final invoice. Across 100 original receipts and 30 reprints, zero receipt references identify different sales.
-- **SC-016**: Every tested late action has a complete audit history. Every late cash sale against a closed shift has an explicit disposition. Zero submitted closures are changed silently.
+- **SC-016**: Every tested late action has a complete audit history. Every late cash sale against a closed shift has an explicit disposition. Zero submitted closures are changed.
 - **SC-017**: During a scripted outage, the POS displays loss of service within 10 seconds of an unsuccessful service check. The unresolved count matches the preserved outstanding actions after every local acceptance, confirmation and recovery.
 - **SC-018**: All changed screens pass the eight combinations of Arabic and English at 390, 820, 1024 and 1440 px. The offline indicator remains visible throughout checkout. No page scrolls horizontally and every touch target below 1024 px meets the 44 × 44 px minimum.
 
@@ -406,20 +405,20 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 
 - The restaurant uses a hosted service. POS devices and kitchen screens run on the restaurant's network. A working local network alone does not provide access to the hosted service.
 - The pilot uses prepared iPads and PCs with storage available for the expected outage. The restaurant keeps each device under staff control.
-- The existing online company session lasts 15 minutes between successful renewals. The draft assumes that a previously authorized cashier can continue under separately bounded offline selling authority. This assumption remains subject to FR-007. The two-hour rehearsal requires an approved policy that supports its duration.
+- Q5 allows the same cashier to continue after online session expiry under a valid signed grant on an enrolled device. Issue it only at fresh online sign-in. Apply the five-minute default idle lock and same-user unlock.
 - No new cashier signs in offline. No local cashier PIN is introduced.
-- The proposed maximum offline age is 24 hours from the last successful authorized synchronization. The draft assumes a fixed limit pending FR-009. The final-hour warning is an acceptance default.
-- The draft assumes cash and capped on-account sales can complete offline. Card and KNET payments remain pending verification. FR-044 determines the final tender policy.
+- Q3 fixes the maximum at 24 hours after the last complete authorized selling sync. Earlier grant expiry still applies. Warn during the final hour.
+- Q2 permits cash and capped on-account sales for known customers. Standalone card and KNET stay pending until report verification. Flag unmatched attempts. Never cancel them automatically. Apply M2 limits.
 - Offline credit is available only when a positive allowance has been authorized for the customer and device. Missing allowances mean zero available offline credit. Allowances are assigned before the outage to prevent disconnected devices from spending the same customer allowance.
 - The initial offline tender scope covers one eligible payment method per bill. Mixed offline tenders, customer advances, gift-card redemption and loyalty redemption require connectivity.
 - Existing authorized menu prices, taxes, discounts and modifiers remain available offline. New discretionary price overrides and changes requiring an online approval are refused.
 - Only bills already available on the device can be resumed offline. Other devices cannot discover those changes until synchronization.
 - Parking uses the station 5.0 restaurant running-bills flow. It does not create a second generic held sale.
-- The draft assumes a cashier can display or print a locally identified kitchen ticket and confirm the actual handoff. FR-069 determines the final outage procedure. Local handoff does not establish preparation or service status.
-- An authorized manager of the original branch reviews quarantined work, conflicting settlements and late cash. Existing financial permissions continue to apply.
+- Q1 requires cashier ticket display and browser printing on supported PCs. Record actual handoff. Recover each batch once. Handoff does not establish preparation or service.
+- M3 requires `manageSales` in the original branch for reconciliation, flags, quarantine and late reviews. M1 preserves submitted figures and reports approved late sales separately. Existing financial permissions still apply.
 - The first confirmed table assignment remains authoritative. A competing bill requires explicit resolution. No automatic transfer, merge or cancellation occurs.
 - A verified captured price remains on its existing order line. The confirmed server price governs future additions. Unverifiable prices and deactivated items require review.
-- The draft assumes a device-prefixed offline receipt reference linked permanently to the final server invoice, pending FR-062.
+- Q4 requires a device-prefixed offline receipt number linked permanently to the final invoice. Authorized staff can search either number.
 - Synchronization runs while the device permits background activity and resumes when the POS is active again. A closed or suspended browser is not assumed to remain capable of continuous synchronization.
 - The recovery guarantee covers locally accepted work while device storage remains intact. Physical device destruction, external storage deletion and permanent loss of an unconnected device cannot be recovered without another surviving copy.
 - The scripted sample sizes and timing targets are acceptance thresholds for these stations. Passing them contributes to G3. The full restaurant pilot rehearsal remains a separate gate.
@@ -434,7 +433,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **Station 1.10 — Idempotent checkout.** Existing checkout attempt recovery and authorized server replay provide the starting point. These stations extend duplicate protection to durable offline actions and permanent client order identity.
 - **Stage 1 platform prerequisites.** Tenant and branch isolation, device and session authorization, and the required durable delivery capabilities must be available before dependent implementation. The wider platform outbox work remains subject to its roadmap schedule.
 - **Payments prerequisites.** Exact money calculations, tender validation, payment verification, settlement recovery, posting parity, open-shift enforcement, shift reconciliation and the approved treatment of late cash must be available before dependent implementation.
-- **Station 5.3 — Kitchen ticket printing and receipt output.** The parked specification governs printing transport and branch output choices. Its final output modes must support the approved outage handoff without duplicate original tickets.
+- **Station 5.3 — Kitchen ticket printing and receipt output.** Use browser printing and shared copy rules. Preserve outage handoff without duplicate originals.
 - Existing restaurant menu, register, customer, inventory and kitchen services must supply scoped selling information and confirmed recovery results.
 - Persistence and isolation tests must use isolated data with two tenants. Real concurrency races require the constitution's approved isolated test environment. Money regressions must reproduce the incorrect result before their fixes.
 - The existing heavy-tier validation, independent review, migration and production safety rules apply. Every open product decision must be settled before planning.
@@ -443,7 +442,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 
 - **Station 5.1** — Bill splitting by item, guest, seat or equal share.
 - **Station 5.2** — Service charges and changes to tip or discount policy.
-- **Station 5.3** — Printer transport, printer configuration, local print agent implementation and thermal printer protocols.
+- **Station 5.3** — Printer setup and transport are outside these stations. Native apps and print agents remain separate future work.
 - **Station 5.4** — Kitchen stations, routing, courses and scheduled preparation.
 - Offline inventory management, accounting, reporting, settings and other back-office screens.
 - Dedicated offline workflows for non-restaurant business types.

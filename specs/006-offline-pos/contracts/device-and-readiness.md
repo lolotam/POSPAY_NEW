@@ -10,7 +10,7 @@ Use `validateBody`, `validateParams` and `validateSearchParams`.
 
 Resolve `authWithCompany()` for authenticated operations.
 
-Use `withAuthTenant`, `withAuthTenantTransaction` or the corresponding authorized tenant context.
+Use `withAuthTenant`, `withAuthTenantTransaction` or the corresponding authorized tenant context. Start before the first tenant-data read, including enrollment and grant lookup. For sessionless recovery verify the historical signed grant first. Derive tenant and branch from verified claims. Enter `withTenant` or `withTenantTransaction` with the justified system context. Apply both predicates throughout. Never use privileged lookup by ID alone.
 
 Qualify every tenant row explicitly. Verify the actual activity, original branch, profile, current membership, company user and linked account.
 
@@ -110,6 +110,16 @@ Store its digest and expiry. Consume it atomically once.
 
 **Idempotency.** A new challenge creates no business effect. A consumed challenge cannot authorize another operation.
 
+### Recovery-only challenges from 5.6b
+
+`POST /api/pos/offline/quarantine/challenges`
+
+Allow a revoked installation without a current session to prove original possession. Accept only `quarantine_upload` or `quarantine_ack`. Require a historical signed grant in a sealed routing envelope, installation signature, request digest and fresh client nonce. Bind acknowledgement to the original intake receipts as well. Prepare the envelope before lock so no personal unlock is needed.
+
+Rate-limit and bound requests. Verify the historical server signature, issuer and audience before tenant access. Check the original grant digest, tenant, branch, user, device, installation and key under §1. Expiry or revocation permits provenance checks only. Reject invalid proof without disclosing records.
+
+Return only a random challenge of at least 32 bytes, opaque ID, purpose and expiry within 60 seconds. Bind all verified scope, purpose and digest fields. Verify the installation signature over challenge and binding. Consume once under lock with the matching operation. Retry with a new challenge and the same evidence. Permit only upload of unsynced work to quarantine or final acknowledgement. Reject use for login, grants, trading, ordinary sync, reads or reset.
+
 ## 4. Enroll a register
 
 `POST /api/pos/offline/devices`
@@ -142,12 +152,13 @@ Require an active tenant, restaurant activity, branch and valid profile.
 
 The installation key must survive an IndexedDB close and reopen.
 
-Generate the device UUID and unused receipt prefix server-side.
+Generate a stable installation UUID, device UUID and unused receipt prefix server-side. Reject ordinary reuse of any historical key.
 
 **Response.** 201.
 
 ```json
 {
+  "installationId": "90000000-0000-4000-8000-000000000001",
   "deviceId": "10000000-0000-4000-8000-000000000001",
   "receiptPrefix": "7D31A4C2",
   "grantVersion": 1,
@@ -160,7 +171,15 @@ Generate the device UUID and unused receipt prefix server-side.
 
 **Idempotency.** Recover the same authorized enrollment after a lost response. Never issue another prefix for the identical request.
 
-**Audit.** Record manager, profile, branch, thumbprint and server time.
+**Audit.** Record manager, profile, branch, thumbprint and server time. Preserve the active key across approved moves only.
+
+### Authorized branch transition
+
+`POST /api/pos/offline/devices/{deviceId}/transition`
+
+Require online enrollment authority for both branches of one tenant. Require expected grant version, target branch and profile, reason, idempotency key and installation proof over the move using an enrollment challenge. Verify the target restaurant and lock the current enrollment. Freeze the installation writer. Verify final counters and every partition's final outcomes. Refuse unresolved work, gaps, outstanding consumption or an open generation with 409. Require §15 reconciliation first where applicable.
+
+Retire the source enrollment, bindings and grants atomically with creation of one successor. Retain historical scope. Keep the same installation ID, key and counter high-water marks. Assign a new device ID and unused prefix. Audit both enrollments and the manager. Return the same successor on retry. Require fresh sign-in and preparation. Issue no credit automatically. A revoked key cannot initiate a transition.
 
 ## 5. List and revoke installations
 
@@ -294,7 +313,7 @@ Sign a grant containing:
 | `iss`, `aud`, `jti` | Trusted issuer, offline POS audience and unique grant. |
 | `tenantId`, `userId`, `membershipId` | Original company and actor. |
 | `activityId`, `branchId` | Original restaurant scope. |
-| `deviceId`, `deviceKeyThumbprint` | Enrolled installation. |
+| `installationId`, `deviceId`, `deviceKeyThumbprint` | Enrolled installation. |
 | `grantVersion` | Current enrollment version. |
 | `credentialId`, `credentialVersion`, `credentialDigest` | Verified personal unlock binding. |
 | `posProfileId` | Original register. |
@@ -374,8 +393,8 @@ Apply `requireCompanyScreen` for restricted table discovery and assignment.
 
 - Snapshot ID, format version and server time.
 - Existing grant expiry.
-- Original tenant, user, membership, activity, branch, device, opening, warehouse and profile.
-- Currency and tenant display settings.
+- Original tenant, user, membership, activity, branch, installation, device, opening, warehouse and profile.
+- Currency, settings revision and tenant display settings.
 - Effective permissions and enabled payment methods.
 - Menu, item groups, modifiers, taxes and exact pricing evidence.
 - Minimum eligible customer data and tax facts.
@@ -432,6 +451,12 @@ Require:
 The first delivery slice proves readiness without enabling offline business mutations.
 
 Later slices expose only their fully implemented eligible operations.
+
+### Storage gaps
+
+On a verified reset or unexplained missing range, persist `storage_gap` under the original enrollment lock. Return 409 and list the gap to original-branch managers. Distinguish delayed uploads and reserved receipt numbers from loss.
+
+`POST /api/pos/offline/devices/{deviceId}/resolve-gap` requires original-branch `manageSales`, gap ID, decision ID, evidence and reason. Verify restored sequence continuity or document irrecoverable loss and retire the enrollment. Audit the manager, ranges, time and disposition. Do not clear unresolved money, credit or kitchen obligations. Reject stale decisions. Replay identical decisions once. Require all obligations resolved and fresh online preparation. Require replacement if continuity is lost.
 
 ## 12. Read offline settings
 
@@ -501,7 +526,7 @@ Require:
 - Positive whole idle minutes.
 - Current settings revision and non-empty reason.
 
-Serialize through the tenant configuration lock.
+Lock the tenant row. Compare `expectedRevision` to `tenants.pos_offline_settings_revision`. Increment once with the authorized change and audit. Return the committed revision as decimal text.
 
 Use only the three targeted tenant-owned settings keys.
 
@@ -543,13 +568,13 @@ Verify the original enrolled branch and customer eligibility.
 
 Do not accept client-supplied overrides of tenant caps.
 
-Lock customers in stable UUID order. Lock the enrolled device.
+Check the locked tenant revision. Lock customers in stable UUID order. Lock the enrolled device.
 
 Calculate actual posted outstanding exposure and reservations across all branches.
 
 Require the constraints in [data-model.md](../data-model.md#29-pos_offline_credit_allocations).
 
-Reject issuing or replacing an unreconciled generation.
+Reject issuing or replacing an unreconciled generation. Freeze `settings_revision` on each assignment. Set `active_generation_id` and `active_device_cap` together on the owning enrollment. Apply the expiry rule in data model §2.9.
 
 **Response.** 200 with generation ID, authorized assignments, customer limits, device cap, confirmed consumption and remaining capacity.
 
@@ -569,7 +594,7 @@ Verify every consumption, outstanding action and prior protected recovery receip
 
 Require an accounted final device sequence for the generation. A missing device or unexplained sequence gap requires explicit reviewed exposure disposition.
 
-Close the generation only after all accepted consumption is posted or accounted for and unused capacity is confirmed.
+Close the generation only after all accepted consumption is posted or accounted for and unused capacity is confirmed. Clear the generation and cap together in the closing transaction. Expiry alone releases nothing.
 
 **Response.** Confirmed consumption, released capacity, remaining unresolved exposure and final generation state.
 

@@ -19,7 +19,7 @@ Use their actual merged transaction-bound operations.
 | `payment.verify` | Protected terminal evidence and manager-confirmed settlement operation. |
 | `order.complete` | Versioned restaurant completion PUT with a verified sale association. |
 
-Use the same permanent command identity from initial online and offline execution.
+Use permanent identities from the first prepared submission, online or offline. Preserve ordinary connected requests without requiring those fields. Reject invalid prepared envelopes. Both writers still enforce payment guards.
 
 Preserve original permissions and existing valid business behaviour.
 
@@ -29,7 +29,7 @@ No offline command creates a generic held sale.
 
 Use effective `manageRestaurantOrders` and applicable original branch and table authority.
 
-Assign `clientOrderId` before the first save.
+On prepared registers assign `clientOrderId` before the first save.
 
 Use the first billable items with creation.
 
@@ -174,6 +174,14 @@ After confirmation, commit the accepted payment, applicable batch, bill protecti
 
 If the handoff is uncertain, retain the preparation without representing it as a completed sale.
 
+### Interrupted cash registration and release
+
+On first sync or protected intake of `prepared_uncertain`, reserve or recover the original `sale.create` action and open its review. Lock the opening and restaurant parent. Verify original tenant, branch, order, actor, amount and identity. Atomically set `restaurant_orders.pending_offline_action_id` and persist evidence and history. Make no sale or drawer entry. If no parent exists, retain the guard by tenant and client order ID. Serialize creation against that identity and bind the guard before the parent can be settled.
+
+Recover a matching sale or registration. Never replace another attempt or an invoice. Preserve competing money for reconciliation. Under the same parent lock both `POST /api/sales` and `PUT /api/restaurant-orders/{id}` check the invoice, pointer and unresolved attempts. Refuse competing collection with `409 PAYMENT_VERIFICATION_PENDING`. Show protection on authorized bill reads. A disconnected attempt is unknown to the server until receipt.
+
+Only the authorized original resolution may settle. Clear the matching pointer in the same transaction as confirmed settlement, verified no cash or full evidenced financial disposition. Retain protection for unknown, partial, rejected, quarantined or pending late money. Keep any other unresolved guard effective. Rollback restores protection. Retry never collects again.
+
 ### Ordinary server settlement
 
 Require original authorized `createSales`, restaurant access and applicable financial authority.
@@ -239,7 +247,7 @@ Require:
 - Positive remaining installation capacity.
 - Exact amount within both remaining limits.
 
-Use one installation-wide balance across cashiers.
+Use one installation-wide balance across cashiers and authorized branch transitions.
 
 Atomically reserve the amount against the customer assignment and installation generation.
 
@@ -287,7 +295,7 @@ A connected sale cannot spend the amount reserved for an offline installation.
 
 ## 8. Standalone card and KNET
 
-Record the original terminal transaction.
+The example shows capture confirmation linked to the immutable preparation.
 
 ```json
 {
@@ -302,9 +310,11 @@ Record the original terminal transaction.
 }
 ```
 
-Persist the protected preparation before the cashier operates the terminal.
+Before terminal use persist the action ID, idempotency key, original scope, bill and version, opening, method, terminal ID, business date, requested amount, currency, device time and required kitchen facts. Protect the bill. No reference or approval code is required yet.
 
-Require the terminal identity, original reference, terminal business date, method, amount and currency.
+At capture confirmation append separately signed evidence for the same action. Require the terminal reference, exact actual amount, approval code if shown and capture time. Verify method, terminal, business date and currency. Preserve discrepancies for review. Never edit the preparation.
+
+After interruption retain the original ID and preparation, record `prepared_uncertain` and preserve known facts. Use review §13 with decision ID, revision, reason and physical evidence. Unknown fields stay unknown. Protect the bill until verified resolution. Never retry a charge.
 
 Preserve meaningful leading zeros.
 
@@ -349,7 +359,7 @@ POST /api/sales
 PUT /api/restaurant-orders/{id}
 ```
 
-Both inspect the existing invoice association and pending electronic action.
+Both inspect the invoice and all protected cash and electronic attempts.
 
 Refuse ordinary collection with 409 `PAYMENT_VERIFICATION_PENDING` when a protected attempt exists.
 
@@ -363,7 +373,7 @@ An unknown, absent or conflicting report entry leaves the bill protected.
 
 ### Report matching
 
-Use the manager-confirmed report operation in the [review contract](review-and-recovery.md#7-confirm-a-terminal-report).
+Use the manager-confirmed report operation in the [review contract](review-and-recovery.md#7-confirm-a-terminal-report). Use first durable server receipt in tenant time and the terminal business date. Apply the five-minute review tolerance there. Never use device time for coverage.
 
 An original verified approval creates one sale using the existing `card` or `knet` tender and original reference.
 
@@ -389,7 +399,7 @@ Use:
 - `computeShiftDrawerSummary`.
 - `computeShiftKeptByMethod`.
 
-Count actual retained cash exactly once.
+Count cash retained on an open shift exactly once. For a closed shift use only the separate “late sales” line. Never change submitted expected cash, actual cash or variance.
 
 ```text
 Opening cash                  KWD 20.000

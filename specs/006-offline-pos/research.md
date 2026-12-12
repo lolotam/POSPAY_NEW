@@ -10,7 +10,7 @@ The current application supplies authentication, checkout recovery, financial po
 
 ### Decision
 
-Perform a small physical feasibility exercise before task generation.
+Run the physical feasibility exercise as the first implementation task of 5.6a after task generation and analysis. Record evidence before any slice code merges.
 
 | Combination | Required evidence |
 |---|---|
@@ -380,7 +380,7 @@ The POS creates checkout identities through `beginIntent`. Its existing recovery
 
 ### Decision
 
-Use permanent command recording from the first online submission of every prepared restaurant operation.
+Use permanent command recording from the first online submission of every prepared restaurant operation. Keep ordinary connected clients on their existing path.
 
 Creation, header changes, item changes, kitchen submissions, settlement and linked completion all use the same durable identity model.
 
@@ -445,7 +445,7 @@ Do not silently substitute a competing order version.
 
 An unresolved dependency blocks its descendants. Independent orders may continue.
 
-Before processing a replay group, determine whether its original opening has closed. Stage the entire affected order chain for review before attempting ordinary order creation.
+Before processing a replay group, determine whether its original opening has closed. Stage the entire affected order chain for review before attempting ordinary order creation. In 5.6b an unpaid chain can be kept, transferred with manager approval to the current open shift or cancelled with audit. Only financial chains need M1.
 
 Use server time for confirmation and contention outcomes. Preserve device capture time independently.
 
@@ -536,11 +536,11 @@ Use one device consumption balance per generation. Keep it outside cashier-speci
 
 If the device has a cap of KWD 50.000, all cashiers and branches using that installation together can use at most KWD 50.000 of that generation.
 
-Hold the balance through reloads, user changes, branch changes, revocation, expiry, quarantine and interrupted reconciliation.
+Hold the balance through reloads, user changes, attempted branch changes, revocation, expiry, quarantine and interrupted reconciliation.
 
 An allowance generation cannot be replaced or replenished while earlier exposure remains unaccounted for.
 
-Each grant and enrollment retains its authorized branch. A branch change cannot create fresh installation capacity. The customer reservation calculation spans all branches.
+Keep each enrollment branch-bound. An online transition retires the original enrollment after reconciliation. Its successor keeps the tenant, installation ID, signing key and counter continuity. No credit transfers or renews automatically. Customer exposure spans all branches.
 
 ### Reduced limits
 
@@ -556,7 +556,7 @@ The existing `payments.reference` is optional text. It does not establish unique
 
 ### Decision
 
-Store typed terminal facts on the permanent action and review records.
+Store typed terminal facts on the permanent action and review records. Prepare before terminal use. Require the reference only at capture confirmation. Preserve the exact amount and approval code if shown. Missing facts require protected recovery.
 
 Use a normalized terminal transaction identity consisting of tenant, terminal identity, terminal business date and original transaction reference.
 
@@ -570,7 +570,7 @@ One report covers one branch, terminal, business date and explicit coverage inte
 
 The reviewer confirms coverage and supplies the matching report entries needed for reconciliation.
 
-Compare every pending attempt within that coverage.
+Compare every pending attempt within that coverage. Use first durable server receipt in tenant time and the terminal business date. Apply review §7's five-minute boundary tolerance. Device time is evidence only.
 
 | Evidence | Outcome |
 |---|---|
@@ -591,7 +591,7 @@ Use a unique assignment of a confirmed terminal transaction to one settlement.
 
 ### Protection against competing writers
 
-Register a pending electronic attempt under the restaurant order lock.
+Register interrupted cash and pending electronic attempts under the restaurant order lock. Hold protection through uncertainty, quarantine and late review. Release only on verified final disposition.
 
 Both POS sales and Orders completion must inspect the pending attempt under the same lock.
 
@@ -599,7 +599,7 @@ Running-bill reads expose the protected state.
 
 Serialize approval, explicit decline and competing settlement on that parent.
 
-If another sale committed first, preserve the terminal evidence and reconcile the extra collection separately.
+If another sale committed first, preserve the payment evidence and reconcile the extra collection separately.
 
 ## 14. How are manager decisions authorized?
 
@@ -832,7 +832,7 @@ Preserve each action in a sealed recovery envelope that can be transferred witho
 
 Use a fresh AES-GCM content key and a separate server recovery public key. Sign the protected envelope with the enrolled installation key.
 
-A narrow write-only endpoint verifies original evidence before deriving the tenant for its transaction.
+Verify the historical signed grant before any tenant read. Enter `withTenant` or `withTenantTransaction` for that tenant before looking up enrollment or grant. Use separate single-use recovery challenges for quarantine upload and final acknowledgement.
 
 Ordinary JWT expiration can be resolved through current online authentication.
 
@@ -862,7 +862,7 @@ Add explicit tenant predicates to all touched lists, counts, details, relationsh
 
 `cascadeDeleteTenant` currently omits POS profiles and opening and closing records.
 
-Correct the lifecycle in 5.6a. Prove deletion with a populated offline-enabled company and a surviving independent tenant.
+Leave its privileged transaction unchanged. Use tenant and parent cascades for new offline tables. Test populated deletion in 5.6a and each later slice. Check existing parent constraints independently. For example, `drizzle/0024_pos_profiles_enhanced.sql` references users from openings. An independent failure must be reported with its constraint.
 
 ## 20. Remaining approvals
 

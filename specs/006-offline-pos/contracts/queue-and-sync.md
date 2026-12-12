@@ -11,7 +11,8 @@ Every prepared restaurant command has the following identity from its first onli
 | `formatVersion` | Supported immutable action format. |
 | `actionId` | Permanent UUID. |
 | `idempotencyKey` | Original operation UUID. |
-| `deviceId` | Original enrolled installation. |
+| `deviceId` | Original branch enrollment. |
+| `installationId` | Stable installation UUID from the signed grant. |
 | `deviceSequence` | Increasing installation counter as decimal text. |
 | `scope` | Original tenant, activity, branch, cashier, membership, profile, warehouse and applicable opening. |
 | `grantId` | Original authority reference. |
@@ -37,7 +38,7 @@ Freeze subsequent kitchen and payment evidence as separately signed records link
 
 The prepared POS must persist the original command in IndexedDB before its first request.
 
-The existing restaurant and sales routes accept the validated permanent identity through their prepared-register adapter.
+The existing restaurant and sales routes accept the validated permanent identity through their prepared-register adapter. Require the complete identity for a prepared request on every direct order, line, send, settlement and completion route. Reject partial, invalid or mismatched prepared metadata. Never downgrade it to ordinary mode.
 
 Every successful prepared online creation, header change, line change, send, settlement and completion must write its permanent result in the same transaction as the business effects.
 
@@ -49,7 +50,7 @@ A lost online response therefore leaves an identical durable client action and a
 
 No subsequent outage can convert it into a new offline sale.
 
-Existing unprepared connected clients retain their supported online contract.
+Existing unprepared connected clients retain their supported online contract. Require no installation or permanent action fields on their existing online path. Shared order locks and payment guards apply to both populations.
 
 ## 3. Local acceptance
 
@@ -89,7 +90,7 @@ A manifest describes the complete original chain at its frozen boundary. Later l
 
 Check opening state before applying the first action.
 
-When the opening has closed, retain every unresolved member for the same late-sale review. Do not attempt ordinary creation against that opening.
+When the opening has closed, hold the complete unresolved chain before ordinary creation. From 5.6b send unpaid work to review §9. Preserve kitchen facts and apply the same disposition to offline batches from 5.6c. Protect uncertain money separately. Use review §11 only for confirmed late money.
 
 Allow evidence transfer in bounded parts. A manager cannot approve an incomplete chain.
 
@@ -317,7 +318,7 @@ A rejected physical payment remains a blocker until its money disposition is rec
 
 ## 9. Permanent duplicate protection
 
-A tenant and client order ID identify one permanent restaurant order.
+For prepared registers a tenant and client order ID identify one permanent restaurant order.
 
 A tenant and action ID identify one original command.
 
@@ -424,7 +425,7 @@ Read only.
 
 Return 401 for expired authentication, 403 for confirmed authority loss and 404 for concealed devices.
 
-A revoked installation uses only the protected acknowledgement contract.
+A revoked installation uses only recovery challenges, protected intake and final acknowledgement.
 
 Compute the visible waiting count from distinct non-final action IDs.
 

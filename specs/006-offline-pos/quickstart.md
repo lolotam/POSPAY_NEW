@@ -1,12 +1,12 @@
 # Validation guide — Offline POS with a durable queue
 
-Run the feasibility exercise first. Run the remaining sections against the implemented slices in an isolated local environment.
+Run §1 as the first implementation task of 5.6a after task generation, analysis and merged prerequisites. Collect evidence before any slice code merges. Run remaining checks against the applicable slices in isolation.
 
 Never use a shared database, production register, real customer data, live payment credentials or a live payment terminal.
 
 The [specification](spec.md), [data model](data-model.md) and [contracts](contracts/) define expected results.
 
-## 1. Physical feasibility before task generation
+## 1. Physical feasibility at the start of 5.6a
 
 Use the intended personal authenticators.
 
@@ -60,7 +60,7 @@ Confirm:
 3. Station 5.0's implementation and financial prerequisites are merged.
 4. The original command, lock, pricing and settlement contracts have been revalidated.
 5. The browser-only station 5.3 presentation rules are reflected in local documents.
-6. The populated tenant lifecycle correction is available.
+6. The populated tenant cascade fixture covers the current slice.
 7. The PM has assigned migration numbers.
 8. Test signing and recovery keys are available through the approved isolated environment.
 9. Before 5.7a, the shared `src/lib/accounting/post-if-enabled.ts` has landed through layaway, 3.5 or 4.6.
@@ -367,7 +367,7 @@ Exercise three physical outcomes:
 - No cash received.
 - Outcome unknown.
 
-Confirm the original identity remains protected after restart.
+Confirm the original identity remains protected after restart. Upload interrupted cash through sync and quarantine separately. Check one durable action and review, one matching parent guard and no financial effect. Repeat before parent creation. Verify binding before collection and refusal through both settlement writers. Race a prior sale. Keep competing evidence. Test rollback, duplicate decisions, unknown outcomes and closure. Only verified no cash, confirmed settlement or complete evidenced disposition releases the matching guard.
 
 Resolve each through the original preparation workflow.
 
@@ -377,7 +377,7 @@ Verify no automatic second collection or unsupported payment approval.
 
 ## 10. Reload and restart — SC-002
 
-Perform 20 browser reloads and 10 physical or browser restarts across the outage sample.
+Perform 20 browser reloads and 10 physical device restarts during the outage. Record both counts separately. Browser restarts cannot replace device restarts.
 
 Include:
 
@@ -468,6 +468,8 @@ Within five minutes require:
 Record the actual duration and review deliberately unresolved cases separately.
 
 ## 13. Permanent first-submission identity — SC-003
+
+Verify unchanged ordinary online requests without prepared identities. Reject incomplete prepared metadata on each direct adapter.
 
 Run 100 repeated submissions.
 
@@ -704,6 +706,8 @@ Submit a second decision using the original revision. Expect a stale review conf
 
 Use the last available tracked item from two disconnected devices. Preserve both original transactions and expose the inventory exception.
 
+Submit an unpaid parked order after closure in 5.6b. Test keep, authorized transfer to the current same-branch opening and audited cancellation. Refuse a stale, closed or foreign target and uncertain money. Repeat with kitchen evidence and later with offline batches. Verify replay, retained history, no duplicate handoff and no financial or closure change.
+
 ## 20. Credit exposure — SC-010
 
 ### Customer-wide limit
@@ -764,13 +768,7 @@ Attempt KWD 3.001. It must fail.
 
 Accept KWD 3.000. Further credit fails.
 
-Repeat with a branch change or attempted re-enrollment under another branch.
-
-Verify the original installation consumption remains protected. A new branch cannot obtain a second device balance.
-
-Refuse replacement or new capacity while the earlier exposure remains unresolved.
-
-Verify the new branch cannot read the original branch's private bills or evidence.
+Attempt a branch transition and ordinary re-enrollment before reconciliation. Both must fail. Verify no fresh capacity. Reconcile all consumption and unused reservations. Close the generation. Authorize a move with access to both branches. Verify one successor, unchanged installation ID and counters, new device ID and prefix, no inherited credit and fresh preparation. Retry the move. Deny old grants and cross-branch evidence access.
 
 ### Reconciliation and reductions
 
@@ -788,7 +786,7 @@ Attempt generation replacement and device replacement before reconciliation. Bot
 
 Complete the original authorized exposure reconciliation. Confirm capacity can be issued again only through the approved operation.
 
-Repeat with missing limits, zero limits, expired assignments and currency mismatches.
+Repeat with missing or zero limits, closed generations, expired grant or snapshot authority and currency mismatch. Expiry blocks new use without releasing exposure. Test stale settings revisions and mismatched generation ownership.
 
 Verify every allocation, release and reconciliation decision is audited under the applicable authority.
 
@@ -800,7 +798,7 @@ Run at least 20 unverified standalone card and KNET transactions.
 
 Use synthetic terminal reports.
 
-Verify the original protected attempt, amount, method, terminal identity, business date and reference.
+Verify durable preparation without a reference before terminal use. Confirm reference with leading zeros, amount and approval code if shown. Interrupt before confirmation. Recover known facts against the same action. Missing facts keep the guard. No second charge.
 
 Before matching, require:
 
@@ -815,7 +813,7 @@ Try both connected settlement entry points against the synchronized pending bill
 
 ### Report coverage
 
-Prepare one terminal report covering several attempts.
+Prepare one terminal report covering several attempts. Test the original tenant time zone and exact terminal business date across midnight. Place first server receipt at start, just before end and exactly at end. Only the first two are covered. Test both five-minute review margins and beyond. Skew the device clock both ways. Retry later. Neither capture nor retry changes coverage. Check wrong dates, overlaps and supplementary reports.
 
 Include:
 
@@ -925,7 +923,7 @@ Verify:
 
 ### Final acknowledgement
 
-Obtain the opaque intake receipt.
+Obtain the opaque intake receipt. From a revoked installation without a session request separate upload and acknowledgement challenges. Test single use, 60-second expiry, tenant, branch, device, key, grant, digest and purpose substitutions. Reject normal access. Verify no tenant lookup before grant verification and tenant context. Retry using a fresh challenge.
 
 Verify the protected status operation returns no customer, order or financial details.
 
@@ -1031,6 +1029,8 @@ On a kitchen PC, print an authorized confirmed ticket from the KDS page.
 On iPads, verify screen presentation and recovery. Printing is outside the promised iPad capability.
 
 ## 25. Late transactions and variance — SC-016
+
+Query `GET /api/pos/offline/audit` for directly confirmed late actions without reviews and reviewed actions. Check each §6 filter, both receipt references, normalized terminal reference, original scope, event order, distinct amounts, retries, pagination and totals. Deny unauthorized managers and verify no cross-tenant or cross-branch rows or counts.
 
 Run independent fixtures with auto-post off and on.
 
@@ -1260,7 +1260,7 @@ Verify the register loses offline readiness.
 
 Require fresh preparation and a new enrollment where counter continuity cannot be proved.
 
-Confirm detectable sequence gaps receive manager attention.
+Confirm detectable sequence gaps receive manager attention. Verify manager visibility, recorded range, reason and audit. Deny unauthorized and stale decisions. Test restored continuity and documented loss. Block readiness until disposition, obligation reconciliation and fresh preparation. Require replacement after lost continuity.
 
 Record the limitation that destroyed unsynchronized data cannot be reconstructed without another surviving copy.
 
@@ -1320,8 +1320,8 @@ Hold the winning transaction at the relevant lock. Observe actual blocking. Exer
 | Race | Required result |
 |---|---|
 | Two devices settle the same order | One sale. Matching retry recovers it. Different money enters review. |
-| Pending terminal registration versus POS settlement | The first committed state protects the order. No second sale or lost evidence. |
-| Pending terminal registration versus Orders settlement | Same protection in the second writer. |
+| Interrupted cash or terminal registration versus POS settlement | The first committed state protects the order. No second sale or lost evidence. |
+| Interrupted cash or terminal registration versus Orders settlement | Same protection in the second writer. |
 | Two orders claim one terminal transaction | One approved assignment. Competing evidence retained. |
 | A1 and A2 allocate against one customer | Aggregate reservations stay within remaining authorized capacity. |
 | Online credit versus offline allocation | The customer lock prevents double spending. |
@@ -1351,13 +1351,13 @@ Use PGlite for every ordinary database case.
 
 1. Identify the journal entry immediately before the first pending offline migration.
 2. Create a migrated PGlite fixture using `createMigratedPglite({ until })`.
-3. Seed historical tenant, order, sale, customer and kitchen records.
+3. Seed historical tenant, order, sale, customer and kitchen records. Set up the test migration table and predecessor row per data model §7.
 4. Start one outer transaction.
-5. Apply every pending migration in journal order through `applyJournaledMigration`.
+5. Apply every pending migration in journal order through `applyJournaledMigration`. Insert each applied SQL hash and journal timestamp in the same transaction. Assert provisional entries.
 6. Deliberately fail the final migration inside the test transaction.
 7. Roll back the complete transaction.
 8. Verify earlier pending tables, indexes, policies, defaults, moved data and transaction bookkeeping did not survive.
-9. Repeat the entire set successfully.
+9. Repeat the entire set successfully. Verify exactly one row per applied migration. Compare the rollback run against the exact predecessor set.
 10. Separately replay the complete journal from an empty database.
 
 Verify repeat safety for any migration that moves data.
@@ -1377,7 +1377,7 @@ Each must contain:
 - Profiles and profile assignments.
 - Openings and opening balances.
 - Submitted closures and reconciliation rows.
-- Devices, credentials and grants.
+- Devices, credentials grants and challenges.
 - Credit allocations and consumption.
 - Restaurant orders and lines.
 - Kitchen batches and handoff history.
@@ -1387,13 +1387,13 @@ Each must contain:
 - Terminal report coverage.
 - Approved late-sale reconciliation.
 
-Confirm ordinary deletion refuses unresolved exposure where required.
+Check existing unsettled online payment guards separately. Assert positive row counts for every new table in both tenants before deletion. Extend this fixture as each table lands.
 
 Complete the authorized disposition of the deleting tenant's synthetic evidence.
 
-Run the existing authorized tenant lifecycle against tenant A in the isolated fixture.
+Run the existing authorized tenant lifecycle against tenant A in the isolated fixture. Leave the privileged transaction unchanged. Test rollback independently.
 
-Verify no new or existing POS reference prevents deletion.
+Verify the tenant and owned-child cascades. Report existing parent constraint failures separately. Do not bypass constraints.
 
 Verify tenant A's owned offline data is removed.
 
@@ -1410,7 +1410,7 @@ Proposed focused suites:
 ```text
 npx jest --ci --runInBand offline-device offline-credential offline-grant offline-authority
 npx jest --ci --runInBand offline-store offline-worker offline-queue
-npx jest --ci --runInBand offline-sync offline-permanent-command offline-savepoint
+npx jest --ci --runInBand offline-sync offline-permanent-command offline-savepoint offline-audit
 npx jest --ci --runInBand offline-quarantine offline-review offline-reauthorization
 npx jest --ci --runInBand offline-kitchen offline-handoff offline-delivery
 npx jest --ci --runInBand offline-settlement offline-receipt offline-late-sale
@@ -1467,7 +1467,7 @@ Complete this record after implementation.
 | Criterion | Required evidence |
 |---|---|
 | SC-001 | 40 eligible orders, two devices, two hours, all synchronized within five minutes. |
-| SC-002 | 20 reloads and 10 restarts with complete recovery of intact evidence. |
+| SC-002 | 20 browser reloads and 10 device restarts with complete recovery of intact evidence. |
 | SC-003 | 100 repeated submissions including online first commits and recovery after 24 hours, 72 hours and 30 days. |
 | SC-004 | 50 interrupted payment attempts with zero duplicate business effects. |
 | SC-005 | 40 cash sales with change and KWD 0.000 unexplained difference. |
