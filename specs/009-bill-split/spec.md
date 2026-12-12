@@ -20,7 +20,6 @@
 - Permissions and offline defaults in Assumptions are accepted (PM, 2026-12-12).
 - D1: On-account settlement of a part? → B (owner (card), 2026-12-12, relayed by PM): today's rules apply unchanged; a customer with no configured credit limit is unlimited. 5.1 reuses the existing credit check and adds no new rule. Concurrency locking of the limit check is a general payments fix, not part of 5.1.
 - D2: Loyalty redemption and earning per part? → A (PM, 2026-12-12; correctness fix): keep the existing pre-tip redemption maximum and minimum; an excessive redemption is rejected, never silently trimmed; earning and reversal use exact integer arithmetic, and a reversal is computed on cumulative returns minus earlier reversals.
-- Q4 detail (working default A): a single remaining unpaid part may also be redistributed directly, without a merge.
 
 ## User Scenarios & Testing *(mandatory)*
 
