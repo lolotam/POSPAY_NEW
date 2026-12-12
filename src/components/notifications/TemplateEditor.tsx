@@ -9,7 +9,6 @@ import { Modal } from '@/components/ui/modal'
 import { VariablePicker } from './VariablePicker'
 import { translateDynamic } from './translation-keys'
 import { previewTemplate } from '@/lib/notifications/templates/preview'
-import { sanitizeHtml } from '@/lib/utils/sanitize-html'
 import type { NotificationChannel, TriggerEvent } from '@/lib/notifications/types'
 
 interface Template {
@@ -276,10 +275,11 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
                 <div
                   className="mt-1 p-3 bg-pp-surface-2 rounded-md text-sm prose prose-sm max-w-none"
                   dangerouslySetInnerHTML={{
-                    // The composition is made first and the result is cleaned
-                    // after it, so the preview is the message that will be
-                    // sent and never a live tag of a value.
-                    __html: sanitizeHtml(getPreviewContent(formData.emailBody || '', true)),
+                    // The composition is made first and the result is
+                    // cleaned after it by the same list that cleans the body
+                    // that is sent, so the preview is the message that will
+                    // be sent and never a live tag of a value.
+                    __html: getPreviewContent(formData.emailBody || '', true),
                   }}
                 />
               ) : (

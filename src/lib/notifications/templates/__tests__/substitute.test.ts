@@ -5,8 +5,9 @@
  * inherited properties of the object are not, and a tag that names one of
  * them keeps its tag like any other unknown one.
  *
- * The values of an HTML document are escaped, so a name that carries tags
- * stays a name. The values of a text message are not.
+ * The values of an HTML document are written as text, and the document that
+ * comes out of the substitution is cleaned by the list of what is allowed.
+ * The values of a text message are written as they are.
  */
 import { escapeHtmlValue, substituteTemplate } from '@/lib/notifications/templates/substitute'
 
@@ -43,29 +44,51 @@ describe('the substitution of the variables of a template', () => {
   })
 
   it('keeps the markup of the document and writes the value in the text only', () => {
-    const template = '<p class="greeting">Hi {{customer_name}}, see <a href="/terms">the terms</a>.</p>'
+    const template = '<p>Hi {{customer_name}}, see <a href="/terms">the terms</a>.</p>'
 
     expect(substituteTemplate(template, { customer_name: 'Ali' }, { escapeHtml: true })).toBe(
-      '<p class="greeting">Hi Ali, see <a href="/terms">the terms</a>.</p>',
+      '<p>Hi Ali, see <a href="/terms">the terms</a>.</p>',
     )
+  })
+
+  it('drops the attributes that are not on the list', () => {
+    const template = '<p class="greeting" style="color:red">Hi</p>'
+
+    expect(substituteTemplate(template, {}, { escapeHtml: true })).toBe('<p>Hi</p>')
   })
 
   it('writes a value of an attribute so that it cannot end the attribute', () => {
     expect(
-      substituteTemplate('<a title="{{note}}">x</a>', { note: 'a "b" c' }, { escapeHtml: true }),
-    ).toBe('<a title="a &quot;b&quot; c">x</a>')
+      substituteTemplate(
+        '<img alt="{{note}}" src="/a.png">',
+        { note: 'a "b" c' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<img alt="a &quot;b&quot; c" src="/a.png" />')
   })
 
   it('writes a value of an unquoted attribute so that it cannot reach the next attribute', () => {
-    expect(
-      substituteTemplate('<a title={{note}}>x</a>', { note: 'a b' }, { escapeHtml: true }),
-    ).toBe('<a title=a&#32;b>x</a>')
+    const body = substituteTemplate(
+      '<img alt={{note}} src="/a.png">',
+      { note: 'a b" onerror=alert(1)' },
+      { escapeHtml: true },
+    )
+
+    expect(body).not.toContain('onerror')
+    expect(body).not.toContain('alert(')
+    expect(body).toContain('src="/a.png"')
   })
 
-  it('writes nothing in the name of a tag or of an attribute', () => {
+  it('writes the value of a tag as a text', () => {
+    // The value is written as a text, so it cannot carry a tag of its own:
+    // the list of what is allowed decides what the document carries.
     expect(
-      substituteTemplate('<{{tag}} class="{{class}}">x</{{tag}}>', { tag: 'b', class: 'greeting' }, { escapeHtml: true }),
-    ).toBe('<{{tag}} class="greeting">x</{{tag}}>')
+      substituteTemplate(
+        '<{{tag}} class="{{class}}">x</{{tag}}>',
+        { tag: 'b', class: 'greeting' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<b>x</b>')
   })
 
   it('keeps the address of a link only when it is one of the allowed ones', () => {
@@ -87,19 +110,23 @@ describe('the substitution of the variables of a template', () => {
 
     expect(
       substituteTemplate(template, { link: 'javascript:alert(1)' }, { escapeHtml: true }),
-    ).toBe('<a href="">x</a>')
+    ).toBe('<a>x</a>')
     expect(
       substituteTemplate(template, { link: 'java\tscript:alert(1)' }, { escapeHtml: true }),
-    ).toBe('<a href="">x</a>')
+    ).toBe('<a>x</a>')
     expect(
       substituteTemplate(template, { link: 'data:text/html,<script>' }, { escapeHtml: true }),
-    ).toBe('<a href="">x</a>')
+    ).toBe('<a>x</a>')
   })
 
   it('drops the address of a picture that names another scheme', () => {
     expect(
-      substituteTemplate('<img src="{{picture}}" alt="x">', { picture: 'javascript:alert(1)' }, { escapeHtml: true }),
-    ).toBe('<img src="" alt="x">')
+      substituteTemplate(
+        '<img src="{{picture}}" alt="x">',
+        { picture: 'javascript:alert(1)' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<img alt="x" />')
   })
 
   it('keeps the number of a telephone link', () => {
@@ -132,27 +159,27 @@ describe('the substitution of the variables of a template', () => {
     ).toBe('<a href="mailto:ali@example.com">mail</a>')
   })
 
-  it('writes nothing of a variable in the value of an event handler', () => {
+  it('drops the event handler of a tag', () => {
     expect(
       substituteTemplate(
-        '<button onclick="{{x}}">go</button>',
+        '<p onclick="{{x}}">go</p>',
         { x: 'alert(1)' },
         { escapeHtml: true },
       ),
-    ).toBe('<button onclick="">go</button>')
+    ).toBe('<p>go</p>')
   })
 
-  it('writes nothing of a variable in the value of a style or of a frame', () => {
+  it('drops a style and a frame', () => {
     expect(
       substituteTemplate('<p style="color:{{x}}">a</p>', { x: 'red' }, { escapeHtml: true }),
-    ).toBe('<p style="color:">a</p>')
+    ).toBe('<p>a</p>')
     expect(
       substituteTemplate(
         '<iframe srcdoc="{{x}}"></iframe>',
         { x: '<script>alert(1)</script>' },
         { escapeHtml: true },
       ),
-    ).toBe('<iframe srcdoc=""></iframe>')
+    ).toBe('')
   })
 
   it('reads a sign that opens no tag as text', () => {
@@ -162,7 +189,7 @@ describe('the substitution of the variables of a template', () => {
         { customer_name: '<b>Ali</b>' },
         { escapeHtml: true },
       ),
-    ).toBe('<p>10 < 20, &lt;b&gt;Ali&lt;/b&gt;</p>')
+    ).toBe('<p>10 &lt; 20, &lt;b&gt;Ali&lt;/b&gt;</p>')
   })
 
   it('drops an address that names a program', () => {
@@ -172,14 +199,14 @@ describe('the substitution of the variables of a template', () => {
         { x: 'alert(1)' },
         { escapeHtml: true },
       ),
-    ).toBe('<a href="">x</a>')
+    ).toBe('<a>x</a>')
     expect(
       substituteTemplate(
         '<form action="{{x}}"><button>go</button></form>',
         { x: 'javascript:alert(1)' },
         { escapeHtml: true },
       ),
-    ).toBe('<form action=""><button>go</button></form>')
+    ).toBe('go')
   })
 
   it('writes the values of a text message as they are', () => {
@@ -191,8 +218,10 @@ describe('the substitution of the variables of a template', () => {
   })
 
   it('escapes the characters that carry a meaning in a document', () => {
-    expect(escapeHtmlValue('a & b < c > d " e \' f')).toBe(
-      'a &amp; b &lt; c &gt; d &quot; e &#39; f',
+    const backtick = String.fromCharCode(96)
+
+    expect(escapeHtmlValue('a & b < c > d " e \' f ' + backtick + ' g = h')).toBe(
+      'a &amp; b &lt; c &gt; d &quot; e &#39; f &#96; g &#61; h',
     )
   })
 })

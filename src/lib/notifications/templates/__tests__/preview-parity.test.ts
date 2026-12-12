@@ -138,7 +138,9 @@ describe('the sample preview and the sender', () => {
     })
 
     expect(preview).toBe(sent)
-    expect(preview).toContain('Ahmed &amp; &lt;b&gt;Bold&lt;/b&gt; &quot;x&quot;')
+    // The quote of the value stays a quote of the text: it cannot end the
+    // text it sits in, and the document writes it as it is.
+    expect(preview).toContain('Ahmed &amp; &lt;b&gt;Bold&lt;/b&gt; "x"')
     expect(preview).not.toContain('<b>')
   })
 
@@ -147,7 +149,7 @@ describe('the sample preview and the sender', () => {
 
     expect(
       previewTemplate('<p>{{customer_name}}</p>', 'KWD', values, { escapeHtml: true }),
-    ).toBe('<p>&lt;b&gt;Ali&lt;/b&gt; &amp; &quot;x&quot;</p>')
+    ).toBe('<p>&lt;b&gt;Ali&lt;/b&gt; &amp; "x"</p>')
     expect(previewTemplate('Hi {{customer_name}}', 'KWD', values)).toBe(
       'Hi <b>Ali</b> & "x"',
     )

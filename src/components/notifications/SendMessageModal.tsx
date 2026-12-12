@@ -245,22 +245,40 @@ export function SendMessageModal({
     setResult(null)
     setFailure(null)
 
-    try {
-      // The result of the whole batch: the destinations of a channel travel
-      // together, and every channel answers for itself.
-      const combined: SendNotificationResult = {
-        success: true,
-        results: [],
-        totalSent: 0,
-        totalFailed: 0,
+    // The result of the whole batch: the destinations of a channel travel
+    // together, and every channel answers for itself.
+    const combined: SendNotificationResult = {
+      success: true,
+      results: [],
+      totalSent: 0,
+      totalFailed: 0,
+    }
+    let answered = true
+
+    /**
+     * The result of the batch as it stands.
+     *
+     * The answer of a channel is written as soon as it settles, so a channel
+     * that never answers never hides the answer of the channels that
+     * answered.
+     */
+    const publish = (): SendNotificationResult => {
+      const snapshot: SendNotificationResult = {
+        success: answered && combined.totalFailed === 0,
+        results: [...combined.results],
+        totalSent: combined.totalSent,
+        totalFailed: combined.totalFailed,
       }
-      let answered = true
+      setResult(snapshot)
+      return snapshot
+    }
 
-      const channels = Array.from(new Set(deliveries.map((delivery) => delivery.channel)))
+    const channels = Array.from(new Set(deliveries.map((delivery) => delivery.channel)))
 
-      for (const one of channels) {
+    await Promise.all(
+      channels.map(async (one) => {
         const group = recipientsOfChannel(deliveries, one)
-        if (group.length === 0) continue
+        if (group.length === 0) return
 
         const payload: Record<string, unknown> = {
           channel: one,
@@ -281,57 +299,86 @@ export function SendMessageModal({
           }
         }
 
-        const res = await fetch('/api/send-notification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
-          body: JSON.stringify(payload),
-        })
+        try {
+          const res = await fetch('/api/send-notification', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+            body: JSON.stringify(payload),
+          })
 
-        const data: SendNotificationResult | null = await res.json().catch(() => null)
-        if (!res.ok || !data) answered = false
+          const data: SendNotificationResult | null = await res.json().catch(() => null)
 
-        combined.results.push(...(data?.results ?? []))
-        combined.totalSent += data?.totalSent ?? 0
-        combined.totalFailed += data?.totalFailed ?? 0
-      }
+          if (!res.ok || !data) {
+            // The channel answered nothing that can be read: its
+            // destinations failed, and the destinations of the other
+            // channels keep the answer they already have.
+            answered = false
+            combined.totalFailed += group.length
 
-      combined.success = answered && combined.totalFailed === 0
+            for (const recipient of group) {
+              combined.results.push({
+                channel: one,
+                recipient: recipient.contact,
+                success: false,
+                errorMessage: t('sendModal.networkFailed'),
+                issue: { code: 'DELIVERY_FAILED' },
+              })
+            }
+          } else {
+            combined.results.push(...data.results)
+            combined.totalSent += data.totalSent
+            combined.totalFailed += data.totalFailed
+          }
+        } catch {
+          // The network failed for this channel: the destinations of this
+          // channel failed, and the destinations of the other channels keep
+          // the answer they already have.
+          answered = false
+          combined.totalFailed += group.length
 
-      setResult(combined)
-      onSent?.(combined)
+          for (const recipient of group) {
+            combined.results.push({
+              channel: one,
+              recipient: recipient.contact,
+              success: false,
+              errorMessage: t('sendModal.networkFailed'),
+              issue: { code: 'DELIVERY_FAILED' },
+            })
+          }
+        } finally {
+          // The answer of this channel is recorded as soon as it settles.
+          publish()
+        }
+      }),
+    )
 
-      // A failed send answers 200 with a failed result, so the result of the
-      // operation decides whether the message went out.
-      const failedRecipients = combined.results.filter((r) => !r.success)
+    const snapshot = publish()
+    onSent?.(snapshot)
 
-      // The destinations that failed are the destinations of the next try.
-      setFailedDeliveries(
-        failedRecipients.map((r) => ({ contact: r.recipient, channel: r.channel })),
+    // A failed send answers 200 with a failed result, so the result of the
+    // operation decides whether the message went out.
+    const failedRecipients = snapshot.results.filter((r) => !r.success)
+
+    // The destinations that failed are the destinations of the next try: a
+    // message that went out is never sent again.
+    setFailedDeliveries(
+      failedRecipients.map((r) => ({ contact: r.recipient, channel: r.channel })),
+    )
+
+    if (!snapshot.success || failedRecipients.length > 0) {
+      setFailure(
+        failedRecipients.length > 0
+          ? failureTextOf(failedRecipients[0])
+          : describe({ code: 'DELIVERY_FAILED' })
       )
-
-      if (!combined.success || failedRecipients.length > 0) {
-        setFailure(
-          failedRecipients.length > 0
-            ? failureTextOf(failedRecipients[0])
-            : describe({ code: 'DELIVERY_FAILED' })
-        )
-      }
-
-      // Auto-close on complete success
-      if (combined.success && combined.totalFailed === 0) {
-        setTimeout(onClose, 2000)
-      }
-    } catch {
-      setFailure(t('sendModal.networkFailed'))
-      setResult({
-        success: false,
-        results: [],
-        totalSent: 0,
-        totalFailed: recipients.length,
-      })
-    } finally {
-      setSending(false)
     }
+
+    // Auto-close on complete success
+    if (snapshot.success && snapshot.totalFailed === 0) {
+      setTimeout(onClose, 2000)
+    }
+
+    setSending(false)
   }
 
   /**

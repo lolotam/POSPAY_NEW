@@ -416,7 +416,9 @@ describe('POST /api/send-notification with a batch of recipients', () => {
     // The subject carries no markup and the body is HTML: the name of the
     // customer is text in the one and text in the other as well.
     expect(englishSubject).toContain('John <b>Doe</b> & "x"')
-    expect(englishBody).toContain('John &lt;b&gt;Doe&lt;/b&gt; &amp; &quot;x&quot;')
+    // The quote of the value stays a quote of the text: it cannot end the
+    // text it sits in.
+    expect(englishBody).toContain('John &lt;b&gt;Doe&lt;/b&gt; &amp; "x"')
   })
 
   test('every channel of a batch that reaches two channels is reached on a destination it can carry', async () => {

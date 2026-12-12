@@ -194,4 +194,61 @@ describe('SendMessageModal', () => {
       'sms',
     ])
   })
+
+  it('keeps the message that went out and retries only the channel that failed', async () => {
+    const user = await openModal('both')
+
+    const requests: SentRequest[] = []
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      const ok = (data: unknown) => ({
+        ok: true,
+        status: 200,
+        json: async () => data,
+      })
+
+      if (url.startsWith('/api/notification-templates')) return ok([])
+      if (url === '/api/send-notification') {
+        const body = JSON.parse(String(init?.body)) as SentRequest
+        requests.push(body)
+
+        // The request of the email never reaches the server.
+        if (body.channel === 'email') throw new TypeError('Failed to fetch')
+
+        return ok({
+          success: true,
+          results: body.recipients.map((recipient) => ({
+            channel: 'sms',
+            recipient: recipient.contact,
+            success: true,
+            messageId: 'sms-1',
+          })),
+          totalSent: body.recipients.length,
+          totalFailed: 0,
+        })
+      }
+      return ok([])
+    }) as unknown as typeof fetch
+
+    await user.click(screen.getByRole('button', { name: /Send to 2 recipient/ }))
+
+    await waitFor(() => expect(requests).toHaveLength(2))
+
+    // Every channel of the first try travels on its own.
+    expect(requests.map((request) => request.channel).sort()).toEqual(['email', 'sms'])
+
+    // The batch failed, and the answer of the SMS that went out is kept.
+    await waitFor(() =>
+      expect(screen.getByText('Failed to send messages')).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByRole('button', { name: /Send to 2 recipient/ }))
+
+    await waitFor(() => expect(requests).toHaveLength(3))
+
+    // The message that went out is not sent again: the try that follows
+    // carries the email only.
+    expect(requests[2].channel).toBe('email')
+    expect(requests.filter((request) => request.channel === 'sms')).toHaveLength(1)
+  })
 })
