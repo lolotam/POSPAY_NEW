@@ -8,6 +8,16 @@
 
 **Input**: User description: "Ticket A — WSR-012 class, heavy tier. Prevent work orders and other tenant-owned records from storing client-supplied references belonging to another tenant or outside the user's permitted scope. Preserve the notification renderer protections introduced in Station 2.6."
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q: Which public error represents an unavailable supplied reference? → A: HTTP 400 `VALIDATION_FAILED` with a generic message, identical for a nonexistent id and a foreign-tenant id; a test asserts the two responses are byte-identical apart from the request id. (PM)
+- Q: Does an out-of-scope branch reference get the same response as a nonexistent one? → A: Yes. A referenced branch (or branch-owned object) outside the user's scope is an unavailable reference. Existing operation-level 403s stay where the operation itself is branch-gated. Why this differs from 1.9a's explicit `BRANCH_OUT_OF_SCOPE`: those errors answer whether the user may perform the operation; this feature answers whether a referenced object may be used, and naming it would disclose that the object exists. (PM)
+- Q: How do updates treat historical invalid relationships? → A: Validate newly supplied references and existing relationships the operation uses; unrelated edits proceed. Historical remediation is a separate data change needing the owner's yes and is out of scope for this spec. (PM)
+- Q: Atomicity of bulk submissions? → A: Keep each workflow's existing transaction boundary: a document and its dependent records succeed or fail together; independent import rows keep per-row outcomes. (PM)
+- Q: How is delivery divided? → A: One specification, five slices, each a heavy-tier PR: (1) work orders, insurance estimates and appointment conversions (the P1 leak, first; may proceed ahead once its own analyze is clean), (2) master data, (3) inventory and branches, (4) sales and purchasing, (5) remaining document producers. One shared reference validator, reused by every route; no per-route copies. Ticket A closes when every applicable family meets the success criteria. (PM)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Save work orders with authorized references only (Priority: P1)
