@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Bell, AlertTriangle, Sparkles, AlertCircle, Lightbulb, X, ExternalLink } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { useRealtimeData } from '@/hooks'
+import { useRealtimeData, type RealtimeRefreshContext } from '@/hooks'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePanelAlign } from '@/lib/ui/use-panel-align'
+import { sharedRead } from '@/lib/client/shared-read'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
 
@@ -84,7 +85,7 @@ export function AlertBell({
 }: AlertBellProps) {
   const t = useTranslations('layout')
   const resolvedLabel = label ?? t('alertBell.title')
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, userId, tenantId } = useCompany()
   const router = useRouter()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
@@ -94,23 +95,26 @@ export function AlertBell({
   const [alerts, setAlerts] = useState<AIAlert[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
 
-  const fetchAlerts = useCallback(async () => {
-    try {
-      const res = await fetch('/api/ai/alerts?all=true&unread=false')
-      if (res.ok) {
-        const data = await res.json()
-        const alertList = (Array.isArray(data) ? data : data.data || [])
-          // Filter out system audit findings from the bell
-          .filter((a: AIAlert) => !a.metadata || !a.metadata.auditId)
-        setAlerts(alertList.slice(0, 10))
-        // Count unread
-        const unread = alertList.filter((a: AIAlert) => !a.readAt).length
-        setUnreadCount(typeof data.unreadCount === 'number' ? Math.min(data.unreadCount, alertList.length) : unread)
-      }
-    } catch {
-      // Silently fail
-    }
-  }, [])
+  // The bell is mounted more than once in the shell, and every bell reads
+  // the same alerts: the shared read asks the server once for all of them.
+  const fetchAlerts = useCallback(async (context?: RealtimeRefreshContext) => {
+    const result = await sharedRead<AIAlert[] | { data?: AIAlert[]; unreadCount?: number }>(
+      { userId, tenantId },
+      '/api/ai/alerts?all=true&unread=false',
+      { fresh: context?.fresh, since: context?.since },
+    )
+    if (!result.ok || !result.data) return
+
+    const body = result.data
+    const alertList = (Array.isArray(body) ? body : body.data || [])
+      // Filter out system audit findings from the bell
+      .filter((a: AIAlert) => !a.metadata || !a.metadata.auditId)
+    setAlerts(alertList.slice(0, 10))
+    // Count unread
+    const unread = alertList.filter((a: AIAlert) => !a.readAt).length
+    const reported = Array.isArray(body) ? undefined : body.unreadCount
+    setUnreadCount(typeof reported === 'number' ? Math.min(reported, alertList.length) : unread)
+  }, [userId, tenantId])
 
   useRealtimeData(fetchAlerts, { entityType: 'ai-alert' })
 

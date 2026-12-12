@@ -33,6 +33,8 @@ export {
   useRealtimeData,
   useRealtimeDataMultiple,
   useRealtimeDocument,
+  type RealtimeRefreshContext,
+  type RealtimeRefreshFn,
 } from './useRealtimeData'
 
 // Responsive design hooks for mobile-first development

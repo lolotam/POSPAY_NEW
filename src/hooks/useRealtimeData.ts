@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useWebSocket, wsClient } from './useWebSocket'
+import {
+  cancelRealtimeRefresh,
+  scheduleRealtimeRefresh,
+  type RealtimeRefreshListener,
+} from '@/lib/client/realtime-refresh'
 import type { EntityType, DataChangeEvent } from '@/lib/websocket/events'
 
 interface UseRealtimeDataOptions {
@@ -15,13 +20,58 @@ interface UseRealtimeDataOptions {
   refreshOnMount?: boolean
   /** Polling interval in ms when WebSocket is disconnected (default: 15000, set 0 to disable) */
   pollingInterval?: number
+  /**
+   * The key the refetches of this surface are gathered under. Two surfaces
+   * with the same key share one window of 300 ms, so a burst of events ends
+   * with one read. The default gathers them by the entity types.
+   */
+  coalesceKey?: string
+  /**
+   * True when the surface read its data at mount, even when the read was not
+   * done by this hook. The first fallback poll then waits one whole interval,
+   * because the page has just read its data.
+   */
+  mountRead?: boolean
+  /**
+   * True when the endpoint of the surface needs the company scope.
+   *
+   * The server refuses a company-only read to a branch-limited person, so
+   * the refresh of such a surface is dropped when the scope is narrowed. A
+   * surface whose endpoint stays readable under a narrowed scope says that
+   * it does not, and its refresh is asked once more instead of being
+   * dropped.
+   *
+   * A surface that says nothing is read as a company-only one: the hook
+   * does not know the endpoint of the surface, so it fails closed.
+   */
+  requiresCompanyScope?: boolean
 }
+
+/** Why a surface is refreshed, and what the read has to carry. */
+export interface RealtimeRefreshContext {
+  /** What asked for the refresh. */
+  source: 'mount' | 'event' | 'poll' | 'manual'
+  /**
+   * True when the read may not be served from a short cache: the answer has
+   * to carry a change that just happened.
+   */
+  fresh: boolean
+  /** The moment the change that asked for the read happened. */
+  since?: number
+}
+
+/** The function that reads the data of a surface. */
+export type RealtimeRefreshFn = (context?: RealtimeRefreshContext) => void | Promise<void>
 
 /**
  * Hook for real-time data updates using WebSocket
  *
  * This hook provides real-time updates when WebSocket is connected.
  * Data is refreshed automatically when relevant WebSocket events are received.
+ *
+ * The events of a burst are gathered into one window of 300 ms, and the
+ * window is shared by the surfaces that read the same thing, so a burst of
+ * ten events ends with one read and not ten.
  *
  * @param fetchFn - Function to fetch/refresh data
  * @param options - Configuration options
@@ -33,7 +83,7 @@ interface UseRealtimeDataOptions {
  * )
  */
 export function useRealtimeData(
-  fetchFn: () => void | Promise<void>,
+  fetchFn: RealtimeRefreshFn,
   options: UseRealtimeDataOptions
 ) {
   const {
@@ -42,6 +92,9 @@ export function useRealtimeData(
     filterIds,
     refreshOnMount = true,
     pollingInterval,
+    coalesceKey,
+    mountRead,
+    requiresCompanyScope,
   } = options
 
   const { isConnected } = useWebSocket()
@@ -54,7 +107,7 @@ export function useRealtimeData(
   // Initial fetch on mount
   useEffect(() => {
     if (refreshOnMount && enabled) {
-      fetchFnRef.current()
+      fetchFnRef.current({ source: 'mount', fresh: false })
     }
   }, [refreshOnMount, enabled])
 
@@ -67,8 +120,14 @@ export function useRealtimeData(
   const entityTypes = Array.isArray(entityType) ? entityType : [entityType]
   const entityTypesKey = entityTypes.join(',')
 
-  // Debounce timer for coalescing rapid-fire events (e.g., saving multiple items)
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The key the refetches of this surface are gathered under.
+  const refreshKey = coalesceKey ?? ['realtime', entityTypesKey].join(':')
+
+  // One listener for the whole life of the hook, so it can be forgotten
+  // when the surface is gone.
+  const listener = useCallback<RealtimeRefreshListener>((context) => {
+    void fetchFnRef.current({ source: 'event', fresh: context.fresh, since: context.since })
+  }, [])
 
   useEffect(() => {
     if (!enabled || !isConnected || !wsClient) return
@@ -84,12 +143,12 @@ export function useRealtimeData(
         }
       }
 
-      // Debounce: coalesce rapid-fire events into a single refresh
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
-      debounceTimerRef.current = setTimeout(() => {
-        debounceTimerRef.current = null
-        fetchFnRef.current()
-      }, 300)
+      // The events of a burst are gathered into one window: the surfaces
+      // that share the key are refreshed once, and the read carries the
+      // change that arrived last.
+      scheduleRealtimeRefresh(refreshKey, listener, Date.now(), {
+        requiresCompanyScope: requiresCompanyScope ?? true,
+      })
     }
 
     // Subscribe to all events and filter in the handler
@@ -97,13 +156,10 @@ export function useRealtimeData(
 
     return () => {
       unsubscribe()
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-        debounceTimerRef.current = null
-      }
+      cancelRealtimeRefresh(refreshKey, listener)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entityTypesKey, enabled, isConnected, filterIds])
+  }, [entityTypesKey, enabled, isConnected, filterIds, refreshKey, listener, requiresCompanyScope])
 
   // Polling fallback when WebSocket is disconnected
   useEffect(() => {
@@ -112,14 +168,17 @@ export function useRealtimeData(
     const interval = pollingInterval ?? 15000
     if (interval <= 0) return
 
-    // Stagger initial poll to avoid thundering herd
-    const initialDelay = Math.random() * 3000
+    // After a successful mount the first fallback poll waits one whole
+    // interval: the page has just read its data, so there is nothing to poll
+    // for yet. Without a mount read the polls are staggered, so many pages
+    // do not ask at the same moment.
+    const initialDelay = (mountRead ?? refreshOnMount) ? interval : Math.random() * 3000
     let timer: ReturnType<typeof setTimeout> | null = null
     let intervalId: ReturnType<typeof setInterval> | null = null
     let visible = !document.hidden
 
     const poll = () => {
-      if (visible) fetchFnRef.current()
+      if (visible) fetchFnRef.current({ source: 'poll', fresh: false })
     }
 
     const handleVisibility = () => {
@@ -140,10 +199,10 @@ export function useRealtimeData(
       if (intervalId) clearInterval(intervalId)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [enabled, isConnected, pollingInterval])
+  }, [enabled, isConnected, pollingInterval, refreshOnMount, mountRead])
 
   const refresh = useCallback(() => {
-    fetchFnRef.current()
+    fetchFnRef.current({ source: 'manual', fresh: true, since: Date.now() })
   }, [])
 
   return {
@@ -163,7 +222,7 @@ export function useRealtimeData(
  * )
  */
 export function useRealtimeDataMultiple(
-  fetchFns: Array<() => void | Promise<void>>,
+  fetchFns: RealtimeRefreshFn[],
   options: UseRealtimeDataOptions
 ) {
   const {
@@ -171,6 +230,9 @@ export function useRealtimeDataMultiple(
     enabled = true,
     refreshOnMount = true,
     pollingInterval,
+    coalesceKey,
+    mountRead,
+    requiresCompanyScope,
   } = options
 
   const { isConnected } = useWebSocket()
@@ -182,7 +244,7 @@ export function useRealtimeDataMultiple(
   // Initial fetch on mount
   useEffect(() => {
     if (refreshOnMount && enabled) {
-      fetchFnsRef.current.forEach((fn) => fn())
+      fetchFnsRef.current.forEach((fn) => fn({ source: 'mount', fresh: false }))
     }
   }, [refreshOnMount, enabled])
 
@@ -195,35 +257,33 @@ export function useRealtimeDataMultiple(
   const entityTypes = Array.isArray(entityType) ? entityType : [entityType]
   const entityTypesKey = entityTypes.join(',')
 
-  // Debounce timer for coalescing rapid-fire events
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The key the refetches of this surface are gathered under.
+  const refreshKey = coalesceKey ?? ['realtime', entityTypesKey].join(':')
+
+  // One listener for the whole life of the hook.
+  const listener = useCallback<RealtimeRefreshListener>(({ fresh, since }) => {
+    fetchFnsRef.current.forEach((fn) => fn({ source: 'event', fresh, since }))
+  }, [])
 
   useEffect(() => {
     if (!enabled || !isConnected || !wsClient) return
 
     const handleDataChange = (event: DataChangeEvent) => {
-      // Check if event type matches any of our entity types
       if (!entityTypes.includes(event.type)) return
 
-      // Debounce: coalesce rapid-fire events into a single refresh
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
-      debounceTimerRef.current = setTimeout(() => {
-        debounceTimerRef.current = null
-        fetchFnsRef.current.forEach((fn) => fn())
-      }, 300)
+      scheduleRealtimeRefresh(refreshKey, listener, Date.now(), {
+        requiresCompanyScope: requiresCompanyScope ?? true,
+      })
     }
 
     const unsubscribe = wsClient.onDataChange('*', handleDataChange)
 
     return () => {
       unsubscribe()
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-        debounceTimerRef.current = null
-      }
+      cancelRealtimeRefresh(refreshKey, listener)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entityTypesKey, enabled, isConnected])
+  }, [entityTypesKey, enabled, isConnected, refreshKey, listener, requiresCompanyScope])
 
   // Polling fallback when WebSocket is disconnected
   useEffect(() => {
@@ -232,13 +292,15 @@ export function useRealtimeDataMultiple(
     const interval = pollingInterval ?? 15000
     if (interval <= 0) return
 
-    const initialDelay = Math.random() * 3000
+    const initialDelay = (mountRead ?? refreshOnMount) ? interval : Math.random() * 3000
     let timer: ReturnType<typeof setTimeout> | null = null
     let intervalId: ReturnType<typeof setInterval> | null = null
     let visible = !document.hidden
 
     const pollAll = () => {
-      if (visible) fetchFnsRef.current.forEach((fn) => fn())
+      if (visible) {
+        fetchFnsRef.current.forEach((fn) => fn({ source: 'poll', fresh: false }))
+      }
     }
 
     const handleVisibility = () => {
@@ -259,10 +321,12 @@ export function useRealtimeDataMultiple(
       if (intervalId) clearInterval(intervalId)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [enabled, isConnected, pollingInterval])
+  }, [enabled, isConnected, pollingInterval, refreshOnMount, mountRead])
 
   const refreshAll = useCallback(() => {
-    fetchFnsRef.current.forEach((fn) => fn())
+    fetchFnsRef.current.forEach((fn) =>
+      fn({ source: 'manual', fresh: true, since: Date.now() })
+    )
   }, [])
 
   return {
@@ -277,7 +341,7 @@ export function useRealtimeDataMultiple(
  * Includes presence awareness for collaborative editing
  *
  * @example
- * const { refresh, otherUsers, isRealtime } = useRealtimeDocument(
+ * const { refresh, otherUsers } = useRealtimeDocument(
  *   'work-order',
  *   workOrderId,
  *   fetchWorkOrder
@@ -286,7 +350,7 @@ export function useRealtimeDataMultiple(
 export function useRealtimeDocument(
   resourceType: 'work-order' | 'estimate' | 'stock-transfer' | 'purchase' | 'purchase-order' | 'payment-entry' | 'employee-advance' | 'salary-slip' | 'payroll-run' | 'recurring-entry',
   resourceId: string | null,
-  fetchFn: () => void | Promise<void>,
+  fetchFn: RealtimeRefreshFn,
   options: { enabled?: boolean; pollingInterval?: number } = {}
 ) {
   const { enabled = true, pollingInterval } = options
@@ -302,7 +366,7 @@ export function useRealtimeDocument(
   // Initial fetch
   useEffect(() => {
     if (enabled && resourceId) {
-      fetchFnRef.current()
+      fetchFnRef.current({ source: 'mount', fresh: false })
     }
   }, [enabled, resourceId])
 
@@ -328,7 +392,7 @@ export function useRealtimeDocument(
         if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
         debounceTimerRef.current = setTimeout(() => {
           debounceTimerRef.current = null
-          fetchFnRef.current()
+          fetchFnRef.current({ source: 'event', fresh: true, since: Date.now() })
         }, 300)
       }
     }
@@ -357,7 +421,7 @@ export function useRealtimeDocument(
     let visible = !document.hidden
 
     const poll = () => {
-      if (visible) fetchFnRef.current()
+      if (visible) fetchFnRef.current({ source: 'poll', fresh: false })
     }
 
     const handleVisibility = () => {
@@ -381,7 +445,7 @@ export function useRealtimeDocument(
   }, [enabled, isConnected, resourceId, pollingInterval])
 
   const refresh = useCallback(() => {
-    fetchFnRef.current()
+    fetchFnRef.current({ source: 'manual', fresh: true, since: Date.now() })
   }, [])
 
   return {

@@ -1,4 +1,5 @@
 import { clearLocaleCookie, settleLocaleOnSignIn } from '@/i18n/cookie'
+import { invalidateSharedReads } from '@/lib/client/shared-read'
 // Cross-tab authentication event utilities
 // Uses localStorage events for instant cross-tab communication
 
@@ -37,6 +38,9 @@ export function broadcastAuthEvent(type: AuthEventType, scope: AuthScope): void 
   // account's own language applies. A choice made on the sign-in page stays.
   if (type === 'login') settleLocaleOnSignIn()
   else clearLocaleCookie()
+
+  // The session ends here: nothing read for it may be served after that.
+  if (type === 'logout') invalidateSharedReads()
 
   try {
     // Set to trigger storage event in other tabs
