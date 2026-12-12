@@ -78,7 +78,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
     }
   }
 
-  const inputClass = 'w-full h-auto ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>
@@ -150,7 +150,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           type="button"
           onClick={onBack}
           aria-label={t('register.personalInfo.back')}
-          className="h-auto px-4 py-3 border border-white/10 bg-transparent text-zinc-300 rounded-md hover:bg-white/5 transition-colors"
+          className="h-auto min-h-[44px] xl:min-h-0 min-w-[44px] px-4 py-3 border border-white/10 bg-transparent text-zinc-300 rounded-md hover:bg-white/5 transition-colors"
         >
           <ArrowLeft size={20} className="rtl:-scale-x-100" />
         </Button>
@@ -158,7 +158,7 @@ export function StepPersonalInfo({ fullName, email, phone, onChange, onNext, onB
           type="button"
           onClick={handleNext}
           disabled={!canContinue || checking}
-          className="flex-1 h-auto py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex-1 h-auto min-h-[44px] xl:min-h-0 py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {checking ? (
             <>

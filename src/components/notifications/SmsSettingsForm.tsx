@@ -2,6 +2,8 @@
 
 import { useState, useEffect, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
+import { Check } from 'lucide-react'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,6 +11,7 @@ import { Card } from '@/components/ui/card'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
+import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
 
 interface SmsSettingsFormProps {
   onSave?: () => void
@@ -183,12 +186,15 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
           <h3 className="font-medium">{t('smsSettings.section')}</h3>
           <p className="text-sm text-pp-fg-muted">{t('smsSettings.sectionBody')}</p>
         </div>
+        {/* The switch keeps its look, and the whole switch is the area the
+            finger lands on: the field itself covers the switch and the label
+            forwards the click to it. */}
         <label className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 cursor-pointer">
           <input
             type="checkbox"
             checked={settings.isEnabled}
             onChange={(e) => setSettings({ ...settings, isEnabled: e.target.checked })}
-            className="sr-only peer"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 peer"
           />
           <div className="relative w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
         </label>
@@ -297,13 +303,19 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
 
         {/* Use POST checkbox */}
         <div className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
-          <input
-            type="checkbox"
+          <Checkbox
             id="usePost"
             checked={settings.genericMethod === 'POST'}
-            onChange={(e) => setSettings({ ...settings, genericMethod: e.target.checked ? 'POST' : 'GET' })}
-            className="rounded border-pp-border"
-          />
+            onCheckedChange={(checked) =>
+              setSettings({ ...settings, genericMethod: checked === true ? 'POST' : 'GET' })
+            }
+            aria-label={t('smsSettings.usePost')}
+            className={touchCheckbox}
+          >
+            <CheckboxIndicator className={touchCheckboxMark}>
+              <Check size={12} aria-hidden="true" />
+            </CheckboxIndicator>
+          </Checkbox>
           <Label htmlFor="usePost" className="mb-0 cursor-pointer">{t('smsSettings.usePost')}</Label>
         </div>
       </Card>

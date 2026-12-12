@@ -2,12 +2,15 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { Check } from 'lucide-react'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Modal } from '@/components/ui/modal'
 import { VariablePicker } from './VariablePicker'
 import { translateDynamic } from './translation-keys'
+import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
 import { previewTemplate } from '@/lib/notifications/templates/preview'
 import type { NotificationChannel, TriggerEvent } from '@/lib/notifications/types'
 
@@ -160,12 +163,18 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         {/* Auto-Trigger Settings */}
         <div className="space-y-2">
           <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={formData.isAutoTrigger}
-              onChange={(e) => setFormData({ ...formData, isAutoTrigger: e.target.checked })}
-              className="rounded border-pp-border"
-            />
+              onCheckedChange={(checked) =>
+                setFormData({ ...formData, isAutoTrigger: checked === true })
+              }
+              aria-label={t('editor.autoTrigger')}
+              className={touchCheckbox}
+            >
+              <CheckboxIndicator className={touchCheckboxMark}>
+                <Check size={12} aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
             <span className="text-sm">{t('editor.autoTrigger')}</span>
           </label>
 
@@ -301,12 +310,18 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
 
         {/* Active Toggle */}
         <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={formData.isActive}
-            onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-            className="rounded border-pp-border"
-          />
+            onCheckedChange={(checked) =>
+              setFormData({ ...formData, isActive: checked === true })
+            }
+            aria-label={t('editor.isActive')}
+            className={touchCheckbox}
+          >
+            <CheckboxIndicator className={touchCheckboxMark}>
+              <Check size={12} aria-hidden="true" />
+            </CheckboxIndicator>
+          </Checkbox>
           <span className="text-sm">{t('editor.isActive')}</span>
         </label>
 

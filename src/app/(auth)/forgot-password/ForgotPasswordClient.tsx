@@ -46,7 +46,7 @@ export default function ForgotPasswordClient() {
     }
   }
 
-  const inputClass = 'w-full h-auto ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div className="min-h-dvh flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-[#09090b]">
@@ -85,7 +85,7 @@ export default function ForgotPasswordClient() {
                     setSubmitted(false)
                     setEmail('')
                   }}
-                  className="w-full h-auto py-3 px-4 bg-white/5 border border-white/10 hover:bg-white/10 text-white font-semibold rounded-md transition-all"
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 bg-white/5 border border-white/10 hover:bg-white/10 text-white font-semibold rounded-md transition-all"
                 >
                   {t('forgotPassword.tryAnother')}
                 </Button>
@@ -138,7 +138,7 @@ export default function ForgotPasswordClient() {
                 <Button
                   type="submit"
                   disabled={loading}
-                  className="w-full h-auto py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   {loading ? (
                     <>

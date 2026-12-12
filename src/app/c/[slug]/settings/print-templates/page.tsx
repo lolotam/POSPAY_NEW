@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input'
 import { AITemplateDesigner } from '@/components/print/AITemplateDesigner'
 import { PAPER_SIZES } from '@/lib/print/types'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 
@@ -254,7 +255,7 @@ export default function PrintTemplatesPage() {
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-accent">{tNav('settings')}</Link>
+        <Link href={`/c/${tenantSlug}/settings`} className="inline-flex items-center min-h-[44px] xl:min-h-0 hover:text-pp-accent">{tNav('settings')}</Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium">{t('printTemplates.title')}</span>
       </nav>
@@ -565,9 +566,9 @@ export default function PrintTemplatesPage() {
                 <Checkbox
                   checked={form[key]}
                   onCheckedChange={(checked) => setForm({ ...form, [key]: checked === true })}
-                  className={hierarchyStyles.checkbox}
+                  className={touchCheckbox}
                 >
-                  <CheckboxIndicator>
+                  <CheckboxIndicator className={touchCheckboxMark}>
                     <Check size={12} aria-hidden="true" />
                   </CheckboxIndicator>
                 </Checkbox>

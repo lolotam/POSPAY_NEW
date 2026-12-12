@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { Check } from 'lucide-react'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +12,7 @@ import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import type { NotificationChannel, SendNotificationResult } from '@/lib/notifications/types'
+import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
 
 interface Recipient {
   contact: string
@@ -30,6 +33,14 @@ interface Customer {
   phone?: string | null
   email?: string | null
 }
+
+/**
+ * The list of the destinations when the screen opens without any.
+ *
+ * The list is one and the same for every opening of the screen: a new list
+ * on every render would make the screen read itself again and again.
+ */
+const NO_RECIPIENTS: Recipient[] = []
 
 /**
  * One destination of a message: a recipient and the channel it is reached on.
@@ -59,7 +70,7 @@ interface SendMessageModalProps {
 export function SendMessageModal({
   isOpen,
   onClose,
-  defaultRecipients = [],
+  defaultRecipients = NO_RECIPIENTS,
   defaultChannel = 'sms',
   entityType,
   entityId,
@@ -553,12 +564,16 @@ export function SendMessageModal({
 
         {/* Template Toggle */}
         <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={useTemplate}
-            onChange={(e) => setUseTemplate(e.target.checked)}
-            className="rounded border-pp-border"
-          />
+            onCheckedChange={(checked) => setUseTemplate(checked === true)}
+            aria-label={t('sendModal.useTemplate')}
+            className={touchCheckbox}
+          >
+            <CheckboxIndicator className={touchCheckboxMark}>
+              <Check size={12} aria-hidden="true" />
+            </CheckboxIndicator>
+          </Checkbox>
           <span className="text-sm">{t('sendModal.useTemplate')}</span>
         </label>
 

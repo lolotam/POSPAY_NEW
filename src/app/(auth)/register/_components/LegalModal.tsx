@@ -50,7 +50,7 @@ export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
           </DialogTitle>
           <DialogClose
             aria-label={t('common.close')}
-            className="h-auto p-1.5 border-0 bg-transparent rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 border-0 bg-transparent rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
           >
             <X size={20} />
           </DialogClose>
@@ -63,7 +63,7 @@ export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-white/10 flex-shrink-0">
-          <DialogClose className="w-full h-auto py-2.5 px-4 border-0 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-md transition-colors text-sm">
+          <DialogClose className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 px-4 border-0 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-md transition-colors text-sm">
             {t('common.close')}
           </DialogClose>
         </div>

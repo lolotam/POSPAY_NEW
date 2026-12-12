@@ -112,7 +112,7 @@ export default function ImportExportSettingsPage() {
           <Home size={14} aria-hidden="true" />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-fg-soft transition-colors">
+        <Link href={`/c/${tenantSlug}/settings`} className="inline-flex items-center min-h-[44px] xl:min-h-0 hover:text-pp-fg-soft transition-colors">
           {t('nav.settings')}
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />

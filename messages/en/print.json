@@ -351,6 +351,11 @@
     "purchase_order": "Purchase Order",
     "purchase_invoice": "Purchase Invoice",
     "stock_transfer": "Stock Transfer",
-    "sales_order": "Sales Order"
+    "sales_order": "Sales Order",
+    "sales_invoice": "Sales Invoice",
+    "delivery_note": "Delivery Note",
+    "salary_slip": "Salary Slip",
+    "journal_entry": "Journal Entry",
+    "payment_receipt": "Payment Receipt"
   }
 }

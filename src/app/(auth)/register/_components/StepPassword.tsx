@@ -60,7 +60,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
   // The button that shows the password is 44 px wide on a phone and on a
   // tablet, so the field leaves that room at its end: the text of the
   // password never goes under the button.
-  const inputClass = 'w-full h-auto ps-10 pe-16 xl:pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  const inputClass = 'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-16 xl:pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>
@@ -163,7 +163,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
         <Button
           type="submit"
           disabled={!canSubmit}
-          className="w-full h-auto py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {loading ? (
             <>
@@ -179,7 +179,7 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
       <Button
         type="button"
         onClick={onBack}
-        className="w-full h-auto py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
+        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
       >
         <ArrowLeft size={18} className="rtl:-scale-x-100" />
         {t('register.password.back')}

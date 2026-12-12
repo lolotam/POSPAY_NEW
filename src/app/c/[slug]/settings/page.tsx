@@ -35,6 +35,7 @@ import { AIConsentModal } from '@/components/modals'
 import { SectionCard, Field as InfoField, FieldGrid } from '@/components/ui/section-card'
 import { LogoUpload } from '@/components/ui/logo-upload'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 
@@ -416,9 +417,9 @@ export default function SettingsPage() {
                     checked={aiEnabled}
                     onCheckedChange={() => handleAIToggle(!aiEnabled)}
                     disabled={togglingAI}
-                    className={hierarchyStyles.checkbox + ' mt-0.5'}
+                    className={`mt-0.5 ${touchCheckbox}`}
                   >
-                    <CheckboxIndicator>
+                    <CheckboxIndicator className={touchCheckboxMark}>
                       <Check size={12} className="size-[12px]" aria-hidden="true" />
                     </CheckboxIndicator>
                   </Checkbox>
@@ -634,9 +635,9 @@ export default function SettingsPage() {
                                 checked={settings[option.key]}
                                 onCheckedChange={(checked) => updateDocumentSettings(doc.key, { [option.key]: checked === true })}
                                 disabled={savingPrintSettings}
-                                className={hierarchyStyles.checkbox}
+                                className={touchCheckbox}
                               >
-                                <CheckboxIndicator>
+                                <CheckboxIndicator className={touchCheckboxMark}>
                                   <Check size={12} className="size-[12px]" aria-hidden="true" />
                                 </CheckboxIndicator>
                               </Checkbox>

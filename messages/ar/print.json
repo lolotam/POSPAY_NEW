@@ -351,6 +351,11 @@
     "purchase_order": "أمر شراء",
     "purchase_invoice": "فاتورة شراء",
     "stock_transfer": "تحويل مخزون",
-    "sales_order": "أمر بيع"
+    "sales_order": "أمر بيع",
+    "sales_invoice": "فاتورة بيع",
+    "delivery_note": "إشعار تسليم",
+    "salary_slip": "قسيمة راتب",
+    "journal_entry": "قيد يومية",
+    "payment_receipt": "إيصال دفع"
   }
 }

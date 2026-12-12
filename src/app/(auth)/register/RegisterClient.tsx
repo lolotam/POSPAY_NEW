@@ -268,7 +268,7 @@ export default function RegisterClient() {
             <div className="mt-5 text-center">
               <p className="text-zinc-400">
                 {t('register.alreadyHaveAccount')}{' '}
-                <Link href="/login" className="text-emerald-400 hover:underline font-semibold">
+                <Link href="/login" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-semibold">
                   {t('register.signIn')}
                 </Link>
               </p>

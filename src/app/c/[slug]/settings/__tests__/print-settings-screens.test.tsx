@@ -135,6 +135,41 @@ describe('the print administration of a company', () => {
     expect(screen.getByRole('button', { name: 'إيصال' })).toBeInTheDocument()
   })
 
+  it('names the type of a stored template in the language of the screen', async () => {
+    // A template of a company can be of any type of the registry, and the
+    // name of the type is a word of the namespace, never the name of the key.
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.startsWith('/api/print-templates')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: 'tpl-1',
+              name: 'Delivery Note',
+              documentType: 'delivery_note',
+              paperSize: 'a4',
+              orientation: 'portrait',
+              isDefault: false,
+            },
+          ],
+        } as unknown as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [],
+      } as unknown as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<PrintTemplatesPage />, { locale: 'ar' })
+
+    expect(await screen.findByText('إشعار تسليم')).toBeInTheDocument()
+    expect(screen.queryByText('print.documentTypes.delivery_note')).toBeNull()
+    expect(screen.queryByText('delivery_note')).toBeNull()
+  })
+
   it('shows the letter heads screen in English', async () => {
     renderWithIntl(<LetterHeadsPage />, { locale: 'en' })
 

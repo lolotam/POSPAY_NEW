@@ -225,7 +225,7 @@ export function StepEmailVerification({ email, onVerified, onBack }: StepEmailVe
       <Button
         type="button"
         onClick={onBack}
-        className="w-full h-auto py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
+        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-4 border border-white/10 text-zinc-300 rounded-md hover:bg-white/5 transition-colors flex items-center justify-center gap-2"
       >
         <ArrowLeft size={18} className="rtl:-scale-x-100" />
         {t('register.verification.back')}

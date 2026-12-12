@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select'
 import { gccCountries } from '@/lib/utils/countries'
+import { touchCheckboxDark, touchCheckboxMarkDark } from '@/components/ui/touch-target'
 import { LegalModal } from './LegalModal'
 
 interface StepCountryProps {
@@ -58,7 +59,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             >
               <SelectTrigger
                 id="country"
-                className="w-full min-w-0 h-auto ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                className="w-full min-w-0 h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
               >
                 <SelectValue placeholder={t('register.country.placeholder')} />
                 <ChevronDown className="w-4 h-4 shrink-0 text-zinc-500" aria-hidden="true" />
@@ -87,9 +88,9 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
             id="tos-checkbox"
             checked={tosAccepted}
             onCheckedChange={(checked) => onTosChange(checked === true)}
-            className="relative mt-1 shrink-0 rounded border-white/20 bg-white/5 text-emerald-500 cursor-pointer before:absolute before:-inset-3.5 before:content-[''] data-checked:border-emerald-500 data-checked:bg-emerald-500 data-checked:text-white"
+            className={`relative mt-1 ${touchCheckboxDark}`}
           >
-            <CheckboxIndicator>
+            <CheckboxIndicator className={touchCheckboxMarkDark}>
               <Check className="w-3 h-3" aria-hidden="true" />
             </CheckboxIndicator>
           </Checkbox>
@@ -100,7 +101,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
               tabIndex={0}
               onClick={(e) => { e.preventDefault(); openLegal('terms') }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('terms') } }}
-              className="text-emerald-400 hover:underline font-medium cursor-pointer"
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-medium cursor-pointer"
             >
               {t('register.country.termsLink')}
             </span>
@@ -110,7 +111,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
               tabIndex={0}
               onClick={(e) => { e.preventDefault(); openLegal('privacy') }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLegal('privacy') } }}
-              className="text-emerald-400 hover:underline font-medium cursor-pointer"
+              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-medium cursor-pointer"
             >
               {t('register.country.privacyLink')}
             </span>
@@ -122,7 +123,7 @@ export function StepCountry({ country, tosAccepted, onCountryChange, onTosChange
         type="button"
         onClick={onNext}
         disabled={!canContinue}
-        className="w-full h-auto py-3 px-4 mt-6 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 mt-6 border-0 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {t('register.country.continue')}
       </Button>

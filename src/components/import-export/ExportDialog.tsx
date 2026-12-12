@@ -13,6 +13,7 @@ import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { touchCheckboxSmall, touchCheckboxMarkSmall } from '@/components/ui/touch-target'
 
 // Entities that support date range filtering
 const DATE_FILTERABLE_ENTITIES = new Set([
@@ -203,6 +204,16 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
   const entityKey = `entities.${entityConfig.name}` as Parameters<typeof t.has>[0]
   const entityLabel = t.has(entityKey) ? t(entityKey) : entityConfig.label
 
+  /**
+   * The name of a column in the language of the screen. The registry of the
+   * entities keeps its own label, so the label of the screen is used when the
+   * namespace has no key for this column.
+   */
+  const columnLabel = (key: string, fallback: string): string => {
+    const labelKey = `export.columnLabels.${key}` as Parameters<typeof t.has>[0]
+    return t.has(labelKey) ? t(labelKey) : fallback
+  }
+
   // Determine active filters for display
   const activePageFilters = currentFilters
     ? Object.entries(currentFilters).filter(([k, v]) => v && k !== 'startDate' && k !== 'endDate' && k !== 'dateFrom' && k !== 'dateTo')
@@ -334,29 +345,32 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-pp-surface-2 rounded border border-pp-border">
-            {exportFields.map(field => (
-              <label
-                key={field.key}
-                className="flex items-center gap-2 px-2 py-1.5 min-h-[44px] xl:min-h-0 rounded hover:bg-pp-surface cursor-pointer"
-              >
-                <Checkbox
-                  checked={selectedFields.has(field.key)}
-                  onCheckedChange={(checked) => {
-                    // The mixed state of the SDK means neither chosen nor
-                    // refused, so the field leaves the selection.
-                    const isChecked = checked === true
-                    if (isChecked !== selectedFields.has(field.key)) toggleField(field.key)
-                  }}
-                  aria-label={field.label}
-                  className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+            {exportFields.map(field => {
+              const label = columnLabel(field.key, field.label)
+              return (
+                <label
+                  key={field.key}
+                  className="flex items-center gap-2 px-2 py-1.5 min-h-[44px] xl:min-h-0 rounded hover:bg-pp-surface cursor-pointer"
                 >
-                  <CheckboxIndicator>
-                    <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
-                  </CheckboxIndicator>
-                </Checkbox>
-                <span className="text-xs text-pp-fg-soft truncate">{field.label}</span>
-              </label>
-            ))}
+                  <Checkbox
+                    checked={selectedFields.has(field.key)}
+                    onCheckedChange={(checked) => {
+                      // The mixed state of the SDK means neither chosen nor
+                      // refused, so the field leaves the selection.
+                      const isChecked = checked === true
+                      if (isChecked !== selectedFields.has(field.key)) toggleField(field.key)
+                    }}
+                    aria-label={label}
+                    className={touchCheckboxSmall}
+                  >
+                    <CheckboxIndicator className={touchCheckboxMarkSmall}>
+                      <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                    </CheckboxIndicator>
+                  </Checkbox>
+                  <span className="text-xs text-pp-fg-soft truncate">{label}</span>
+                </label>
+              )
+            })}
           </div>
         </div>
 
@@ -380,9 +394,9 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   checked={applyFilters}
                   onCheckedChange={(checked) => setApplyFilters(checked === true)}
                   aria-label={t('export.applyPageFilters')}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  className={touchCheckboxSmall}
                 >
-                  <CheckboxIndicator>
+                  <CheckboxIndicator className={touchCheckboxMarkSmall}>
                     <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
                   </CheckboxIndicator>
                 </Checkbox>

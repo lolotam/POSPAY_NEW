@@ -18,8 +18,13 @@ import { broadcastAuthEvent } from '@/lib/auth/events'
 import { MockPOS } from '@/components/landing/mockups/MockPOS'
 import { MockBrowserFrame } from '@/components/landing/mockups/MockBrowserFrame'
 
+// Every field of the screen is at least 44px tall below 1280px, and the
+// field of the password leaves that room at its end for the button that
+// shows the password.
 const inputClass =
-  'w-full h-auto ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+
+const passwordInputClass = `${inputClass} pe-16 xl:pe-11`
 
 function LoginForm() {
   const t = useTranslations('auth')
@@ -241,13 +246,13 @@ function LoginForm() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    className={`${inputClass} pe-11`}
+                    className={passwordInputClass}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
-                    className="absolute end-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
@@ -263,7 +268,7 @@ function LoginForm() {
               <Button
                 type="submit"
                 disabled={loading}
-                className="w-full h-auto py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {loading ? (
                   <>
@@ -279,7 +284,7 @@ function LoginForm() {
             <div className="mt-6 text-center">
               <p className="text-zinc-400">
                 {t('accountLogin.noAccount')}{' '}
-                <Link href="/register" className="text-emerald-400 hover:underline font-semibold">
+                <Link href="/register" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-semibold">
                   {t('accountLogin.createAccount')}
                 </Link>
               </p>
