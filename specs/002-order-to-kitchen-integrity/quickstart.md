@@ -8,9 +8,8 @@ The [specification](spec.md), [data model](data-model.md) and [contracts](contra
 
 ## Setup
 
-1. Confirm the owner has resolved K1, K2 and K3 in [plan.md](plan.md#complexity-tracking).
-2. Confirm the lead has revalidated the plan and tasks and repeated `/speckit-analyze`.
-3. Confirm the integration base contains merged B9, drawer tracked-product stock and GL parity fix (a), its passing comparison and linked-tip recovery fix (b). Record the revision and accepted tender contract.
+1. Confirm constitution 1.1.0 (K1–K3, [plan.md](plan.md#constitution-110-rules-used-by-this-plan)) is on the integration base.
+2. Confirm the integration base contains merged B9, drawer tracked-product stock and GL parity fix (a), its passing comparison and linked-tip recovery fix (b). Record the revision and accepted tender contract.
 4. Record the PM-assigned migration number and preceding journal entry.
 5. Install dependencies with `npm ci` in the isolated implementation checkout if necessary.
 6. Use `createMigratedPglite` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts` for automated persistence tests.
@@ -459,7 +458,10 @@ Reject unauthorized staff and invalid totals.
 8. Reapply deliberately.
 9. Settle once.
 
-Repeat steps 1–9 with unassigned dine-in, takeaway and delivery. For a closed unpaid bill, repeat steps 2–4 and 9 only: B reopens the bill for settlement, additions and corrections are refused on both devices, and settlement succeeds once.
+Repeat for the other service types with these steps:
+
+- Unassigned dine-in: A rings items with no table. B opens the bill from Orders (or Running bills in PR 2), confirms step 3–4, assigns a table, then sends and settles once. Sending or settling before a table is assigned is refused.
+- Takeaway and delivery: A adds items and sends. B opens the bill from Orders (or Running bills in PR 2), not from a table, then repeats steps 3–9. For a closed unpaid bill, repeat steps 2–4 and 9 only: B reopens the bill for settlement, additions and corrections are refused on both devices, and settlement succeeds once.
 
 Open a running bill while another cart contains unrelated input. Require deliberate switching or cancellation. Preserve the original input.
 
@@ -736,6 +738,7 @@ Use up to 50 concurrent batches on the same local network.
 | Normal send | POS receives confirmation | Active kitchen card appears | 2 s |
 | Lost live notification | POS receives confirmation | Reconciliation displays the batch | 20 s |
 | Lost send response | Server transaction commits | Active card or qualifying departed identity is observed | 20 s |
+| Late commit older than the overlap, alone or with a lost notification or response | Server transaction commits | Active card or qualifying departed identity is observed | 60 s |
 | Normal correction | POS receives confirmation | Kitchen reflects withdrawal and remaining work | 2 s |
 | Lost correction notification | POS receives confirmation | Kitchen reflects withdrawal and remaining work | 20 s |
 | Normal settlement or cancellation | Confirmed settlement or cancellation | Required paid state or departure is visible | 2 s |
@@ -1015,7 +1018,7 @@ Verify already completed or cancelled historical work remains hidden.
 
 Repeat permitted linkage predicates and verify unchanged results.
 
-Use separate invalid fixtures for ambiguous associations, conflicting owners, unsafe assigned empty orders, duplicate allocations and contradictory sale links.
+Use separate invalid fixtures for ambiguous associations, conflicting owners, unsafe assigned empty orders and contradictory sale links. Use a valid fixture for duplicate legacy allocations on one line: the migration succeeds and the first use freezes one carrier.
 
 Inject a late failure. Verify complete rollback of schema, indexes, linkage and both tenants' data.
 
@@ -1072,8 +1075,8 @@ Use tenant currency, configured display time and correct direction. Preserve the
 
 | Criterion | Sample | Required result |
 |---|---|---|
-| SC-001 | 60 orders, 30 dine-in, 15 takeaway, 15 delivery | All confirmed sent quantities observed. Zero held quantities displayed. 2 seconds normally. 20 seconds after notification loss or from commit after response loss. Qualifying departed identity counts once. |
-| SC-002 | At least 100 sends, including later batches | One persisted batch per send, at most one creation publication and one observation per authorized screen. |
+| SC-001 | 60 orders, 30 dine-in, 15 takeaway, 15 delivery | All confirmed sent quantities observed. Zero held quantities displayed. 2 seconds normally. 20 seconds after notification loss or from commit after response loss; 60 seconds from commit for a late commit older than the overlap. Qualifying departed identity counts once. |
+| SC-002 | At least 100 non-empty sends, including later batches, plus separately counted empty sends | One persisted batch per non-empty send, zero for each empty send, at most one creation publication and one observation per authorized screen. |
 | SC-003 | 30 corrections | Correct withdrawals within 2 seconds normally or 20 seconds after notification loss. No removed active quantities. |
 | SC-004 | Every settled dinner bill | Order, cart, sale and receipt agree to KWD 0.000. |
 | SC-005 | 20 completed or cancelled multi-batch orders and 20 abandoned selections | Correct departure, retained paid state and FR-035a table release within 2 seconds normally or 20 seconds after lost notification. No empty ticket. |
@@ -1105,7 +1108,7 @@ npx jest --ci --runInBand money-jsonb money-sales qa-shift-close-serialize Shift
 npx jest --ci --runInBand branch-delivery company-only-delivery ws-scope delete-tenant-restaurant kitchen-i18n
 ```
 
-Run real-concurrency tests separately under the owner's K2 resolution after verifying the disposable local target.
+Run real-concurrency tests separately under K2 (constitution 1.1.0) after verifying the disposable local target.
 
 ```text
 npx jest --ci --runInBand --runTestsByPath src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts
@@ -1146,7 +1149,7 @@ Record findings and disposition from:
 - `docs-guard`
 - `waleed-security-reviewer`
 
-Apply the owner's K3 resolution. The interim route is Codex sol followed by debate by a model outside the implementer's family. Never use M4 when MiniMax implements.
+Apply K3 (constitution 1.1.0): Codex sol followed by debate by a model outside the implementer's family. Never use M4 when MiniMax implements.
 
 Resolve accepted findings and repeat affected suites and gates.
 

@@ -4,7 +4,7 @@ The [specification](spec.md) and its dated clarifications govern these decisions
 
 The inspected migration baseline ends at `0157_payment_shift.sql`. The inspected Orders completion writer still creates a cash sale and cash payment. G1 supersedes Q8's original delivery sequence. The merged B9 implementation, drawer financial parity fix and passing comparison, and linked-tip recovery fix are external prerequisites for PR 1. PR 2 has no separate payments gate.
 
-The implementation hold and interim constitutional interpretations are recorded in [plan.md](plan.md#complexity-tracking).
+The implementation hold and the constitution 1.1.0 rules K1–K3 are recorded in [plan.md](plan.md#constitution-110-rules-used-by-this-plan).
 
 ## 1. Where does a restaurant bill start?
 
@@ -189,7 +189,7 @@ Keep current financial permissions, profile authority, tender requirements, stoc
 
 Restaurant monetary inputs use exact decimal text before generic coercion. The server derives every sale-line amount, applicable discount and tax from the locked order.
 
-Use bigint minor units under the pending K1 interpretation.
+Use bigint minor units under K1 (constitution 1.1.0).
 
 ### Shared discount allocation
 
@@ -476,7 +476,7 @@ This also covers a pre-deployment paid order recovered against an original sale 
 
 Earlier dine-in work leaves during qualifying settlement or recovery. Subsequently settled takeaway and delivery work remains eligible until bump or full service.
 
-Reject unresolved ancestry, contradictory associations or duplicate legacy allocations without a safe baseline.
+Reject unresolved ancestry and contradictory associations. Duplicate legacy allocations for one line do not block the migration; [Legacy baseline selection](data-model.md#legacy-baseline-selection) picks one deterministic carrier.
 
 Do not rewrite historical statuses or perform cleanup.
 

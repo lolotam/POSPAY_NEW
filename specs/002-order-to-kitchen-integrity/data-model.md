@@ -380,7 +380,7 @@ Each new allocation supplies `submitted_quantity` and leaves `legacy_baseline_qu
 
 Legacy allocations retain null `submitted_quantity`. A frozen baseline must be nonnegative and cannot coexist with a verified submitted quantity.
 
-Use a unique `(tenant_id, kitchen_order_id, restaurant_order_item_id)` constraint after validating structural associations.
+Use a partial unique `(tenant_id, kitchen_order_id, restaurant_order_item_id)` index `WHERE submitted_quantity IS NOT NULL`, after validating structural associations. New allocations are unique per batch and line; legacy allocations (null `submitted_quantity`) may repeat, including within one header, and [Legacy baseline selection](#legacy-baseline-selection) resolves them.
 
 Index `(tenant_id, restaurant_order_item_id)`.
 
@@ -619,11 +619,42 @@ Bump and service use the same locked departure guard.
 
 A bump preserves preparation statuses. Full service preserves actual served statuses. Neither action releases a table.
 
+### Legacy baseline selection
+
+This section settles analyze finding A2 (PM, 2026-12-12). It gives one deterministic answer for every legacy shape.
+
+**Why the line quantity is the baseline.** Before 5.0, each tap created one kitchen allocation per restaurant line at once, and later quantity edits changed only the restaurant line. The kitchen screen has always shown the restaurant line's current quantity (`src/app/api/kitchen-orders/route.ts` reads `orderItem.quantity`; the kitchen card renders it). So the line's current quantity is what the kitchen was last told to make. It is an operational baseline, never verified submission history.
+
+**Legacy allocation.** A `kitchen_order_items` row whose `submitted_quantity` is null.
+
+**Rules, applied per restaurant line `r` of an open or closed order, under the order lock, at the first operation that needs `sent(r)`:**
+
+1. Find the legacy allocations of `r`. The migration has already validated their ancestry (step 8 of [Migration boundaries](#migration-boundaries)), so every one belongs to the same tenant and order.
+2. **None:** `sent(r) = 0`. The whole line is unsent and goes out with the next send.
+3. **One:** freeze `legacy_baseline_quantity = quantity(r)` on it, whatever its preparation status (cancelled and served still count as sent).
+4. **More than one** (in different headers or in the same header): the carrier is the allocation whose header has the earliest `kitchen_orders.created_at`, then the lowest allocation `id`. Freeze `legacy_baseline_quantity = quantity(r)` on the carrier and `0` on every other one. The duplicates stay for history and never add quantity.
+5. Freeze once. A frozen baseline never changes. Later reductions, increases and voids use the 5.0 formulas with `submitted(k) = legacy_baseline_quantity`.
+6. Completed and cancelled legacy orders are never frozen by these rules. [Legacy visibility](#legacy-visibility) handles them.
+
+**Worked examples** (quantities are `quantity(r)` at freeze time):
+
+| Legacy shape | Frozen baselines | `sent(r)` | `unsent(r)` |
+|---|---|---|---|
+| Line qty 2, no allocation | none | 0 | 2 |
+| Line qty 3, one allocation `pending` | carrier 3 | 3 | 0 |
+| Line qty 1, one allocation `cancelled` | carrier 1 | 1 | 0 |
+| Line qty 2 (edited from 4 before 5.0), one allocation | carrier 2 | 2 | 0 |
+| Line qty 2, two allocations (headers created 18:00 and 18:05) | 18:00 carrier 2, 18:05 duplicate 0 | 2 | 0 |
+| Line qty 2, two allocations with equal header time | lower allocation `id` carries 2, the other 0 | 2 | 0 |
+| Line qty 2, two allocations in the same header | lower allocation `id` carries 2, the other 0 | 2 | 0 |
+
+After freezing, a cashier reducing the line from 2 to 1 withdraws 1 from the carrier with an audited retraction, exactly as for a new allocation.
+
 ### Legacy visibility
 
 An unnumbered legacy header contains allocations with null `submitted_quantity`.
 
-For an open or closed legacy order, use the unambiguous linked operational baseline.
+For an open or closed legacy order, use the baseline from [Legacy baseline selection](#legacy-baseline-selection).
 
 Freeze that baseline before a quantity mutation, payment or linked completion requires it.
 
@@ -783,7 +814,7 @@ Use no embedded `BEGIN` or `COMMIT`. Add the corresponding journal entry with a 
 5. Treat a valid legacy association as an operational baseline. Freeze it lazily.
 6. Fill a missing `current_order_id` only for an occupied table with one provable non-empty matching running order.
 7. Exclude historical empty and terminal work through read predicates.
-8. Fail safely on conflicting ownership, unsafe assigned empty orders, ambiguous allocations, mismatched ancestry or contradictory financial links.
+8. Fail safely on conflicting ownership, unsafe assigned empty orders, mismatched ancestry or contradictory financial links. Duplicate legacy allocations for one line do not fail the migration; [Legacy baseline selection](#legacy-baseline-selection) resolves them at first use. The migration counts, per tenant, the legacy allocations that rule 4 will set to 0 (every legacy allocation of a line beyond its carrier) and reports each non-zero count with `RAISE NOTICE` as tenant id and count only, with no names, items or other personal data. Ops reads these notices in the post-deploy check (PM, 2026-12-12).
 9. Install validated ownership, lifecycle and financial constraints.
 
 Never append additions to historical headers.
