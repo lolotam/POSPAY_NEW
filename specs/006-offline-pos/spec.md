@@ -13,7 +13,10 @@
 ### Session 2026-12-12
 
 - Q1: How does kitchen work reach the kitchen during an outage? → A: The POS shows each sent ticket and offers browser printing at the cashier during the outage. The kitchen screen catches up from the synced queue on reconnect and shows each batch once. Re-check when the owner settles the per-branch output modes (kitchen screen, browser print, print agent). (PM, 2026-12-12)
-- Q2: Which tenders complete offline? → **Pending owner.** Option A: cash, on-account capped per customer and per device, and card/KNET taken on the standalone terminal recorded as "pending verification" and checked after sync. Option B: cash and capped on-account; card/KNET refused offline. The design must make A or B a small switch (one allowed-offline-tender rule), not a redesign. (PM, 2026-12-12)
+- Q2: Which tenders complete offline? → A (owner, 2026-12-12): cash; card/KNET taken on the standalone terminal, recorded as "pending verification" and reconciled against the terminal report after sync; and on-account for known customers, capped per customer and per device. Conditions:
+  - After sync, every pending-verification card/KNET sale stays in a reconciliation queue until it is matched to the terminal report.
+  - A sale still unmatched after the terminal report is flagged to a manager. It is never cancelled automatically.
+  - The per-customer and per-device on-account caps are tenant settings with conservative defaults (proposed in the plan).
 - Q3: Maximum offline age? → A: Fixed at 24 hours. Not a tenant setting. (PM, 2026-12-12)
 - Q4: Offline receipt numbering? → A: A device-prefixed offline number, linked to the server invoice number on sync; searchable by either. (PM, 2026-12-12)
 - Q5: May a signed-in cashier keep selling after the online session expires? → A: Yes, under a time-limited offline grant, with these conditions (PM, 2026-12-12):
@@ -269,7 +272,9 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 #### Payments, money and shifts
 
 - **FR-043**: The POS MUST allow an authorized cashier to complete a cash sale offline against the original confirmed open shift. It MUST calculate the amount received, change and cash retained.
-- **FR-044**: The POS MUST apply one offline tender rule: cash and capped on-account are allowed offline; whether card/KNET is allowed as "pending verification" (option A) or refused (option B) is **pending the owner** (Clarifications Q2). Switching between A and B MUST change only that rule, not the queue, sync or reconciliation design.
+- **FR-044**: Offline, the POS MUST accept cash; card/KNET taken on the standalone terminal, recorded as "pending verification"; and on-account for known customers within the per-customer and per-device caps (Clarifications Q2, owner). Other tenders MUST be refused offline.
+- **FR-044a**: After sync, each pending-verification card/KNET sale MUST appear in a reconciliation queue until it is matched to the terminal report. A sale still unmatched after the terminal report MUST be flagged to a manager and MUST NOT be cancelled automatically.
+- **FR-044b**: The per-customer and per-device offline on-account caps MUST be tenant settings with conservative defaults.
 - **FR-045**: Where offline on-account sales are allowed, the POS MUST require an eligible existing customer and enforce both a per-customer cap and an aggregate per-device cap.
 - **FR-046**: Offline credit MUST NOT exceed the smaller of the customer's remaining authorized allowance and the device's remaining allowance. Missing or exhausted allowances MUST prevent further offline credit.
 - **FR-047**: Outstanding offline credit MUST consume its allowance across bills, reloads and retries. Allowances MUST NOT reset until the server confirms the corresponding reconciliation.
