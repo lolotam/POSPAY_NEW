@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { displayMoney } from '@/lib/utils/money-values'
+import { amountTextOf, displayMoney } from '@/lib/utils/money-values'
+import { addMoney, mulMoney, sumMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -453,10 +454,19 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const totals = useMemo(() => {
     const activeServices = services.filter(s => !s.isDeleted)
     const activeParts = parts.filter(p => !p.isDeleted)
-    const servicesTotal = activeServices.reduce((sum, s) => sum + (s.hours * s.rate), 0)
-    const partsTotal = activeParts.reduce((sum, p) => sum + (p.quantity * p.unitPrice), 0)
-    return { servicesTotal, partsTotal, total: servicesTotal + partsTotal }
-  }, [services, parts])
+    // The routes of the services and of the parts round the amount of every line at
+    // the decimals of the currency and add the rounded lines, so the screen adds the
+    // lines the same way: a total of floats is a total the work order never carries.
+    const servicesTotal = sumMoney(
+      activeServices.map(s => mulMoney(amountTextOf(s.hours), amountTextOf(s.rate), currency)),
+      currency,
+    )
+    const partsTotal = sumMoney(
+      activeParts.map(p => mulMoney(amountTextOf(p.unitPrice), amountTextOf(p.quantity), currency)),
+      currency,
+    )
+    return { servicesTotal, partsTotal, total: addMoney(servicesTotal, partsTotal, currency) }
+  }, [services, parts, currency])
 
   // Filter vehicles by selected customer
   const filteredVehicles = useMemo(() => {

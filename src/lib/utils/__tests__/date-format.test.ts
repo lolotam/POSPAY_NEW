@@ -144,6 +144,23 @@ describe('the shared temporal helpers', () => {
       expect(api.formatTenantInstant('')).toBe('-')
     })
 
+    it('refuses a value that carries no zone: it is not an instant', () => {
+      // A date and a time without a zone is the wall time of an unknown
+      // place, so the reader of an instant must never be handed one. The
+      // helper reads through the instant formatter of the layer, and that one
+      // accepts Z and an offset only (review round 1, finding P3).
+      expect(api.formatTenantInstant('2026-01-01T21:05:00', { timeFormat: '24h' })).toBe('-')
+      expect(api.formatTenantInstant('2026-01-01 21:05', { timeFormat: '24h' })).toBe('-')
+      expect(api.formatTenantInstant('2026-01-01', { timeFormat: '24h' })).toBe('-')
+      // A value that carries a zone is still read in the effective zone.
+      expect(
+        api.formatTenantInstant('2026-01-01T21:05:00+03:00', {
+          timeZone: 'UTC',
+          timeFormat: '24h',
+        }),
+      ).toBe('01/01/2026 18:05')
+    })
+
     it('keeps the day and the hour of a stored business date and time', () => {
       // The tenant stores the date and the time of its business without a
       // zone: the value keeps its own day wherever it is read (D3).

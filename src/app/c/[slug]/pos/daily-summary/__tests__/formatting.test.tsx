@@ -249,7 +249,7 @@ describe('The shift instants of the daily summary (T038)', () => {
     expect(screen.queryByText(/00:05/)).toBeNull()
   })
 
-  it('keeps the candidate of the previous branch out of the screen while the new one is loading', async () => {
+  it('takes the totals and the shifts of the previous branch off the screen while the new one is loading', async () => {
     mockBranchStore.branchId = 'branch-1'
     mockFetch.mockResolvedValue(makeResponse(SUMMARY, 'Asia/Kuwait'))
 
@@ -265,12 +265,85 @@ describe('The shift instants of the daily summary (T038)', () => {
       mockSetBranch('branch-2')
     })
 
-    // The candidate of the previous branch is cleared, so the shift that is
-    // still on the screen falls back to the zone of the tenant instead of
-    // wearing the zone of another branch.
+    // The numbers of the previous branch belong to another branch: they never
+    // stay under the branch of the header, not even while the new read is in
+    // the air (review round 1, P1).
+    await waitFor(() => {
+      expect(screen.queryByText('CL-0001')).toBeNull()
+    })
+    expect(screen.queryByText(/02\/01\/2026 00:05 - 02\/01\/2026 02:30/)).toBeNull()
+    expect(screen.queryByText(/105\.000/)).toBeNull()
+  })
+
+  it('never shows the numbers of the previous branch when the new branch refuses the read', async () => {
+    mockBranchStore.branchId = 'branch-1'
+    mockFetch.mockResolvedValue(makeResponse(SUMMARY, 'Asia/Kuwait'))
+
+    renderSummary()
+
     expect(
-      await screen.findByText(/01\/01\/2026 21:05 - 01\/01\/2026 23:30/),
+      await screen.findByText(/02\/01\/2026 00:05 - 02\/01\/2026 02:30/),
     ).toBeInTheDocument()
+
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: { get: () => null },
+      json: async () => ({ error: 'Forbidden' }),
+    })
+
+    await act(async () => {
+      mockSetBranch('branch-2')
+    })
+
+    // The read of the new branch failed: the screen says so and shows the
+    // numbers of no branch at all.
+    expect(await screen.findAllByRole('alert')).not.toHaveLength(0)
+    expect(screen.queryByText('CL-0001')).toBeNull()
+    expect(screen.queryByText(/105\.000/)).toBeNull()
+  })
+
+  it('ignores the answer of a superseded request that returns to the branch of the screen', async () => {
+    mockBranchStore.branchId = 'branch-1'
+    const first = deferred<ReturnType<typeof makeResponse>>()
+    const second = deferred<ReturnType<typeof makeResponse>>()
+    const third = deferred<ReturnType<typeof makeResponse>>()
+    mockFetch
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+      .mockImplementationOnce(() => third.promise)
+
+    renderSummary()
+
+    await act(async () => {
+      mockSetBranch('branch-2')
+    })
+    await act(async () => {
+      mockSetBranch('branch-1')
+    })
+
+    const newerSummary = {
+      ...SUMMARY,
+      shifts: [{ ...SHIFT, id: 'shift-3', entryNumber: 'CL-0003' }],
+    }
+
+    // The answer of the newest read of the branch arrives.
+    await act(async () => {
+      third.resolve(makeResponse(newerSummary, 'Asia/Kuwait'))
+    })
+    expect(await screen.findByText('CL-0003')).toBeInTheDocument()
+
+    // The answer of the first read of the same branch arrives late: the key of
+    // the request is the key the screen waits for, and it still restores
+    // nothing.
+    await act(async () => {
+      first.resolve(makeResponse(SUMMARY, 'Asia/Kuwait'))
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('CL-0003')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('CL-0001')).toBeNull()
   })
 
   it('ignores the answer of a superseded request', async () => {

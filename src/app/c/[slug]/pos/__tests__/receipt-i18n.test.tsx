@@ -295,10 +295,19 @@ interface ReceiptSale {
   changeAmount?: string
 }
 
+/**
+ * The branches of the company the register may sell in, with the zone of every
+ * branch (station 2.7d, review round 1, P2-8).
+ */
+const BRANCH_OPTIONS = [
+  { id: 'branch-1', name: 'Main', nameAr: null, code: 'MAIN', timezone: 'Asia/Kuwait', isDefault: true },
+]
+
 const SALE = {
   id: 'sale-1',
   invoiceNo: 'INV-001',
   createdAt: '2026-12-05T10:00:00.000Z',
+  branchId: 'branch-1',
   customerName: 'Ahmed & <b>Bold</b>',
   subtotal: '10.000',
   discountAmount: '1.000',
@@ -412,6 +421,8 @@ describe('POS receipt i18n', () => {
         return ok(serialsPayload)
       }
       if (url.startsWith('/api/print-settings')) return ok({})
+      // The zones of the branches of the company (station 2.7d, P2-8).
+      if (url.startsWith('/api/branches/options')) return ok(BRANCH_OPTIONS)
       if (url === '/api/sales' && method === 'POST') {
         return ok({ id: salePayload.id, invoiceNo: salePayload.invoiceNo, total: salePayload.total })
       }
@@ -588,6 +599,40 @@ describe('POS receipt i18n', () => {
     expect(arabicHtml).toContain('05/12/2026 1:00 م')
     // The digits of the product are the Latin ones (decision D1).
     expect(arabicHtml).not.toContain('٠٥')
+  })
+
+  it('prints the date of the sale in the zone of the branch of the sale', async () => {
+    // The tenant reads in UTC and the sale happened in a branch of Kuwait: at
+    // 21:05 UTC the branch is already at 00:05 of the next day, so the receipt
+    // prints the day of the branch and never the day of the tenant
+    // (station 2.7d, review round 1, P2-8).
+    const sale: ReceiptSale = {
+      ...SALE,
+      createdAt: '2026-12-05T21:05:00.000Z',
+    }
+
+    mockApi(makeShift(), { sale })
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...KWD_COMPANY, timezone: 'UTC' }}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // The day and the hour of the branch the sale happened at.
+    expect(html).toContain('06/12/2026 12:05 AM')
+    // The day and the hour of the tenant are never printed.
+    expect(html).not.toContain('05/12/2026 9:05 PM')
   })
 
   it('groups the money of the receipt at 58 mm and at 80 mm', async () => {
@@ -983,7 +1028,7 @@ describe('POS receipt i18n', () => {
 
     const html = lastPrintCall().html
     // The label says the line is a refund, and the amount is the negative one.
-    expect(html).toContain('<span>REFUND:</span><span>KWD -10.000</span>')
+    expect(html).toContain('<span>REFUND:</span><span><bdi dir="ltr">KWD -10.000</bdi></span>')
     expect(html).not.toContain('<span>TOTAL:</span>')
   })
 
@@ -993,7 +1038,7 @@ describe('POS receipt i18n', () => {
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
 
     const html = lastPrintCall().html
-    expect(html).toContain('<span>المسترد:</span><span>KWD -10.000</span>')
+    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">KWD -10.000</bdi></span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 

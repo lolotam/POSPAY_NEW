@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, use } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { compareMoney, moneyInputStep, mulDivMoney, subMoney, sumMoney } from '@/lib/money'
+import { compareMoney, moneyInputStep, mulDivMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -2064,7 +2064,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       {estimate.vehicle.make} {estimate.vehicle.model}
                     </p>
                     {estimate.odometerIn && (
-                      <p className="text-sm text-pp-fg-soft">Odometer: <bdi>{estimate.odometerIn.toLocaleString()}</bdi> km</p>
+                      <p className="text-sm text-pp-fg-soft">Odometer: <bdi>{formatting.formatQuantity(estimate.odometerIn)}</bdi> km</p>
                     )}
                   </div>
                 ) : (
@@ -2405,8 +2405,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   onBlur={(e) => {
                                     const markdown = parseFloat(e.target.value) || 0
                                     if (markdown >= 0 && markdown <= 100) {
-                                      const newTotal = String(Math.round(parseFloat(item.originalAmount) * (1 - markdown / 100) * 100) / 100)
-                                      if (newTotal !== item.originalAmount) {
+                                      // The routes of the labour and of the parts store the amount at
+                                      // the decimals of the currency, so the screen computes it the
+                                      // same way: a markdown of 0 leaves 1.234 as 1.234.
+                                      const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
+                                      if (moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
                                         handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }
@@ -2694,7 +2697,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                           )}
                         </td>
                         <td className="px-4 py-2 text-end font-medium">
-                          <bdi>{parseFloat(item.originalAmount).toLocaleString()}</bdi>
+                          <bdi>{displayMoney(item.originalAmount, currency)}</bdi>
                         </td>
                         <td className="px-4 py-2 text-center">
                           {canReviewThisItem ? (
@@ -2751,8 +2754,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     onBlur={(e) => {
                                       const markdown = parseFloat(e.target.value) || 0
                                       if (markdown >= 0 && markdown <= 100) {
-                                        const newTotal = String(Math.round(parseFloat(item.originalAmount) * (1 - markdown / 100) * 100) / 100)
-                                        if (newTotal !== item.originalAmount) {
+                                        // The route of the parts stores the amount at the decimals of
+                                        // the currency, so the screen computes it the same way: a
+                                        // markdown of 0 leaves 1.234 as 1.234.
+                                        const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
+                                        if (moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
                                           handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                         }
                                       }
@@ -2775,7 +2781,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     onBlur={(e) => {
                                       const newPrice = parseFloat(e.target.value)
                                       const qty = parseFloat(item.quantity || '1')
-                                      const newTotal = moneyText(newPrice * qty, currency)
+                                      const newTotal = moneyText(
+                                        mulMoney(amountTextOf(newPrice), amountTextOf(qty), currency),
+                                        currency,
+                                      )
                                       if (newTotal !== moneyText(item.originalAmount, currency)) {
                                         handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
@@ -2793,7 +2802,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     {Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)}% off
                                   </span>
                                 )}
-                                <span className="text-pp-success text-sm"><bdi>{parseFloat(item.approvedAmount || item.originalAmount).toLocaleString()}</bdi></span>
+                                <span className="text-pp-success text-sm"><bdi>{displayMoney(item.approvedAmount || item.originalAmount, currency)}</bdi></span>
                               </div>
                             ) : null}
                           </td>

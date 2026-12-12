@@ -113,6 +113,12 @@ export function formatTenantDateTime(
  * zone of the presentation, so a reader in another zone reads the same
  * moment.
  *
+ * The helper reads through the instant formatter of the layer, so the value
+ * has to carry Z or an offset: a date and a time without a zone is the wall
+ * time of an unknown place and is not an instant (review round 1, P3). A
+ * stored business date and time is read by `formatTenantDateTime`, which
+ * keeps its own day and its own hour.
+ *
  * @param date - Date string, Date object, or null/undefined
  * @param options - The presentation of the value
  * @returns Formatted date-time string or '-' if invalid
@@ -122,7 +128,7 @@ export function formatTenantInstant(
   options: DatePresentationOptions = {},
 ): string {
   const context = presentationContext(options)
-  return createFormatting(context).formatDateTime(date)
+  return createFormatting(context).formatInstant(date)
 }
 
 /**

@@ -3,8 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney } from '@/lib/utils/money-values'
+import { addMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyNumber } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -82,6 +82,21 @@ interface SalesOrder {
   updatedAt: string
   items: OrderItem[]
   linkedInvoices: LinkedInvoice[]
+}
+
+/**
+ * The total of a line, the way the route of the order computes it: the subtotal
+ * of the line is rounded at the decimals of the currency, the discount is taken
+ * off and the tax is added (`src/app/api/sales-orders/[id]/route.ts`).
+ */
+function lineTotalOf(
+  item: { quantity: number; unitPrice: number; discount: number; taxAmount: number },
+  currency: string,
+): number {
+  const subtotal = mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currency)
+  const discount = roundMoney(amountTextOf(Math.max(0, item.discount || 0)), currency)
+  const tax = roundMoney(amountTextOf(Math.max(0, item.taxAmount || 0)), currency)
+  return moneyNumber(addMoney(subMoney(subtotal, discount, currency), tax, currency), currency)
 }
 
 interface Item {
@@ -603,17 +618,20 @@ export default function SalesOrderDetailPage() {
         itemBarcode: option.data?.barcode as string || null,
         itemPartNumber: (option.data?.oemPartNumber || option.data?.sku || option.data?.pluCode) as string || null,
         unitPrice: sellingPrice,
-        total: newItems[index].quantity * sellingPrice - newItems[index].discount + newItems[index].taxAmount,
       }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     } else if (field === 'quantity') {
       const qty = parseFloat(String(value)) || 0
-      newItems[index] = { ...newItems[index], quantity: qty, total: qty * newItems[index].unitPrice - newItems[index].discount + newItems[index].taxAmount }
+      newItems[index] = { ...newItems[index], quantity: qty }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     } else if (field === 'unitPrice') {
       const price = parseFloat(String(value)) || 0
-      newItems[index] = { ...newItems[index], unitPrice: price, total: newItems[index].quantity * price - newItems[index].discount + newItems[index].taxAmount }
+      newItems[index] = { ...newItems[index], unitPrice: price }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     } else if (field === 'discount') {
       const disc = parseFloat(String(value)) || 0
-      newItems[index] = { ...newItems[index], discount: disc, total: newItems[index].quantity * newItems[index].unitPrice - disc + newItems[index].taxAmount }
+      newItems[index] = { ...newItems[index], discount: disc }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     }
     setEditingItems(newItems)
     setHasUnsavedChanges(true)
@@ -640,8 +658,8 @@ export default function SalesOrderDetailPage() {
         itemBarcode: item.barcode || null,
         itemPartNumber: item.oemPartNumber || item.pluCode || null,
         unitPrice: sellingPrice,
-        total: newItems[pendingItemRowIndex].quantity * sellingPrice,
       }
+      newItems[pendingItemRowIndex].total = lineTotalOf(newItems[pendingItemRowIndex], currency)
       setEditingItems(newItems)
       setHasUnsavedChanges(true)
     }
@@ -656,7 +674,9 @@ export default function SalesOrderDetailPage() {
 
   // Computed
   const totalQty = editingItems.reduce((sum, item) => sum + item.quantity, 0)
-  const totalAmount = editingItems.reduce((sum, item) => sum + item.total, 0)
+  // The route adds the rounded lines, so the screen adds them the same way: a
+  // total of floats is a total the order never carries.
+  const totalAmount = sumMoney(editingItems.map(item => amountTextOf(item.total)), currency)
 
   if (loading) {
     return <PageLoading text={t('salesOrderDetail.loading')} />

@@ -119,9 +119,14 @@ export default function DailySummaryPage() {
   // the answer of the key the screen waits for is kept, even when another read
   // of that same key is in the air.
   const latestKeyRef = useRef(currentKey)
-  // The day of the summary that is on the screen. The totals of another day
-  // never stay under a new day (main, 44105774).
-  const [loadedDate, setLoadedDate] = useState<string | null>(null)
+  // The selection the reads belong to. The key alone is not enough: A, then
+  // B, then A again leaves the key of the first read equal to the key the
+  // screen waits for, so a late answer of the first read would restore the
+  // summary it carried over the newer one (review round 1, P1). Every change of
+  // the key opens a new selection; two reads of one selection stay equals, so a
+  // refresh that fails never throws away a read of the same selection that
+  // answered.
+  const selectionRef = useRef({ key: currentKey, number: 0 })
 
   // The formatters of the screen. The zone of the branch wins over the zone
   // of the tenant, and an aggregate selection keeps the zone of the tenant
@@ -139,38 +144,45 @@ export default function DailySummaryPage() {
   const fetchSummary = useCallback(() => {
     const requestDate = selectedDate
     const requestKey = `${requestDate}|${branchId ?? ''}`
-    // From now on the screen waits for this key.
+    // From now on the screen waits for this key and for this selection.
     latestKeyRef.current = requestKey
+    if (selectionRef.current.key !== requestKey) {
+      selectionRef.current = { key: requestKey, number: selectionRef.current.number + 1 }
+    }
+    const requestSelection = selectionRef.current.number
+    // The answer of a read of another selection never reaches the screen,
+    // whatever the key it carries.
+    const superseded = () =>
+      requestSelection !== selectionRef.current.number || requestKey !== latestKeyRef.current
     const params = new URLSearchParams({ date: requestDate })
     if (branchId) params.set('branchId', branchId)
     // The answer is read in a promise: the screen is never rendered twice for
     // the read itself, only for what the answer says.
     fetch(`/api/pos-daily-summary?${params}`)
       .then(async (res) => {
-        // A late answer of another day or another branch never reaches the
-        // screen.
-        if (requestKey !== latestKeyRef.current) return
+        // A late answer of another day, of another branch or of a read that was
+        // superseded never reaches the screen.
+        if (superseded()) return
         if (!res.ok) {
-          // The read of this day failed: the screen says so. The numbers of a
-          // read that succeeded for this day stay on the screen.
+          // The read of this day and of this branch failed: the screen says so.
+          // The numbers of another branch never stay under this one.
           setFailedKey(requestKey)
           return
         }
         const json = await res.json()
-        if (requestKey !== latestKeyRef.current) return
+        if (superseded()) return
         // The zone of the branch travels with the summary it belongs to.
         const candidate = res.headers?.get?.('X-PosPay-Branch-Timezone') ?? null
         setBranchTimeZone({ branch: branchId ?? '', zone: candidate })
         setData(json)
         setLoadedKey(requestKey)
-        setLoadedDate(requestDate)
         setFailedKey(null)
       })
       .catch((error) => {
         console.error('Error fetching daily summary:', error)
         // The read never reached the server: the failure belongs to the day
-        // the screen waits for.
-        if (requestKey === latestKeyRef.current) setFailedKey(requestKey)
+        // and to the branch the screen waits for.
+        if (!superseded()) setFailedKey(requestKey)
       })
   }, [selectedDate, branchId])
 
@@ -227,11 +239,11 @@ export default function DailySummaryPage() {
     void fetchSummary()
   }, [selectedDate, fetchSummary])
 
-  // The numbers on the screen belong to the day of the picker, or to nothing:
-  // the totals of another day never stay under a new day. The answer of
-  // another branch never reaches the screen (the key of the request carries
-  // the branch), and the zone of the branch travels with its own summary.
-  const visibleData = data && loadedDate === selectedDate ? data : null
+  // The numbers on the screen belong to the day of the picker and to the
+  // branch of the header, or to nothing: the totals of another day and the
+  // totals of another branch never stay under the ones the cashier chose
+  // (review round 1, P1). The zone of the branch travels with its own summary.
+  const visibleData = data && loadedKey === currentKey ? data : null
   // The failure of the day of the picker: the screen says so instead of the
   // numbers of another day.
   const failed = failedKey === currentKey

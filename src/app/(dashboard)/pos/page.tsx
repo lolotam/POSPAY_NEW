@@ -3,8 +3,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { addMoney, extractInclusiveTax, moneyInputStep, mulMoney, percentOf, roundMoney, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { Search, Plus, Minus, Trash2, CreditCard, Banknote, X, CheckCircle, ShoppingBag, Pause, Play, Clock, Package, RotateCcw, Loader2, Warehouse } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -135,6 +135,16 @@ interface SaleForReturn {
 
 // Maximum items to load for POS (prevents performance issues with large inventories)
 const POS_ITEMS_LIMIT = 200
+
+/**
+ * The total of a line of the cart, the way the route of the sale computes it: the
+ * price times the quantity, rounded once at the decimals of the currency
+ * (`src/app/api/sales/route.ts`). A product of floats is a total the route never
+ * carries: two lines of 2.300 at 0.255 are 0.587 each and 1.174 together.
+ */
+function lineTotalOf(quantity: number, unitPrice: number, currency: string): number {
+  return moneyNumber(mulMoney(amountTextOf(unitPrice), amountTextOf(quantity), currency), currency)
+}
 
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
@@ -573,7 +583,7 @@ export default function POSPage() {
             name: cartItem.name,
             quantity: adjustedQty,
             unitPrice: cartItem.unitPrice,
-            total: adjustedQty * cartItem.unitPrice,
+            total: lineTotalOf(adjustedQty, cartItem.unitPrice, currencyCode),
           })
           if (item.trackStock && adjustedQty < cartItem.quantity) {
             toast.warning(`${cartItem.name}: quantity adjusted to ${adjustedQty} (stock limited)`)
@@ -906,7 +916,7 @@ export default function POSPage() {
         // Decrease quantity (more negative)
         setCart(cart.map(c =>
           c.cartLineId === existing.cartLineId
-            ? { ...c, quantity: c.quantity - 1, total: (c.quantity - 1) * c.unitPrice }
+            ? { ...c, quantity: c.quantity - 1, total: lineTotalOf(c.quantity - 1, c.unitPrice, currencyCode) }
             : c
         ))
       } else {
@@ -917,7 +927,7 @@ export default function POSPage() {
           name: formatItemLabel(item),
           quantity: -1, // Negative for return
           unitPrice: price,
-          total: -price, // Negative total
+          total: lineTotalOf(-1, price, currencyCode), // Negative total
         }])
         toast.success(`${item.name} added for return`)
       }
@@ -950,7 +960,7 @@ export default function POSPage() {
     if (existing) {
       setCart(cart.map(c =>
         c.cartLineId === existing.cartLineId
-          ? { ...c, quantity: c.quantity + 1, total: (c.quantity + 1) * c.unitPrice }
+          ? { ...c, quantity: c.quantity + 1, total: lineTotalOf(c.quantity + 1, c.unitPrice, currencyCode) }
           : c
       ))
     } else {
@@ -960,7 +970,7 @@ export default function POSPage() {
         name: formatItemLabel(item),
         quantity: 1,
         unitPrice: price,
-        total: price,
+        total: lineTotalOf(1, price, currencyCode),
       }])
       toast.success(`${item.name} added to cart`)
     }
@@ -1008,7 +1018,7 @@ export default function POSPage() {
 
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, quantity: newQty, total: newQty * c.unitPrice }
+        ? { ...c, quantity: newQty, total: lineTotalOf(newQty, c.unitPrice, currencyCode) }
         : c
     ))
   }
@@ -1028,7 +1038,7 @@ export default function POSPage() {
     }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, unitPrice: newPrice, total: c.quantity * newPrice }
+        ? { ...c, unitPrice: newPrice, total: lineTotalOf(c.quantity, newPrice, currencyCode) }
         : c
     ))
   }
@@ -1151,23 +1161,29 @@ export default function POSPage() {
     }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, quantity: newQty, total: newQty * c.unitPrice }
+        ? { ...c, quantity: newQty, total: lineTotalOf(newQty, c.unitPrice, currencyCode) }
         : c
     ))
   }
 
-  const subtotal = cart.reduce((sum, item) => sum + item.total, 0)
+  // The route of the sale rounds the total of every line at the decimals of the
+  // currency and adds the rounded lines, then refuses a subtotal or a total that
+  // is not the one it computed: the register adds the lines the same way.
+  const subtotalText = sumMoney(cart.map(item => amountTextOf(item.total)), currencyCode)
+  const subtotal = moneyNumber(subtotalText, currencyCode)
   // Issue #1: Calculate tax from tenant settings
-  let tax = 0
+  let taxText = roundMoney('0', currencyCode)
   if (tenantTaxRate > 0 && !isReturnMode) {
-    if (tenantTaxInclusive) {
-      tax = subtotal - (subtotal / (1 + tenantTaxRate))
-    } else {
-      tax = subtotal * tenantTaxRate
-    }
-    tax = Math.round(tax * 100) / 100
+    const ratePercent = amountTextOf(tenantTaxRate * 100)
+    taxText = tenantTaxInclusive
+      ? extractInclusiveTax(subtotalText, ratePercent, currencyCode).tax
+      : percentOf(subtotalText, ratePercent, currencyCode)
   }
-  const total = tenantTaxInclusive ? subtotal : subtotal + tax
+  const tax = moneyNumber(taxText, currencyCode)
+  const totalText = tenantTaxInclusive
+    ? subtotalText
+    : addMoney(subtotalText, taxText, currencyCode)
+  const total = moneyNumber(totalText, currencyCode)
 
   /**
    * The request the current cart would send to POST /api/sales.

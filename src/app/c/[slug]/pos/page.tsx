@@ -7,7 +7,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, compareMoney, mulDivMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -16,6 +16,8 @@ import {
 } from '@/lib/pos/cart-money'
 import { addCartQuantity, normalizeCartQuantity, sumCartQuantities } from '@/lib/pos/cart-quantity'
 import { useRouter, useParams } from 'next/navigation'
+import { createFormatting } from '@/i18n/formatting'
+import { isValidTimeZone } from '@/lib/branches/timezone'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -240,6 +242,37 @@ export default function POSPage() {
   // pattern and the clock of the tenant and the zone of the screen decide the
   // text of the printed document.
   const formatting = useFormatting({ channel: 'receipt' })
+
+  // The zone of every branch the register may sell in (station 2.7d, review
+  // round 1, P2-8): the receipt of a sale prints the day and the hour of the
+  // branch the sale happened at, not the day and the hour of the tenant. The
+  // zones are read once and kept in a ref, so the receipt of a sale that is
+  // printed long after the read still finds the zone of its branch.
+  const branchZonesRef = useRef<Record<string, string>>({})
+
+  /** Reads the zone of every branch of the company the register may sell in. */
+  const fetchBranchZones = useCallback(async () => {
+    try {
+      const res = await fetch('/api/branches/options')
+      if (!res.ok) return
+      const data = await res.json()
+      if (!Array.isArray(data)) return
+      const zones: Record<string, string> = {}
+      for (const branch of data as Array<{ id?: unknown; timezone?: unknown }>) {
+        if (!branch || typeof branch.id !== 'string') continue
+        // A zone the runtime does not know is no zone: the receipt falls back
+        // to the zone of the tenant.
+        if (typeof branch.timezone !== 'string' || !branch.timezone) continue
+        if (!isValidTimeZone(branch.timezone)) continue
+        zones[branch.id] = branch.timezone
+      }
+      branchZonesRef.current = zones
+    } catch (error) {
+      // The receipt of a sale whose branch is unknown keeps the zone of the
+      // tenant: a receipt of the day of the company is better than no receipt.
+      console.error('Error fetching branch timezones:', error)
+    }
+  }, [])
 
   // An unknown tender keeps its raw code as its caption.
   const receiptTenderLabel = (method: string) =>
@@ -873,9 +906,9 @@ export default function POSPage() {
   }, [isCompanyScope, fetchTaxTemplates, fetchCostCenters])
 
   useEffect(() => {
-    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables()])
+    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables(), fetchBranchZones()])
       .finally(() => setLoading(false))
-  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables])
+  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables, fetchBranchZones])
 
   useEffect(() => {
     if (posWarehouse) {
@@ -2203,19 +2236,36 @@ export default function POSPage() {
       return { tax: 0, saleTaxBreakdown: [] as TaxBreakdownItem[], cartWithTax: cart }
     }
 
-    // Proportionally distribute discount across items
-    const absSubtotal = Math.abs(subtotal)
-    const discRatio = absSubtotal > 0 ? 1 - (discountAmount / absSubtotal) : 1
+    // The discount of the cart is shared over the lines in proportion to
+    // what every line is worth. The share of a line is money: it is one
+    // exact rational step of the money module (the line times what is left of
+    // the subtotal, over the subtotal), rounded once at the decimals of the
+    // currency. A ratio of two floats multiplied by the line put a fil too
+    // much in the tax of the cart and a total the route of the sale refused
+    // (review round 1, P1).
+    const absSubtotalText = toAmountText(Math.abs(subtotal))
+    const afterDiscountText = subMoney(
+      absSubtotalText,
+      toAmountText(discountAmount),
+      currencyCode,
+    )
+    const hasDiscount =
+      compareMoney(absSubtotalText, '0', currencyCode) > 0 &&
+      compareMoney(discountAmount, '0', currencyCode) !== 0
 
-    let totalTax = 0
+    const taxAmounts: string[] = []
     const allBreakdowns: TaxBreakdownItem[][] = []
     const updatedCart = cart.map(item => {
       // Resolve template: item-level → default → null (zero tax)
       const templateId = item.taxTemplateId
       const template = templateId ? taxTemplatesMap.get(templateId) || defaultTaxTemplate : defaultTaxTemplate
-      const discountedLineTotal = item.total * discRatio
-      const result = calculateItemTaxForCurrency(toAmountText(discountedLineTotal), currencyCode, template, false)
-      totalTax += result.totalTax
+      const lineTotalText = toAmountText(item.total)
+      const discountedLineTotal = hasDiscount
+        ? mulDivMoney(lineTotalText, afterDiscountText, absSubtotalText, currencyCode)
+        : lineTotalText
+      const result = calculateItemTaxForCurrency(discountedLineTotal, currencyCode, template, false)
+      // The tax of the cart is the exact sum of the taxes of its lines.
+      taxAmounts.push(toAmountText(result.totalTax))
       if (result.breakdown.length > 0) {
         allBreakdowns.push(result.breakdown)
       }
@@ -2229,7 +2279,7 @@ export default function POSPage() {
     })
 
     return {
-      tax: moneyNumber(totalTax, currencyCode),
+      tax: moneyNumber(sumMoney(taxAmounts, currencyCode), currencyCode),
       saleTaxBreakdown: aggregateTaxBreakdownForCurrency(allBreakdowns, currencyCode),
       cartWithTax: updatedCart,
     }
@@ -2888,6 +2938,21 @@ export default function POSPage() {
       }
       const saleData = await res.json()
 
+      // The zone of the branch the sale happened at (station 2.7d, review round
+      // 1, P2-8): the receipt prints the day and the hour of that branch. A
+      // sale of a branch without a zone, or of a branch the register never
+      // read, keeps the zone of the tenant.
+      //
+      // The context of the print is the one that was captured before the first
+      // wait, so the receipt keeps the language and the settings of the screen
+      // that asked for it; only the zone of the branch of the sale is added.
+      const saleBranchId =
+        typeof saleData.branchId === 'string' && saleData.branchId ? saleData.branchId : null
+      const branchZone = saleBranchId ? branchZonesRef.current[saleBranchId] ?? null : null
+      const receiptFormatting = branchZone
+        ? createFormatting({ ...formatting.context, timeZone: branchZone })
+        : formatting
+
       const businessName = escapeHtml(tenantInfo?.name || t('receipt.businessName'))
       const headerLines = [
         `<p class="font-bold text-sm">${businessName}</p>`,
@@ -2929,7 +2994,7 @@ export default function POSPage() {
           ? `<div style="font-size:9px;color:#666;margin-top:1px">${labelWithValue(escapeHtml(t('receipt.servedBy')), performers.map((performer) => {
               const name = escapeHtml(performer.user?.fullName ?? '')
               const share = performers.length > 1
-                ? ` (${formatting.formatPercent(performer.shareBps / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+                ? ` (${receiptFormatting.formatPercent(performer.shareBps / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
                 : ''
               return `${name}${share}`
             }).join(', '))}</div>`
@@ -2938,10 +3003,10 @@ export default function POSPage() {
         <div style="margin-bottom:4px">
           <div style="font-weight:500">${escapeHtml(item.itemName)}</div>
           <div style="display:flex;justify-content:space-between;font-size:10px">
-            <span>${formatting.formatQuantity(item.quantity)} x ${formatting.formatMoney(item.unitPrice, { symbol: false })}</span>
-            <span>${formatting.formatMoney(item.total, { symbol: false })}</span>
+            <span>${receiptFormatting.formatQuantity(item.quantity)} x ${receiptFormatting.formatMoney(item.unitPrice, { symbol: false })}</span>
+            <span>${receiptFormatting.formatMoney(item.total, { symbol: false })}</span>
           </div>
-          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${formatting.formatMoney(item.discount, { symbol: false })}</span></div>` : ''}
+          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${receiptFormatting.formatMoney(item.discount, { symbol: false })}</span></div>` : ''}
           ${performerLine}
           ${serialLine}
         </div>
@@ -2951,7 +3016,7 @@ export default function POSPage() {
       const payments = (saleData.payments || []).map((p: { id: string; method: string; amount: string }) => `
         <div style="display:flex;justify-content:space-between;font-size:10px">
           <span>${escapeHtml(receiptTenderLabel(p.method))}</span>
-          <span>${formatting.formatMoney(p.amount, { symbol: false })}</span>
+          <span>${receiptFormatting.formatMoney(p.amount, { symbol: false })}</span>
         </div>
       `).join('')
 
@@ -2960,7 +3025,7 @@ export default function POSPage() {
       // over, so the two lines tell the customer what was paid and what came
       // back.
       const changeLine = compareMoney(saleData.changeAmount || '0', '0', currencyCode) > 0
-        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${formatting.formatMoney(saleData.changeAmount, { symbol: false })}</span></div>`
+        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${receiptFormatting.formatMoney(saleData.changeAmount, { symbol: false })}</span></div>`
         : ''
 
       // The total of a return is a refund: the lines of the receipt are
@@ -2983,17 +3048,17 @@ export default function POSPage() {
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(formatting.formatDateTime(saleData.createdAt))}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(receiptFormatting.formatDateTime(saleData.createdAt))}</span></div>
           ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${formatting.formatMoney(saleData.subtotal, { symbol: false })}</span></div>
-          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${formatting.formatMoney(saleData.discountAmount, { symbol: false })}</span></div>` : ''}
-          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${formatting.formatMoney(saleData.taxAmount, { symbol: false })}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${currencyCode} ${formatting.formatMoney(signedTotalText, { symbol: false })}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(saleData.subtotal, { symbol: false })}</span></div>
+          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${receiptFormatting.formatMoney(saleData.discountAmount, { symbol: false })}</span></div>` : ''}
+          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(saleData.taxAmount, { symbol: false })}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${currencyCode} ${receiptFormatting.formatMoney(signedTotalText, { symbol: false })}</bdi></span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { recipes } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -32,8 +32,10 @@ export async function GET(
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
+      // The tenant is named in the query itself: the isolation of a recipe of
+      // another company never depends on RLS alone (principle I).
       const recipe = await db.query.recipes.findFirst({
-        where: eq(recipes.id, id),
+        where: and(eq(recipes.id, id), eq(recipes.tenantId, session.user.tenantId)),
         with: {
           item: true,
           ingredients: {

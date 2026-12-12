@@ -6,17 +6,24 @@
  * divided by the share that is left of it after the waste. The preview of the
  * screen must read the same line the same way, and it must not fall over when
  * the whole quantity is lost (a waste of 100%).
+ *
+ * Station 2.7f (review round 1, P2-6): the line is priced from the cost price
+ * of the item itself, so the dialog of the ingredient selects an item and the
+ * price of the unit is read from it. The preview is priced by
+ * `src/lib/recipes/cost.ts`, the module the route reads, so the number the
+ * preview shows is the number the route answers.
  */
 
-import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
-import { mulDivMoney, mulMoney } from '@/lib/money'
+import { mulMoney } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
+import { recipeLineCost } from '@/lib/recipes/cost'
 
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'recipe-1', slug: 'test-shop' }),
@@ -60,6 +67,10 @@ const KWD_COMPANY: CompanyContext = {
   dateFormat: 'DD/MM/YYYY',
   timeFormat: '12h',
 }
+
+/** The item of the ingredient: the cost price of it is the price of the line. */
+const FLOUR_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'
+const FLOUR = { id: FLOUR_ID, name: 'Flour', costPrice: '0.255', unit: 'kg' }
 
 const RECIPE = {
   id: 'recipe-1',
@@ -117,6 +128,9 @@ beforeEach(() => {
     if (url.includes('/api/recipes/recipe-1')) {
       return { ok: true, status: 200, json: async () => RECIPE } as Response
     }
+    if (url.includes('/api/items')) {
+      return { ok: true, status: 200, json: async () => ({ data: [FLOUR] }) } as Response
+    }
     return { ok: true, status: 200, json: async () => [] } as Response
   })
 })
@@ -125,7 +139,7 @@ afterEach(() => {
   cleanup()
 })
 
-/** The number inputs of the dialog of the ingredient: quantity, waste, price. */
+/** The number inputs of the dialog of the ingredient: the quantity and the waste. */
 function ingredientInputs(): HTMLInputElement[] {
   const inputs = Array.from(
     document.querySelectorAll<HTMLInputElement>('input[type="number"]'),
@@ -149,14 +163,22 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
 
     await user.click(await screen.findByRole('button', { name: /Add Ingredient/i }))
 
-    const [quantity, waste, cost] = ingredientInputs()
-    await user.type(quantity, '2.76')
-    await user.type(cost, '0.255')
-    await user.type(waste, '18.4')
+    // The item of the ingredient is searched and selected: the price of the
+    // unit is the cost price of that item.
+    const search = screen.getByPlaceholderText('Search items...')
+    await user.type(search, 'Flour')
+    await user.click(await screen.findByRole('button', { name: /^Flour/ }))
+
+    const [quantity, waste] = ingredientInputs()
+    fireEvent.change(quantity, { target: { value: '2.76' } })
+    fireEvent.change(waste, { target: { value: '18.4' } })
 
     // The route of the recipe: the price of the line times the quantity that
     // is needed, divided by the share that is left after the waste.
-    const expected = mulDivMoney('0.255', '2.76', '0.816', 'KWD')
+    const expected = recipeLineCost(
+      { costPrice: FLOUR.costPrice, quantity: '2.76', wastePercent: '18.4' },
+      'KWD',
+    )
     expect(expected).toBe('0.863')
 
     // The preview of the screen carries the symbol of the currency.
@@ -166,7 +188,7 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
     })
     // The cost without the waste is the cost of the quantity that is needed.
     expect(
-      screen.getByText(displayMoney(mulMoney('0.255', '2.76', 'KWD'), 'KWD', { symbol: true })),
+      screen.getByText(displayMoney(mulMoney(FLOUR.costPrice, '2.76', 'KWD'), 'KWD', { symbol: true })),
     ).toBeInTheDocument()
   })
 
@@ -185,12 +207,27 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
 
     await user.click(await screen.findByRole('button', { name: /Add Ingredient/i }))
 
-    const [quantity, waste, cost] = ingredientInputs()
-    await user.type(quantity, '2.76')
-    await user.type(cost, '0.255')
-    await user.type(waste, '100')
+    const search = screen.getByPlaceholderText('Search items...')
+    await user.type(search, 'Flour')
+    await user.click(await screen.findByRole('button', { name: /^Flour/ }))
+
+    const [quantity, waste] = ingredientInputs()
+    fireEvent.change(quantity, { target: { value: '2.76' } })
+    fireEvent.change(waste, { target: { value: '100' } })
 
     // The dialog is still there: a waste of 100% never breaks the screen.
     expect(await screen.findByText(/With waste \(100%\)/)).toBeInTheDocument()
+
+    // The line of a waste of 100% is priced at the quantity the recipe needs:
+    // the lowest finite amount (deviation 31).
+    const expected = recipeLineCost(
+      { costPrice: FLOUR.costPrice, quantity: '2.76', wastePercent: '100' },
+      'KWD',
+    )
+    expect(expected).toBe('0.704')
+    // The row of the waste carries the number: the base cost of the line is
+    // the same number at a waste of 100%, so the row is read, not the page.
+    const wasteRow = (await screen.findByText(/With waste \(100%\)/)).parentElement
+    expect(wasteRow?.textContent).toContain(displayMoney(expected, 'KWD', { symbol: true }))
   })
 })

@@ -51,6 +51,11 @@ export async function GET() {
           name: branches.name,
           nameAr: branches.nameAr,
           code: branches.code,
+          // The zone of the branch travels with it (station 2.7d, review round
+          // 1, P2-8): the receipt of a sale prints the day and the hour of the
+          // branch the sale happened at, so the register has to know the zone of
+          // its branches.
+          timezone: branches.timezone,
           isDefault: branches.isDefault,
         })
         .from(branches)

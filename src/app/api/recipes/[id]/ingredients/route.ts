@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { recipes, recipeIngredients } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -30,9 +30,11 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Verify recipe exists (RLS scopes the query)
+      // Verify recipe exists (RLS scopes the query). The tenant is named in the
+      // query itself: the isolation of a recipe of another company never
+      // depends on RLS alone (principle I).
       const recipe = await db.query.recipes.findFirst({
-        where: eq(recipes.id, recipeId),
+        where: and(eq(recipes.id, recipeId), eq(recipes.tenantId, session.user.tenantId)),
       })
 
       if (!recipe) {
@@ -82,9 +84,11 @@ export async function POST(
       if (!parsed.success) return parsed.response
       const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
 
-      // Verify recipe exists (RLS scopes the query)
+      // Verify recipe exists (RLS scopes the query). The tenant is named in the
+      // query itself: the isolation of a recipe of another company never
+      // depends on RLS alone (principle I).
       const recipe = await db.query.recipes.findFirst({
-        where: eq(recipes.id, recipeId),
+        where: and(eq(recipes.id, recipeId), eq(recipes.tenantId, session!.user.tenantId)),
       })
 
       if (!recipe) {

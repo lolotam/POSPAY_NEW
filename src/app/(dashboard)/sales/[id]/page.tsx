@@ -3,8 +3,15 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { addMoney, compareMoney, moneyInputStep, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { compareMoney, moneyInputStep, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
+import {
+  aggregateTaxBreakdownForCurrency,
+  calculateItemTaxForCurrency,
+  type ResolvedTaxTemplate,
+  type TaxBreakdownItem,
+} from '@/lib/utils/tax-template'
+import { computePosTotal } from '@/lib/pos/cart-money'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -130,6 +137,8 @@ interface EditableItem {
   discount: number
   taxAmount: number
   taxRate: number
+  /** The tax template of the item, when it carries one of its own. */
+  taxTemplateId?: string | null
   total: number
   isNew?: boolean
 }
@@ -145,6 +154,7 @@ interface EditableLine {
   unitPrice: number
   discount: number
   taxAmount: number
+  taxTemplateId?: string | null
 }
 
 /**
@@ -170,12 +180,43 @@ function invoiceTotals(lines: readonly EditableLine[], currency: string) {
     lines.map((line) => toAmountText(line.discount)),
     currency,
   )
+  return { lineTotals, subtotal, discount }
+}
+
+/**
+ * The tax of the invoice the cashier creates, read the way the route of the
+ * sale reads it.
+ *
+ * The route resolves the template of every line (the template of the item,
+ * else the default template of the company), computes the tax of the line at
+ * the decimals of the currency and adds the exclusive part of the breakdown to
+ * the total it accepts. A screen that sends a total without that tax is
+ * refused with "Cart total mismatch".
+ */
+function invoiceTax(
+  lines: readonly EditableLine[],
+  templates: Map<string, ResolvedTaxTemplate>,
+  defaultTemplate: ResolvedTaxTemplate | null,
+  currency: string,
+  taxExempt: boolean,
+) {
+  const lineAmounts: string[] = []
+  const breakdowns: TaxBreakdownItem[][] = []
+  for (const line of lines) {
+    const lineTotal = mulMoney(toAmountText(line.unitPrice), String(line.quantity), currency)
+    const template =
+      (line.taxTemplateId ? templates.get(line.taxTemplateId) : undefined) ?? defaultTemplate
+    const result = calculateItemTaxForCurrency(lineTotal, currency, template, taxExempt)
+    // The amount of the line with its own tax: an inclusive tax is already in it.
+    lineAmounts.push(toAmountText(result.totalAmount))
+    if (result.breakdown.length > 0) breakdowns.push(result.breakdown)
+  }
+  const breakdown = aggregateTaxBreakdownForCurrency(breakdowns, currency)
   const tax = sumMoney(
-    lines.map((line) => toAmountText(line.taxAmount)),
+    breakdown.map((component) => toAmountText(component.amount)),
     currency,
   )
-  const total = addMoney(subMoney(subtotal, discount, currency), tax, currency)
-  return { lineTotals, subtotal, discount, tax, total }
+  return { lineAmounts, breakdown, tax }
 }
 
 export default function SalesInvoiceDetailPage() {
@@ -222,6 +263,11 @@ export default function SalesInvoiceDetailPage() {
     notes: '',
   })
   const [editingItems, setEditingItems] = useState<EditableItem[]>([])
+  // The tax templates of the company and the default one: the tax of the invoice
+  // is computed with them, the way the route of the sale computes it.
+  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
+  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+  const [customerTaxExempt, setCustomerTaxExempt] = useState(false)
 
   // Modals
   const [showVoidModal, setShowVoidModal] = useState(false)
@@ -338,16 +384,58 @@ export default function SalesInvoiceDetailPage() {
 
   useEffect(() => {
     async function fetchData() {
-      const [warehousesRes, categoriesRes, costCentersRes] = await Promise.all([
+      const [warehousesRes, categoriesRes, costCentersRes, templatesRes, settingsRes] = await Promise.all([
         fetch('/api/warehouses?all=true'),
         fetch('/api/categories?all=true'),
         fetch('/api/accounting/cost-centers?all=true'),
+        fetch('/api/accounting/tax-templates?all=true').catch(() => null),
+        fetch('/api/accounting/settings').catch(() => null),
       ])
       if (warehousesRes.ok) setWarehouses(await warehousesRes.json())
       if (categoriesRes.ok) setCategories(await categoriesRes.json())
       if (costCentersRes.ok) {
         const ccData = await costCentersRes.json()
         setCostCenters(Array.isArray(ccData) ? ccData : (ccData.data || []))
+      }
+
+      // The templates the route of the sale prices the invoice with.
+      const map = new Map<string, ResolvedTaxTemplate>()
+      if (templatesRes?.ok) {
+        try {
+          const data = await templatesRes.json()
+          const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
+            Array.isArray(data) ? data : data.data || []
+          for (const template of list) {
+            if (!template.isActive) continue
+            map.set(template.id, {
+              id: template.id,
+              name: template.name,
+              items: template.items.map((component) => ({
+                // The stable id of the component: the breakdown the screen sends
+                // carries it, so the server keys every amount by it.
+                taxComponentId: component.id ?? null,
+                taxName: component.taxName,
+                rate: Number(component.rate),
+                accountId: component.accountId,
+                includedInPrice: component.includedInPrice,
+              })),
+            })
+          }
+        } catch {
+          // Tax templates are optional: a body that cannot be read leaves the map empty.
+        }
+      }
+      setTaxTemplatesMap(map)
+
+      if (settingsRes?.ok) {
+        try {
+          const settings = await settingsRes.json()
+          if (settings.defaultTaxTemplateId && map.has(settings.defaultTaxTemplateId)) {
+            setDefaultTaxTemplate(map.get(settings.defaultTaxTemplateId) ?? null)
+          }
+        } catch {
+          // The default template is optional too.
+        }
       }
     }
     fetchData()
@@ -366,7 +454,12 @@ export default function SalesInvoiceDetailPage() {
     if (!res.ok) return []
     const result = await res.json()
     const data = Array.isArray(result) ? result : (result.data || [])
-    return data.map((c: { id: string; name: string }) => ({ value: c.id, label: c.name }))
+    return data.map((c: { id: string; name: string; taxExempt?: boolean }) => ({
+      value: c.id,
+      label: c.name,
+      // The row of the customer: the invoice is not taxed when the customer is exempt.
+      data: c,
+    }))
   }, [])
 
   // Item search
@@ -410,8 +503,15 @@ export default function SalesInvoiceDetailPage() {
     }
 
     // The totals of the invoice, read the way the route of the sale reads
-    // them (see `invoiceTotals`).
+    // them (see `invoiceTotals` and `invoiceTax`).
     const totals = invoiceTotals(editingItems, currency)
+    const tax = invoiceTax(
+      editingItems,
+      taxTemplatesMap,
+      defaultTaxTemplate,
+      currency,
+      customerTaxExempt,
+    )
 
     setSaving(true)
     try {
@@ -434,8 +534,15 @@ export default function SalesInvoiceDetailPage() {
           })),
           subtotal: totals.subtotal,
           discount: totals.discount,
-          tax: totals.tax,
-          total: totals.total,
+          tax: tax.tax,
+          // The breakdown the route prices the total with: it adds the exclusive
+          // part of it to the subtotal less the discount.
+          taxBreakdown: tax.breakdown.length > 0 ? tax.breakdown : undefined,
+          total: computePosTotal(
+            subMoney(totals.subtotal, totals.discount, currency),
+            tax.breakdown,
+            currency,
+          ),
           amountPaid: 0,
           paymentMethod: 'cash',
           notes: createFormData.notes || null,
@@ -528,6 +635,7 @@ export default function SalesInvoiceDetailPage() {
       discount: 0,
       taxAmount: 0,
       taxRate: 0,
+      taxTemplateId: null,
       total: 0,
       isNew: true,
     }])
@@ -556,6 +664,7 @@ export default function SalesInvoiceDetailPage() {
           itemSku: option.data?.sku as string || null,
           itemBarcode: option.data?.barcode as string || null,
           itemPartNumber: option.data?.oemPartNumber as string || option.data?.sku as string || null,
+          taxTemplateId: (option.data?.taxTemplateId as string) || null,
           unitPrice: sellingPrice,
           total: newItems[index].quantity * sellingPrice - newItems[index].discount + newItems[index].taxAmount,
         }
@@ -606,10 +715,22 @@ export default function SalesInvoiceDetailPage() {
   // computes (see `invoiceTotals`).
   const totalQty = editingItems.reduce((sum, item) => sum + item.quantity, 0)
   const createTotals = invoiceTotals(editingItems, currency)
+  const createTax = invoiceTax(
+    editingItems,
+    taxTemplatesMap,
+    defaultTaxTemplate,
+    currency,
+    customerTaxExempt,
+  )
   const subtotal = createTotals.subtotal
   const totalDiscount = createTotals.discount
-  const totalTax = createTotals.tax
-  const grandTotal = createTotals.total
+  const totalTax = createTax.tax
+  // The route adds the exclusive part of the breakdown to the total it accepts.
+  const grandTotal = computePosTotal(
+    subMoney(subtotal, totalDiscount, currency),
+    createTax.breakdown,
+    currency,
+  )
 
   if (loading) {
     return <PageLoading text={t('salesInvoice.loading')} />
@@ -656,7 +777,10 @@ export default function SalesInvoiceDetailPage() {
                 <LinkField
                   fetchOptions={searchCustomers}
                   value={createFormData.customerId}
-                  onChange={(value, option) => setCreateFormData({ ...createFormData, customerId: value, customerName: option?.label || '' })}
+                  onChange={(value, option) => {
+                    setCreateFormData({ ...createFormData, customerId: value, customerName: option?.label || '' })
+                    setCustomerTaxExempt(option?.data?.taxExempt === true)
+                  }}
                   onCreateNew={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
                   placeholder={t('salesInvoice.selectCustomer')}
                   createLabel={t('salesInvoice.createNewCustomer')}
@@ -770,18 +894,7 @@ export default function SalesInvoiceDetailPage() {
                         />
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
-                        {displayMoney(
-                          addMoney(
-                            mulMoney(
-                              toAmountText(item.unitPrice),
-                              String(item.quantity),
-                              currency,
-                            ),
-                            toAmountText(item.taxAmount),
-                            currency,
-                          ),
-                          currency,
-                        )}
+                        {displayMoney(createTax.lineAmounts[index] ?? '0', currency)}
                       </td>
                       <td className="px-4 py-2 text-center">
                         <button

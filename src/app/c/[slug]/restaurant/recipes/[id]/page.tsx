@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
-import { moneyInputStep, mulMoney } from '@/lib/money'
-import { recipeLineCost } from '@/lib/recipes/cost'
+import { moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
+import { recipeLineCost, recipeTotalCost } from '@/lib/recipes/cost'
 import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -24,31 +25,47 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 // TYPES
 // ============================================
 
+/** The item an ingredient is priced from, as `GET /api/recipes/[id]` answers it. */
+interface IngredientItem {
+  id: string
+  name: string
+  costPrice: string
+  unit?: string | null
+}
+
+/** A line of the recipe, as `GET /api/recipes/[id]` answers it. */
 interface RecipeIngredient {
   id: string
-  itemId: string
-  itemName: string
+  ingredientItemId: string
   quantity: string
   unit: string
-  wastePercent: string
-  costPerUnit: string
-  totalCost: string
+  wastePercentage: string | null
+  notes?: string | null
+  sortOrder?: number | null
+  ingredientItem?: IngredientItem | null
+}
+
+/** The item the recipe is cooked for, as the route answers it. */
+interface RecipeMenuItem {
+  id: string
+  name: string
+  sellingPrice: string
 }
 
 interface Recipe {
   id: string
   name: string
   description: string | null
+  itemId: string | null
+  item?: RecipeMenuItem | null
   yieldQuantity: string
   yieldUnit: string
   preparationTime: number | null
   instructions: string | null
-  menuItemId: string | null
-  menuItemName: string | null
-  menuItemPrice: string | null
+  isActive?: boolean
   ingredients: RecipeIngredient[]
+  /** The cost of the recipe, as the route computes it. */
   totalCost: string
-  foodCostPercent: string | null
   createdAt: string
   updatedAt: string | null
 }
@@ -63,11 +80,11 @@ interface RecipeFormData {
 }
 
 interface IngredientFormData {
-  itemId: string
+  ingredientItemId: string
   itemName: string
   quantity: string
   unit: string
-  wastePercent: string
+  wastePercentage: string
   costPerUnit: string
 }
 
@@ -98,11 +115,11 @@ const INGREDIENT_UNITS = [
 ]
 
 const INITIAL_INGREDIENT: IngredientFormData = {
-  itemId: '',
+  ingredientItemId: '',
   itemName: '',
   quantity: '',
   unit: 'g',
-  wastePercent: '0',
+  wastePercentage: '0',
   costPerUnit: '',
 }
 
@@ -114,6 +131,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   const { slug: _slug, id } = use(params)
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
+  const formatting = useFormatting()
 
   // Core data
   const [recipe, setRecipe] = useState<Recipe | null>(null)
@@ -295,7 +313,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   function handleSelectItem(option: ItemOption) {
     setIngredientForm(prev => ({
       ...prev,
-      itemId: option.value,
+      ingredientItemId: option.value,
       itemName: option.label,
       costPerUnit: option.data?.costPrice || '',
       unit: option.data?.unit || prev.unit,
@@ -306,7 +324,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
   async function handleAddIngredient(e: React.FormEvent) {
     e.preventDefault()
-    if (!ingredientForm.itemId) {
+    if (!ingredientForm.ingredientItemId) {
       toast.error('Please select an item')
       return
     }
@@ -320,12 +338,15 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       const res = await fetch(`/api/recipes/${id}/ingredients`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // The body is the body of the schema of the route
+        // (`addRecipeIngredientSchema`): the item is `ingredientItemId` and
+        // the waste is `wastePercentage`. The route prices the line from the
+        // cost price of the item itself, so no cost travels with the request.
         body: JSON.stringify({
-          itemId: ingredientForm.itemId,
+          ingredientItemId: ingredientForm.ingredientItemId,
           quantity: parseFloat(ingredientForm.quantity),
           unit: ingredientForm.unit,
-          wastePercent: parseFloat(ingredientForm.wastePercent) || 0,
-          costPerUnit: parseFloat(ingredientForm.costPerUnit) || 0,
+          wastePercentage: parseFloat(ingredientForm.wastePercentage) || 0,
         }),
       })
 
@@ -371,14 +392,27 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   // COMPUTED VALUES
   // ============================================
 
-  const totalRecipeCost = recipe?.ingredients.reduce((sum, ing) => {
-    return sum + parseFloat(ing.totalCost || '0')
-  }, 0) || 0
+  // The lines are priced by the shared cost of a recipe
+  // (`src/lib/recipes/cost.ts`), the same module `GET /api/recipes/[id]`
+  // reads, so the cost of the screen is the cost the route answers. The
+  // screen never sums a `totalCost` of a line: the route writes that cost on
+  // the recipe, not on the line.
+  const costLines = (recipe?.ingredients ?? []).map((ingredient) => ({
+    costPrice: ingredient.ingredientItem?.costPrice ?? '0',
+    quantity: ingredient.quantity,
+    wastePercent: ingredient.wastePercentage ?? '0',
+  }))
+  const lineCosts = costLines.map((line) => recipeLineCost(line, currency))
+  const totalRecipeCost = recipeTotalCost(costLines, currency)
 
-  const menuItemPrice = recipe?.menuItemPrice ? parseFloat(recipe.menuItemPrice) : null
-  const foodCostPercent = menuItemPrice && menuItemPrice > 0
-    ? (totalRecipeCost / menuItemPrice) * 100
-    : null
+  // The share of the price of the menu item the recipe costs, as one exact
+  // step: `cost × 100 / price`. A price of zero has no share.
+  const menuItemPrice = recipe?.item?.sellingPrice ?? null
+  const foodCostPercent =
+    menuItemPrice !== null && Number(menuItemPrice) > 0
+      ? mulDivMoney(totalRecipeCost, '100', menuItemPrice, currency)
+      : null
+  const foodCostValue = foodCostPercent === null ? null : Number(foodCostPercent)
 
   // ============================================
   // RENDER
@@ -490,15 +524,15 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               Food Cost %
             </div>
             <div className="text-lg font-semibold tabular-nums">
-              {foodCostPercent !== null ? (
+              {foodCostValue !== null ? (
                 <span className={
-                  foodCostPercent <= 30
+                  foodCostValue <= 30
                     ? 'text-pp-success'
-                    : foodCostPercent <= 35
+                    : foodCostValue <= 35
                     ? 'text-pp-warning'
                     : 'text-pp-danger'
                 }>
-                  {foodCostPercent.toFixed(1)}%
+                  {formatting.formatPercent(foodCostPercent, { maximumFractionDigits: 1 })}
                 </span>
               ) : (
                 <span className="text-pp-fg-muted">--</span>
@@ -577,35 +611,35 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
-                    {recipe.ingredients.map((ingredient) => (
+                    {recipe.ingredients.map((ingredient, index) => (
                       <tr key={ingredient.id} className="hover:bg-pp-surface-2">
                         <td className="px-4 py-2.5 text-xs sm:text-sm font-medium text-pp-fg">
-                          {ingredient.itemName}
+                          {ingredient.ingredientItem?.name ?? 'Unknown item'}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
-                          {parseFloat(ingredient.quantity).toFixed(2)}
+                          {formatting.formatQuantity(ingredient.quantity, { maximumFractionDigits: 4 })}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-center">
                           {ingredient.unit}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
-                          {parseFloat(ingredient.wastePercent).toFixed(1)}%
+                          {formatting.formatPercent(ingredient.wastePercentage ?? '0', { maximumFractionDigits: 2 })}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
-                          <bdi>{displayMoney(ingredient.costPerUnit, currency, { symbol: true })}</bdi>
+                          <bdi>{displayMoney(ingredient.ingredientItem?.costPrice ?? '0', currency, { symbol: true })}</bdi>
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm font-medium text-pp-fg text-end tabular-nums">
-                          <bdi>{displayMoney(ingredient.totalCost, currency, { symbol: true })}</bdi>
+                          <bdi>{displayMoney(lineCosts[index], currency, { symbol: true })}</bdi>
                         </td>
                         <td className="px-4 py-2.5 text-end">
                           <button
                             onClick={() => setDeleteConfirm({
                               open: true,
                               id: ingredient.id,
-                              name: ingredient.itemName,
+                              name: ingredient.ingredientItem?.name ?? 'ingredient',
                             })}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                            aria-label={`Remove ${ingredient.itemName}`}
+                            aria-label={`Remove ${ingredient.ingredientItem?.name ?? 'ingredient'}`}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -755,7 +789,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               type="button"
               variant="default"
               onClick={handleAddIngredient}
-              disabled={savingIngredient || !ingredientForm.itemId || !ingredientForm.quantity}
+              disabled={savingIngredient || !ingredientForm.ingredientItemId || !ingredientForm.quantity}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {savingIngredient ? 'Adding...' : 'Add Ingredient'}
@@ -772,7 +806,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               onChange={(e) => {
                 setItemSearchQuery(e.target.value)
                 if (!e.target.value) {
-                  setIngredientForm(prev => ({ ...prev, itemId: '', itemName: '' }))
+                  setIngredientForm(prev => ({ ...prev, ingredientItemId: '', itemName: '' }))
                 }
               }}
               onFocus={() => {
@@ -781,7 +815,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               placeholder="Search items..."
               autoComplete="off"
             />
-            {ingredientForm.itemId && (
+            {ingredientForm.ingredientItemId && (
               <div className="mt-1 text-xs text-pp-success">
                 Selected: {ingredientForm.itemName}
               </div>
@@ -845,8 +879,8 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 min="0"
                 max="100"
                 step="0.1"
-                value={ingredientForm.wastePercent}
-                onChange={(e) => setIngredientForm(prev => ({ ...prev, wastePercent: e.target.value }))}
+                value={ingredientForm.wastePercentage}
+                onChange={(e) => setIngredientForm(prev => ({ ...prev, wastePercentage: e.target.value }))}
                 placeholder="0"
               />
               <p className="mt-1 text-xs text-pp-fg-muted">
@@ -860,10 +894,13 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 min="0"
                 step={moneyInputStep(currency)}
                 value={ingredientForm.costPerUnit}
-                onChange={(e) => setIngredientForm(prev => ({ ...prev, costPerUnit: e.target.value }))}
+                readOnly
                 placeholder={moneyText(0, currency)}
                 leftIcon={<DollarSign size={14} />}
               />
+              <p className="mt-1 text-xs text-pp-fg-muted">
+                The cost price of the item: the line is priced from it.
+              </p>
             </div>
           </div>
 
@@ -890,9 +927,9 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                   </bdi>
                 </span>
               </div>
-              {parseFloat(ingredientForm.wastePercent) > 0 && (
+              {parseFloat(ingredientForm.wastePercentage) > 0 && (
                 <div className="flex justify-between text-pp-fg-soft mt-1">
-                  <span>With waste ({ingredientForm.wastePercent}%):</span>
+                  <span>With waste ({ingredientForm.wastePercentage}%):</span>
                   <span className="font-medium text-pp-fg tabular-nums">
                     <bdi>
                       {displayMoney(
@@ -900,7 +937,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                           {
                             costPrice: toAmountText(ingredientForm.costPerUnit),
                             quantity: toAmountText(ingredientForm.quantity),
-                            wastePercent: ingredientForm.wastePercent,
+                            wastePercent: ingredientForm.wastePercentage,
                           },
                           currency,
                         ),

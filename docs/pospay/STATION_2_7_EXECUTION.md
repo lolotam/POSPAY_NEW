@@ -967,7 +967,7 @@ Tests:       2 failed, 2 passed, 4 total
 | T043 | done | `src/components/pos/CartPanel.tsx`, `ProductGrid.tsx`, `POSPaymentModal.tsx`, `ShiftCloseModal.tsx`, `ReturnLookupModal.tsx` and `SaleSuccessModal.tsx`: the quantity of the line through `formatQuantity`, the stock through `formatCount`, the opening time of the shift through `formatWallTime`, the day of the sale of the return through `formatCivilDate`, and the core charge through `mulMoney` of the money module. |
 | T044 | done | `src/app/c/[slug]/pos/page.tsx` (and the legacy copy `src/app/(dashboard)/pos/page.tsx`): the receipt is composed with the context of the screen (`useFormatting({ channel: 'receipt' })`), the date of the sale through `formatDateTime`, the money through `formatMoney(x, { symbol: false })`, the quantity of the line through `formatQuantity` and the share of the performer through `formatPercent`. The answer of `/api/sales/[id]` is not changed. |
 | T116 | done | `src/app/api/pos-daily-summary/route.ts` reads `branches.timezone` once, after `resolveBranchFilter`, with the explicit predicates of the tenant and of the branch, and validates it with `isValidTimeZone`; the valid candidate travels in the metadata `X-PosPay-Branch-Timezone`, and the body of the answer is unchanged. `src/app/c/[slug]/pos/daily-summary/page.tsx` reads the metadata with the answer of the summary, drops the answer that arrives after a newer selection (`requestIdRef`), clears the candidate when the branch changes, and writes the instants of the shift through `formatInstant` of the shared layer. The `toLocaleTimeString([])` of the page is gone. |
-| T045 | done (the Playwright journeys are skipped) | The nine suites of the part pass (102 tests), the three persistence suites pass (27 tests) and the affected areas pass (58 suites, 531 tests). The journeys of Playwright are not run: there is no E2E environment in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |
+| T045 | partial | The nine suites of the part pass (102 tests), the three persistence suites pass (27 tests) and the affected areas pass (58 suites, 531 tests). The journeys of Playwright are not run, so the task is not done: there is no E2E environment in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. The browser QA of the journeys (the two widths of the receipt, the Arabic and the English, the four widths of the screen) is run separately, and the task stays open until then. |
 | review, commit, pull request | orchestrator | Not run here, by the decision of the owner. |
 
 ### The money of the part
@@ -1166,3 +1166,68 @@ No schema file and no journal file changed: `src/lib/db/schema.ts` and
 | 29 | The zone of the branch of the daily summary is derived from the branch of the screen and is not cleared inside an effect. | `react-hooks/set-state-in-effect` is an error of the lint gate. The behaviour is the same: the candidate of the branch before is never used. |
 | 30 | The preview of the recipe and the route of the recipe share the module `src/lib/recipes/cost.ts`. | The screen and the route must read the line the same way; a module is the only place where both can meet. |
 | 31 | A waste of 100% prices the line of the recipe at the quantity the recipe needs. | The quantity that has to be bought is not finite when nothing is left of the ingredient. The line is priced at the lowest finite amount and no screen falls over. |
+
+## Round 2.7f — the review round 1 of Codex sol (2026-12-12)
+
+**Branch**: `feat/i18n-2-7cd` (PR #165)
+**Base of the round**: `0f3235db` (2.7d, the last commit of the branch)
+**Review**: Codex sol, round 1, read only (`F:/Dev/Temp/claude/s/030428246104/scratchpad/revcd1.md`), against `pospay/main`
+**Result of the review**: NOT READY — five findings of P1, four of P2 and two of P3
+
+Every finding of the review is closed in this round. The rule of the round is the
+one of the PM: the money of a screen is the money of the route that serves it, so
+the test of a screen drives the request the screen really sends into the route and
+asserts that the route accepts it.
+
+### The findings and their fixes
+
+| Finding | What was wrong | The fix | The evidence |
+|---|---|---|---|
+| P1-1 | The invoice with a value added tax was refused: the screen showed and sent `1.000` for a line of 1.000 KWD with a 5% exclusive VAT, the route computed `1.050` and answered `Cart total mismatch`. The request of the save was outside the test. | `src/app/(dashboard)/sales/[id]/page.tsx` reads the tax templates of the company, prices every line the way the route of the sale prices it (the template of the item, else the default template of the company), and sends the breakdown with the request. The customer that is exempt is not taxed. | `src/app/(dashboard)/sales/[id]/__tests__/create-mode-vat.test.tsx` (the body of the screen is asserted character for character) and `src/app/api/__tests__/sales-screen-body.pglite.test.ts` (that very body is driven into `POST /api/sales`: 200, the stored total is 1.050; the body without the tax is refused with `Cart total mismatch` and writes nothing). |
+| P1-2 | The total of the lines was rounded differently in three screens: two lines of 2.300 at 0.255 showed 1.173 in the sales order, in the work order and in the copy of the register, while the routes add the rounded lines (1.174). | The three screens compute the total of every line with the money module and add the rounded lines: `(dashboard)/pos/page.tsx`, `(dashboard)/sales-orders/[id]/page.tsx` and `c/[slug]/work-orders/[id]/page.tsx`. | Three new suites, one test each: `(dashboard)/pos/__tests__/line-totals.test.tsx`, `(dashboard)/sales-orders/[id]/__tests__/line-totals.test.tsx`, `c/[slug]/work-orders/[id]/__tests__/line-totals.test.tsx`. |
+| P1-3 | The register added a fil of tax with an ordinary discount (0.145 instead of 0.144, and a total of 1.108 instead of 1.107). | `src/app/c/[slug]/pos/page.tsx` shares the discount over the lines with `mulDivMoney` (the line times what is left of the subtotal, over the subtotal) and adds the taxes of the lines with `sumMoney`. | `src/app/c/[slug]/pos/__tests__/cart-tax-discount.test.tsx`: the tax is 0.144, the total is 1.107, and the body the screen sends is the body the route computes. |
+| P1-4 | The markdown of the estimate of the insurance changed the approved amount even at 0%: a line of 1.234 KWD was sent as 1.23 and stored as 1.230. | `src/app/c/[slug]/insurance-estimates/[id]/page.tsx` computes the markdown with `mulDivMoney` and compares the amount with `moneyText`, so a markdown of 0% leaves 1.234 as 1.234. | `src/app/c/[slug]/insurance-estimates/[id]/__tests__/review-amounts.test.tsx`: no request at 0%, and 1.111 (the amount of the route) at a markdown of 10%. |
+| P1-5 | Switching the branch showed the totals and the shifts of the branch before, and a late answer of a read that was superseded could restore them. | `src/app/c/[slug]/pos/daily-summary/page.tsx` keys the selection (the key of the request and a number of the selection), so the numbers of another branch never stay under the branch of the header, and the answer of a superseded read never reaches the screen. | `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx`: three tests, the numbers of the branch before, the refused read of the new branch and the late answer of a superseded read. |
+| P2-6 | The preview of the cost of the recipe was apart from the save and the read: the button sent `itemId` and `wastePercent` (the schema of the route refuses the request), and the screen summed a `totalCost` of a line that the route never writes, so a recipe with a cost could show zero. The test of the preview answered with a made-up body. | The screen of the recipe sends the body the schema of the route accepts (`ingredientItemId` and `wastePercentage`), reads the cost of the lines with `src/lib/recipes/cost.ts` (the module the route reads) and shows the cost of the recipe on the recipe. The route `src/app/api/recipes/[id]/ingredients/route.ts` names the tenant in its query. | `src/app/c/[slug]/restaurant/recipes/[id]/__tests__/recipe-cost.test.tsx` (the body of the screen is asserted character for character, and the cost of the lines and of the recipe is the cost of the module of the route) and `src/app/api/__tests__/recipes-ingredients-screen.pglite.test.ts` (the body of the screen is accepted and written, the request on the recipe of another company is refused, and the cost of the recipe is answered on the recipe). |
+| P2-7 | The read of one recipe had no explicit condition of the tenant and no PGlite test with two tenants. | `src/app/api/recipes/[id]/route.ts` filters by the tenant inside `withTenant`. | `src/app/api/__tests__/recipes-get-tenant.pglite.test.ts`: the recipe of the other company is answered with 404. |
+| P2-8 | The receipt of the sale skipped the timing of the branch (a sale of 21:05Z in a branch of Kuwait was printed with the day of the tenant), and the total of a return was printed in a plain `<span>`, without the isolation of the direction that T044 asks for. | The register reads the zone of its branches (`/api/branches/options` carries `branches.timezone`, and the route keeps its explicit predicate of the tenant), and the receipt of a sale is printed in the zone of the branch the sale happened at. The total of a return is isolated with `<bdi dir="ltr">`. | `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` (the day and the hour of the branch, and the isolated total of the refund) and `src/app/api/__tests__/branches-options-tenant.pglite.test.ts` (the branches of the company of the session, with their zone, and the branches of the other company never in the answer). |
+| P2-9 | The Latin digits were not guaranteed in the estimate of the insurance (a bare `toLocaleString()` follows the device), and T045 was recorded as done while the journeys of the browser were not run. | The amounts of the estimate are written with `displayMoney` (the formatting layer of the product) and with `formatting.formatQuantity` for the odometer. The record of T045 is `partial` now. | `src/app/c/[slug]/insurance-estimates/[id]/__tests__/review-amounts.test.tsx`: the amounts are written with the layer, whatever the digits of the device. |
+| P3-10 | `formatTenantInstant` accepted a value that carries no offset (`2026-01-01T21:05:00` was read as an instant). | `src/lib/utils/date-format.ts` reads through `formatInstant` of the layer, which accepts `Z` and an offset only. | `src/lib/utils/__tests__/date-format.test.ts`: the value without a zone is refused, the value with an offset is read in the effective zone. |
+| P3-11 | The deviations 28–31 were recorded in the execution record only. | They are in the Complexity Tracking of `docs/pospay/specs/i18n-2-7-formatting/plan.md` now, with the two deviations of this round (32 and 33). | The table of the deviations of the round below. |
+
+### A boundary the round does not move
+
+The tax templates are a company read (station 1.9c, part C): a branch-limited
+person reads neither the templates of the register nor the ones of the invoice,
+so neither screen prices the tax of the document, and the route of the sale
+prices the invoice with its own template. That boundary is the one of the base
+and this round does not move it; it is a product question (the register of a
+branch-limited cashier in a company with a tax template), not a question of the
+presentation of the station.
+
+### The fail-before evidence
+
+Every test of the round was run against the code of the base (`0f3235db`), one
+file at a time, and the file was put back after the run. The evidence is the
+output of those runs.
+
+| The file that was put back to the base | The suites that were run | The result on the base |
+|---|---|---|
+| `src/app/c/[slug]/pos/page.tsx` | `cart-tax-discount.test.tsx`, `receipt-i18n.test.tsx` | `Tests: 4 failed, 25 passed, 29 total` — the tax of the cart with a discount, the date of the receipt in the zone of the branch, and the two totals of the refund |
+| `src/app/(dashboard)/pos/page.tsx`, `(dashboard)/sales-orders/[id]/page.tsx`, `(dashboard)/sales/[id]/page.tsx` | the three suites of the lines | `Tests: 3 failed, 3 total` — the total of the register of the old POS, the total of the lines of the order, and the invoice with the value added tax |
+| `src/app/c/[slug]/work-orders/[id]/page.tsx` | `line-totals.test.tsx` | `Tests: 1 failed, 1 total` — the total of the lines of the work order |
+| `src/app/c/[slug]/insurance-estimates/[id]/page.tsx`, `c/[slug]/pos/daily-summary/page.tsx` | `review-amounts.test.tsx`, `daily-summary/__tests__/formatting.test.tsx` | `Tests: 6 failed, 7 passed, 13 total` — the markdown at 0%, the markdown of 10%, the digits of the device, and the three tests of the change of the branch |
+| `src/app/c/[slug]/restaurant/recipes/[id]/page.tsx`, `src/lib/utils/date-format.ts` | `recipe-cost.test.tsx`, `date-format.test.ts` | `Tests: 3 failed, 23 passed, 26 total` — the cost of the recipe and its request, and the instant without a zone |
+| `src/app/api/recipes/[id]/route.ts`, `src/app/api/recipes/[id]/ingredients/route.ts` | `recipes-get-tenant.pglite.test.ts`, `recipes-ingredients-screen.pglite.test.ts` | `Tests: 2 failed, 3 passed, 5 total` — the recipe of the other company, read and written |
+| `src/app/api/branches/options/route.ts` | `branches-options-tenant.pglite.test.ts` | `Tests: 2 failed, 2 total` — the zone of the branches |
+
+### The deviations of the round from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 32 | The receipt of a sale is printed with a formatter of the shared layer that is built from the context captured before the first wait, with the zone of the branch of the sale. | T044 captures the whole print context before the asynchronous load, and the zone of the branch of the sale is only known after the sale is read, so it cannot be a render-time value of `useFormatting`. The formatter is `createFormatting` of `src/i18n/formatting.ts` with the context of `useFormatting`; only the zone changes, and the zone is validated with `isValidTimeZone` before it is used. |
+| 33 | The body that the screen of the invoice and the screen of the recipe really send lives in a module of support (`src/lib/pos/test-support/screen-sale-bodies.ts`, `src/lib/recipes/test-support/screen-requests.ts`), and the route tests drive that very body into the route. | The money rule of the station asks the test of a screen to assert what the route accepts, and the review of round 1 found the save path of the invoice and of the recipe untested. A body that lives in one place is the only way for the test of the screen and the test of the route to speak of the same request. |
+
+Both deviations are written in the Complexity Tracking of `plan.md` now (the
+findings P3-11).
+
