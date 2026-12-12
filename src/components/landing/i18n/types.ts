@@ -221,6 +221,10 @@ export interface LandingDictionary {
     lead: string
     /** The accessible name of the list of the types. */
     stepsLabel: string
+    /** The label of the button that opens the screen of the kind. */
+    previewLabel: string
+    /** The label of the button that shows the picture again. */
+    previewBackLabel: string
     items: {
       id: BusinessTypeId
       label: string

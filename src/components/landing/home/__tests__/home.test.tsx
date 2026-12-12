@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getDictionary } from '@/components/landing/i18n'
-import { localizedHref } from '@/components/landing/i18n/locale'
+import { dirOf, localizedHref } from '@/components/landing/i18n/locale'
 import { appHref } from '@/components/landing/shell/app'
 import { BusinessTypes } from '../BusinessTypes'
 import { Hero } from '../Hero'
@@ -45,9 +45,44 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
     }
   })
 
+  it.each([
+    ['restaurant', 'Kitchen Display'],
+    ['salon', 'Salon counter'],
+    ['laundry', 'Laundry counter'],
+    ['retail', 'Retail counter'],
+    ['supermarket', 'Search inventory...'],
+    ['auto-service', 'Work Orders'],
+    ['dealership', 'Sales Pipeline'],
+  ])('shows the %s screen and returns to the photograph', async (id, title) => {
+    const user = userEvent.setup()
+    render(<BusinessTypes locale={locale} />)
+    const scene = document.getElementById(id)
+    if (!scene) throw new Error(`Missing story for ${id}`)
+    const story = within(scene)
+    expect(story.queryByText(title)).not.toBeInTheDocument()
+    await user.click(story.getByRole('button', { name: types.previewLabel }))
+    expect(story.getByText(title)).toBeVisible()
+    expect(story.queryByText('Table 5 - Dine In')).not.toBeInTheDocument()
+    await user.click(story.getByRole('button', { name: types.previewBackLabel }))
+    expect(story.queryByText(title)).not.toBeInTheDocument()
+  })
+
+  it('moves between the first and last department with the keyboard', async () => {
+    const user = userEvent.setup()
+    render(<div lang={locale} dir={dirOf(locale)}><Modules locale={locale} /></div>)
+    const tabs = screen.getAllByRole('tab')
+    tabs[0].focus()
+    await user.keyboard('{End}{Enter}')
+    expect(tabs[tabs.length - 1]).toHaveFocus()
+    expect(within(screen.getByRole('tabpanel')).getByText(modules.previews.marketing.balanceLabel)).toBeVisible()
+    await user.keyboard('{Home}{Enter}')
+    expect(tabs[0]).toHaveFocus()
+    expect(within(screen.getByRole('tabpanel')).getByText('Search products...')).toBeVisible()
+  })
+
   it('switches the product preview and copy for each department', async () => {
     const user = userEvent.setup()
-    render(<Modules locale={locale} />)
+    render(<div lang={locale} dir={dirOf(locale)}><Modules locale={locale} /></div>)
 
     expect(modules.tabs.map(tab => tab.id)).toEqual(
       expect.arrayContaining(['pos', 'inventory', 'accounting', 'dashboard', 'hr', 'it', 'marketing']),
@@ -58,6 +93,10 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
       expect(trigger).toHaveAttribute('aria-selected', 'true')
       const panel = within(screen.getByRole('tabpanel'))
       expect(panel.getByText(tab.description)).toBeVisible()
+      if (tab.id === 'pos') expect(panel.getByText('Search products...')).toBeVisible()
+      if (tab.id === 'accounting') expect(panel.getByText('Manage your finances and compliance')).toBeVisible()
+      if (tab.id === 'inventory') expect(panel.getByText('Search inventory...')).toBeVisible()
+      if (tab.id === 'dashboard') expect(panel.getByText('Weekly Revenue')).toBeVisible()
       const { hr, it, marketing } = modules.previews
       if (tab.id === 'hr') {
         expect(panel.getByText(hr.grossLabel)).toBeVisible()

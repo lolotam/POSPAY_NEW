@@ -841,8 +841,8 @@
 /* Less motion: nothing of the sample screens moves, and nothing tilts. */
 
 @media (prefers-reduced-motion: reduce) {
-  .lp-root .lp-loyalty,
-  .lp-root .lp-gift__card {
+  .lp-root[dir] .lp-loyalty,
+  .lp-root[dir] .lp-gift__card {
     transform: none;
   }
 }

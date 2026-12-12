@@ -19,12 +19,16 @@ routes, app authentication, tenant data and subscription terms remain outside th
 - Connect one login to four example companies and show the address, currency and business type of
   each. Keep the established story order of salon, restaurant, laundry, retail, supermarket,
   auto service and dealership. The first and third use examples without dedicated landing routes.
-  Laundry illustrates a retail counter. The available company types live in
+  Laundry illustrates a retail counter. Let visitors switch between each photo and a sample
+  screen. Use different checkout catalogs for salons, laundries and retail stores. Match the
+  other four activities to a kitchen display, inventory, work orders and a sales pipeline.
+  The available company types live in
   `src/lib/constants/business-types.ts`.
 - Follow the trades with selectable department previews. Match payroll runs and slips to
   `hr/payroll-runs`, IT to `settings/module-access` and `activity-log`, and marketing to
   `settings/loyalty`, `settings/gift-cards` and `customers` under `src/app/c/[slug]/`. Use static
-  examples and never fetch company data for a public preview.
+  examples and never fetch company data for a public preview. With scripting disabled, show
+  all seven department examples in reading order.
 - Keep the currency example, language comparison, setup steps, FAQ and registration links.
   Use the existing motion components and CSS timeline support. Touch and reduced-motion visitors
   can reach each trade without pinning.

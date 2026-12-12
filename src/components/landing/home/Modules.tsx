@@ -36,6 +36,28 @@ export function Modules({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
   const tabs = dictionary.modules.tabs
 
+  /** One module of the band, as it is drawn under its tab. */
+  function renderModule(tab: ModuleTab) {
+    return (
+      <div className="lp-modules">
+        <div className="lp-modules__copy">
+          <p className="lp-section__lead">{tab.description}</p>
+
+          <ul className="lp-modules__features">
+            {tab.features.map((feature) => (
+              <li key={feature} className="lp-claim">
+                <span className="lp-claim__mark" aria-hidden="true" />
+                <span>{feature}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <ModuleStage tab={tab} previews={dictionary.modules.previews} />
+      </div>
+    )
+  }
+
   return (
     <section className="lp-band lp-band--surface lp-modules-band">
       <div className="lp-inner">
@@ -59,25 +81,19 @@ export function Modules({ locale }: { locale: LandingLocale }) {
 
             {tabs.map((tab) => (
               <TabsPanel key={tab.id} value={tab.id}>
-                <div className="lp-modules">
-                  <div className="lp-modules__copy">
-                    <p className="lp-section__lead">{tab.description}</p>
-
-                    <ul className="lp-modules__features">
-                      {tab.features.map((feature) => (
-                        <li key={feature} className="lp-claim">
-                          <span className="lp-claim__mark" aria-hidden="true" />
-                          <span>{feature}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <ModuleStage tab={tab} previews={dictionary.modules.previews} />
-                </div>
+                {renderModule(tab)}
               </TabsPanel>
             ))}
           </Tabs>
+
+          <noscript>
+            <style>{`.lp-root .lp-modules-tabs > [data-slot="tabs"] { display: none !important; }
+    .lp-root .lp-modules-tabs noscript { display: grid; gap: 3rem; }
+    .lp-root .lp-modules-tabs noscript .lp-demo__scale [style*="opacity"] { opacity: 1 !important; transform: none !important; }`}</style>
+            {tabs.map((tab) => (
+              <div key={tab.id}>{renderModule(tab)}</div>
+            ))}
+          </noscript>
         </div>
       </div>
     </section>
