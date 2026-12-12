@@ -16,6 +16,9 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { extensionForFileType } from '@/lib/uploads/file-signature'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 // GET single file metadata
 export async function GET(
@@ -49,7 +52,12 @@ export async function GET(
         return NextResponse.json({ error: 'File not found' }, { status: 404 })
       }
 
-      return NextResponse.json(file)
+      // Station 1.9c.iv (review round 1, finding 2): the detail of a row of a
+      // branch document carries the route that streams the object, never the
+      // URL of the object.
+      return NextResponse.json(
+        serializeFileManagerRow({ ...file }, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
@@ -94,6 +102,22 @@ export async function PUT(
         return NextResponse.json({ error: 'File not found' }, { status: 404 })
       }
 
+      // Station 1.9c.iv (review round 1, finding 2): the privacy of an
+      // attachment of a branch document is decided by the document screen and
+      // by the rollout, never by the generic route of the file manager: a flip
+      // to public would copy the object to the CDN and hand a branch document
+      // to anyone who has the URL.
+      if (
+        isBranchParentedAttachmentType(existing.attachedToType) &&
+        isPrivate !== undefined &&
+        isPrivate !== existing.isPrivate
+      ) {
+        return NextResponse.json({
+          error: 'The privacy of an attachment of a branch document cannot be changed here',
+          reason: 'BRANCH_ATTACHMENT_PRIVACY_LOCKED',
+        }, { status: 400 })
+      }
+
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
 
       if (fileName !== undefined) updateData.fileName = fileName
@@ -136,6 +160,19 @@ export async function PUT(
 
           updateData.fileUrl = stored.fileUrl
           updateData.isPrivate = isPrivate
+
+          // Station 1.9c.iv (review round 5, finding 2): the private pointer of
+          // the row follows the object it points at now, in the SAME update as
+          // the storage change. Going public clears it: a pointer left behind
+          // made the protected read answer the object of the previous version
+          // (or an object this route just deleted) and made the next version
+          // private again against the choice of the user. Going private records
+          // the private object this route stored. The moment of the previous
+          // copy belongs to the previous object and this route verified no
+          // copy: it is cleared in both directions, so the purge never reads
+          // the new object as an old verified copy.
+          updateData.privateFileUrl = isPrivate ? stored.fileUrl : null
+          updateData.privateCopiedAt = null
 
           // Regenerate thumbnail for the new privacy setting
           if (existing.fileType?.startsWith('image/') && existing.fileType !== 'image/svg+xml') {
@@ -191,7 +228,9 @@ export async function PUT(
         })
       }
 
-      return NextResponse.json(updated)
+      return NextResponse.json(
+        serializeFileManagerRow({ ...updated }, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.

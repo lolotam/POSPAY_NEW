@@ -1,4 +1,29 @@
 {
+  "attachments": {
+    "title": "المرفقات",
+    "browseTitle": "مرفقات التقديرات الأخرى",
+    "searchPlaceholder": "ابحث في الملفات...",
+    "loading": "جارٍ التحميل...",
+    "empty": "لا توجد مرفقات في تقديرات أخرى",
+    "noMatch": "لا توجد مرفقات مطابقة للبحث",
+    "cancel": "إلغاء",
+    "link": "ربط المحدد",
+    "linking": "جارٍ الربط...",
+    "upload": "رفع",
+    "uploaded": "تم رفع الملف",
+    "uploadFailed": "فشل الرفع",
+    "deleteConfirm": "هل تريد حذف هذا المرفق؟",
+    "deleted": "تم حذف المرفق",
+    "deleteFailed": "فشل الحذف",
+    "download": "تحميل",
+    "openFailed": "تعذر فتح الملف.",
+    "filesSelected": "{count, plural, zero {لا ملف محدد} one {ملف واحد محدد} two {ملفان محددان} few {# ملفات محددة} many {# ملفًا محددًا} other {# ملف محدد}}",
+    "titleWithCount": "المرفقات ({count})",
+    "uploading": "جارٍ الرفع...",
+    "dropHere": "اسحب الملفات وأفلتها هنا",
+    "empty": "لا توجد مرفقات",
+    "fileCount": "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}"
+  },
   "badge": {
     "remove": "إزالة"
   },

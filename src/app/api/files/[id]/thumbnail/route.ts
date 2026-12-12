@@ -8,6 +8,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -59,6 +60,7 @@ export async function GET(
           isFolder: true,
           contentHash: true,
           thumbnailUrl: true,
+          attachedToType: true,
         },
       })
 
@@ -87,8 +89,13 @@ export async function GET(
         .toLowerCase()
       const canRedirect = SAFE_INLINE_IMAGE_TYPES.has(serveMime)
 
+      // Station 1.9c.iv, R-A4: a row of a branch document is never redirected
+      // to a CDN URL, here as in the download route: the object behind that
+      // URL is readable by anyone who has it.
+      const branchParented = isBranchParentedAttachmentType(file.attachedToType)
+
       // For public safe images with CDN URL, redirect (browser caches the redirect target)
-      if (!file.isPrivate && canRedirect && serveUrl.startsWith('http')) {
+      if (!branchParented && !file.isPrivate && canRedirect && serveUrl.startsWith('http')) {
         const headers: Record<string, string> = {
           'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
         }
@@ -97,7 +104,7 @@ export async function GET(
       }
 
       // For public safe images with legacy local path
-      if (!file.isPrivate && canRedirect && serveUrl.startsWith('/uploads/')) {
+      if (!branchParented && !file.isPrivate && canRedirect && serveUrl.startsWith('/uploads/')) {
         const key = keyFromUrl(serveUrl)
         if (key) {
           return NextResponse.redirect(cdnUrl(key))
@@ -139,7 +146,10 @@ export async function GET(
         'Content-Type': contentType,
         'Content-Disposition': dispositionFor(contentType, file.fileName),
         'Content-Length': String(r2File.buffer.length),
-        'Cache-Control': 'private, max-age=86400, stale-while-revalidate=604800',
+        // A branch document is never kept by a shared cache.
+        'Cache-Control': branchParented
+          ? 'private, no-store'
+          : 'private, max-age=86400, stale-while-revalidate=604800',
         'X-Content-Type-Options': 'nosniff',
       }
       if (etag) headers['ETag'] = etag

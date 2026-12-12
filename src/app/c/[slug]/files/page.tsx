@@ -50,11 +50,21 @@ import {
 interface FileRecord {
   id: string
   fileName: string
-  fileUrl: string
+  /**
+   * The URL of the object. The rows of a branch document carry none while the
+   * private mode is on (station 1.9c.iv, R-A1): the URL of the object never
+   * leaves the server, so the field is absent on those rows.
+   */
+  fileUrl?: string | null
+  /**
+   * The route that streams the object, answered for the rows of a branch
+   * document while the private mode is on (station 1.9c.iv, R-A1).
+   */
+  contentUrl?: string | null
   fileSize: number | null
   fileType: string | null
   contentHash: string | null
-  thumbnailUrl: string | null
+  thumbnailUrl?: string | null
   isPrivate: boolean
   isFolder: boolean
   folderId: string | null
@@ -254,16 +264,20 @@ function FilesPageInner() {
         const isImg = f.fileType?.startsWith('image/')
         let thumbnailPath: string | null = null
         if (isImg) {
-          thumbnailPath = f.thumbnailUrl
-            ? (f.isPrivate ? `/api/files/${f.id}/thumbnail` : f.thumbnailUrl)
-            : (f.isPrivate ? `/api/files/${f.id}/thumbnail` : null)
+          // A row of a branch document carries neither its thumbnail nor its
+          // URL: it is previewed through the route that streams the object.
+          thumbnailPath = f.contentUrl
+            ? f.contentUrl
+            : f.thumbnailUrl
+              ? (f.isPrivate ? `/api/files/${f.id}/thumbnail` : f.thumbnailUrl)
+              : (f.isPrivate ? `/api/files/${f.id}/thumbnail` : null)
         }
         return {
           id: f.id,
           fileName: f.fileName,
           fileType: f.fileType || '',
           fileSize: f.fileSize || 0,
-          filePath: needsViewEndpoint ? `/api/files/${f.id}/view` : f.fileUrl,
+          contentUrl: f.contentUrl ?? (needsViewEndpoint ? `/api/files/${f.id}/view` : f.fileUrl) ?? '',
           thumbnailPath,
           category: f.category,
           description: f.description,
@@ -363,7 +377,7 @@ function FilesPageInner() {
     if (file.isPrivate) {
       window.open(`/api/files/${file.id}/download`, '_blank')
     } else {
-      window.open(file.fileUrl, '_blank')
+      window.open(file.contentUrl ?? file.fileUrl ?? '', '_blank')
     }
   }, []) // Stable — reads fileList from ref
 
@@ -594,8 +608,8 @@ function FilesPageInner() {
             label: 'Download',
             icon: <Download size={14} />,
             onClick: () => {
-              const url = file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl
-              window.open(url, '_blank')
+              const url = file.contentUrl ?? (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl)
+              window.open(url ?? '', '_blank')
             },
           })
         }
@@ -1225,9 +1239,12 @@ const FileCard = React.memo(function FileCard({
   const [imgError, setImgError] = useState(false)
   const showThumbnail = isImageFile(file) && !imgError
   // Prefer pre-generated thumbnail: for public files use CDN URL directly, for private use thumbnail API
-  const thumbnailUrl = file.thumbnailUrl
-    ? (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.thumbnailUrl)
-    : (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.fileUrl)
+  const thumbnailUrl =
+    (file.contentUrl
+      ? file.contentUrl
+      : file.thumbnailUrl
+        ? (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.thumbnailUrl)
+        : (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.fileUrl)) ?? undefined
 
   return (
     <div
@@ -1365,7 +1382,7 @@ const FileCard = React.memo(function FileCard({
       <div className="absolute bottom-12 end-2 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
         {!file.isFolder && (
           <a
-            href={file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl}
+            href={file.contentUrl ?? (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl) ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
@@ -1570,7 +1587,7 @@ const ListView = React.memo(function ListView({
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       {!file.isFolder && (
                         <a
-                          href={file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl}
+                          href={file.contentUrl ?? (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl) ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent rounded"

@@ -11,8 +11,8 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { linkAttachmentsSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
-import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
+import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 
 // POST link existing attachments to this estimate
 export async function POST(
@@ -66,22 +66,55 @@ export async function POST(
       })
 
       // Station 1.9b, review round 2 (finding 2): a source file may be linked
-      // only when it is not private and when the document it is attached to is
-      // inside the scope of the person. The `files` table is isolated by tenant
-      // only, so without this check a scoped person copies the attachments of
-      // the documents of another branch (and their download URLs) onto an
-      // estimate of their own branch.
+      // only when the document it is attached to is inside the scope of the
+      // person. The `files` table is isolated by tenant only, so without this
+      // check a scoped person copies the attachments of the documents of
+      // another branch (and their download URLs) onto an estimate of their own
+      // branch.
       //
-      // An identifier that is missing, private or outside the scope is
-      // refused like an identifier that does not exist, so the answer never
-      // says which one it was.
+      // Station 1.9c.iv, R-A5: the check now asks the resolver of the branch of
+      // the parent, the same answer the serving route uses. The private flag of
+      // the source no longer refuses the link: the copy keeps that flag, so the
+      // object stays private (R-A5).
+      //
+      // An identifier that is missing or outside the scope is refused like an
+      // identifier that does not exist, so the answer never says which one it
+      // was.
       const scope = scopeOf(session)
-      const linkableFiles: typeof sourceFiles = []
+      const targetBranchId = estimateWarehouse?.branchId ?? null
+      const linkableFiles: Array<{
+        source: (typeof sourceFiles)[number]
+        sourceBranchId: string | null
+      }> = []
       for (const source of sourceFiles) {
-        if (source.isPrivate || !source.attachedToId) continue
-        const document = await documentBranches(db, source.attachedToType ?? '', source.attachedToId)
-        if (!documentInScope(scope, document)) continue
-        linkableFiles.push(source)
+        if (!source.attachedToId) continue
+        const resolution = await resolveAttachmentBranch(db, source)
+        if (resolution.kind === 'branch') {
+          if (!visibleRow(scope, { branchId: resolution.branchId })) continue
+          // Station 1.9c.iv, review round 1 (finding 4): the copy may not
+          // widen the scope of the source. A file of branch A linked to an
+          // estimate of branch B would be readable by the people of B alone,
+          // who may not read the source. The link is refused like an
+          // identifier that does not exist.
+          if (resolution.branchId !== targetBranchId) continue
+        } else if (resolution.kind === 'company-only') {
+          // A company-only family, or a parent whose branch cannot be
+          // resolved: only a company-wide person may copy it.
+          if (scope.mode !== 'company') continue
+          // And only onto an estimate that belongs to no branch: a copy on an
+          // estimate of a branch would be readable by that branch alone.
+          if (targetBranchId) continue
+        }
+        // A tenant-wide row is master data every branch may already read: the
+        // copy widens nothing.
+        linkableFiles.push({
+          source,
+          // Station 1.9c.iv (review round 3, finding 2): the scope of the source
+          // is written on the linked row. It outlives the source: after the
+          // source is deleted, the linked row is still read from the branch the
+          // source stayed in and never follows the estimate.
+          sourceBranchId: resolution.kind === 'branch' ? resolution.branchId : null,
+        })
       }
 
       const requestedIds = new Set(attachmentIds)
@@ -102,7 +135,7 @@ export async function POST(
       const newFiles = []
       let skipped = 0
 
-      for (const source of linkableFiles) {
+      for (const { source, sourceBranchId } of linkableFiles) {
         if (source.contentHash && existingHashes.has(source.contentHash)) {
           skipped++
           continue
@@ -115,10 +148,39 @@ export async function POST(
           fileSize: source.fileSize,
           fileType: source.fileType,
           contentHash: source.contentHash,
-          isPrivate: false,
+          // Station 1.9c.iv, R-A5: the copy keeps the private flag of the
+          // source. The object behind `fileUrl` is the object of the source,
+          // so a public source may not become a private row and the other way
+          // round.
+          isPrivate: source.isPrivate,
           isFolder: false,
           attachedToType: 'estimate' as const,
           attachedToId: estimateId,
+          // Station 1.9c.iv, R-A5: the copy keeps the branch AND the private
+          // flag of the source, so the copy is readable by exactly the people
+          // who may read the source. The link is refused when the two scopes
+          // differ (finding 4), so the stamp of the source and the branch of
+          // the estimate always agree here.
+          branchId: source.branchId,
+          // Station 1.9c.iv (review round 2, finding 3): the row is marked as a
+          // link of its source. A linked row is read from its OWN stamp, so a
+          // later move of the stock location of this estimate to another branch
+          // cannot hand the content of the source to the branch the estimate
+          // arrived in, and the move never re-stamps the row.
+          linkedFromFileId: source.id,
+          // Station 1.9c.iv (review round 3, finding 2): the durable scope of
+          // the source. `linked_from_file_id` is a mark without a foreign key,
+          // and this column is what the read follows after the source is gone.
+          linkSourceBranchId: sourceBranchId,
+          // Station 1.9c.iv (review round 3, finding 6): the copy carries the
+          // private copy of the source. After the purge the public original is
+          // gone: a link that kept only `fileUrl` pointed at an object that no
+          // longer exists while the source read its private copy, so the link
+          // was a broken attachment. The date of the verified copy travels
+          // with it, so the link never blocks the purge of the public object
+          // for a copy nobody can prove the age of.
+          privateFileUrl: source.privateFileUrl,
+          privateCopiedAt: source.privateCopiedAt,
           category: source.category,
           description: source.description,
           uploadedBy: session.user.id,

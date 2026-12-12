@@ -5,12 +5,12 @@ import { Loader2, AlertCircle, Download } from 'lucide-react'
 import { sanitizeHtml } from '@/lib/utils/sanitize-html'
 
 interface DocxViewerProps {
-  filePath: string
+  contentUrl: string
   fileName: string
   fileType: string
 }
 
-export default function DocxViewer({ filePath, fileName, fileType }: DocxViewerProps) {
+export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewerProps) {
   const [html, setHtml] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -31,7 +31,7 @@ export default function DocxViewer({ filePath, fileName, fileType }: DocxViewerP
       setLoading(true)
       setError(null)
       try {
-        const res = await fetch(filePath)
+        const res = await fetch(contentUrl)
         if (!res.ok) throw new Error(`Failed to load file (${res.status})`)
         const arrayBuffer = await res.arrayBuffer()
 
@@ -60,7 +60,7 @@ export default function DocxViewer({ filePath, fileName, fileType }: DocxViewerP
 
     loadDocument()
     return () => { cancelled = true }
-  }, [filePath, isOldDocFormat])
+  }, [contentUrl, isOldDocFormat])
 
   if (loading) {
     return (
@@ -78,7 +78,7 @@ export default function DocxViewer({ filePath, fileName, fileType }: DocxViewerP
         <p className="text-lg mb-2">Cannot preview document</p>
         <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
-          href={filePath}
+          href={contentUrl}
           download={fileName}
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >

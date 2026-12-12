@@ -1,17 +1,20 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import { Paperclip, Upload, Download, Trash2, Loader2, FileText, Image, File as FileIcon } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
 import { formatDate } from '@/lib/utils/date-format'
+import { attachmentUrlOf } from '@/lib/files/attachment-url'
 
 interface Attachment {
   id: string
   fileName: string
   fileType: string | null
   fileSize: number | null
-  filePath: string
+  contentUrl?: string | null
+  filePath?: string | null
   category: string | null
   description: string | null
   createdAt: string
@@ -42,6 +45,7 @@ function formatFileSize(bytes: number | null) {
 }
 
 export function DocumentAttachments({ entityType: _entityType, entityId: _entityId, apiBasePath, permission = true, onCountChange }: DocumentAttachmentsProps) {
+  const t = useTranslations('ui.attachments')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
@@ -84,27 +88,27 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
         throw new Error(err.error || 'Upload failed')
       }
 
-      toast.success('File uploaded')
+      toast.success(t('uploaded'))
       fetchAttachments()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Upload failed')
+      toast.error(e instanceof Error ? e.message : t('uploadFailed'))
     } finally {
       setUploading(false)
     }
   }
 
   async function handleDelete(attachmentId: string) {
-    if (!confirm('Delete this attachment?')) return
+    if (!confirm(t('deleteConfirm'))) return
     setDeleting(attachmentId)
     try {
       const res = await fetch(`${apiBasePath}?attachmentId=${attachmentId}`, {
         method: 'DELETE',
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success('Attachment deleted')
+      toast.success(t('deleted'))
       fetchAttachments()
     } catch {
-      toast.error('Failed to delete')
+      toast.error(t('deleteFailed'))
     } finally {
       setDeleting(null)
     }
@@ -129,7 +133,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
         <div className="flex items-center gap-2 min-w-0">
           <Paperclip className="h-4 w-4 text-pp-fg-muted flex-shrink-0" />
           <h3 className="text-sm font-medium text-pp-fg truncate">
-            Attachments ({attachments.length})
+            {t('titleWithCount', { count: attachments.length })}
           </h3>
         </div>
         {permission && (
@@ -141,7 +145,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
               className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
             >
               {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              Upload
+              {t('upload')}
             </Button>
             <input
               ref={fileInputRef}
@@ -165,7 +169,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
           }`}
         >
           <p className="text-xs text-pp-fg-muted">
-            {uploading ? 'Uploading...' : 'Drag and drop files here'}
+            {uploading ? t('uploading') : t('dropHere')}
           </p>
         </div>
       )}
@@ -177,7 +181,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
             <Loader2 className="h-4 w-4 animate-spin mx-auto" />
           </div>
         ) : attachments.length === 0 ? (
-          <p className="text-center py-4 text-sm text-pp-fg-muted">No attachments</p>
+          <p className="text-center py-4 text-sm text-pp-fg-muted">{t('empty')}</p>
         ) : (
           <div className="space-y-2">
             {attachments.map(att => (
@@ -186,7 +190,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
                   {getFileIcon(att.fileType)}
                   <div className="min-w-0">
                     <a
-                      href={att.filePath}
+                      href={attachmentUrlOf(att) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm font-medium text-pp-fg hover:text-pp-accent truncate block"
@@ -201,7 +205,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
                   </div>
                 </div>
                 <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex-shrink-0">
-                  <a href={att.filePath} download className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 hover:bg-pp-surface-3 rounded">
+                  <a href={attachmentUrlOf(att) ?? undefined} download className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 hover:bg-pp-surface-3 rounded">
                     <Download className="h-3.5 w-3.5 text-pp-fg-muted" />
                   </a>
                   {permission && (

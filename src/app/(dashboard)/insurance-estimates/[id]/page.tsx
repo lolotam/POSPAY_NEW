@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { moneyInputStep } from '@/lib/money'
+import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -326,7 +327,8 @@ export default function InsuranceEstimateDetailPage() {
     fileName: string
     fileType: string
     fileSize: number
-    filePath: string
+    contentUrl?: string | null
+    filePath?: string | null
     category: string | null
     description: string | null
     createdAt: string
@@ -3127,13 +3129,16 @@ export default function InsuranceEstimateDetailPage() {
                   {attachments.map((attachment, index) => (
                     <div key={attachment.id} className="relative group">
                       <button
-                        onClick={() => openViewer(attachments, index)}
+                        onClick={() => openViewer(
+                          attachments.map((a) => ({ ...a, contentUrl: attachmentUrlOf(a) ?? '' })),
+                          index
+                        )}
                         className="w-full text-left"
                       >
                         {attachment.fileType.startsWith('image/') ? (
                           /* eslint-disable-next-line @next/next/no-img-element */
                           <img
-                            src={attachment.filePath}
+                            src={attachmentUrlOf(attachment) ?? undefined}
                             alt={attachment.fileName}
                             className="w-full h-32 object-cover rounded border hover:opacity-90 cursor-pointer"
                           />

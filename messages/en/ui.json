@@ -1,4 +1,29 @@
 {
+  "attachments": {
+    "title": "Attachments",
+    "browseTitle": "Attachments of other estimates",
+    "searchPlaceholder": "Search files...",
+    "loading": "Loading...",
+    "empty": "No attachments found in other estimates",
+    "noMatch": "No attachments match your search",
+    "cancel": "Cancel",
+    "link": "Link selected",
+    "linking": "Linking...",
+    "upload": "Upload",
+    "uploaded": "File uploaded",
+    "uploadFailed": "Upload failed",
+    "deleteConfirm": "Delete this attachment?",
+    "deleted": "Attachment deleted",
+    "deleteFailed": "Failed to delete",
+    "download": "Download",
+    "openFailed": "The file could not be opened.",
+    "filesSelected": "{count, plural, one {# file selected} other {# files selected}}",
+    "titleWithCount": "Attachments ({count})",
+    "uploading": "Uploading...",
+    "dropHere": "Drag and drop files here",
+    "empty": "No attachments",
+    "fileCount": "{count, plural, one {# file} other {# files}}"
+  },
   "badge": {
     "remove": "Remove"
   },

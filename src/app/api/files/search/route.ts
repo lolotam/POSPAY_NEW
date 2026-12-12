@@ -10,6 +10,8 @@ import { validateSearchParams } from '@/lib/validation/helpers'
 import { fileSearchSchema } from '@/lib/validation/schemas/files'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
 
 // GET full-text search across files
 export async function GET(request: NextRequest) {
@@ -101,8 +103,12 @@ export async function GET(request: NextRequest) {
           .limit(Math.min(pageSize, 100))
           .offset((page - 1) * pageSize)
 
+        // Station 1.9c.iv (review round 1, finding 2): the rows of a branch
+        // document carry the route that streams the object, never the URL of
+        // the object.
+        const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
         const data = result.map(r => ({
-          ...r.file,
+          ...serializeFileManagerRow({ ...r.file }, privateMode),
           relevanceScore: r.rank,
         }))
 
@@ -128,8 +134,12 @@ export async function GET(request: NextRequest) {
         offset: (page - 1) * pageSize,
       })
 
+      // Station 1.9c.iv (review round 1, finding 2): same serialization as
+      // the list.
+      const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+
       return NextResponse.json({
-        data: result,
+        data: result.map((row) => serializeFileManagerRow({ ...row }, privateMode)),
         pagination: {
           page,
           pageSize,

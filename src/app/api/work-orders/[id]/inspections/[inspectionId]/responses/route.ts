@@ -12,6 +12,8 @@ import { upsertInspectionResponseSchema } from '@/lib/validation/schemas/work-or
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { serializeInspectionList } from '@/lib/files/attachment-serialize'
 
 // GET responses for an inspection
 export async function GET(
@@ -61,7 +63,12 @@ export async function GET(
         },
       })
 
-      return NextResponse.json(responses)
+      // Station 1.9c.iv, R-A7: the photos of a response are attachments of
+      // a branch document, so they go through the one serializer of the
+      // inspection answers.
+      return NextResponse.json(
+        serializeInspectionList(responses, attachmentsPrivateEnabled(session.user.tenantSlug))
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

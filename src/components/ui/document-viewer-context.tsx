@@ -8,7 +8,7 @@ export interface ViewerAttachment {
   fileName: string
   fileType: string
   fileSize: number
-  filePath: string
+  contentUrl: string
   thumbnailPath?: string | null
   category?: string | null
   description?: string | null

@@ -2283,6 +2283,18 @@ export const inspectionPhotos = pgTable('inspection_photos', {
   damageMarkId: uuid('damage_mark_id').references(() => inspectionDamageMarks.id, { onDelete: 'set null' }),
   responseId: uuid('response_id').references(() => inspectionResponses.id, { onDelete: 'set null' }),
   photoUrl: varchar('photo_url', { length: 500 }).notNull(),
+  // Station 1.9c.iv (review round 2, finding 6): the private copy of the object
+  // of a photo written before the unified `files` table. Such a photo has no
+  // row of its own, so the copy script records the private object here and the
+  // protected route reads it after the public original was purged.
+  privatePhotoUrl: text('private_photo_url'),
+  // Station 1.9c.iv (review round 3, finding 4): the moment the copy script
+  // verified the private copy of the object of the photo. A photo has no
+  // `updated_at` of its own, so the log of the copies used to be rebuilt from
+  // `created_at` and a photo older than the grace period became eligible for
+  // the purge right after the rebuild. A photo without a date is never old
+  // enough.
+  privateCopiedAt: timestamp('private_copied_at'),
   caption: text('caption'),
   fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -4990,6 +5002,32 @@ export const files = pgTable('files', {
   attachedToType: varchar('attached_to_type', { length: 50 }),
   attachedToId: uuid('attached_to_id'),
   attachedToField: varchar('attached_to_field', { length: 50 }),
+  // Station 1.9c.iv: the branch of the document the attachment belongs to. It is
+  // stamped on upload and backfilled by 0156 for the five branch-parented
+  // types; a row whose branch cannot be resolved stays NULL and is answered as
+  // a company-only row by the resolver (never as a row of no branch).
+  branchId: uuid('branch_id'),
+  // Station 1.9c.iv (review round 2, finding 2): the private copy of the object
+  // the copy script wrote. `fileUrl` keeps the original url for the grace
+  // period, so a rollback answers the url the client rendered before the
+  // station; the serving route reads the private copy from here.
+  privateFileUrl: text('private_file_url'),
+  // Station 1.9c.iv (review round 3, finding 4): the moment the copy script
+  // verified the private copy. The copy log is rebuilt from this column, and a
+  // row without a date is never old enough for the purge to delete its public
+  // original.
+  privateCopiedAt: timestamp('private_copied_at'),
+  // Station 1.9c.iv (review round 2, finding 3): the row this one was linked
+  // from. A linked row keeps the branch stamp of its source and is never
+  // re-stamped by a move of the stock location of the estimate it is linked to.
+  // It is a durable mark: the column carries no foreign key, so deleting the
+  // source never erases it (review round 3, finding 2).
+  linkedFromFileId: uuid('linked_from_file_id'),
+  // Station 1.9c.iv (review round 3, finding 2): the branch scope of the source
+  // of a linked row. It is written when the link is created and outlives the
+  // source, so a linked row never follows the estimate after the source is
+  // deleted.
+  linkSourceBranchId: uuid('link_source_branch_id'),
   thumbnailUrl: text('thumbnail_url'),
   imageWidth: integer('image_width'),
   imageHeight: integer('image_height'),
@@ -5032,12 +5070,20 @@ export const files = pgTable('files', {
     columns: [table.originalFileId],
     foreignColumns: [table.id],
   }).onDelete('set null'),
+  foreignKey({
+    name: 'files_tenant_branch_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
   index('idx_files_is_starred').on(table.isStarred).where(sql`${table.isStarred} = true`),
+  index('idx_files_link_source_branch').on(table.tenantId, table.linkSourceBranchId),
+  index('idx_files_linked_from').on(table.tenantId, table.linkedFromFileId),
   index('idx_files_original_file_id').on(table.originalFileId),
   index('idx_files_processing_status').on(table.processingStatus),
   index('idx_files_search_content').using('gin', sql`to_tsvector('english', coalesce(${table.searchContent}, ''))`),
   index('idx_files_tags').using('gin', table.tags),
   index('idx_files_tenant_attached').on(table.tenantId, table.attachedToType, table.attachedToId),
+  index('idx_files_tenant_branch').on(table.tenantId, table.branchId),
   index('idx_files_tenant_folder').on(table.tenantId, table.folderId),
   index('idx_files_tenant_hash').on(table.tenantId, table.contentHash).where(sql`${table.contentHash} IS NOT NULL`),
   index('idx_files_tenant_id').on(table.tenantId),

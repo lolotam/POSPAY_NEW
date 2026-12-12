@@ -98,7 +98,7 @@ const attachments: ViewerAttachment[] = [
     fileName: 'photo.png',
     fileType: 'image/png',
     fileSize: 2048,
-    filePath: '/files/photo.png',
+    contentUrl: '/files/photo.png',
     thumbnailPath: '/files/photo-thumb.png',
     category: 'Damage',
     description: 'Front bumper',
@@ -110,7 +110,7 @@ const attachments: ViewerAttachment[] = [
     fileName: 'report.pdf',
     fileType: 'application/pdf',
     fileSize: 5 * 1024 * 1024,
-    filePath: '/files/report.pdf',
+    contentUrl: '/files/report.pdf',
     createdAt: '2026-01-02T10:00:00.000Z',
   },
   {
@@ -118,7 +118,7 @@ const attachments: ViewerAttachment[] = [
     fileName: 'sheet.xlsx',
     fileType: 'application/octet-stream',
     fileSize: 1024,
-    filePath: '/files/sheet.xlsx',
+    contentUrl: '/files/sheet.xlsx',
     createdAt: '2026-01-03T10:00:00.000Z',
   },
 ]
@@ -129,7 +129,7 @@ const lazyAttachments: ViewerAttachment[] = [
     fileName: 'book.docx',
     fileType: 'application/octet-stream',
     fileSize: 10,
-    filePath: '/files/book.docx',
+    contentUrl: '/files/book.docx',
     createdAt: '2026-01-01T00:00:00.000Z',
   },
   {
@@ -137,7 +137,7 @@ const lazyAttachments: ViewerAttachment[] = [
     fileName: 'clip.mp4',
     fileType: 'video/mp4',
     fileSize: 10,
-    filePath: '/files/clip.mp4',
+    contentUrl: '/files/clip.mp4',
     createdAt: '2026-01-01T00:00:00.000Z',
   },
   {
@@ -145,7 +145,7 @@ const lazyAttachments: ViewerAttachment[] = [
     fileName: 'data.csv',
     fileType: 'text/csv',
     fileSize: 10,
-    filePath: '/files/data.csv',
+    contentUrl: '/files/data.csv',
     createdAt: '2026-01-01T00:00:00.000Z',
   },
   {
@@ -153,7 +153,7 @@ const lazyAttachments: ViewerAttachment[] = [
     fileName: 'notes.txt',
     fileType: 'text/plain',
     fileSize: 10,
-    filePath: '/files/notes.txt',
+    contentUrl: '/files/notes.txt',
     createdAt: '2026-01-01T00:00:00.000Z',
   },
 ]
@@ -508,7 +508,7 @@ describe('DocumentViewer', () => {
       fileName: 'archive.zip',
       fileType: 'application/zip',
       fileSize: 100,
-      filePath: '/files/archive.zip',
+      contentUrl: '/files/archive.zip',
       createdAt: '2026-01-01T00:00:00.000Z',
     }
     renderWithIntl(<DocumentViewer isOpen onClose={onClose} attachments={[zip]} />)

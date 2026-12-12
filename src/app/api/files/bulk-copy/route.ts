@@ -12,6 +12,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { bulkCopySchema } from '@/lib/validation/schemas/files'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 // POST: Copy files to a target folder (duplicate DB records, reuse R2 objects via contentHash)
 export async function POST(request: NextRequest) {
@@ -56,6 +57,23 @@ export async function POST(request: NextRequest) {
 
       if (sourceFiles.length === 0) {
         return NextResponse.json({ success: true, affected: 0 })
+      }
+
+      // Station 1.9c.iv (review round 2, finding 4): the copy of the file
+      // manager shares the object of the source and drops `attachedToType`,
+      // `branchId` and the privacy of the row, so a copy of an attachment of a
+      // branch document would leave the guards of the attachments (R-A1, R-A3)
+      // and would be answered as a row of the file manager. Such a row is
+      // refused: it is copied by the link route of its document, which keeps
+      // every guard.
+      const branchAttachment = sourceFiles.find((src) =>
+        isBranchParentedAttachmentType(src.attachedToType)
+      )
+      if (branchAttachment) {
+        return NextResponse.json({
+          error: 'An attachment of a branch document cannot be copied from the file manager',
+          reason: 'BRANCH_ATTACHMENT_COPY_NOT_ALLOWED',
+        }, { status: 400 })
       }
 
       // Check for name conflicts in target folder to append " (copy)"

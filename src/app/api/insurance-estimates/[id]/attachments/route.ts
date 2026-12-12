@@ -14,6 +14,9 @@ import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -67,22 +70,27 @@ export async function GET(
         orderBy: (f, { desc }) => [desc(f.createdAt)],
       })
 
-      // Map to old response shape for backward compatibility
-      const attachments = fileRecords.map(f => ({
+      // Map to old response shape for backward compatibility.
+      // Station 1.9c.iv, R-A1: the row carries the route that streams the
+      // object; the legacy `filePath` is answered only while the private mode
+      // is off (the rollback switch of section 2.6).
+      const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+
+      const attachments = fileRecords.map(f => serializeAttachmentRow({
         id: f.id,
         tenantId: f.tenantId,
         estimateId: id,
         fileName: f.fileName,
         fileType: f.fileType,
         fileSize: f.fileSize,
-        filePath: f.fileUrl,
+        fileUrl: f.fileUrl,
         fileHash: f.contentHash,
         category: f.category,
         description: f.description,
         uploadedBy: f.uploadedBy,
         createdAt: f.createdAt,
         uploadedByUser: f.uploadedByUser,
-      }))
+      }, privateMode))
 
       return NextResponse.json(attachments)
     })
@@ -194,7 +202,16 @@ export async function POST(
       let fileUrl: string
       let linkedFrom: string | null = null
 
-      if (existingFile) {
+      // Station 1.9c.iv, R-A3: an attachment of an estimate is an attachment of
+      // a branch document (the estimate reaches its branch through its stock
+      // location), so it is stored under the `private/` prefix.
+      const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+
+      // The object of another row with the same bytes is reused only when
+      // that object is in the class this row needs (review round 1, finding
+      // 5): a private row never points at an object the CDN serves, so the
+      // upload stores its own private copy of the bytes instead.
+      if (canReuseStoredObject(existingFile, privateMode)) {
         fileUrl = existingFile.fileUrl
         // Try to find what estimate it belongs to for the message.
         //
@@ -217,6 +234,7 @@ export async function POST(
         // The stored name carries the detected extension: the client file name is a label.
         const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
           tenantSlug: session.user.tenantSlug,
+          isPrivate: privateMode,
         })
         fileUrl = stored.fileUrl
       }
@@ -228,30 +246,34 @@ export async function POST(
         fileSize: file.size,
         fileType: typeCheck.mime,
         contentHash,
-        isPrivate: false,
+        isPrivate: privateMode,
         isFolder: false,
         attachedToType: 'estimate',
         attachedToId: id,
+        // The branch of the stock location of the estimate (R-A3). An estimate
+        // without a stock location belongs to no branch: the stamp stays NULL
+        // and the resolver answers the row as company-only (B1a).
+        branchId: estimateWarehouse?.branchId ?? null,
         category: category || null,
         description: description || null,
         uploadedBy: session.user.id,
       }).returning()
 
       // Map to old response shape
-      const response: Record<string, unknown> = {
+      const response: Record<string, unknown> = serializeAttachmentRow({
         id: newFile.id,
         tenantId: newFile.tenantId,
         estimateId: id,
         fileName: newFile.fileName,
         fileType: newFile.fileType,
         fileSize: newFile.fileSize,
-        filePath: newFile.fileUrl,
+        fileUrl: newFile.fileUrl,
         fileHash: newFile.contentHash,
         category: newFile.category,
         description: newFile.description,
         uploadedBy: newFile.uploadedBy,
         createdAt: newFile.createdAt,
-      }
+      }, privateMode)
 
       if (linkedFrom) {
         response.linkedFrom = linkedFrom

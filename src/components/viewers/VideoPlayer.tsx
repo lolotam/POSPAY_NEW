@@ -4,12 +4,12 @@ import { useState } from 'react'
 import { Download, AlertCircle } from 'lucide-react'
 
 interface VideoPlayerProps {
-  filePath: string
+  contentUrl: string
   fileName: string
   fileType: string
 }
 
-export default function VideoPlayer({ filePath, fileName, fileType }: VideoPlayerProps) {
+export default function VideoPlayer({ contentUrl, fileName, fileType }: VideoPlayerProps) {
   const [error, setError] = useState(false)
 
   // Some formats have no browser support
@@ -26,7 +26,7 @@ export default function VideoPlayer({ filePath, fileName, fileType }: VideoPlaye
           {fileType || fileName.split('.').pop()?.toUpperCase()} files cannot be played in the browser. Please download to view.
         </p>
         <a
-          href={filePath}
+          href={contentUrl}
           download={fileName}
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
@@ -40,7 +40,7 @@ export default function VideoPlayer({ filePath, fileName, fileType }: VideoPlaye
   return (
     <div className="w-full max-w-5xl mx-auto flex items-center justify-center p-4">
       <video
-        src={filePath}
+        src={contentUrl}
         controls
         controlsList="nodownload"
         className="max-w-full max-h-[calc(100dvh-10rem)] rounded shadow-pp-lg bg-pp-bg"

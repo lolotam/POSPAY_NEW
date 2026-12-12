@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission, Permission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { files } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import {
+  files,
+  fileVersions,
+  inspectionPhotos,
+  vehicleDocuments,
+  insuranceEstimateAttachments,
+} from '@/lib/db/schema'
+import { eq, and, inArray, ne, or } from 'drizzle-orm'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import type { EntityType } from '@/lib/websocket/events'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
@@ -12,6 +18,11 @@ import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { requireCompanyScreen, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { BranchScopeError } from '@/lib/branches/errors'
+import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import { objectUrlsOfRow, storedUrlsOfKey } from '@/lib/files/attachment-refcount'
+import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
+import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 
 /**
  * What the validator of the parent answers.
@@ -153,17 +164,25 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           orderBy: (f, { desc }) => [desc(f.createdAt)],
         })
 
-        return NextResponse.json(fileRecords.map(f => ({
+        // Station 1.9c.iv, R-A1: the row carries the route that streams the
+        // object, never the public URL of the object. The legacy `filePath` is
+        // answered only while the private mode is off (the rollback switch of
+        // section 2.6), because a CDN URL of a branch document is readable by
+        // anyone who has it. The one serializer decides the shape, so no route
+        // of the family can answer the URL of the object by forgetting it.
+        const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+
+        return NextResponse.json(fileRecords.map(f => serializeAttachmentRow({
           id: f.id,
           fileName: f.fileName,
           fileType: f.fileType,
           fileSize: f.fileSize,
-          filePath: f.fileUrl,
+          fileUrl: f.fileUrl,
           category: f.category,
           description: f.description,
           createdAt: f.createdAt,
           uploadedByUser: f.uploadedByUser,
-        })))
+        }, privateMode)))
       })
     } catch (error) {
       const refusal = hierarchyErrorResponse(error)
@@ -248,13 +267,26 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           where: eq(files.contentHash, contentHash),
         })
 
+        // Station 1.9c.iv, R-A3: an attachment of a branch document is stored
+        // under the `private/` prefix of the bucket, so the object behind the
+        // URL is not a public CDN object. The master data of R-A6 and the
+        // company-only families keep the public prefix.
+        const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
+        const storePrivate = privateMode && isBranchParentedAttachmentType(options.entityType)
+
         let fileUrl: string
-        if (existingFile) {
+        // The object of another row with the same bytes is reused only when
+        // that object is in the class this row needs (review round 1, finding
+        // 5): a private row never points at an object the CDN serves, so a
+        // private upload of the bytes of a public file stores its own private
+        // copy instead of inheriting the public object.
+        if (canReuseStoredObject(existingFile, storePrivate)) {
           fileUrl = existingFile.fileUrl
         } else {
           // The stored name carries the detected extension: the client file name is a label.
           const stored = await storeFile(buffer, `upload.${typeCheck.extension}`, {
             tenantSlug: session.user.tenantSlug,
+            isPrivate: storePrivate,
           })
           fileUrl = stored.fileUrl
         }
@@ -266,10 +298,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
           fileSize: file.size,
           fileType: typeCheck.mime,
           contentHash,
-          isPrivate: false,
+          isPrivate: storePrivate,
           isFolder: false,
           attachedToType: options.entityType,
           attachedToId: id,
+          // The branch of the parent, stamped in the same transaction as the
+          // row (R-A3). The serving route reads the stamp first and falls
+          // back to the parent for the rows written before the migration.
+          branchId: parent.branchId ?? null,
           uploadedBy: session.user.id,
         }).returning()
 
@@ -280,14 +316,14 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         })
         invalidateStorageCache(session.user.tenantId)
 
-        return NextResponse.json({
+        return NextResponse.json(serializeAttachmentRow({
           id: newFile.id,
           fileName: newFile.fileName,
           fileType: newFile.fileType,
           fileSize: newFile.fileSize,
-          filePath: newFile.fileUrl,
+          fileUrl: newFile.fileUrl,
           createdAt: newFile.createdAt,
-        })
+        }, privateMode))
       })
     } catch (error) {
       const refusal = hierarchyErrorResponse(error)
@@ -341,12 +377,49 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
         await db.delete(files).where(eq(files.id, attachmentId))
 
-        if (attachment.contentHash) {
-          const otherReference = await db.query.files.findFirst({
-            where: eq(files.contentHash, attachment.contentHash),
+        // Station 1.9c.iv (review round 2, finding 7): an object is deleted
+        // per STORAGE KEY and not per content hash. The same bytes may live
+        // twice — a public object and its private copy — so a row that shares
+        // the hash of this one does not share its object: counting by hash
+        // leaves the object of this row orphaned, and would delete an object
+        // another row still needs when the two rows point at different keys.
+        //
+        // The junction row of a photo keeps the url of the object after the
+        // files row is gone (its `file_id` is set to NULL), and a saved version
+        // keeps the url of its own object, so both are counted as references.
+        // A vehicle document and a legacy estimate attachment may point at the
+        // same object as well.
+        for (const object of objectUrlsOfRow(attachment)) {
+          const urls = storedUrlsOfKey(object.key)
+          const otherRow = await db.query.files.findFirst({
+            where: and(
+              ne(files.id, attachmentId),
+              or(inArray(files.fileUrl, urls), inArray(files.privateFileUrl, urls)),
+            ),
+            columns: { id: true },
           })
-          if (!otherReference) {
-            await deleteStoredFile(attachment.fileUrl, session.user.tenantSlug)
+          const otherVersion = await db.query.fileVersions.findFirst({
+            where: inArray(fileVersions.fileUrl, urls),
+            columns: { id: true },
+          })
+          const otherPhoto = await db.query.inspectionPhotos.findFirst({
+            where: or(
+              inArray(inspectionPhotos.photoUrl, urls),
+              inArray(inspectionPhotos.privatePhotoUrl, urls),
+            ),
+            columns: { id: true },
+          })
+          const otherDocument = await db.query.vehicleDocuments.findFirst({
+            where: inArray(vehicleDocuments.fileUrl, urls),
+            columns: { id: true },
+          })
+          const otherEstimateAttachment = await db.query.insuranceEstimateAttachments.findFirst({
+            where: inArray(insuranceEstimateAttachments.filePath, urls),
+            columns: { id: true },
+          })
+
+          if (!otherRow && !otherVersion && !otherPhoto && !otherDocument && !otherEstimateAttachment) {
+            await deleteStoredFile(object.url, session.user.tenantSlug)
           }
         }
 

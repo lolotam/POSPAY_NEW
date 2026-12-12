@@ -827,7 +827,12 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
       expect(files).toHaveLength(1)
     })
 
-    it('refuses to link a private file of the own branch', async () => {
+    // Station 1.9c.iv, R-A5: a private file of the own branch is linked like
+    // any other file of the own branch. The old refusal ("a private file is
+    // never linked") belonged to the world before the private attachments:
+    // the serving route decides who may read the object, and the copy keeps
+    // the private flag of the source.
+    it('links a private file of the own branch and keeps it private', async () => {
       await withoutTenant(async (tx) => {
         await tx.insert(schema.files).values({
           id: FILE_PRIVATE,
@@ -839,7 +844,7 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
           contentHash: 'hash-private',
           isPrivate: true,
           attachedToType: 'estimate',
-          attachedToId: EST_A,
+          attachedToId: EST_A2,
           uploadedBy: OWNER_ID,
         })
       })
@@ -853,9 +858,12 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
         )
       )
 
-      expect(res.status).toBe(404)
+      expect(res.status).toBe(200)
       const files = await withoutTenant((tx) => tx.select().from(schema.files))
-      expect(files).toHaveLength(1)
+      expect(files).toHaveLength(2)
+      const copy = files.find((f) => f.id !== FILE_PRIVATE)
+      expect(copy?.isPrivate).toBe(true)
+      expect(copy?.attachedToId).toBe(EST_A)
     })
 
     it('still links the attachment of an estimate of the own branch', async () => {
