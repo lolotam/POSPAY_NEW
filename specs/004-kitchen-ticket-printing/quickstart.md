@@ -1,57 +1,53 @@
 # Validation guide — Station 5.3
 
-Run after implementation against isolated local fixtures.
+Run after the applicable implementation is available.
 
-Never use a shared or production database, production credentials, real customer information or a production printer.
+Use isolated test infrastructure only. Never use a shared or production database, a production printer, real guest information or production credentials.
 
-The [specification](spec.md), [data model](data-model.md) and [contracts](contracts/) define the expected results.
+The [plan](plan.md), [data model](data-model.md) and [contracts](contracts/) define the expected results.
+
+This guide describes future verification. The planning revision did not execute tests, build an image, change files or exercise physical equipment.
 
 ## 1. Prerequisites
 
-1. Confirm the complete station 5.0 implementation is merged.
-2. Record the implementation revision and actual 5.0 migration name.
-3. Confirm the lead has revalidated the planning artifacts and completed `/speckit-analyze`.
-4. Record the PM-assigned printing migration numbers and preceding journal entries.
-5. Confirm the owner's transport decision before running bridge scenarios.
-6. Confirm the drawer edge-case decisions before accepting physical drawer behaviour.
-7. Install application dependencies in the isolated implementation checkout.
-8. Use a local throwaway PostgreSQL 18 instance for manual browser rehearsal.
-9. Use migrated PGlite for automated database behaviour.
-10. Prepare disposable test aliases and isolated printer destinations.
+1. Confirm the applicable Q1 and D1–D3 decisions are recorded before final planning approval.
+2. Confirm the lead completed `/speckit-tasks` and `/speckit-analyze`.
+3. Confirm the complete 5.0 implementation has merged.
+4. Record the actual revision and migration names.
+5. Verify the PM-assigned 5.3 migration numbers and journal predecessors.
+6. Prepare migrated PGlite for ordinary automated persistence tests.
+7. Prepare disposable local PostgreSQL 18 for application rehearsal.
+8. Prepare a separate verified local PostgreSQL target for genuine K2 races.
+9. Prepare the isolated Linux Nixpacks rendering environment.
 
-The commands below describe future verification. No tests or application processes were run during this planning step.
+The entire bridge, device, physical printer and drawer rehearsal is **not implemented until the owner confirms Q1**. Drawer scenarios also require the recorded PM decisions.
 
 ## 2. Local application setup
 
-Use the normal two-login local configuration and the approved startup migration and fixture process from the [5.0 validation guide](../002-order-to-kitchen-integrity/quickstart.md).
+Follow the approved local setup in the [5.0 validation guide](../002-order-to-kitchen-integrity/quickstart.md).
 
-Verify the target host, port and database name without printing connection strings.
+Use a disposable database and the normal two-login configuration.
 
-Check all relevant database settings, including `DATABASE_URL`, `DATABASE_PRIVILEGED_URL`, `DATABASE_URL_ADMIN` and `DATABASE_APP_ROLE`.
+Check the host, port and database name for all applicable database settings without exposing connection strings.
 
-Require:
+Verify `DATABASE_URL`, `DATABASE_PRIVILEGED_URL`, `DATABASE_URL_ADMIN` and `DATABASE_APP_ROLE` point to the intended isolated environment.
 
-- Local disposable PostgreSQL.
-- Separate application and privileged logins.
-- Restricted `app_user` role available.
-- No production service or payment-provider destinations.
-- Local application and browser authentication.
-- No production printer alias.
+Require the restricted `app_user` role and the prepared local hierarchy.
 
-Stop if any target is ambiguous.
+Stop if a database, application origin, payment-provider destination or printer alias is ambiguous.
 
-Do not hand-apply the printing migration. Do not run project migration or seed commands against a shared database.
+Use the approved startup migration and fixture process. Do not hand-apply station SQL.
 
-Using the prepared disposable environment:
+From the isolated implementation checkout:
 
 ```text
 npm ci
 npm run dev
 ```
 
-Use the custom server. `npm run dev:next` alone does not provide its WebSocket and SSE integration.
+Use the custom server for application rehearsal. `npm run dev:next` alone does not provide its WebSocket and SSE integration.
 
-Confirm an authenticated local tenant page opens and the expected realtime connection is established.
+Open the local authenticated tenant application and confirm its expected realtime connection.
 
 ## 3. Automated verification
 
@@ -66,31 +62,58 @@ npx jest --ci
 
 Require all four gates and zero ESLint errors.
 
-For a suite that fails only under load, record the original failure and its isolated result in the PR.
+Record an original load-sensitive failure and its isolated result where applicable.
 
-### Focused tests
-
-Use the proposed printing test directories and existing regressions.
+### Focused suites
 
 ```text
-npx jest --runInBand --testPathPatterns="printing|print-jobs|print-bridge|raster|receipt-i18n"
+npx jest --runInBand --testPathPatterns="printing|print-jobs|raster|receipt-i18n"
 npx jest --runInBand --testPathPatterns="ws-scope|branch-delivery|scope-refresh|verify-token-audience"
 npx jest --runInBand --testPathPatterns="branch-scope-ratchet|branch-writers-ratchet"
 ```
 
-Verify the expected suites are discovered. A successful empty selection is insufficient.
+Verify the intended suites are discovered.
 
-Database persistence suites use `*.pglite.test.ts` with the Node test environment.
+Use `*.pglite.test.ts` with the Node environment for ordinary database behaviour.
 
-Use:
+Use `createMigratedPglite`, `applyJournaledMigration` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts`.
 
-- `createMigratedPglite`
-- `applyJournaledMigration`
-- `pgliteAsPool`
+Use real migrated tables and the restricted application role.
 
-Exercise real migrated tables under the restricted role.
+### Dedicated concurrency suites — K2
 
-### Browser workflow discovery
+Use independent PostgreSQL connections only for races that a shared PGlite session cannot reproduce.
+
+Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`.
+
+Configure `TEST_PG_URL` through the approved local disposable environment. Verify the target is local, isolated and permits creation of disposable suite databases.
+
+Proposed tests:
+
+```text
+src/lib/print/__tests__/printing-claim-concurrency.pg.test.ts
+src/lib/print/__tests__/printing-device-concurrency.pg.test.ts
+```
+
+The device suite belongs exclusively to the confirmed transport PR.
+
+Run the applicable suite explicitly.
+
+```text
+npx jest --runInBand --runTestsByPath src/lib/print/__tests__/printing-claim-concurrency.pg.test.ts
+```
+
+After Q1 confirmation:
+
+```text
+npx jest --runInBand --runTestsByPath src/lib/print/__tests__/printing-device-concurrency.pg.test.ts
+```
+
+Record actual executed test counts. A suite skipped because `TEST_PG_URL` was absent supplies no race evidence.
+
+Use two independent connections and deterministic barriers. Verify actual lock waiting and both relevant commit orders.
+
+### Browser workflows
 
 ```text
 npx playwright test --list --project=ui-workflows
@@ -103,61 +126,128 @@ e2e/tests/ui-workflows/12-kitchen-printing.spec.ts
 e2e/tests/ui-workflows/13-print-recovery.spec.ts
 ```
 
-Configure the existing `E2E_*` variables for the disposable local application.
+Configure the existing `E2E_*` variables for the disposable application.
 
 ```text
 npx playwright test --project=ui-workflows 12-kitchen-printing
 npx playwright test --project=ui-workflows 13-print-recovery
 ```
 
-Use separate browser contexts for independent cashiers and kitchen workers.
+Use separate authenticated browser contexts for independent users and devices.
 
-### Bridge package
+## 4. PR 1 additive verification
 
-After Q1 confirmation and transport implementation:
+Verify that the first PR changes no active checkout, kitchen or receipt workflow.
+
+1. Prepare existing accepted sales, running bills, numbered batches and legacy headers.
+2. Install the additive migration.
+3. Verify no printing job or attempt is backfilled.
+4. Perform the existing POS browser receipt workflow.
+5. Verify the pre-existing automatic and manual receipt behaviour.
+6. Send kitchen work and perform an accepted correction.
+7. Verify no live 5.3 producer is active.
+8. Confirm no physical transport routes, device registration, physical binding or drawer commands are present.
+
+Exercise the new persistence and rendering helpers directly through isolated tests.
+
+Do not activate PR 2 until the rendering rehearsal succeeds.
+
+## 5. Linux Nixpacks rendering rehearsal
+
+Run in PR 1 before enabling the browser raster path.
+
+Use an isolated Linux x64 build environment with Docker and Nixpacks available.
+
+Prepare a clean implementation source directory without environment files, credentials, customer data or local printer configurations.
+
+The repository uses `nixpacks.toml`. The inspected checkout has no root Dockerfile.
+
+Inspect the generated plan and build the application image using the existing configuration. The [Nixpacks CLI](https://nixpacks.com/docs/cli) supports the named image and target platform arguments.
 
 ```text
-npm --prefix bridge test
-npm --prefix bridge pack
-npm run build:server
-npm run build
+nixpacks plan .
+nixpacks build . --config nixpacks.toml --platform linux/amd64 --name pospay-print-53-local
 ```
 
-Verify the bridge package excludes local credentials and configuration.
+Do not publish the image or connect it to production services.
 
-Verify the root application build does not install, bundle or start the bridge.
+Inspect the installed runtime without starting the application server.
 
-## 4. Fixture
+```text
+docker run --rm --network none --entrypoint node pospay-print-53-local -e "const sharp=require('sharp'); console.log(process.platform,process.arch,process.version,sharp.versions)"
+```
 
-Follow the restaurant setup in the [pilot readiness walkthrough](../../docs/pospay/RESTAURANT_PILOT_READINESS.md).
+Record:
 
-Create two restaurant tenants.
+- Node.js version.
+- Linux architecture.
+- Installed `sharp` and libvips versions.
+- Pango, HarfBuzz and FriBidi versions exposed by the installed native runtime.
+- Required print font paths and checksums.
+- Presence of the applicable font licence.
 
-| Tenant | Branches | Printers |
-|---|---|---|
-| A | A1, A2 | Independent kitchen and receipt aliases |
-| B | B1, B2 | Independent kitchen and receipt aliases |
+The inspected lockfile selects `sharp 0.35.6` and Linux x64 libvips package `1.3.5`.
 
-Use separate users, shifts, orders, sale identities and printer devices.
+The [upstream package release](https://github.com/lovell/sharp-libvips/releases/tag/v1.3.5) lists libvips 8.18.8, Pango 1.58.2, HarfBuzz 15.2.0 and FriBidi 1.0.18.
 
-| User | Access |
+Record the installed result separately. Investigate a difference before accepting the image.
+
+Run the proposed renderer fixture inside the image using its installed project dependencies.
+
+```text
+docker run --rm --network none --entrypoint node pospay-print-53-local node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/lib/print/__tests__/raster.test.ts
+```
+
+Ensure the rehearsal image contains the implementation's test dependencies and fixtures. If the final runtime image excludes test files, provide the same fixture through a read-only test mount and run it against the image's installed renderer and native dependencies.
+
+Do not substitute the host's `sharp` installation.
+
+Generate authorized synthetic samples for both widths and languages.
+
+Verify:
+
+- Arabic letters join correctly.
+- Mixed Latin and Arabic identifiers retain their reading order.
+- Latin digits remain correct.
+- Long modifiers and amounts wrap safely.
+- No replacement glyphs or clipped instructions appear.
+- Both printable widths match the expected raster geometry.
+
+Retain reviewed output samples and runtime version evidence.
+
+An isolated image result does not establish that the existing production image has been exercised.
+
+## 6. Application fixture
+
+Use the menu and restaurant setup from the [pilot readiness walkthrough](../../docs/pospay/RESTAURANT_PILOT_READINESS.md).
+
+Create two tenants with two branches each.
+
+| Tenant | Branches |
+|---|---|
+| A | A1 and A2 |
+| B | B1 and B2 |
+
+Use different users, orders, sales, openings and destinations.
+
+| User | Effective access |
 |---|---|
 | Settings manager | Authorized branch and `manageSettings`. |
-| Cashier A | A1 restaurant and payment authority. Personal opening. |
-| Cashier B | A1 on a separate device and opening. |
-| Scoped cook | A1 and `manageRestaurantOrders`. |
-| Scoped receipt user | Existing authorized receipt access in A1. |
-| Restricted cashier | No settings permission. |
+| Cashier A | A1 restaurant and checkout authority with a personal opening. |
+| Cashier B | A1 separate device and opening. |
+| Scoped cook | A1 and `manageRestaurantOrders`. No settings permission. |
+| Multi-branch cook | A1 and A2 restaurant work. No settings permission. |
+| Receipt user | Authorized sale visibility without settings permission. |
+| Historical receipt user | Authorized sale visibility without an active opening. |
 | Other branch user | A2 only. |
 | Other tenant user | B1 only. |
+| Cash-restricted user | Receipt visibility without qualifying cash authority. |
 
-Set KWD, Kuwait time and one additional tenant time zone for date-boundary checks.
+Set KWD and Kuwait display time. Include an additional tenant time zone for date-boundary checks.
 
-Enable cash, card and KNET. Include both automatic receipt settings and all three existing profile formats.
+Enable cash, card and KNET. Use both automatic receipt settings and all three existing profile formats.
 
-Use T7, another available table, an assigned server and fictitious customer labels.
-
-Create at least these menu fixtures.
+Include T7, a second table, an assigned server and fictitious customer labels.
 
 | Item | Accepted price |
 |---|---:|
@@ -168,435 +258,652 @@ Create at least these menu fixtures.
 | Hummus | KWD 1.250 |
 | Grilled Chicken | KWD 3.500 |
 
-Add long Arabic and English item names, mixed-language notes, serial numbers and a line served by two performers.
+Add long mixed-language names and preparation notes, serials and a multi-performer fixture.
 
-Record initial sale, payment, stock, cash-movement and ledger counts.
+Record initial sales, payment, cash-movement, stock and ledger counts.
 
-## 5. Isolated printer emulator
+## 7. Migration and tenant lifecycle
 
-Use a local TCP sink before testing physical equipment.
+For each applicable printing migration:
 
-The following standalone Node command listens only on loopback and stores received bytes in the operating system's temporary directory.
-
-Run it locally in a separate terminal after confirming that port 9100 is available.
-
-```text
-node -e "const net=require('node:net'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');net.createServer(s=>{const f=path.join(os.tmpdir(),'pospay-print-'+crypto.randomUUID()+'.bin');const out=fs.createWriteStream(f,{flags:'wx'});s.pipe(out);out.on('finish',()=>console.log(f,fs.statSync(f).size));}).listen(9100,'127.0.0.1',()=>console.log('Local print capture ready'))"
-```
-
-Use the bridge's local `kitchen-main` alias for `127.0.0.1:9100`.
-
-For separate local destinations, use additional loopback ports through the test installation's local mapping. The production mapping remains limited to approved printer destinations.
-
-The listener is a printer substitute. The bridge itself opens no inbound port.
-
-Expected results:
-
-- One ordered output stream per dispatched document.
-- Raster width and strip lengths match the [document contract](contracts/documents.md).
-- Kitchen captures contain no financial content.
-- Test receipts and copies contain no drawer command.
-- A cash drawer obligation produces its own command.
-
-The simple sink supplies no physical completion evidence. Its outcome must be `unconfirmed`.
-
-Use the bridge test emulator for correlated completion, paper-out and interrupted-output scenarios. Use representative physical printers for final speed, shaping and paper verification.
-
-Do not inspect binary data through application logs. Decode fixtures locally and retain only synthetic test evidence.
-
-## 6. Migration and tenant lifecycle
-
-Run the following checks for each printing migration.
-
-1. Replay the actual preceding journal entry into fresh PGlite.
-2. Seed tenant A and tenant B with representative existing data.
-3. Include active and completed orders, historical sales and eligible existing kitchen records.
-4. Apply the printing migration inside an outer transaction.
-5. Force a rollback and verify that added objects disappear.
+1. Replay the actual predecessor into fresh PGlite.
+2. Seed existing data for both tenants.
+3. Include historical sales, numbered batches, unnumbered legacy allocations and running orders.
+4. Apply the migration inside an outer transaction.
+5. Roll back and verify the added objects disappear.
 6. Apply the migration successfully.
-7. Verify existing source rows and financial totals remain unchanged.
-8. Verify no automatic historical print jobs exist.
-9. Verify all new tables enforce tenant and restrictive branch RLS.
-10. Verify direct invalid inserts fail under the expected constraints.
-11. Verify missing or foreign branch references cannot create work.
+7. Verify existing financial and kitchen facts remain unchanged.
+8. Verify no historic printing jobs or physical bindings are generated.
+9. Test both `USING` and `WITH CHECK` policies under restricted tenant and branch scope.
+10. Attempt invalid source ancestry, cross-branch references and duplicate originals.
+11. Verify intended uniqueness and rollback.
 
-Test deletion using the supported 5.0 company fixture without POS shifts or profiles.
+Use the supported 5.0 tenant deletion fixture without POS profiles or shifts.
 
-Include original jobs, attempts, a replacement copy, a test job, assignments and the confirmed device records where applicable.
+Include original jobs, failed attempts, a successful replacement, definitions and the conditional device and test records when implemented.
 
 Run the existing guarded tenant deletion operation against the disposable fixture.
 
 Verify:
 
-- Billing and unsettled-payment safeguards remain effective.
-- The deleted tenant's print data disappears.
-- No new reference prevents the existing deletion order.
-- The second tenant's assignments, documents, job history and financial data remain intact.
+- Billing locks and unsettled-payment guards remain effective.
+- The deleted tenant's printing data disappears.
+- No new foreign key obstructs the existing lifecycle.
+- The second tenant's records remain unchanged.
 
-Exercise register and opening references separately in the normal application fixture.
+Exercise opening references separately with the ordinary register fixture.
 
-## 7. Configure the branch
+## 8. PR 2 activation and branch discovery
 
-### Before transport confirmation
+Start from the additive PR 1 database.
 
-Open Settings, Printers.
+Activate the complete PR 2 browser and recovery workflow.
 
-1. Select A1.
-2. Save an 80 mm kitchen definition.
-3. Save a 58 mm receipt definition.
-4. Check their labels and layout.
-5. Confirm that unbound definitions do not disable browser printing.
-6. Replace the kitchen definition.
-7. Remove the receipt definition.
-8. Verify the kitchen definition remains.
+1. Send a new batch.
+2. Confirm one original obligation appears immediately.
+3. Open its browser document.
+4. Cancel the dialog.
+5. Verify an unconfirmed outcome and accessible confirmation and COPY actions.
+6. Complete an eligible sale.
+7. Cancel its automatic browser receipt.
+8. Verify the receipt is recoverable immediately.
 
-A layout check cannot claim a physical test succeeded.
+No activated path may leave a document without available recovery controls.
 
-### After transport confirmation
+### Operational branches
 
-1. Create a one-time pairing code for A1.
-2. Pair the local bridge through its interactive command.
-3. Verify that settings display the paired station without its token.
-4. Bind the kitchen and receipt aliases.
-5. Print one physical test document for each role.
-6. Assign both roles temporarily to the same alias.
-7. Verify serialized output without interleaved strips.
-8. Restore separate destinations.
-9. Attempt setup as the restricted cashier.
-10. Verify refusal without changing settings.
+Sign in as the multi-branch cook without `manageSettings`.
 
-A test document must identify its branch, role, paper width and Arabic and English sample text.
+Verify the A1 and A2 printing scopes are selectable.
 
-## 8. Kitchen originals
+Confirm A1 jobs are absent from the A2 outstanding list. Switch branches while an A1 request is pending. Discard the stale result.
+
+Sign in as the scoped cook. Verify only A1 appears.
+
+Sign in as an authorized receipt user without a current opening. Recover an earlier receipt through sales history.
+
+Verify that operational users cannot manage printer settings merely because they can discover their branches.
+
+### Printer definitions
+
+As the settings manager:
+
+1. Save an 80 mm kitchen definition in A1.
+2. Save a 58 mm receipt definition.
+3. Verify their browser layouts.
+4. Replace the kitchen definition.
+5. Remove the receipt definition.
+6. Verify kitchen settings remain unchanged.
+7. Attempt removal with a stale identity and revision.
+
+Before physical activation, all definitions remain unbound. Existing browser printing stays available.
+
+## 9. Kitchen originals
 
 ### First batch
 
 1. Open T7.
 2. Assign a server.
-3. Add a burger with Extra cheese and a preparation note.
+3. Add a burger with Extra cheese and a note.
 4. Add another burger with No onion and a different note.
-5. Save the accepted items.
-6. Send to the kitchen.
+5. Save and send the accepted items.
 
-Expect:
+Expect one committed batch and one original printing job.
 
-- One committed 5.0 batch.
-- One original kitchen job.
-- One physical ticket under normal configured delivery.
-- Original order number, type, T7, server, send time and batch number.
-- Two distinguishable instructions.
-- No prices or payments.
+Verify the original order identity, service type, T7, server, send time, batch number and both distinct instructions.
 
-Measure from committed send to complete paper.
+Exclude prices and payments.
 
 ### Second batch
 
 Add two teas and send again.
 
-Expect a second batch and one new original ticket containing only the additional items.
+Expect one new batch containing only the additional items.
 
-Change an unsent item and perform an empty send.
+Edit an unsent item and perform an empty send. Verify no additional printing job.
 
-Expect no additional original ticket.
+### Takeaway and delivery
 
-### Other order types
+Repeat with both order types.
 
-Repeat with takeaway and delivery.
+Verify permitted customer or delivery labels where available. Omit empty table fields and private contact information.
 
-Verify available permitted customer or delivery labels. Omit empty table fields and private contact information.
+### Two devices
 
-### Two cashiers
+Submit the same outstanding work from both cashiers.
 
-Have both cashiers submit the same outstanding work.
+Compare the accepted 5.0 batches with original printing obligations.
 
-Verify the accepted 5.0 batch count and corresponding original job count agree.
+Repeat with distinct accepted additional batches. Each batch must retain exactly one original.
 
-Repeat with distinct additional batches. Each accepted batch must retain one original.
-
-## 9. Retractions and corrections
+## 10. Withdrawals and legacy work
 
 1. Send three Karak Tea portions.
-2. Reduce the submitted quantity to one using an authorized reason.
-3. Verify one retraction and one VOID ticket for two portions.
-4. Replace a sent burger's Extra cheese instruction with No onion.
-5. Verify the VOID ticket shows the original Extra cheese instruction.
-6. Verify the replacement waits for its own send.
-7. Submit the replacement and verify a separate new batch.
-8. Correct submitted quantities spanning two batches.
-9. Compare every void ticket with its own `restaurant_order_item_voids.id`.
-10. Cancel an unpaid order with existing withdrawals.
-11. Verify only newly retracted quantities print.
+2. Reduce the submitted quantity to one.
+3. Verify one recorded retraction and one VOID document for two portions.
+4. Replace Extra cheese with No onion on an accepted burger.
+5. Verify the original burger instructions appear on the VOID.
+6. Verify the replacement waits for its own submission.
+7. Correct quantities spanning two batches.
+8. Compare every withdrawal row with its original void document.
+9. Cancel an unpaid order with earlier withdrawals.
+10. Verify only newly withdrawn quantities produce documents.
 
-Repeat rejected corrections and held-only changes.
+Repeat rejected corrections and held-only edits. Expect no new withdrawal printing jobs.
 
-Expect zero additional withdrawal tickets.
+Acknowledge the existing kitchen withdrawal notice. Verify printing recovery remains independent.
 
-Acknowledge a kitchen withdrawal notice. Confirm that this action neither reprints the document nor clears its outstanding printing failure.
+### Legacy allocations
 
-## 10. Delayed and withdrawn work
+Prepare four pre-activation cases.
 
-Disconnect the kitchen destination before sending a batch.
+| Source | Operation | Expected output |
+|---|---|---|
+| Unnumbered eligible legacy batch | Partial withdrawal | One VOID with translated Legacy batch label, durable UUID and available original time. |
+| Unnumbered eligible legacy batch | Cancellation | One VOID per newly withdrawn allocation. |
+| Numbered 5.0 batch before 5.3 | Partial withdrawal | Original recorded batch number and one VOID per withdrawal. |
+| Numbered 5.0 batch before 5.3 | Cancellation | Original recorded batch number and the newly accepted withdrawals only. |
 
-Confirm the batch remains visible on the kitchen screen.
+Verify the 5.0 baseline is established before the relevant mutation.
 
-Record a partial withdrawal before restoring the destination.
+No historical original print job is created. No withdrawal waits indefinitely for a nonexistent predecessor.
 
-Recover the original and its withdrawal in order.
+## 11. Withdrawal concurrency
 
-Verify the delayed batch preserves:
+Use `printing-claim-concurrency.pg.test.ts` against the isolated K2 database.
 
-- Original submitted quantities.
-- Original instructions.
-- Withdrawn quantities.
-- Remaining quantities.
+### Correction commits first
 
-Repeat with a fully withdrawn batch.
+1. Prepare a kitchen rendering with three submitted portions.
+2. Pause before final claim.
+3. On connection B, lock the restaurant parent and reduce the submitted quantity.
+4. Start the final claim on connection A.
+5. Verify A waits on the shared parent lock.
+6. Commit B.
+7. Verify A observes changed withdrawal evidence.
+8. Discard the stale rendering and produce the updated layout.
 
-Verify the translated no-remaining-preparation warning.
+Expect original quantity three, withdrawn quantity two and remaining preparation one.
 
-Request ten copies covering partial and complete withdrawals. Verify every replacement carries COPY and never presents withdrawn portions as new work.
+### Claim commits first
 
-## 11. Settlement integration
+1. Prepare the original rendering.
+2. Hold the final claim transaction after acquiring the restaurant parent.
+3. Start the correction on connection B.
+4. Verify B waits.
+5. Commit the claim.
+6. Allow B to commit its withdrawal.
 
-### Successful settlement-generated send
+Expect one original claim followed by the independent withdrawal obligation.
 
-Use an order with saved unsent items.
+Repeat with a full withdrawal and verify the no-remaining-preparation warning on the applicable delayed output or COPY.
 
-Complete payment from the POS.
+No test may claim that ordinary PGlite proved independent connection blocking.
 
-Repeat from Orders using another bill.
+## 12. Receipt initiation and settlement
 
-Verify each successful settlement creates:
+### POS and Orders matrix
 
-- One accepted new batch for outstanding quantities.
-- One original kitchen print job.
-- One sale.
-- One requested receipt when automatic printing is enabled.
-- The applicable single drawer obligation.
+| Writer | Automatic preference | Destination | Expected initiation |
+|---|---|---|---|
+| POS checkout | On | Unassigned | One browser claim. |
+| Orders completion | On | Unassigned | One browser claim from the returned accepted sale ID. |
+| POS checkout | On | A4 | One A4 browser claim. |
+| Orders completion | On | A4 | One A4 browser claim. |
+| Either writer | Off | Any | No automatic receipt output. First manual request remains available. |
+| Either writer | On | Assigned thermal | One eligible physical job after Q1 implementation. |
 
-Repeat the accepted payment response and linked-sale completion.
+Repeat each applicable case with a lost response followed by authorized replay.
 
-Verify no additional financial or printing originals.
+Change the effective register's automatic setting after the original sale commits. Replay the accepted response.
 
-### Failed settlement send
+Verify the stored original preference governs recovery.
+
+Complete a paid order through linked-sale recovery. Verify no additional receipt identity or payment.
+
+For an existing unclaimed automatic browser job, allow one winning claim. For an earlier possible invocation, show reconciliation.
+
+### Successful settlement-generated submissions
+
+Settle an order containing saved unsent items once through POS and once through Orders.
+
+Verify one accepted new batch and original kitchen job per successful settlement send.
+
+Compare the associated accepted sale and receipt identity.
+
+### Failed settlement submission
 
 Use the isolated 5.0 failed-send fixture.
 
-Attempt settlement from both writers.
+Verify the rejected transaction creates no additional:
 
-Verify the failed transaction creates no additional:
-
-- Kitchen batch.
-- Retraction.
-- Kitchen print job.
-- Receipt job.
-- Drawer command.
+- Batch or withdrawal.
+- Printing job or attempt.
 - Sale or payment.
-- Cash movement.
+- Drawer obligation.
+- Shift cash movement.
 - Stock or recipe movement.
-- Financial posting.
+- Ledger posting.
 
-### Printer failure after settlement
+### Print failure after commit
 
-Allow settlement to commit, then disconnect the receipt printer.
+Commit a sale, then fail receipt presentation or delivery.
 
-Verify the accepted kitchen and financial facts remain committed.
+Verify the sale remains committed and the printing failure is visible. Recover the existing receipt without repeating financial operations.
 
-Retry the existing receipt. Compare all financial counts before and after.
+## 13. Idempotency and failure persistence
 
-## 12. Receipt content and money
+Inspect synthetic station 1.10 records in migrated PGlite.
 
-Complete a sale containing:
+### Browser claim
 
-- A KWD 2.750 burger.
-- Extra cheese at KWD 0.250.
-- Preparation notes.
-- A line discount.
-- An applicable header discount.
-- Applicable tax.
-- Cash and card tenders.
-- Positive change.
+1. Request the original browser document.
+2. Verify the winning response contains the authorized content.
+3. Read `idempotency_keys.response_body`.
+4. Verify it contains only identifiers, safe status, version and result metadata.
+5. Repeat the same request and key.
+6. Verify the replay contains no document.
+7. Verify there is one attempt and one possible browser invocation.
 
-Compare the receipt against the accepted sale and initial payment rows.
+Inspect the request hash inputs and route-resource fields for accidental document content.
 
-The burger unit price must be KWD 3.000. The modifier must appear without another charge.
+### Committed presentation error
+
+Create a synthetic saved receipt source containing an invalid display amount.
+
+Request a print.
 
 Verify:
 
-- Business details and configured header and footer.
-- Original invoice and sale instant.
-- Original table and assigned server.
-- Individual billable lines and accepted quantities.
-- Modifiers and preparation notes.
-- Applicable serial numbers and performer shares.
-- Saved subtotal, discounts, tax, inclusive-tax label and total.
-- Original tender methods and gross amounts.
+- The original sale remains unchanged.
+- The root identity survives.
+- The attempt records `failed` and `no_output`.
+- The safe failure code is persisted.
+- The internal idempotency result is successful metadata.
+- The external printing response is `422`.
+- Replay gives the same external failure without creating another attempt.
+
+Separately force an indispensable source-persistence failure inside a new business transaction. Verify complete rollback.
+
+### One-time device responses — Q1 hold
+
+**Not implemented until the owner confirms.**
+
+Repeat storage inspection for pairing and rotation.
+
+Verify a winning issuance returns the raw code once. Confirm stored metadata and all replays exclude the code, token, digest and raster.
+
+Verify a rolled-back operation returns no one-time payload.
+
+## 14. Receipt content and K1 precision
+
+Complete a sale containing:
+
+- Beef Burger at KWD 2.750.
+- Extra cheese at KWD 0.250.
+- A long preparation note.
+- A line discount and applicable header discount.
+- Tax.
+- Cash and card.
 - Positive change.
 
-Change the menu price, disable a modifier, reuse the table and rename a server.
+Compare the printed fields with accepted sale rows and original payment rows.
 
-Request a receipt copy.
+Verify the modifier-inclusive unit price is exactly KWD 3.000.
 
-Verify the original service details, monetary values and sale instant remain unchanged. The copy displays the translated COPY heading.
+Check business details, configured header and footer, invoice, original instant, service snapshots, accepted quantities, modifiers, serials, performers, tax inclusion and gross tender amounts.
 
-Test KWD `0.001`, a large valid value, zero discounts, zero change and supported currencies with two decimal places.
+Rename the server, change the menu, deactivate the modifier, reuse the table and change the register preferences.
 
-Verify the receipt difference is KWD 0.000.
+Request a marked COPY.
 
-Exercise the existing return receipt path. Verify refund signs and translated refund labels.
+Verify the saved original information remains unchanged.
 
-## 13. Automatic and manual receipts
+### Exact representation matrix
 
-With `printReceiptOnComplete` enabled:
-
-1. Complete a sale.
-2. Verify one original is requested automatically.
-3. Simulate loss of the checkout response.
-4. Recover through station 1.10.
-5. Verify one original receipt identity and no repeated output.
-
-With automatic receipt printing disabled:
-
-1. Complete another sale.
-2. Verify no receipt output.
-3. Open the saved transaction and select Print receipt.
-4. Verify one original.
-5. Select another print after confirmation.
-6. Verify an explicit COPY warning and marked copy.
-
-Repeat on both configured paper widths.
-
-## 14. Drawer behaviour
-
-After the owner resolves the outstanding drawer cases, run the following matrix.
-
-| Sale or action | Expected new drawer commands |
-|---|---:|
-| Successful positive cash sale | 1 |
-| Successful cash and card sale | 1 |
-| Several eligible positive cash tenders on one sale | 1 |
-| Successful cash sale with automatic receipt printing disabled | 1 |
-| Card-only sale | 0 |
-| KNET-only sale | 0 |
-| Failed payment | 0 |
-| Rolled-back settlement | 0 |
-| Failed automatic kitchen submission | 0 |
-| Return receipt | 0 |
-| Receipt retry | 0 |
-| Receipt COPY | 0 |
-| Replayed checkout | 0 |
-| Linked-sale completion recovery | 0 |
-| Kitchen or void ticket | 0 |
-| Printer test | 0 |
-
-Check the actual captured drawer command count separately from the receipt count.
-
-Verify no drawer command appears before commit.
-
-Interrupt the connection after a possible drawer pulse. Confirm there is no automatic repeat.
-
-Verify the owner's approved behaviour for a missing receipt printer, an A4 profile and a delayed drawer obligation.
-
-Compare opening balances, expected cash, tender counts and ledger entries before and after all print recovery actions.
-
-## 15. Failure and recovery
-
-Use the following controlled faults.
-
-| Fault | Expected behaviour |
-|---|---|
-| Local bridge stopped before collection | Outstanding job remains durable. Station unavailability becomes visible. |
-| Printer connection refused before output | Failed. Original retry available. |
-| Paper unavailable before output | Failed. Original retry available. |
-| Rendering fails before dispatch | Failed. No physical output. |
-| Printer stops mid-document | Unconfirmed. Replacement requires COPY. |
-| Completion response lost | Unconfirmed. No automatic original replay. |
-| Acknowledgement response lost | Retry acknowledgement only. |
-| Bridge restarts after possible output | Existing attempt remains unresolved. |
-| Browser popup blocked before invocation | Failed. Safe retry available. |
-| Browser dialog cancelled | Unconfirmed. No physical success claim. |
-| Printer replaced during a live attempt | Preserve the previous destination and reconcile first. |
-| Two staff devices retry together | One accepted original retry. |
-
-Measure failure visibility from the attempt or unavailable delivery condition.
-
-Require visibility within ten seconds for the specified failure scenarios.
-
-Then:
-
-1. Complete, bump or cancel the related kitchen work.
-2. Close and reopen the browser.
-3. Change the authorized cashier or kitchen device.
-4. Open the branch's outstanding print list.
-5. Reconcile existing paper or request the permitted replacement.
-
-Verify every outstanding document remains recoverable independently of the active kitchen card.
-
-## 16. Browser fallback
-
-Run the following combinations.
-
-| Kitchen assignment | Receipt assignment | Expected path |
+| Currency | Saved amount | Expected |
 |---|---|---|
-| Absent | Absent | Browser available for both roles. |
-| Active | Absent | Thermal kitchen, browser receipt. |
-| Absent | Active | Browser kitchen and void, thermal receipt. |
-| Active | Active | Assigned physical destinations. |
-| Active | Active with A4 profile | Thermal kitchen, A4 browser receipt. |
+| KWD | `0.001` | `0.001` |
+| KWD | `3.000` | `3.000` |
+| BHD | `3.500` | `3.500` |
+| OMR | `3.500` | `3.500` |
+| AED | `3.500` | `3.50` |
+| AED | `3.501` | Visible `INVALID_RECEIPT_AMOUNT`. No paper. |
+| AED | `3.505` | Visible `INVALID_RECEIPT_AMOUNT`. No paper. |
+| SAR | `3.500` | `3.50` |
+| QAR | `3.500` | `3.50` |
 
-Check existing receipt header, footer, language and profile paper format.
+Include a large valid amount and zero discount, tax and change cases.
 
-Verify one browser claim opens at most one dialog.
+Verify positive stored refund totals receive the existing negative presentation once. Already-negative totals retain their sign.
 
-Block printing before invocation and verify a visible failure.
+Use exact decimal comparisons throughout.
 
-Open and cancel a dialog. Verify physical success is not reported.
+## 15. Historical receipts
 
-Fail a configured printer. Verify no automatic browser dialog opens.
+Prepare historical partial sales without a station receipt snapshot.
 
-Explicitly select browser recovery. Verify known non-delivery allows the original and possible output requires COPY.
+### Before later collection
 
-## 17. Tenant, branch and device isolation
+Request a historical COPY.
 
-Prepare active work in A1, A2, B1 and B2.
+Verify the receipt includes provable saved lines and totals.
 
-Use a separate authorized device credential for each branch.
+Check that missing original tender provenance produces the translated limitation without invented tender rows.
 
-1. Pull from A1 and verify every delivered job belongs to A1.
-2. Repeat for the other three devices.
-3. Attempt A1 acknowledgement of A2 and B1 job identities.
-4. Attempt receipt reads, copy requests and retries across branches.
-5. Attempt printer replacement across tenants.
-6. Change a cashier's authorized branch during an outstanding request.
-7. Sign out and sign into another tenant.
-8. Verify previous-scope job lists, documents and actions disappear.
-9. Rotate the A1 credential and verify the old credential stops working.
-10. Revoke the replacement and verify collection stops.
-11. Try consuming the same pairing code twice.
-12. Verify another branch cannot bind that device.
+### After later collection
 
-Inspect ordinary application responses, saved settings, event envelopes and diagnostic output.
+Create an authorized later payment through the existing isolated collection workflow.
 
-Require no credential material or unrelated customer details.
+Request another COPY.
 
-### Realtime regression
+Verify that the later payment is absent from the original receipt evidence.
 
-Preserve the 5.0 authorization and identity envelope.
+Repeat with an existing historical header amount that becomes a materialized legacy payment row using the original sale timestamp.
 
-Use `src/app/api/__tests__/ws-scope.pglite.test.ts` and:
+Verify the row cannot appear as an original tender merely because its timestamp matches.
 
+### Missing display evidence
+
+Use fixtures lacking historical currency and inclusive-tax evidence.
+
+Verify:
+
+- Stored decimal text remains unchanged.
+- No unsupported currency code is asserted.
+- Tax uses a neutral label.
+- Applicable translated historical limitations appear.
+- Missing service labels do not become invented names.
+- Earlier historical projections remain stable.
+
+No historical receipt request creates an automatic drawer obligation.
+
+## 16. Browser failure and handover
+
+Exercise:
+
+| Fault | Expected outcome |
+|---|---|
+| Required image fails to decode before invocation | Failed with confirmed non-delivery. |
+| Browser request blocked before invocation | Failed. Safe retry available. |
+| Dialog opens and is cancelled | Unconfirmed. |
+| Invocation may have occurred before interruption | Unconfirmed. No blind retry. |
+| Two staff devices retry simultaneously | One accepted original retry. |
+| Receipt modal closes | Recovery remains available against the sale. |
+| Shift closes | Authorized receipt history remains available. |
+| Kitchen card departs | Outstanding branch work remains available. |
+| Authorized user changes branch | Previous work and stale responses disappear. |
+
+Inspect a complete paper document and explicitly confirm it.
+
+Request a marked replacement for an uncertain document.
+
+Verify the original uncertainty remains in history and the successful replacement resolves the outstanding obligation.
+
+A failed replacement retries as a COPY.
+
+## 17. Conditional physical setup — Q1 hold
+
+**Everything in this section is not implemented until the owner confirms.**
+
+After implementation, verify the separate package.
+
+```text
+npm --prefix bridge test
+npm --prefix bridge pack
+npm run build:server
+npm run build
+```
+
+Confirm the root application build does not install, bundle or start the bridge.
+
+Verify the package excludes local printer mappings, credentials and captured output.
+
+### Isolated local printer sink
+
+Use a loopback-only TCP listener with synthetic output.
+
+```text
+node -e "const net=require('node:net'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');net.createServer(s=>{const f=path.join(os.tmpdir(),'pospay-print-'+crypto.randomUUID()+'.bin');const out=fs.createWriteStream(f,{flags:'wx'});s.pipe(out);out.on('finish',()=>console.log(f,fs.statSync(f).size));}).listen(9100,'127.0.0.1',()=>console.log('Local print capture ready'))"
+```
+
+Configure the test installation's approved local alias for `127.0.0.1:9100`.
+
+Use isolated emulator destinations for separate role tests. Never point the mapping at production equipment.
+
+The sink is a printer substitute. The bridge opens no inbound listener.
+
+The simple sink cannot establish physical completion. Expect unconfirmed output unless a qualified emulator supplies correlated evidence.
+
+Inspect the synthetic bytes locally.
+
+Verify:
+
+- Raster width and row lengths.
+- Correct strip ordering.
+- One authorized output per claim.
+- No drawer command in receipt bytes.
+- No financial content on kitchen documents.
+- Separate drawer command payloads when authorized.
+
+### Pairing and binding
+
+1. Generate an A1 pairing code.
+2. Pair the local installation interactively.
+3. Verify protected credential storage.
+4. Bind different kitchen and receipt aliases.
+5. Print a bilingual physical test for each role.
+6. Assign both roles to one physical printer.
+7. Verify serialized delivery.
+8. Restore separate destinations.
+
+Test the Windows and Raspberry Pi startup paths independently.
+
+Restart the service. Verify collection resumes from server state without replaying completed documents.
+
+## 18. Credential lifecycle and isolation — Q1 hold
+
+**Not implemented until the owner confirms.**
+
+Prepare independent credentials for A1, A2, B1 and B2.
+
+1. Verify every device receives its own branch's jobs only.
+2. Alter credential locators and verify refusal.
+3. Attempt foreign job acknowledgements and progress.
+4. Attempt to use a device credential on ordinary sale, order, kitchen, printer settings and staff recovery routes.
+5. Verify refusal from human WebSocket and SSE authentication.
+6. Expire an unused pairing code and verify refusal.
+7. Exchange one code concurrently from two independent requests.
+8. Verify exactly one token issuance.
+9. Reuse the consumed code and verify refusal.
+10. Rotate the credential during a live document attempt.
+11. Verify old-generation claims, progress and acknowledgements fail.
+12. Verify the new generation cannot take over the old attempt.
+13. Revoke a device during delivery.
+14. Verify possible output remains uncertain and no original replays.
+15. Replace the revoked registration and explicitly bind its destination.
+
+Test each request budget at the permitted limit and immediately above it.
+
+Verify `429`, `Retry-After`, independent acknowledgement capacity and safe handling of unavailable credential-admission storage.
+
+Inspect logs, device settings, application responses, replay records and realtime envelopes.
+
+Require zero plaintext credentials, credential hashes, hidden document payloads or cross-branch disclosures.
+
+## 19. Physical delivery races and recovery — Q1 hold
+
+**Not implemented until the owner confirms.**
+
+Use independent PostgreSQL connections in `printing-device-concurrency.pg.test.ts`.
+
+### Competing collectors
+
+Prepare two different queued jobs for the same destination.
+
+Present the same active credential from two independent collectors.
+
+Hold the first claim transaction. Verify the second waits or loses the guarded operation.
+
+Commit the first claim.
+
+Require one live thermal attempt and one dispatchable payload.
+
+Repeat with different document kinds sharing one printer. Verify no interleaved output.
+
+### Rotation and revocation
+
+Exercise both commit orders between final delivery claim and credential rotation.
+
+Repeat with revocation.
+
+Require generation ownership on the stored attempt and conservative disposition of any possible output.
+
+Verify no new generation receives the previous attempt's payload.
+
+### Assignment changes
+
+Prepare an undispatched physical original while the device is unavailable.
+
+Run separately:
+
+- Replace its printer.
+- Remove its assignment.
+- Revoke its device.
+- Register and bind a replacement device.
+- Select explicit browser recovery.
+
+Verify the old destination remains in history.
+
+Race redirect against a physical claim. Confirm one transition wins.
+
+Repeat after a possible physical output. Require confirmation or COPY instead of original redirection.
+
+### Long documents
+
+Prepare a document exceeding the normal 20-line service size.
+
+Report increasing raster progress from the owning generation.
+
+Verify the permitted deadline advances without exceeding the absolute limit.
+
+Repeat the same progress value. Verify it does not extend the deadline.
+
+Attempt decreasing progress, progress beyond total rows and progress from another device.
+
+Verify refusal.
+
+Stop progress after partial output. Expect visible uncertainty within ten seconds of the last accepted progress.
+
+Request a copy while the original is actively progressing. Verify refusal.
+
+### Printer failure
+
+Test connection refusal, paper-out before output, partial write, lost completion response, lost acknowledgement response and bridge restart.
+
+Confirmed non-delivery permits a safe original retry.
+
+Possible output requires inspection or COPY.
+
+An interrupted acknowledgement retries only the acknowledgement.
+
+Fail the kitchen destination and verify independent eligible receipt work continues.
+
+## 20. Drawer verification — Q1 and D1–D3 hold
+
+**Not implemented until the owner confirms Q1 and the PM records D1–D3.**
+
+Apply the final approved answers to this proposed acceptance matrix.
+
+| Writer or scenario | Expected automatic commands |
+|---|---:|
+| Eligible POS cash checkout | 1 |
+| Eligible POS cash and card | 1 |
+| Several positive cash tenders on one eligible sale | 1 |
+| Orders completion creating a cash restaurant sale | 1 |
+| Automatic receipt disabled with assigned receipt printer | 1 |
+| A4 receipt with assigned physical receipt printer | 1 |
+| No assigned physical receipt printer | 0 |
+| Card-only or KNET-only checkout | 0 |
+| Return receipt | 0 |
+| Rejected or rolled-back settlement | 0 |
+| Failed automatic submission | 0 |
+| Linked-sale recovery | 0 additional |
+| Replayed checkout | 0 additional |
+| Later sale collection | 0 |
+| Materialized historical payment | 0 |
+| Layaway completion summary | 0 |
+| Work-order invoice with cash | 0 |
+| Sales-order invoice | 0 |
+| Vehicle sale | 0 |
+| Accounting summary | 0 |
+| Receipt retry or COPY | 0 |
+| Kitchen ticket, withdrawal or test | 0 |
+
+Verify exact command counts independently of receipt counts.
+
+### Automatic command expiry
+
+Delay collection beyond the approved dispatch deadline.
+
+Close the original collection opening before dispatch.
+
+Replace the receipt assignment before dispatch.
+
+Expect no delayed automatic pulse. Preserve the failed outcome.
+
+### Uncertain command
+
+Interrupt communication after possible pulse issuance.
+
+Verify the drawer becomes uncertain. Confirm there is no automatic retry on reconnect, payment replay, receipt reprint or shift handover.
+
+Verify browser, COPY, document retry and paper-confirmation commands reject the drawer identity.
+
+### Manual recovery
+
+Use the authorized cashier's current open shift and cash-enabled register.
+
+Select Open drawer against the original eligible sale.
+
+Verify the warning and recorded actor, sale, prior attempt, current opening, destination, request ID and outcome.
+
+Repeat the same request. Expect no additional pulse.
+
+Race two manual requests against the same previous version. Require one winner.
+
+Attempt manual opening as:
+
+- A receipt-only user.
+- A cashier without a qualifying open shift.
+- A user assigned to another branch.
+- A user on a register without effective cash authority.
+
+Require refusal.
+
+Compare sale, payment, cash-movement, inventory, ledger and shift balance evidence before and after every drawer action.
+
+A manual Open drawer action creates no financial movement.
+
+## 21. Realtime and UI verification
+
+Preserve the 5.0 authorization and scoped event contract.
+
+Exercise:
+
+- `src/app/api/__tests__/ws-scope.pglite.test.ts`
 - `branch-delivery.test.ts`
 - `scope-refresh.test.ts`
 - `verify-token-audience.test.ts`
 - `client-scope.test.ts`
 
-Verify scoped kitchen events retain exactly the six existing identity fields plus `restaurantOrderId`.
+Verify the scoped kitchen envelope contains only the existing six identity keys plus `restaurantOrderId`.
 
-Confirm duplicate events and reconnects refresh state without creating physical output.
+Duplicate events, reconnects and reloads refresh authorized state without creating another original.
 
-## 18. Rendering acceptance
+### Rendering samples
 
-Capture kitchen, void, receipt and test outputs for every combination.
+Use all four combinations.
 
 | Language | Paper |
 |---|---|
@@ -605,77 +912,58 @@ Capture kitchen, void, receipt and test outputs for every combination.
 | English LTR | 58 mm |
 | English LTR | 80 mm |
 
-Use approved synthetic fixtures containing:
+Include kitchen tickets, void tickets, receipts, copies and applicable physical tests.
 
-- Joined Arabic letters.
-- Mixed Arabic and English names.
-- Latin invoice numbers and serial numbers.
-- Telephone numbers with a leading `+`.
-- Long modifier and preparation instructions.
-- Large exact monetary values.
-- An item with multiple performers.
-- HTML and markup characters.
-- A fully withdrawn batch.
-- A void copy.
+Use mixed Arabic and English text, Latin numbers, serials, international telephone formatting, long instructions, markup characters and fully withdrawn batches.
 
-Check raster golden images using fixed fonts and deterministic inputs.
+Check physical font shaping, reading order, clipping, monetary values, association of notes, printable margins and cutting.
 
-Inspect physical output for shaping, direction, line association, clipping, darkness, printable margins and correct cutting.
+TCP capture alone cannot establish physical acceptance.
 
-A TCP capture alone cannot satisfy physical acceptance.
+### Responsive matrix
 
-## 19. Responsive UI matrix
+Check every changed screen in Arabic and English.
 
-Check all changed screens in Arabic and English.
-
-| Width | Required check |
+| Width | Required result |
 |---:|---|
-| 390 px | Single-column layout, full-width detail sheet, complete internally scrolling tables and accessible actions. |
-| 820 px | Tablet overlay, readable forms, internal scrolling and touch targets. |
-| 1024 px | Tablet landscape, readable controls and stable panel positioning. |
+| 390 px | One-column layout, full-width detail sheet and complete internally scrolling tables. |
+| 820 px | Tablet overlay, readable controls and accessible actions. |
+| 1024 px | Stable tablet landscape layout and detail positioning. |
 | 1440 px | Desktop layout, complete tables and usable detail panels. |
 
-Cover:
-
-- Branch selection and printer assignment.
-- Pairing, credential rotation and revocation after Q1.
-- Test print outcome.
-- Kitchen batch and void outcomes.
-- Outstanding failures in kitchen and Orders.
-- POS receipt recovery.
-- Confirmation and COPY warning dialogs.
+Cover branch selection, printer definitions, kitchen outcomes, Orders recovery, POS receipts, sales history, COPY warnings, confirmation and applicable physical device and drawer screens.
 
 Require:
 
-- No horizontal page scrolling.
-- At least 44 × 44 px hit areas below 1024 px.
-- All phone table columns retained.
-- Smaller phone table text and internal horizontal scrolling.
-- No table-to-card conversion.
-- Correct logical alignment, focus, keyboard operation and translated labels.
+- No page-level horizontal scrolling.
+- Minimum 44 × 44 px hit areas below 1024 px.
+- Every phone table column retained.
+- Smaller phone table type and internal scrolling.
+- No conversion of tables to cards.
+- Correct logical alignment, focus and translated labels.
 
-## 20. Service acceptance record
+## 22. Service acceptance record
 
-Run the complete simulated service on isolated infrastructure with representative physical printers.
+Run the complete service on isolated infrastructure after the applicable physical approvals and implementation.
 
 | Criterion | Required evidence |
 |---|---|
-| SC-001 | 60 orders comprising 30 dine-in, 15 takeaway and 15 delivery. At least 100 confirmed batches. Exactly one original per batch within five seconds under normal conditions. Zero unsent quantities. |
-| SC-002 | 30 confirmed retractions across all correction types. One correctly identified original void per retraction within five seconds under normal conditions. |
+| SC-001 | 60 orders comprising 30 dine-in, 15 takeaway and 15 delivery. At least 100 batches. Exactly one original per batch within five seconds under normal conditions. Zero unsent quantities. |
+| SC-002 | 30 retractions covering every specified correction type. One correctly identified original void per retraction within five seconds under normal conditions. |
 | SC-003 | 20 concurrent submissions, 20 repeated notifications, 20 reconnects and 20 simultaneous retries. Zero duplicate original kitchen or void tickets. |
-| SC-004 | 20 simulated printer failures. Every failure or uncertainty visible within ten seconds and recoverable after reload and handover. |
-| SC-005 | 10 interruptions after output before confirmation. Zero automatic duplicate tickets. Every replacement marked COPY. |
-| SC-006 | 10 confirmed settlement-generated batches and 10 failed settlement sends. One ticket per success. Zero kitchen tickets and receipts from failed sends. |
-| SC-007 | All 60 original receipts and tested copies match saved sales. KWD 0.000 difference. Zero additional financial effects. |
+| SC-004 | 20 printer failures. Every failure or uncertainty visible within ten seconds and recoverable after reload and handover. |
+| SC-005 | 10 interruptions after physical output before confirmation. Zero automatic duplicates. Every replacement marked COPY. |
+| SC-006 | 10 confirmed settlement-generated batches and 10 failed settlement sends. One ticket per confirmed batch. Zero kitchen tickets or receipts from failed sends. |
+| SC-007 | All 60 receipts and tested copies match accepted sales. Difference KWD 0.000. Zero additional financial effects. |
 | SC-008 | Physical kitchen, void and receipt samples pass both languages and both widths. |
-| SC-009 | 10 kitchen ticket copies after partial or complete withdrawal show submitted, withdrawn and remaining quantities correctly. |
-| SC-010 | Two tenants with two branches each. Zero unauthorized reads, assignments, attempts, deliveries or confirmations. |
+| SC-009 | 10 copies after partial or complete withdrawal preserve original, withdrawn and remaining quantities. |
+| SC-010 | Two tenants and two branches per tenant. Zero unauthorized assignments, reads, deliveries, attempts or confirmations. |
 | SC-011 | Every tested unconfigured role retains browser printing. The other role remains independent. |
-| SC-012 | All changed screens pass the eight language and viewport combinations. |
-| SC-013 | One complete simulated trading day. No repeated order, payment or kitchen send caused by printing. Every original has confirmed evidence or a visible unresolved entry. |
+| SC-012 | Every changed screen passes all eight language and viewport combinations. |
+| SC-013 | One full simulated trading day. No repeated order, payment or kitchen send caused by printing. Every batch and withdrawal has confirmed evidence or a visible unresolved entry. |
 
-Record actual counts, elapsed times, printer models, paper widths, package revision, application revision, migration numbers, outstanding outcomes and any failures.
+Record actual counts, elapsed times, printer models, paper widths, native rendering versions, application revision, package revision, migration numbers, remaining unresolved entries and any failures.
 
-Keep synthetic evidence free of credentials and real customer information.
+Keep all retained evidence free of credentials and real customer information.
 
-Station 5.3 supplies the printing evidence for G3. Shift reconciliation, offline recovery and the complete restaurant pilot exit decision remain separate.
+Station 5.3 contributes the printing evidence for G3. Shift reconciliation, offline operation and the complete restaurant pilot exit decision remain separate.

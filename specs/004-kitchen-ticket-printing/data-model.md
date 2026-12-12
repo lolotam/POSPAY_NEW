@@ -1,64 +1,73 @@
 # Data model — Station 5.3
 
-All tables below are proposed additions unless identified as existing or planned by station 5.0.
+All new operational records belong to exactly one tenant and branch.
 
-Use UUIDs for application identities and `timestamptz` for new operational instants. Generate timestamps in the database. Capture the original business event time separately from print activity.
+Use UUID application identities and database-generated `timestamptz` instants for new operational timestamps.
+
+The proposed device and drawer additions are **not implemented until the owner confirms Q1**. Drawer implementation also requires the PM's D1–D3 answers.
 
 ## Existing and planned sources
 
 | Source | Relevant fields | Printing use |
 |---|---|---|
 | `tenants` | `id`, `name`, `address`, `phone`, `currency`, `date_format`, `time_format`, `timezone` | Business and display facts. |
-| `branches` | `tenant_id`, `id`, `activity_id`, `name`, `is_active` | Destination ownership and activity checks. |
-| `activities` | `tenant_id`, `id`, `business_type`, `is_active` | Applicable business and operational availability. |
+| `branches` | `tenant_id`, `id`, `activity_id`, `name`, `is_active` | Branch ownership. |
+| `activities` | `tenant_id`, `id`, `business_type`, `is_active` | Business and operational availability. |
 | `pos_profiles` | `branch_id`, `print_receipt_on_complete`, `receipt_print_format`, `receipt_header`, `receipt_footer` | Original receipt preferences. |
-| `pos_opening_entries` | `tenant_id`, `id`, `branch_id`, `pos_profile_id` | Effective register of the accepted sale. |
+| `pos_opening_entries` | `tenant_id`, `id`, `branch_id`, `user_id`, `pos_profile_id`, `status` | Accepted register and applicable cash opening. |
+| `pos_profile_users` | `tenant_id`, `pos_profile_id`, `user_id` | Current register assignment. |
+| `pos_profile_payment_methods` | `tenant_id`, `pos_profile_id`, `payment_method` | Effective cash availability. |
 | `restaurant_orders` | `id`, `tenant_id`, `branch_id`, `order_no`, `order_type`, `table_id`, `customer_id`, `server_id` | Kitchen service identity. |
 | `restaurant_order_items` | `id`, `order_id`, `item_name`, `modifiers`, `notes` | Accepted preparation instructions. |
-| `kitchen_orders` | `id`, `tenant_id`, `restaurant_order_id`, `created_at`, planned `batch_no`, `left_screen_at` | Original batch and send time. |
-| `kitchen_order_items` | `id`, `kitchen_order_id`, `restaurant_order_item_id`, planned `submitted_quantity`, `legacy_baseline_quantity` | Allocation identity and submitted quantities. |
-| Planned `restaurant_order_item_voids` | `id`, `tenant_id`, `branch_id`, `correction_id`, `restaurant_order_id`, `restaurant_order_item_id`, `kitchen_order_item_id`, `quantity`, `reason`, `voided_at` | Exact withdrawn allocation and reason. |
-| `sales` | `id`, `tenant_id`, `branch_id`, `invoice_no`, `created_at`, `customer_name`, `subtotal`, `discount_amount`, `tax_amount`, `tax_breakdown`, `total`, `change_amount`, `is_return`, `pos_opening_entry_id`, `restaurant_order_id` | Accepted receipt header and money. |
+| `kitchen_orders` | `id`, `tenant_id`, `restaurant_order_id`, `created_at`, planned `batch_no`, `left_screen_at` | Original batch and time. |
+| `kitchen_order_items` | `id`, `kitchen_order_id`, `restaurant_order_item_id`, planned `submitted_quantity`, `legacy_baseline_quantity` | Original allocation identity and quantity. |
+| Planned `restaurant_order_item_voids` | `id`, `tenant_id`, `branch_id`, `correction_id`, `restaurant_order_id`, `restaurant_order_item_id`, `kitchen_order_item_id`, `quantity`, `reason`, `voided_at` | Exact withdrawal. |
+| `sales` | `id`, `tenant_id`, `branch_id`, `invoice_no`, `created_at`, `customer_name`, `subtotal`, `discount_amount`, `tax_amount`, `tax_breakdown`, `total`, `change_amount`, `is_return`, `pos_opening_entry_id`, `restaurant_order_id` | Accepted receipt header. |
 | `sale_items` | `id`, `sale_id`, `tenant_id`, `item_name`, `quantity`, `unit_price`, `discount`, `tax_amount`, `tax_breakdown`, `total`, `serial_number_ids` | Accepted receipt lines. |
-| Planned 5.0 sale snapshots | `sales.restaurant_order_no`, `restaurant_order_type`, `restaurant_table_name`, `restaurant_server_name`, `sale_items.restaurant_order_item_id`, `restaurant_modifiers`, `restaurant_notes` | Immutable restaurant service and preparation details. |
-| `payments` | `tenant_id`, `sale_id`, `branch_id`, `method`, `amount`, `sort_order`, `created_at`, `voided_at` | Original tender method, gross amount and ordering. |
-| `sale_item_performers`, `users`, `item_serial_numbers` | Accepted performer associations, names, shares and serial text | Existing receipt details captured at sale creation. |
+| Planned 5.0 sale snapshots | `sales.restaurant_order_no`, `restaurant_order_type`, `restaurant_table_name`, `restaurant_server_name`, `sale_items.restaurant_order_item_id`, `restaurant_modifiers`, `restaurant_notes` | Original restaurant service and preparation facts. |
+| `payments` | `tenant_id`, `sale_id`, `branch_id`, `method`, `amount`, `sort_order`, `created_at`, `voided_at` | Original tender amounts when captured by the writer. |
+| `sale_item_performers`, `users`, `item_serial_numbers` | Accepted associations, names, shares and serial text | Receipt display evidence. |
 
-The 5.0 fields are planned. Verify their final names, constraints and calendar handling after merge.
+The 5.0 additions remain planned. Revalidate their final schema and locking protocol after merge.
 
-`kitchen_orders` has no direct branch stamp. Its branch always comes through `restaurant_orders`.
+`kitchen_orders` inherits its branch from `restaurant_orders`.
 
-## Printer assignments
+## Branch printer definitions
 
 New table `branch_printer_assignments`. Drizzle export `branchPrinterAssignments`.
 
 | Column | Type | Rule |
 |---|---|---|
 | `id` | uuid | Primary key. |
-| `tenant_id` | uuid | Required tenant. |
-| `branch_id` | uuid | Required authorized branch. |
+| `tenant_id`, `branch_id` | uuid | Required ownership. |
 | `role` | text | `kitchen` or `receipt`. |
-| `printer_name` | varchar(100) | Required recognizable display name. |
-| `printer_key` | varchar(100) | Local destination alias. No URL, credentials, command or arbitrary device path. |
+| `printer_name` | varchar(100) | Recognizable display name. |
 | `paper_width_mm` | smallint | `58` or `80`. Default `80`. |
-| `revision` | integer | Positive. Increment on every effective replacement. |
+| `revision` | integer | Positive. Increment on every effective update. |
 | `updated_by` | uuid | Actual tenant user. |
-| `created_at`, `updated_at` | timestamptz | Required audit instants. |
-| `device_id` | uuid, nullable | Added with the confirmed transport. Explicit device binding. |
+| `created_at`, `updated_at` | timestamptz | Audit instants. |
 
 Unique `(tenant_id, branch_id, role)`.
 
-Also provide a unique tenant and branch-qualified identity for references.
+Provide a unique `(tenant_id, branch_id, id)` reference target.
 
-A role can remain absent. A physical printer can serve both roles. Do not enforce printer-key uniqueness across roles.
+An absent role has no definition. Before physical activation, saved definitions support settings and layout verification only.
 
-An unbound definition is available for setup and layout verification. It is not an active physical destination.
+### Physical binding — Q1 hold
 
-After a physical assignment has been activated, device failure or revocation must surface as an unavailable destination. It cannot silently become browser printing.
+**Not implemented until the owner confirms.**
 
-Removing the assignment restores the unconfigured role for new requests.
+Add `device_id` and `printer_key` together in the transport migration.
 
-Job and attempt destination snapshots survive assignment replacement and removal.
+Both fields must be null or both present.
+
+An explicit binding names a current device and one of its advertised local aliases. The alias contains no network address, credential or executable path.
+
+Both roles may share an alias.
+
+A previously bound assignment remains a physical destination when its device is offline or revoked. Show unavailability. Require explicit removal or replacement to change that destination.
+
+Deleting and recreating an assignment gives it a fresh UUID. Revision equality alone cannot revive an old binding.
 
 ## Print jobs
 
@@ -66,83 +75,90 @@ New table `print_jobs`. Drizzle export `printJobs`.
 
 | Column | Type | Rule |
 |---|---|---|
-| `id` | uuid | Primary key and durable printing identity. |
+| `id` | uuid | Durable printing identity. |
 | `tenant_id`, `branch_id` | uuid | Required scope. |
-| `kind` | text | `kitchen_ticket`, `void_ticket`, `receipt`, `reprint`, `test`, `drawer_kick`. |
-| `original_job_id` | uuid, nullable | Root document for a copy or related drawer command. |
+| `kind` | text | Core values `kitchen_ticket`, `void_ticket`, `receipt`, `reprint`. Physical `test` and `drawer_kick` follow Q1. |
+| `original_job_id` | uuid, nullable | Root document for a copy. Also identifies the original receipt for an approved drawer command. |
 | `restaurant_order_id` | uuid, nullable | Original restaurant parent for kitchen documents. |
 | `kitchen_order_id` | uuid, nullable | Original batch for kitchen and void documents. |
-| `retraction_id` | uuid, nullable | Exact 5.0 withdrawal row for a void document. |
-| `sale_id` | uuid, nullable | Original accepted sale for receipt and drawer work. |
-| `source_at` | timestamptz | Original send, withdrawal, sale or test-request instant. |
+| `retraction_id` | uuid, nullable | Exact withdrawal row. |
+| `sale_id` | uuid, nullable | Original sale for receipt and drawer work. |
+| `source_at` | timestamptz | Original business event instant. |
 | `request_id` | uuid, nullable | Durable explicit copy or test request identity. |
-| `requested_by` | uuid, nullable | Actual tenant user for manual requests. |
-| `trigger` | text | `send`, `retraction`, `sale`, `manual`, `copy` or `test`. |
-| `requested_at` | timestamptz, nullable | Null only for a receipt snapshot awaiting its first manual request. |
-| `locale` | text, nullable | `ar` or `en` when the request language is selected. Drawer commands have no language. |
-| `document` | jsonb, nullable | Immutable, validated printable facts of the root document. No raw sale response or raster. |
-| `destination` | jsonb, nullable | Selected role, output path, alias, display name, paper format and assignment revision. |
-| `status` | text, nullable | `queued`, `sent`, `printed`, `failed`, `unconfirmed`. Null only before the first receipt request. |
-| `attempt_count` | integer | Starts at zero. Increment once when an attempt is created. |
-| `version` | integer | Monotonically increasing concurrency guard for printing commands. |
-| `failure_code` | text, nullable | Current safe failure classification. |
-| `confirmed_by`, `confirmed_at` | uuid, timestamptz, nullable | Explicit staff confirmation. |
-| `resolved_by_job_id` | uuid, nullable | Successful replacement that resolves an uncertain obligation. |
-| `created_at`, `updated_at` | timestamptz | Required creation and last-change instants. |
+| `requested_by` | uuid, nullable | Actor requesting the original manual document, copy or test. |
+| `trigger` | text | `send`, `retraction`, `sale`, `manual`, `copy`, `historical`. Add `test` with physical testing. |
+| `requested_at` | timestamptz, nullable | First request instant. |
+| `locale` | text, nullable | `ar` or `en` for a requested document. |
+| `source_facts` | jsonb, nullable | Immutable source evidence for the root document. Never store a raster or complete API response. |
+| `status` | text, nullable | Document state or separately constrained drawer state. |
+| `version` | integer | Positive concurrency guard. Advance for each effective command or state transition. |
+| `resolved_by_job_id` | uuid, nullable | Successful replacement resolving uncertain original output. |
+| `created_at`, `updated_at` | timestamptz | Creation and last-change instants. |
 
-Keep document fields immutable after insertion. A manual-only receipt may receive its first request metadata later.
+Keep the latest destination, failure, acknowledgement device and attempt number on the attempt record. Read them through the latest indexed attempt. Do not duplicate them on the job.
 
-An unrequested receipt snapshot is excluded from dispatch, outstanding failures and automatic receipt counts. It exists to preserve the original receipt even if automatic printing was disabled.
+### Document source shapes
 
-No other job has a null status.
-
-### Source shape
-
-| Kind | Required source | Additional rule |
+| Kind | Required identity | Rule |
 |---|---|---|
-| `kitchen_ticket` | Order and batch | One original per batch. |
-| `void_ticket` | Order, original batch and retraction | One original per retraction row. |
-| `receipt` | Sale | One original receipt identity per sale. |
-| `reprint` | Original job and the same source references | One COPY per explicit request. |
-| `test` | Selected printer role and destination | No order, batch, retraction or sale. |
-| `drawer_kick` | Sale and original receipt job | One original drawer obligation per eligible sale. No printable document. |
+| `kitchen_ticket` | Restaurant order and kitchen batch | One original per confirmed batch. |
+| `void_ticket` | Order, original kitchen batch and retraction | One original per withdrawal row. |
+| `receipt` | Sale | One original identity per sale. |
+| `reprint` | Root job and matching business source | One explicit marked COPY per request. |
+| `test` | Physical assignment and test request | Conditional Q1 addition. No business source. |
+| `drawer_kick` | Sale and original receipt | Conditional Q1 and D1–D3 addition. No printable document. |
 
-Enforce kind-specific shape with checks. Reject incompatible combinations.
+Check compatible column combinations.
 
-A copy identifies its root original directly. Reprinting a copy creates another marked copy of the same original.
+A copy references its root directly and reads the root's immutable evidence. It does not duplicate the source document.
 
-A drawer command cannot reference a copy.
+A copy can never become an original.
 
-### Original uniqueness
+### Manual-only receipts
 
-Use partial unique indexes.
+Capture the accepted receipt facts even when automatic receipt printing is disabled.
 
-| Index key | Predicate |
+An unrequested manual receipt has null `requested_at`, null `status` and no attempt. It is excluded from automatic delivery and outstanding lists.
+
+Its first authorized manual request selects the language and destination.
+
+This distinction preserves original evidence without creating an unwanted receipt failure.
+
+### Historical receipt roots
+
+An authorized historical reprint may establish a `receipt` root with `trigger = 'historical'`.
+
+The root contains the conservative historical projection. It has no original dispatch attempt and cannot be dispatched as an original.
+
+The same transaction creates the explicitly requested `reprint`.
+
+Exclude the historical root from automatic delivery and outstanding work. Retain the copy's actual delivery outcome.
+
+Do not describe a historic original as physically printed without evidence.
+
+### Unique source constraints
+
+| Key | Predicate |
 |---|---|
 | `(tenant_id, kitchen_order_id)` | `kind = 'kitchen_ticket'` |
 | `(tenant_id, retraction_id)` | `kind = 'void_ticket'` |
 | `(tenant_id, sale_id)` | `kind = 'receipt'` |
-| `(tenant_id, sale_id)` | `kind = 'drawer_kick'` |
-| `(tenant_id, request_id)` | `kind IN ('reprint','test')` |
+| `(tenant_id, request_id)` | `kind = 'reprint'` |
+| `(tenant_id, request_id)` | `kind = 'test'` after Q1 |
+| `(tenant_id, sale_id)` | `kind = 'drawer_kick'` after Q1 and D1–D3 |
 
-Each business source already has one tenant ownership. Validate its branch independently. A different branch stamp cannot authorize another original.
+Validate scope and ancestry independently of source uniqueness.
 
-On conflict, return the existing authorized identity only after confirming matching source ancestry and request evidence.
-
-No additional original is created on payment recovery, batch event delivery, reconnect or browser reload.
+A conflicting identity must resolve to the same authorized business source. A different branch stamp cannot create another original.
 
 ### Operational indexes
 
-- `(tenant_id, branch_id, status, requested_at, id)` for outstanding work.
+- `(tenant_id, branch_id, status, requested_at, id)` for outstanding requested work.
 - `(tenant_id, branch_id, restaurant_order_id, source_at, id)` for Orders.
 - `(tenant_id, branch_id, sale_id)` for receipt recovery.
-- `(tenant_id, branch_id, kitchen_order_id, source_at, id)` for batch history and withdrawal ordering.
+- `(tenant_id, branch_id, kitchen_order_id, source_at, id)` for batch history.
 
-Exclude unrequested manual receipts from the eligible delivery index.
-
-Use a stable ordering for original kitchen work. The batch precedes its retractions. Order subsequent retractions by `voided_at` and durable identity.
-
-A new batch has an independent printing obligation. A blocked receipt printer does not suspend kitchen processing.
+Use the source's actual identity and event time for ordering. A later reprint does not change the original sequence.
 
 ## Print attempts
 
@@ -150,160 +166,285 @@ New table `print_attempts`. Drizzle export `printAttempts`.
 
 | Column | Type | Rule |
 |---|---|---|
-| `id` | uuid | Primary key. Delivery acknowledgement identity. |
-| `tenant_id`, `branch_id`, `job_id` | uuid | Required qualified ownership. |
-| `attempt_no` | integer | Positive sequence within the job. |
-| `path` | text | `browser` or `thermal`. |
-| `destination` | jsonb | Immutable destination, paper width, alias and revision used. |
-| `requested_by` | uuid, nullable | Actor initiating a manual delivery or retry. |
-| `trigger` | text | Original automatic trigger, manual request, retry or copy. |
-| `device_id` | uuid, nullable | Claiming device. Added with the transport migration. |
-| `acknowledged_by_device_id` | uuid, nullable | Device supplying accepted delivery evidence. Added with the transport migration. |
-| `started_at` | timestamptz | Claim time. |
-| `expires_at` | timestamptz | Deadline for classifying an outstanding delivery. |
-| `finished_at` | timestamptz, nullable | Terminal attempt or uncertainty time. |
-| `outcome` | text | `sent`, `printed`, `failed` or `unconfirmed`. |
-| `evidence` | text, nullable | `no_output`, `printer_completion`, `browser_opened`, `possible_output`, `staff_confirmation`. |
-| `failure_code` | text, nullable | Allowlisted cause. |
-| `confirmed_by`, `confirmed_at` | uuid, timestamptz, nullable | Staff reconciliation of this attempt. |
+| `id` | uuid | Durable attempt identity. |
+| `tenant_id`, `branch_id`, `job_id` | uuid | Qualified ownership. |
+| `attempt_no` | integer | Positive sequence within a job. |
+| `path` | text | `browser`. Add `thermal` after Q1. |
+| `destination` | jsonb | Immutable output path, display name, format and applicable assignment identity and revision. |
+| `requested_by` | uuid, nullable | Actual actor for manual delivery, retry, reassignment or copy. |
+| `trigger` | text | `automatic`, `manual`, `retry`, `redirect`, `copy`. Add physical test and drawer reasons with their callers. |
+| `outcome` | text | Document attempt state or separately constrained drawer state. |
+| `queued_at` | timestamptz | Time the delivery request was accepted. |
+| `started_at` | timestamptz, nullable | Time the browser or device acquired output authority. |
+| `expires_at` | timestamptz, nullable | Current permitted delivery deadline. |
+| `finished_at` | timestamptz, nullable | Terminal attempt instant. |
+| `evidence` | text, nullable | Allowlisted output evidence. |
+| `failure_code` | text, nullable | Safe failure classification. |
+| `confirmed_by`, `confirmed_at` | uuid, timestamptz, nullable | Explicit staff paper confirmation. |
 
 Unique `(tenant_id, job_id, attempt_no)`.
 
-Unique `(tenant_id, job_id)` where `outcome = 'sent'`.
+One live attempt per job through a partial unique index covering `queued` and `sent`.
 
-Attempts retain the evidence available when delivery stopped. Staff confirmation adds reconciliation fields. It does not delete the preceding ambiguity.
+Use the same qualified job lock when assigning the next attempt number.
 
-The last attempt supplies current device and acknowledgement information. The job keeps its current status and attempt count for staff reads.
+Every accepted request creates its queued attempt and records the chosen destination. Confirmed non-delivery closes that attempt before another is accepted.
 
-### State transitions
+A redirect closes a never-dispatched attempt with `no_output` and `DESTINATION_CHANGED_BEFORE_SEND`. Its original destination remains available in history.
 
-| Current state | Evidence or command | Result |
+### Transport attempt fields — Q1 hold
+
+**Not implemented until the owner confirms.**
+
+Add these fields in the transport migration.
+
+| Column | Type | Rule |
 |---|---|---|
-| Unrequested receipt | Authorized first request | `queued` |
-| `queued` | Successful guarded claim | `sent`, one attempt |
-| `queued` | Confirmed render or destination failure before dispatch | `failed`, failure evidence |
-| `sent` | Correlated printer completion | `printed` |
-| `sent` | Proven failure before possible output | `failed` |
-| `sent` | Browser invoked, incomplete output, lost acknowledgement or expired delivery | `unconfirmed` |
-| `failed` | Authorized retry with matching version | `queued`, existing job |
-| `unconfirmed` | Authorized inspection confirms complete paper | `printed`, staff evidence |
-| `unconfirmed` | Confirmed replacement request | New `reprint` job. Original remains uncertain until resolved. |
-| `printed` | Confirmed copy request | New `reprint` job. Preserve the original. |
+| `device_id` | uuid, nullable | Exact claiming device. |
+| `credential_version` | integer, nullable | Credential generation that owns the claim. |
+| `acknowledged_at` | timestamptz, nullable | Accepted device acknowledgement. |
+| `progress_rows` | integer, nullable | Monotonically increasing accepted raster progress. |
+| `total_rows` | integer, nullable | Prepared document height for progress validation. |
+| `hard_deadline_at` | timestamptz, nullable | Absolute bound on renewable document delivery. |
 
-A held or queued document that has never been dispatched remains safe to claim.
+A thermal sent attempt requires `device_id`, `credential_version`, `started_at` and `expires_at`.
 
-A stale physical delivery never automatically returns to `queued`.
+A document delivery requires validated row counts and an absolute deadline. Drawer commands carry no raster progress.
 
-A delayed completion acknowledgement may resolve the same uncertain attempt if it still owns the attempt and no incompatible resolution has occurred. It cannot overwrite another document or silently undo staff reconciliation.
+The claiming device and generation also identify the acknowledged device. A different device cannot acknowledge the attempt.
 
-Record the successful replacement against the unresolved obligation. Keep both documents and their actual evidence.
+Add a partial unique index on `(tenant_id, branch_id)` for thermal attempts with `outcome = 'sent'`.
 
-A failed replacement retries as a COPY. It never becomes an original.
+The pilot has one active station per branch. This stronger constraint also serializes concurrent collectors during replacement of a registered device.
 
-### Concurrency
+A live attempt cannot be displaced by another job, role or competing process.
 
-1. Authenticate the operation and resolve its scope.
-2. Reserve the station 1.10 staff command where applicable.
-3. Resolve the source and current assignment.
-4. Lock the applicable job and required preceding document in stable order.
-5. Compare job version, state, source identity and destination revision.
-6. Insert the next attempt and change the job conditionally.
-7. Commit before returning a dispatchable payload.
-8. Accept acknowledgements only for the matching attempt and actor or device.
+## Document states
 
-A losing retry or delivery request receives the current state or a conflict. It never receives another dispatchable original.
+| Current state | Accepted evidence or action | Result |
+|---|---|---|
+| Unrequested receipt | Authorized first request | `queued` with first attempt |
+| `queued` | Guarded output claim | `sent` |
+| `queued` | Presentation or binding failure before dispatch | `failed`, `no_output` |
+| `queued` | Authorized change of destination before output | Close previous attempt and create a new `queued` attempt |
+| `sent` | Qualified physical completion | `printed` |
+| `sent` | Proven non-delivery before output | `failed` |
+| `sent` | Browser invoked, possible partial output or expired delivery | `unconfirmed` |
+| `failed` | Authorized safe retry | New `queued` attempt on the same job |
+| `unconfirmed` | Authorized inspection of complete paper | `printed` with staff evidence |
+| `unconfirmed` | Explicit replacement | New `reprint` job |
+| `printed` | Explicit copy | New `reprint` job |
 
-Do not hold a database transaction while printing or waiting on an external device.
+An attempt that cannot be proven safe remains unconfirmed.
 
-### Staleness
+Do not automatically return a sent attempt to the queue.
 
-Normal thermal delivery expects a result within the five-second service target.
+Preserve uncertainty when a replacement is requested. Set `resolved_by_job_id` only after the selected replacement succeeds. Require a guarded resolution against the original version.
 
-Use a seven-second initial attempt deadline. Staff views refresh outstanding work every two seconds while visible.
+A failed replacement is retried as a COPY.
 
-On a scoped refresh or delivery request, classify expired attempts conservatively. Use database time. A stale `sent` attempt becomes `unconfirmed`.
+A delayed acknowledgement may resolve its own still-unresolved attempt if its current device generation and evidence remain valid. It cannot overwrite a staff resolution or an incompatible subsequent attempt.
 
-Use device presence and job age to show an unavailable station before ten seconds. Work without a dispatchable attempt remains recoverable.
+## Transaction boundaries
 
-Handle unusually long documents separately from ordinary service timing. Continue reporting in-progress delivery while the device supplies valid progress, without issuing a second claim.
+### Business source capture
 
-Browser dialogs become unconfirmed when invoked. They do not depend on finishing within seven seconds.
+Inside the 5.0 submission, withdrawal or eligible sale transaction:
 
-## Document snapshots
+1. Preserve the existing authentication, reservations and lock hierarchy.
+2. Insert or identify the accepted source.
+3. Collect indispensable saved facts and original child identities.
+4. Insert the unique original printing identity.
+5. Store original preference and source evidence.
+6. Create the queued attempt only when printing is requested.
+7. Finish the existing transaction.
 
-### Kitchen ticket
+A source persistence error aborts the business transaction. A committed source cannot silently lose its required original record.
 
-Capture the following in the batch transaction.
+Do not perform raster rendering, browser calls, external printer I/O or fallible presentation validation inside the financial transaction.
 
-- Order number and type.
-- Actual original batch identity, number and send instant.
-- Original table and assigned server labels where available.
-- Available permitted guest or delivery label.
-- One allocation entry per submitted line.
-- Original allocation identity, name, submitted quantity, modifier names and preparation notes.
+### Document validation and failure
 
-Never include prices, payment data, private contact details or unrelated order lines.
+Keep `source_facts` as the captured business evidence. Allow the presentation layer to reject an otherwise recorded combination without discarding that evidence.
+
+For a requested document:
+
+1. Load the scoped source facts.
+2. Validate the printable projection and exact display amounts.
+3. Render outside the delivery claim transaction.
+4. On failure, lock the same queued attempt and compare its version.
+5. Record `failed`, `no_output`, the safe error code and finish time.
+6. Commit accepted failure metadata.
+7. Return the applicable external printing error after commit.
+
+A retry uses the original identity and preserved facts. It can recover from corrected rendering or other authorized resolution of the source issue.
+
+Never silently substitute rounded money or a current cart.
+
+### Idempotency storage
+
+Keep `runIdempotentWrite` responses limited to identifiers, versions, safe status, accepted outcome, expiry and error codes.
+
+Store these values through `idempotency_keys.response_body`. The existing request fingerprint, actor, membership, operation branch and route resources remain applicable.
+
+Exclude printable HTML, original source facts, images, raw credentials, secret hashes and printer output bytes.
+
+Construct sensitive one-time external responses only after commit for the execution that actually won the reservation.
+
+## Source synchronization and delivery order
+
+### Kitchen claim
+
+A kitchen original or copy requires fresh withdrawal evidence.
+
+1. Read the authorized source and its withdrawal tuples.
+2. Prepare the output outside a database lock.
+3. Start the final claim transaction.
+4. Resolve the applicable staff reservation or device identity.
+5. Lock the restaurant parent using the 5.0 hierarchy.
+6. Lock applicable restaurant lines, kitchen headers and allocations in stable 5.0 order.
+7. Re-read retraction identities and quantities for those allocations.
+8. Compare them with the rendering input.
+9. Lock the applicable assignment, preceding work and target job.
+10. Verify state, scope, destination and current attempt.
+11. Commit the claim only if all evidence still matches.
+
+When the withdrawal evidence changed, release the transaction without dispatch. Re-render from the fresh source and repeat the guarded operation.
+
+A correction that commits first appears on the delayed ticket. A claim that commits first retains its original dispatch boundary. The later correction creates a separate ordered VOID.
+
+Do not hold source locks during physical output.
+
+Preserve 5.0 opening-before-parent order when an operation also requires an opening. Printing alone does not introduce an opening requirement for ordinary documents.
+
+### Withdrawal order
+
+A batch original precedes its original void documents when both printing obligations exist.
+
+Do not let a later void overtake an unresolved original that must still be printed.
+
+Expose the void immediately in the scoped outstanding list and existing kitchen notice workflow.
+
+A legacy batch with no original print job has no printing predecessor. Its new withdrawal can proceed immediately.
+
+Order multiple withdrawals by `voided_at` and durable identity. Preserve the original batch association.
+
+## Destination changes and staleness
+
+A queued attempt contains its complete original destination identity.
+
+When the assignment is removed, replaced, unbound or associated with a revoked device:
+
+- Refuse automatic claims against the obsolete destination.
+- Leave the queued attempt visible with a precise reason.
+- Permit explicit redirect only when no output could have occurred.
+- Require the expected job version and previous destination identity.
+- Preserve the old attempt before creating another.
+- Verify the replacement assignment or authorized browser path.
+- Reject a concurrent claim that already won.
+
+Use the same redirect operation for explicit browser recovery of never-dispatched physical work.
+
+Once output may have occurred, require inspection or COPY.
+
+For staff views, use database time and refresh every two seconds while visible.
+
+A queued physical attempt without recent eligible device contact becomes visibly unavailable before ten seconds. Its undispatched state remains distinct from a sent attempt.
+
+Browser invocation becomes unconfirmed as soon as the dialog starts. A lost browser response after claim also becomes unconfirmed when its claim expires.
+
+### Physical progress — Q1 hold
+
+**Not implemented until the owner confirms.**
+
+Use seven seconds as the inactivity deadline.
+
+A valid progress message must advance the accepted raster row count for the same owned sent attempt.
+
+Compute the absolute deadline at claim from the prepared row count and the minimum demonstrated throughput of the qualified pilot equipment, including a measured fixed allowance for startup and cutting.
+
+Store that deadline. Use:
+
+```text
+expires_at = min(database_now + 7 seconds, hard_deadline_at)
+```
+
+A progress message cannot change `hard_deadline_at`.
+
+An expired attempt becomes unconfirmed without another delivery. A still-valid progressing attempt cannot receive a replacement.
+
+No heartbeat without progress can hold the station indefinitely.
+
+## Document source evidence
+
+### Kitchen batch
+
+Capture original order number and type, batch identity and number, send time, available table and server labels and the permitted guest or delivery label.
+
+Capture each original allocation's identity, submitted quantity, item name, selected modifier names and preparation notes.
+
+Exclude prices, private contact information, tenders and unrelated lines.
 
 ### Withdrawal overlay
-
-At rendering time, query the authorized original allocations and their retractions.
 
 For each allocation:
 
 ```text
-submitted = original submitted quantity
-withdrawn = sum of recorded retraction quantities
+submitted = submitted_quantity or verified frozen legacy baseline
+withdrawn = sum of recorded withdrawals for that allocation
 remaining = submitted - withdrawn
 
 0 <= withdrawn <= submitted
 ```
 
-Use the planned 5.0 frozen operational baseline only for an eligible legacy allocation whose submitted quantity is unavailable.
+Preserve the original submitted lines. Present remaining work separately.
 
-Preserve the original allocation list. Show withdrawals and the remaining quantity separately. A total remaining quantity of zero requires a prominent translated warning.
+A full withdrawal requires a translated no-remaining-preparation warning.
 
-Refresh or reject a prepared rendering if its withdrawal evidence changed before the delivery claim committed.
+### Legacy withdrawals
 
-### Void ticket
+5.0 allows unnumbered kitchen headers and lazily frozen operational baselines.
 
-Capture the retraction identity, original order and batch identity, affected line, original modifiers and notes, withdrawn quantity, `voided_at` and recorded reason.
+For a new withdrawal:
 
-Do not expose `unit_price`, `value`, opening details or financial reporting fields.
+- Use the verified original `kitchen_orders.id`.
+- Use its original `created_at`.
+- Use `batch_no` where it exists.
+- Otherwise use a translated Legacy batch label and the durable batch UUID.
+- Preserve the accepted line instructions and the recorded withdrawal quantity.
+- Require the baseline evidence established by 5.0 before mutation.
 
-Keep notice acknowledgement independent of printing.
+A numbered 5.0 batch created before 5.3 activation retains its number. It also has no synthetic printing predecessor.
+
+Do not backfill original jobs or manufacture submitted quantities.
 
 ### Receipt
 
-Capture the accepted original receipt in the sale transaction after the relevant children exist.
+Capture the business and profile presentation, accepted currency, sale instant, saved customer name, applicable tax-presentation evidence, initial tender rows and the accepted 5.0 service snapshots.
 
-- Business name, available address and phone.
-- Effective header, footer and browser format.
-- Sale invoice number, original instant, currency and tax presentation.
-- Customer name where available.
-- 5.0 restaurant service snapshots.
-- Billable lines, exact decimal quantities and monetary strings.
-- Accepted modifier names and preparation notes.
-- Serial text and sorted performer names and shares.
-- Saved subtotal, applicable discounts, tax, total, original tender methods and gross amounts.
-- Positive change due and applicable return information.
+Store billable item names, quantities, exact unit prices, discounts, taxes, line totals, modifier names, preparation notes, serial text and performer names and shares.
 
-Store only printable business facts and the minimal internal references necessary to validate them.
+Keep monetary fields as decimal strings.
 
-`document` uses exact decimal strings. Validate its discriminated schema on creation. Do not serialize floating-point money.
+Retain original header totals, positive change and return information.
 
-Reprints preserve the original accepted facts. They may use the current authorized session language.
+Store the original automatic preference in the receipt evidence. Recovery must never re-evaluate that decision using today's profile.
 
-### Historical records
+### Historical receipt
 
-No migration creates print jobs for historical orders or sales.
+Project only provable original saved facts.
 
-On an authorized historical receipt request, establish a root receipt identity from existing saved facts and produce an explicitly marked copy. Record that the historic original's physical outcome is unknown. Do not generate an automatic receipt or drawer job.
+Payment timestamps and ordering do not establish original tender provenance.
 
-Omit missing service snapshots. Do not manufacture historical names, submitted quantities or tender information.
+Omit ambiguous tender details and display a translated limitation. Never use a later collection, materialized header payment or aggregate paid amount as evidence of original tender lines.
 
-Use the existing authorized receipt display context for legacy sales lacking a stored currency snapshot. Never change stored financial amounts.
+When the original currency is unknown, preserve the stored decimal text without asserting a currency code. Mark the limitation.
 
-## Print devices — Q1 hold
+When inclusive-tax evidence is missing, show the known saved tax using a neutral translated tax label. Do not claim inclusion or exclusion.
+
+Freeze the historical COPY evidence on its first authorized request.
+
+## Devices — Q1 hold
 
 **Not implemented until the owner confirms.**
 
@@ -312,87 +453,148 @@ New table `print_devices`. Drizzle export `printDevices`.
 | Column | Type | Rule |
 |---|---|---|
 | `id` | uuid | Device identity. |
-| `tenant_id`, `branch_id` | uuid | Immutable authorized scope. |
-| `name` | varchar(100) | Recognizable local device label. |
-| `locale` | text | `ar` or `en`. Printing station language. |
-| `pairing_hash` | text, nullable | SHA-256 digest of an unconsumed high-entropy pairing credential. |
-| `pairing_expires_at` | timestamptz, nullable | Five-minute expiry. |
-| `token_hash` | text, nullable | SHA-256 digest of the current device credential. |
-| `credential_version` | integer | Positive generation. Increment on replacement. |
-| `printer_keys` | jsonb | Validated local aliases available for explicit assignment. No addresses or credentials. |
-| `created_by` | uuid | Authorized tenant user. |
-| `paired_at`, `last_seen_at` | timestamptz, nullable | Pairing and authenticated contact. |
+| `tenant_id`, `branch_id` | uuid | Immutable scope. |
+| `name` | varchar(100) | Device display name. |
+| `locale` | text | `ar` or `en`. |
+| `pairing_hash` | bytea, nullable | Exactly 32 bytes when present. |
+| `pairing_expires_at` | timestamptz, nullable | Five-minute pairing deadline. |
+| `token_hash` | bytea, nullable | Exactly 32 bytes when present. |
+| `credential_version` | integer | Generation of the active credential. |
+| `printer_keys` | jsonb | Validated advertised aliases. |
+| `created_by` | uuid | Authorized tenant actor. |
+| `paired_at`, `last_seen_at` | timestamptz, nullable | Successful pairing and authenticated contact. |
 | `revoked_at`, `revoked_by` | timestamptz, uuid, nullable | Revocation evidence. |
 | `created_at`, `updated_at` | timestamptz | Audit instants. |
 
 Unique `(tenant_id, branch_id, id)`.
 
-Allow one current device per tenant and branch through a partial unique index for non-revoked devices.
+Allow one non-revoked station per branch.
 
-A pending initial pairing occupies that slot. Expired pending registrations can be explicitly replaced. Rotation reuses the device identity and changes its credential generation.
+An initial pending pairing occupies the station slot. Expired pending codes can be explicitly replaced.
 
-One device can expose both printer roles through the same alias.
+A rotation prepares a replacement credential for the same device. Successful exchange increments the generation and invalidates the old token atomically.
 
-Pairing credentials are consumed atomically. Rotation leaves the existing credential valid only until the new exchange commits. Revocation invalidates outstanding pairing codes and device credentials immediately.
+Lock the device before claim, progress, acknowledgement, rotation exchange and revocation.
 
-Keep revoked identities for attempt history.
+During rotation or revocation:
+
+1. Resolve the active device and current generation under lock.
+2. Close outstanding sent attempts of that generation conservatively.
+3. Mark possible document output unconfirmed.
+4. Mark possible drawer output uncertain.
+5. Preserve the device, generation, deadline and original evidence.
+6. Invalidate the old credential.
+7. Commit the change atomically.
+
+A replacement station cannot take over an old attempt. Prevent immediate conflicting output until the old delivery deadline has passed and the affected physical destination is reconciled.
+
+Queued work that never dispatched remains eligible for the guarded destination-change operation.
+
+## Drawer jobs — Q1 and D1–D3 hold
+
+**Not implemented until the owner confirms Q1 and the PM records the drawer decisions.**
+
+Reuse `print_jobs` and `print_attempts`. Apply drawer-specific constraints and operations.
+
+One `drawer_kick` root belongs to one eligible sale and its original receipt job.
+
+Do not store a printable document, locale, COPY identity or paper-confirmation fields on drawer work.
+
+Add the following transport-only attempt fields for the approved recovery caller.
+
+| Column | Type | Rule |
+|---|---|---|
+| `opening_id` | uuid | Applicable authorized collection opening. |
+| `manual_request_id` | uuid, nullable | Unique explicit manual Open drawer request. Required only for a manual drawer attempt. |
+
+Use a partial unique index on `(tenant_id, manual_request_id)` where present.
+
+The sale root has one automatic attempt with `trigger = 'automatic'`. Enforce uniqueness of that automatic attempt per drawer job.
+
+Each separately authorized manual request creates an attempt on the same root. Record the actor, current opening, destination, request time and outcome.
+
+### Drawer states
+
+| State | Meaning |
+|---|---|
+| `queued` | Accepted command awaiting eligible dispatch. |
+| `sent` | One owning device generation acquired the command. |
+| `issued` | Qualified device evidence confirms that the drawer command was issued. |
+| `failed` | No pulse was issued, or the request expired before dispatch. |
+| `uncertain` | The command may have been issued. |
+
+An issued command is terminal.
+
+A failed or uncertain attempt is terminal for automatic dispatch. Neither automatically returns to `queued`.
+
+Only an explicit authorized manual request can create another attempt after failure or uncertainty. Preserve the previous attempt and warning acknowledgement through the accepted manual action record.
+
+The original automatic request must start within seven seconds of its recorded obligation and while the original collection opening remains open.
+
+A manual request receives its own seven-second bound and requires the requesting cashier's current qualifying opening.
+
+Check the opening under lock before final dispatch. Reject a closed opening, expired request, changed destination or ineligible sale.
+
+A drawer command has no renewable progress.
+
+On contact loss after dispatch, mark it uncertain. Do not infer that the drawer physically opened from a financial posting.
+
+The [transport contract](contracts/bridge.md) defines writer eligibility and manual cash authority.
 
 ## Tenant and branch enforcement
 
-Every new table contains non-null `tenant_id` and `branch_id`.
+Every new table carries non-null `tenant_id` and `branch_id`.
 
-Use tenant and branch-qualified foreign keys wherever the parent provides the corresponding identity.
+Use `withTenant`, `withTenantTransaction` or the authenticated route equivalents. Filter explicitly by tenant and branch.
 
-Enable and force RLS. Follow the tenant policy and restrictive branch policy conventions of `0158_salon_automatic_commission.sql`.
+Enable and force RLS.
 
-For tenant isolation, apply the following condition in both `USING` and `WITH CHECK`.
+Follow `0158_salon_automatic_commission.sql` for tenant and restrictive branch policy conventions.
+
+Use this tenant condition for `USING` and `WITH CHECK`.
 
 ```sql
 tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
 ```
 
-For each branch-stamped table, apply a restrictive policy in both directions.
+Apply the restrictive branch condition in both directions.
 
 ```sql
 pospay_branch_scope_all()
 OR branch_id = ANY(pospay_branch_scope_ids())
 ```
 
-Apply policies to `app_user`. Revoke broad default grants and restore only the operations required by the application.
+Apply policies to `app_user`. Revoke broad default grants. Grant only the operations required by current callers.
 
-All queries also filter explicitly by tenant and selected branch.
+Register the new tables in `BRANCH_STAMPED_TABLES` and `RLS_BRANCH_TABLES` in `src/lib/branches/scope-coverage.ts`.
 
-Register new tables in `BRANCH_STAMPED_TABLES` and `RLS_BRANCH_TABLES` in `src/lib/branches/scope-coverage.ts`. Register the actual staff handler dispositions. Add branch-stamped insert helpers and preserve the branch coverage tests.
+Register actual staff handler dispositions. Preserve the branch-writer and scope-coverage tests.
 
-Device routes require their own narrow authenticated coverage. They must never gain an unfiltered-read exemption.
+The conditional device context must set exactly one authorized branch. It cannot use the system-wide branch scope.
 
 ## Foreign keys and tenant deletion
 
 | Reference | Required action |
 |---|---|
-| New tenant-owned records to `tenants` | `ON DELETE CASCADE`. |
-| Assignment, job, attempt and device to `branches` | Tenant-qualified `NO ACTION`. Prevent ordinary branch removal from orphaning work. Use deferred checks where the verified tenant lifecycle requires them. |
-| Kitchen job to restaurant order and kitchen batch | Tenant-qualified ownership `ON DELETE CASCADE`. Validate matching restaurant ancestry and branch. |
-| Void job to retraction | Tenant and branch-qualified ownership `ON DELETE CASCADE`. Validate allocation and original batch. |
-| Receipt and drawer job to sale | Use the existing `(tenant_id, branch_id, id)` sale identity with `ON DELETE CASCADE`. |
-| Attempt to job | `(tenant_id, branch_id, job_id)` ownership `ON DELETE CASCADE`. |
-| Copy and drawer job to root job | Qualified ownership `ON DELETE CASCADE`. |
-| Original to successful replacement | Nullable qualified reference. Clear only `resolved_by_job_id` when necessary. |
-| Assignment to device | Qualified device reference. Revocation retains the device row and physical binding history. |
-| Attempt to device | Qualified reference. Preserve revoked device identity. |
-| Job, attempt, assignment and device actor to `users` | Tenant-qualified `NO ACTION DEFERRABLE INITIALLY DEFERRED`. Preserve actor evidence during ordinary operation. |
+| New owned records to `tenants` | `ON DELETE CASCADE`. |
+| New branch records to `branches` | Tenant-qualified `NO ACTION DEFERRABLE INITIALLY DEFERRED`. |
+| Kitchen job to restaurant order and batch | Tenant-qualified ownership `ON DELETE CASCADE`. Validate matching order ancestry and branch. |
+| Void job to retraction | Tenant and branch-qualified ownership `ON DELETE CASCADE`. |
+| Receipt or drawer job to sale | Reuse `(tenant_id, branch_id, id)` with `ON DELETE CASCADE`. |
+| Attempt to job | Qualified ownership `ON DELETE CASCADE`. |
+| Copy or drawer to root document | Qualified ownership `ON DELETE CASCADE`. |
+| Original to successful replacement | Nullable reference. Clear only `resolved_by_job_id` when necessary. |
+| Actor to `users` | Tenant-qualified `NO ACTION DEFERRABLE INITIALLY DEFERRED`. Preserve ordinary audit evidence. |
+| Assignment or attempt to device | Qualified deferred reference. Revoke devices without deleting their identity. |
+| Drawer attempt to opening | Qualified deferred reference. Preserve the collection evidence. |
 
-Add missing composite unique targets only after checking the merged 5.0 constraints.
+Add missing composite reference targets only after checking the merged 5.0 schema.
 
-For kitchen work, tie the job's restaurant parent to both the authorized branch and the batch's original order. The retraction must resolve to that batch through `kitchen_order_item_id`.
+Qualify the restaurant parent by the job branch and the batch by its original parent. Validate a withdrawal's allocation and restaurant ancestry.
 
-Do not place a restrictive immediate reference on the tenant's deletion path.
+Keep `cascadeDeleteTenant` and its protected billing guards unchanged. Ownership cascades remove printing children with their sources. The final tenant removal clears remaining definitions, tests and device records.
 
-Keep `cascadeDeleteTenant` and its protected transaction unchanged where the ownership cascades and deferred checks satisfy the verified lifecycle.
-
-The tenant's final deletion removes remaining definitions, tests and device records. Deferred actor checks then succeed.
-
-If the actual merged constraints require explicit removal, delete printing-owned records inside the existing protected transaction after its billing safeguards and before deleting kitchen parents. Record that change in the migration and lifecycle evidence.
+Prove the deletion order using the supported 5.0 fixture without POS shifts or profiles. Exercise opening references separately.
 
 ## Migrations
 
@@ -400,25 +602,31 @@ If the actual merged constraints require explicit removal, delete printing-owned
 
 `drizzle/NNNN_kitchen_printing.sql` — next free number, assigned by the PM.
 
-1. Verify the 5.0 parent identities.
+1. Verify the actual merged 5.0 parent identities.
 2. Add necessary composite reference targets.
-3. Create assignments, jobs and attempts.
-4. Add source-shape checks, original uniqueness and recovery indexes.
-5. Install tenant and branch policies and grants.
-6. Add the next journal entry with a strictly later `when`.
+3. Create branch definitions, document jobs and attempts.
+4. Add source shapes, uniqueness, guarded state constraints and indexes.
+5. Add tenant and restrictive branch policies and grants.
+6. Register the journal entry with a strictly later `when`.
 
-### Transport migration
+PR 1 installs this schema without populating it or changing live workflows.
 
-`drizzle/NNNN_print_bridge.sql` — next free number, assigned by the PM after Q1 confirmation.
+### Transport migration — Q1 hold
 
-1. Create device identities and credential constraints.
-2. Add explicit device bindings and delivery evidence.
-3. Install matching RLS policies and grants.
-4. Preserve existing browser outcomes and unbound definitions.
-5. Add the corresponding journal entry.
+**Not implemented until the owner confirms.**
+
+`drizzle/NNNN_print_bridge.sql` — next free number, assigned by the PM.
+
+1. Add device credentials and physical binding.
+2. Add generation-bound attempt ownership and exclusive dispatch.
+3. Add bounded output progress and physical test support.
+4. Add the authorized drawer job shape, state constraints and manual request evidence after D1–D3.
+5. Apply matching policies and grants.
+6. Preserve all existing browser history and unbound definitions.
+7. Register the later journal entry.
 
 Neither migration contains `BEGIN` or `COMMIT`.
 
-**Data change.** No historical backfill, delivery, assignment activation or cleanup. Existing financial and kitchen records remain unchanged.
+**Data change.** No historical backfill, automatic historical output, physical activation, financial update or cleanup.
 
-Test both migrations against their actual predecessors. Verify outer transaction rollback, successful replay, two-tenant isolation and the supported tenant deletion fixture.
+Verify transactional replay, rollback, successful installation and tenant deletion against the actual predecessor of each migration.

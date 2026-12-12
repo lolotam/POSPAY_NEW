@@ -2,108 +2,125 @@
 
 Date: 2026-12-12
 
-The [specification](spec.md) and its dated clarifications define the required behaviour. This research distinguishes the inspected checkout from the planned station 5.0 implementation.
+The [specification](spec.md), dated clarifications and [constitution 1.1.0](../../.specify/memory/constitution.md) govern this design.
 
-## 1. Source of kitchen printing obligations
+Station 5.0 has a merged specification. Its referenced implementation remains planned.
 
-**Decision.** Create the original print job inside the 5.0 transaction that inserts its batch or retraction.
+## 1. Source of printing obligations
 
-**Rationale.** The planned [5.0 data model](../002-order-to-kitchen-integrity/data-model.md) defines a durable submission identity.
+**Decision.** Insert the original printing obligation inside the transaction that confirms its business source.
+
+**Rationale.** The planned [5.0 data model](../002-order-to-kitchen-integrity/data-model.md) establishes the following identities.
 
 - `kitchen_orders.id` identifies one submission.
-- `kitchen_orders.batch_no` identifies its sequence within the order.
-- `kitchen_order_items.submitted_quantity` preserves its submitted quantity.
+- `kitchen_orders.batch_no` supplies the number where available.
+- `kitchen_order_items.submitted_quantity` preserves accepted quantities.
 - `restaurant_order_item_voids.id` identifies one withdrawal against an allocation.
-- `restaurant_order_item_voids.correction_id` groups a correction that may involve several allocations.
+- `restaurant_order_item_voids.correction_id` groups related withdrawals.
 
-One correction can require multiple void tickets. A kitchen preparation update does not create another print obligation.
+A correction may require several void documents. The retraction row is the correct original identity.
 
-The planned `src/lib/pos/restaurant-kitchen.ts` is the common transaction-bound integration point. Explicit sends, settlement sends and cancellation withdrawals use that point.
+Use the planned `src/lib/pos/restaurant-kitchen.ts` for explicit sends, settlement submissions and accepted withdrawals.
 
-Both settlement writers must remain covered.
+Both `POST /api/sales` and `PUT /api/restaurant-orders/{id}` require receipt capture when they create an eligible sale.
 
-- `POST /api/sales`
-- `PUT /api/restaurant-orders/{id}`
+The planned 5.0 migration is `drizzle/NNNN_restaurant_kitchen_integrity.sql`. Verify the actual merged schema before implementation.
 
-The 5.0 migration is planned as `drizzle/NNNN_restaurant_kitchen_integrity.sql`. Verify its actual journal entry and schema before implementing 5.3.
+**Alternatives considered.** Browser events and deferred notifications can be lost or duplicated. Inferring earlier submissions from current quantities cannot preserve original instructions.
 
-**Alternatives considered.**
+## 2. Durable documents and attempts
 
-- Print from the sending POS. A lost response loses the trigger.
-- Print from kitchen screen events. Multiple screens can produce duplicate originals.
-- Periodically infer sends from current quantities. Corrections and historical allocations make reconstruction unreliable.
+**Decision.** Separate a print job from its individual attempts.
 
-## 2. Durable jobs and delivery attempts
+**Rationale.** A sent attempt can become uncertain. A confirmed pre-output failure permits another attempt at the existing document. A replacement after possible output requires a separately identified COPY.
 
-**Decision.** Store each original or explicitly requested copy separately from its delivery attempts.
+Keep actor, destination and outcome evidence for each attempt.
 
-**Rationale.** A confirmed failed delivery can retry an existing original. A possible physical output requires a different recovery action.
+Use partial unique indexes for originals and durable explicit request IDs for copies and tests.
 
-A single mutable status cannot preserve the failed destination, responsible actor, previous device, confirmation evidence and outcome of every attempt.
+Use one queued attempt for each accepted delivery request. Its initial destination remains visible even if the assignment disappears before dispatch.
 
-Use one `print_jobs` table and one `print_attempts` table. Protect original source identities with partial unique indexes. Protect attempt ownership with guarded updates and one live attempt per job.
+**Alternatives considered.** A single mutable status loses prior destinations and actors. A separate message broker duplicates the transaction-backed work list.
 
-Use station 1.10 command recovery for staff operations. Keep permanent uniqueness on explicit copy and test request identities after ordinary idempotency records expire.
+## 3. Idempotency and one-time responses
 
-**Alternatives considered.**
+**Decision.** Keep one-time payloads outside the existing idempotency helper's response.
 
-- Overwrite one job's previous error and delivery information. This loses FR-041 audit evidence.
-- Add a message broker. The database already contains the transaction and durable work.
-- Implement an offline browser queue. Offline order entry and offline printing belong to later stations.
+**Rationale.** `src/lib/idempotency/server.ts` implements `runIdempotentWrite`. It reads the successful handler response and passes its body to `finishIdempotency`.
 
-## 3. Physical completion and uncertainty
+The schema stores that response in `idempotency_keys.response_body`.
 
-**Decision.** Distinguish dispatch from confirmed output.
+A non-success handler response throws `AbortWrite`. A rejected handler cannot preserve a newly recorded business failure through that same transaction.
 
-**Rationale.** A successful HTTP response establishes delivery to the bridge. A successful TCP write establishes acceptance by a local socket. Neither proves that all paper emerged.
+Use the following separation.
 
-A qualified printer may support a correlated completion response. Epson documents the process-ID response for completed printing in [GS ( H Function 48](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/gs_lparen_ch_fn48.html).
+1. Reserve the command with the existing helper.
+2. Return only safe operational metadata from the handler.
+3. Capture any one-time payload in request-local memory only during the winning handler execution.
+4. Commit the transaction.
+5. Construct the external response after commit.
+6. On replay, return the stored metadata without the one-time payload.
 
-Use that evidence only where the actual printer protocol and tested command sequence support it.
+Use this for browser claims and, after Q1 approval, pairing and rotation.
 
-Classify the following conservatively.
+A known rendering failure is an accepted printing outcome. Persist it with a successful internal metadata response. Map the committed result to the documented external printing error afterwards.
 
-| Evidence | Result |
-|---|---|
-| Printer unavailable before any output bytes could be accepted | Failed. Safe original retry. |
-| Paper unavailable before dispatch | Failed. Safe original retry. |
-| Output started and the printer stopped | Unconfirmed. Inspect and request COPY when needed. |
-| Socket closed after data was written | Unconfirmed unless correlated completion evidence exists. |
-| Bridge lost its acknowledgement response | Retry the acknowledgement only. |
-| Browser dialog opened or closed | Unconfirmed. |
-| Authorized staff inspected complete paper | Confirmed by staff. |
+**Alternatives considered.** Saving a complete response exposes printable content or credentials. Returning `422` directly from the transactional handler rolls back the intended failure record.
 
-Exactly once applies to the original obligation and successful delivery under the specification's normal conditions. No available protocol can establish an unknown physical outcome after every possible interruption.
+## 4. Receipt capture and validation
 
-**Alternatives considered.**
+**Decision.** Capture indispensable source facts transactionally. Validate their printable representation separately.
 
-- Count socket acceptance as printed. This permits silent paper failures.
-- Retry every expired delivery. This permits duplicate preparation.
-- Declare every disconnected attempt failed. The device may already have produced paper.
+**Rationale.** The current POS builds a receipt from the accepted sale. Printing failures must never reverse that sale.
 
-## 4. Receipt source and profile settings
+The original record distinguishes:
 
-**Decision.** Capture print facts from persisted sale rows and their original payment rows. Preserve the existing POS browser path.
+- Durable identity and saved source evidence.
+- The staff request and original preferences.
+- The fallible localized and formatted presentation.
 
-**Rationale.** In `src/app/c/[slug]/pos/page.tsx`, `handleSaleSuccess` calls `runPostSaleSteps` for ordinary and recovered checkouts.
+Persist immutable raw decimal strings and saved source facts. Preserve missing or inconsistent presentation evidence for diagnosis without inventing values.
 
-`runPostSaleSteps` initiates receipt printing for a sale when `posProfile.printReceiptOnComplete` is enabled. The same path may run again after a recovered payment response.
+A failure to persist the original identity or its essential source evidence is transactional. A later invalid display amount, font issue or rendering exception records a printing failure against that identity.
 
-`printReceiptForSale` currently:
+A retry rebuilds the projection from the same authorized evidence. It cannot substitute the current cart.
+
+**Alternatives considered.** Requiring a successful raster inside checkout creates financial dependence on rendering. Persisting only a sale ID cannot preserve mutable print details.
+
+## 5. POS and Orders receipt initiation
+
+**Decision.** Use one shared post-commit receipt discovery operation for both financial writers.
+
+**Rationale.** The inspected `src/app/c/[slug]/pos/page.tsx` calls `runPostSaleSteps` through ordinary and recovered checkout handling.
+
+The existing `printReceiptForSale`:
 
 1. Fetches `/api/sales/{id}`.
-2. Resolves serial numbers through `/api/serial-numbers/by-ids`.
-3. Builds escaped inline HTML.
-4. Displays sorted line performers and shares.
-5. Displays individual payment rows and positive change.
-6. Applies the existing return sign and label.
-7. Calls `quickPrint('receipt', ...)`.
+2. Resolves serials through `/api/serial-numbers/by-ids`.
+3. Builds escaped localized HTML.
+4. Displays line performers, gross tender amounts and positive change.
+5. Applies the existing refund sign and label.
+6. Calls `quickPrint('receipt', ...)`.
 
-The current function clears the last sale after awaiting `quickPrint` without checking its boolean result. Retain access to the sale whenever printing requires recovery.
+It currently clears the last sale without checking the boolean returned by `quickPrint`.
+
+`src/components/restaurant/OrderDetailDrawer.tsx` currently refreshes the order after `handleCompleteOrder` succeeds.
+
+The [planned 5.0 settlement contract](../002-order-to-kitchen-integrity/contracts/settlement-and-reporting.md) returns the accepted sale ID on Orders completion.
+
+Pass that ID to the same receipt discovery operation used by POS. Recognize authorized payment replay and linked-sale completion. Only an eligible, undispatched automatic browser receipt may open a dialog.
+
+The stored original receipt preference controls discovery. A later register change cannot promote a manual-only receipt to automatic printing.
+
+**Alternatives considered.** An independent Orders implementation duplicates receipt initiation rules. An unguarded callback after every payment response can open several original dialogs.
+
+## 6. Existing profile and sale evidence
+
+**Decision.** Resolve the effective profile in the accepted sale transaction.
 
 The existing `pos_profiles` fields are:
 
-| Column | Current default |
+| Column | Default |
 |---|---|
 | `print_receipt_on_complete` | `false` |
 | `skip_print_preview` | `false` |
@@ -112,251 +129,276 @@ The existing `pos_profiles` fields are:
 | `receipt_header` | Nullable |
 | `receipt_footer` | Nullable |
 
-`POSProfileFormModal.tsx` edits these fields through the POS profiles settings page and existing profile API.
+`src/components/modals/POSProfileFormModal.tsx` edits these fields through the existing POS profile settings workflow.
 
-Resolve the effective original profile through the accepted opening and its `pos_profile_id` where available. Preserve the writer's existing profile resolution for other supported sale paths.
+Use the accepted `sales.pos_opening_entry_id` and `pos_opening_entries.pos_profile_id` where available.
 
-The current `sales` table stores `customer_name`, invoice identity, totals, `cash_tendered`, `change_amount`, `is_return` and restaurant linkage. It does not store a sale currency column or a dedicated inclusive-tax display flag.
+Preserve the existing applicable profile resolution in `src/lib/pos/profile-rules.ts`. `resolveSalePosProfileRules` establishes the active register and branch rules. It does not supply all receipt preferences. Read those fields explicitly from the same validated profile.
 
-The tenant supplies currency and display settings. Capture the effective currency and accepted tax presentation at sale creation. Preserve the 5.0 service snapshots and the print-only values that otherwise depend on mutable performer or serial lookups.
+The current `sales` table stores `invoice_no`, customer name, accepted amounts, change and return state. It has no dedicated sale currency column or complete immutable tax-presentation snapshot.
 
-Use `paymentRowsInTenderOrder` from `src/lib/sales/payment-order.ts`. Preserve original gross `payments.amount`. `applied_amount` represents settlement allocation and cannot replace the printed tender amount.
+Capture the currency, applicable tax presentation, header, footer, original service evidence, serial display text and performer names with the original receipt.
 
-Do not rebuild original payment lines from later collections.
+Capture original payment rows inside the writer before later collections can exist.
 
-**Alternatives considered.**
+Use `paymentRowsInTenderOrder` from `src/lib/sales/payment-order.ts`. Preserve gross `payments.amount`. `applied_amount` is the settlement allocation.
 
-- Render the current cart. This loses the accepted sale after checkout.
-- Re-read menu and staff records on every reprint. Their names and prices can change.
-- Send the complete sale API response to the bridge. It contains information outside the printed receipt.
+**Alternatives considered.** Reading today's profile, menu and personnel records for every copy can change an earlier receipt.
 
-## 5. Exact currency presentation
+## 7. Historical receipt evidence
 
-**Decision.** Use the existing money module's decimal-string interfaces.
+**Decision.** Print historical receipts as COPY using only provable saved facts.
 
-**Rationale.** `src/lib/money/currencies.ts` defines the supported currency precision.
+**Rationale.** `src/app/api/sales/[id]/payments/route.ts` can add later collections to `payments`. It can also materialize a legacy header amount using the sale's original wall-clock timestamp.
+
+`paymentRowsInTenderOrder` sorts payment rows. It cannot establish whether a row originated at checkout.
+
+Consequently:
+
+- Do not infer historical original tenders from timestamps, `sort_order`, method or aggregate paid amount.
+- Do not treat later collections or materialized header rows as original tender evidence.
+- Use historical tender details only where immutable original provenance exists.
+- Omit ambiguous details and print a translated historical limitation.
+- Omit an unprovable currency code or tax-inclusion claim.
+- Preserve exact stored financial text where historical currency precision cannot be established.
+
+Use the existing sale and child visibility restrictions. Preserve the historical COPY projection once established.
+
+**Alternatives considered.** Presenting a reconstructed tender list as original can misrepresent the guest's transaction. Refusing every historical receipt would remove existing authorized reprinting.
+
+## 8. Currency precision — K1
+
+**Decision.** Compare the saved amount with the final ungrouped currency representation.
+
+**Rationale.** `src/lib/money/currencies.ts` defines:
 
 | Currency | Decimals |
 |---|---:|
 | KWD, BHD, OMR | 3 |
 | SAR, AED, QAR | 2 |
 
-Use `currencyDecimals`, `normalizeMoneyScale`, `compareMoneyExact`, `formatMoneyPlain` and the existing `moneyText`, `displayMoney`, `compareMoney` and `subMoney` helpers where applicable.
+`normalizeMoneyScale` intentionally preserves excess nonzero fractional digits.
 
-`normalizeMoneyScale` preserves excess precision. Validate exact representability before using a formatter that could round.
+`formatMoneyPlain` uses `roundMoney`. Comparing the normalized source with itself cannot establish that subsequent formatting preserves its value.
 
-The accepted modifier-inclusive price is already present on the sale line. A burger at KWD 2.750 with Extra cheese at KWD 0.250 prints as KWD 3.000.
+For each known-currency monetary field:
 
-No calculation of tax, header discounts, tips, loyalty, change or tender allocation belongs to printing.
+1. Require valid nonempty decimal text.
+2. Verify a supported sale currency.
+3. Produce `formatMoneyPlain(savedText, currency)`.
+4. Compare the source and result using `compareMoneyExact`.
+5. Reject the print projection if the values differ.
+6. Apply grouping and established presentation to the verified result.
 
-**Alternatives considered.**
+| Source | Currency | Result |
+|---|---|---|
+| `3.500` | AED | `3.50` |
+| `3.501` | AED | Printing failure |
+| `3.505` | AED | Printing failure |
+| `0.001` | KWD | `0.001` |
 
-- `Number`, `parseFloat` or `toFixed` for money. They introduce unnecessary floating-point conversion.
-- Apply three displayed digits to every currency. That changes existing accepted display rules.
-- Recalculate line totals from printed quantities. This can disagree with accepted allocation and tax results.
+The financial writer remains responsible for K1 rounding. The printing layer cannot correct or silently round an inconsistent accepted amount.
 
-## 6. Server-side raster rendering
+**Alternatives considered.** `Number`, `parseFloat` and `toFixed` introduce unnecessary money conversion. Additional rounding changes accepted financial evidence.
 
-**Decision.** Use the existing `sharp` dependency in the Node server runtime.
+## 9. Server-side raster rendering
 
-**Rationale.** The inspected `package.json` includes `sharp ^0.35.6`.
+**Decision.** Use the existing Node `sharp` dependency and explicitly packaged print fonts.
 
-Its [text constructor](https://sharp.pixelplumbing.com/api-constructor/) supports UTF-8 text, Pango markup, explicit font files, wrapping, resolution and variable-height output. [Pango](https://docs.gtk.org/Pango/) provides internationalized layout and uses HarfBuzz for text shaping.
+**Rationale.** `package.json` includes `sharp ^0.35.6`. The inspected lockfile selects `sharp 0.35.6` and `@img/sharp-libvips-linux-x64 1.3.5`.
 
-Render each logical text block using the complete shaped string. Apply trusted direction controls around identifiers and isolated Latin runs. Escape user text before supplying it to the markup renderer.
+The [sharp text constructor](https://sharp.pixelplumbing.com/api-constructor/) supports explicit font files, UTF-8 markup, wrapping and resolution.
 
-Compose the blocks onto white strips. Convert to monochrome only after shaping and layout. Keep printable output available as lossless browser images and packed raster data for the bridge.
+The [upstream libvips package release](https://github.com/lovell/sharp-libvips/releases/tag/v1.3.5) lists Pango 1.58.2, HarfBuzz 15.2.0 and FriBidi 1.0.18.
 
-Use these pilot printable widths.
+These dependencies support shaped text and bidirectional layout. Their presence in the actual application image requires verification.
 
-| Paper | Resolution | Printable width | Bytes per raster row |
-|---|---:|---:|---:|
-| 58 mm | 203 dpi | 384 dots | 48 |
-| 80 mm | 203 dpi | 576 dots | 72 |
+The current Arabic WOFF2 files under `public/fonts/ibm-plex-sans-arabic/` are Arabic subsets. Package the required full IBM Plex Sans Arabic and Latin print faces with the applicable [Open Font License](https://github.com/IBM/plex).
 
-These are printable areas for the selected pilot equipment. Confirm both with physical test prints. The nominal roll width includes unprintable margins.
+Use 203 dpi.
 
-Use IBM Plex Sans Arabic with Latin coverage. The existing `public/fonts/ibm-plex-sans-arabic/` files are Arabic-subset WOFF2 assets. Verify the print renderer against an explicitly packaged full TTF and its licence.
+| Paper | Printable width | Bytes per raster row |
+|---|---:|---:|
+| 58 mm | 384 dots | 48 |
+| 80 mm | 576 dots | 72 |
 
-[IBM Plex](https://github.com/IBM/plex) provides the Arabic and Latin families under the Open Font License. Include the applicable licence and only the required print faces. Record their byte size and checksums in the implementation PR.
+These are the chosen pilot printable areas. Confirm physical compatibility during printer qualification.
 
-No new graphics runtime or browser automation dependency is required. Verify that the deployed `sharp` build provides the required text operation and fonts.
+Shape complete logical text blocks before monochrome conversion. Escape Pango markup and isolate Latin identifiers. Preserve variable document height.
 
-**Alternatives considered.**
+**Alternatives considered.** Printer character pages have inconsistent Arabic support. Device-side rendering duplicates receipt logic. A separate graphics runtime or headless browser adds unnecessary deployment weight.
 
-- Printer character pages. Arabic joining and mixed direction vary by firmware.
-- Render in the bridge. This duplicates money presentation, localization and font deployment across devices.
-- Add headless Chromium to the hosted application. It adds a substantial runtime and deployment burden for simple thermal layouts.
-- Reverse Arabic strings manually. This breaks shaping and mixed-language identifiers.
+### Linux build target
 
-## 7. Browser fallback
+The repository contains `nixpacks.toml`. It specifies Node.js 20, installation through `npm ci --include=dev`, application build through `npm run build` and startup through `npm start`.
 
-**Decision.** Preserve `quickPrint` and the current receipt initiation points. Supply the station documents through the existing browser executor.
+`docs/pospay/DEPLOY_DOKPLOY.md` identifies Nixpacks as the application build method. The inspected repository has no root Dockerfile.
 
-**Rationale.** `src/hooks/usePrint.ts` loads `/api/print-settings`, merges document settings and maps paper sizes through `src/lib/print/types.ts`.
+PR 1 must build an isolated Linux x64 image using the actual Nixpacks configuration. Inspect its installed native versions and run the real print renderer with packaged fonts.
 
-`src/lib/print/print-executor.ts` exposes `buildPrintStyles` and `executePrint`. It uses a hidden iframe and a popup fallback.
+Capture Arabic and mixed-language samples at both widths. Inspect glyph coverage, direction and wrapping.
 
-The executor currently resolves when printing is triggered. Its successful boolean cannot confirm physical output.
+The upstream dependency list is insufficient acceptance evidence. Do not claim that the production image has been verified.
 
-The current receipt mappings are:
+## 10. Browser fallback
 
-| Profile | Browser paper |
-|---|---|
-| `58mm` | `thermal_58mm` |
-| `80mm` | `thermal_80mm` |
-| `A4` | `a4` |
+**Decision.** Preserve the existing print executor and browser receipt preferences.
 
-Preserve receipt language, header, footer, direction and format. Use one document per request.
+**Rationale.** `src/hooks/usePrint.ts` reads `/api/print-settings` and applies paper-size overrides.
 
-Use the same authorized content for the accessible HTML and printable raster. Ensure only one representation prints. Preserve existing A4 presentation and avoid adding an A4 layout.
+`src/lib/print/print-executor.ts` provides `buildPrintStyles` and `executePrint`. It uses a hidden iframe and a popup fallback. A successful return establishes invocation only.
 
-`src/lib/print/template-renderer.ts` provides letterhead helpers. `ReceiptTemplate.tsx` and `PrintPreview.tsx` are separate workflows. They do not replace today's POS inline receipt path.
+Preserve the current profile mappings.
 
-Extend the executor only where necessary to expose a confirmed pre-print failure and prevent a second invocation after possible output. Preserve its existing callers.
+```text
+58mm -> thermal_58mm
+80mm -> thermal_80mm
+A4   -> a4
+```
 
-**Alternatives considered.**
+Keep the existing A4 presentation. Use the shared raster layout for thermal-format browser documents.
 
-- Introduce kitchen documents as general tenant print templates. This would expand administrator settings and template behaviour unnecessarily.
-- Automatically use the browser whenever a configured printer fails. FR-048 requires an explicit recovery choice.
-- Treat dialog closure as confirmation. The user may have cancelled.
+A confirmed pre-invocation failure permits another original attempt. A possible invocation requires reconciliation.
 
-## 8. Branch assignments and existing permissions
+`ReceiptTemplate.tsx`, `PrintPreview.tsx` and `src/lib/print/template-renderer.ts` belong to separate presentation workflows. The current POS receipt path remains the integration point.
 
-**Decision.** Store one current printer assignment for each tenant, branch and role.
+**Alternatives considered.** Replacing the POS workflow with general template administration would introduce unrelated product changes.
 
-**Rationale.** The printer belongs to the branch. `pos_profiles` belongs to a register and already contains browser presentation preferences.
+## 11. Operational branch discovery
 
-Existing profile administration includes company-screen checks. Reusing that administrative route for operational branch setup would unnecessarily exclude authorized branch users.
+**Decision.** Provide scoped branch discovery independently of printer settings.
 
-Create a separate scoped printer screen with current `manageSettings` authorization.
+**Rationale.** The inspected kitchen and Orders pages work across authorized records. Their existing models do not establish the single selected printing branch required by the proposed job routes.
 
-Use the existing permission boundaries.
+The current POS derives `activeBranchId` from `activeShift?.branchId`. This is suitable for an active checkout. Recovery must also work after the shift closes.
 
-| Operation | Authority |
-|---|---|
-| Printer setup, pairing, replacement, revocation and test | `manageSettings` plus authorized branch |
-| Kitchen and void recovery | `manageRestaurantOrders` plus restaurant branch access |
-| Receipt recovery | Existing authenticated sale-detail visibility and applicable POS access |
-| Physical delivery | Live device credential for exactly one branch |
+`roles.ts` defines separate `manageSettings`, `manageRestaurantOrders`, `createSales` and `managePOS` capabilities. It has no dedicated receipt-print or drawer-open permission.
 
-The inspected `GET /api/sales/{id}` uses `authWithCompany()`, tenant context and `visibleRow(scopeOf(session), sale)`. There is no separate receipt-print permission in `roles.ts`.
+Provide operational branch discovery for kitchen and receipt recovery. Return the authorized source's branch identity on relevant projections.
 
-`requireBranchAccess` permits company-level access. Every printer operation still requires equality with the explicitly selected branch.
+Use the active shift as the POS default when present. Allow authorized receipt recovery through sales history without a current shift.
 
-Use the branch's activity to check the applicable business type and active state.
+Use separate Settings permission for administrative printer operations.
 
-**Alternatives considered.**
+**Alternatives considered.** Requiring `manageSettings` for recovery excludes ordinary cooks and cashiers. Treating company-wide scope as an implicit printer branch can direct output to the wrong location.
 
-- Store printer addresses on every POS profile. This creates conflicting destinations for the same kitchen.
-- Add general printer inventory and routing tables. The current pilot has only two roles.
-- Introduce a new receipt permission. The specification preserves current authorization.
+## 12. Withdrawal concurrency and legacy batches
 
-## 9. Outbound bridge transport — Q1 hold
+**Decision.** Synchronize final kitchen claims with the 5.0 parent lock.
 
-**Decision.** Use dedicated authenticated HTTPS pull and acknowledgement routes on the existing application server.
+**Rationale.** Station 5.0 locks the restaurant parent before relevant lines, kitchen headers and allocations.
 
-**Not implemented until the owner confirms.**
+A rendering prepared before a correction can become stale before dispatch.
 
-**Rationale.** `server.ts` already serves Next.js and handles several separate realtime mechanisms.
+Prepare the image outside the transaction. In the final claim transaction, acquire the same parent and applicable allocation locks. Re-read the withdrawal evidence and compare it with the prepared projection.
 
-- `/ws` upgrades use `wsManager`.
-- `/_events` provides SSE for authenticated users.
-- `/_internal/broadcast` and `/_internal/account-broadcast` use the internal broadcast secret.
-- User-scope changes refresh or disconnect live user connections.
+Discard and rebuild stale output before creating a sent attempt.
 
-`src/lib/websocket/server.ts` verifies user tokens and evaluates `shouldDeliver` before `eventForClient`.
+A committed earlier claim defines the document's dispatch boundary. A later correction creates its own ordered withdrawal.
 
-The bridge has a branch identity without a human session. Reusing the personal WebSocket authentication path would introduce another actor type into subscription, presence, scope refresh and event projection.
+Unnumbered legacy headers may have null submitted quantities and lazily frozen baselines. New withdrawals against them still require printing.
 
-A short HTTPS pull has a smaller authorization surface. One branch device can poll while idle, drain eligible jobs immediately and reconnect without losing work.
+Use the original batch UUID and original timestamp as durable legacy identification. Use the translated legacy-batch label. Never create a fictional historical print obligation.
 
-Use a target idle interval of one second. Apply bounded exponential backoff with jitter after network failures. Deliver from committed jobs only.
+**Alternatives considered.** A second read without locking permits another correction before commit. A new source-version column would duplicate an available locking protocol.
 
-The custom server continues to route ordinary HTTP requests to Next.js. `scripts/build-server.mjs` continues to bundle `server.ts` into `server.js`.
-
-The bridge package uses separate `.mjs` sources and built-in Node modules. Its package, installation and tests remain independent of the root application build.
-
-**Alternatives considered.**
-
-- Device authentication on the existing WebSocket server. It couples a physical device to human-scope realtime machinery.
-- SSE device streams. They require another acknowledgement channel and connection lifecycle.
-- QZ Tray or proprietary vendor middleware. Neither is the proposed PM transport decision.
-- Hosted direct LAN printing. The hosted application cannot reach restaurant-local printers.
-
-## 10. Device credentials and first lookup — Q1 hold
-
-**Decision.** Follow the repository's high-entropy token and SHA-256 hash precedent.
+## 13. Outbound transport — Q1 hold
 
 **Not implemented until the owner confirms.**
 
-**Rationale.** `src/lib/admin/session.ts` uses `randomBytes(32)`, `hashAdminSessionToken` and hash-based destruction. Reuse the cryptographic pattern without importing administrator session authority.
+**Decision.** Use dedicated authenticated HTTPS pull, progress and acknowledgement routes on the existing application server.
 
-A pairing code and device token carry public tenant, branch and device locators plus an unpredictable secret.
+**Rationale.** `server.ts` already handles WebSocket upgrades, `/_events`, internal broadcasts and user-scope changes.
 
-The locators select a restricted transaction context. They grant no authority.
+`src/lib/websocket/server.ts` authenticates people and evaluates `shouldDeliver` before `eventForClient`.
 
-Extend `TenantContext` with an internal single-branch device context. Set `app.tenant_id` and a singleton `app.branch_ids` through `withTenantTransaction`. Require the full credential hash and live device match before reading work.
+A device is a distinct branch identity. Keep the existing WebSocket and SSE audience unchanged.
 
-Do not use `withoutTenant`, privileged `db`, a fabricated person or the company-wide `systemTenant` scope.
+Use the planned 5.0 scoped event envelope only to refresh staff views. Jobs remain durable independently of event publication.
 
-The application stores hashes only. The installed device requires the original bearer credential to authenticate. Protect that credential using the operating system's credential protection and a dedicated service identity.
+The proposed local package uses built-in Node modules and separate `.mjs` sources. `scripts/build-server.mjs` continues to bundle only the application server.
 
-Never place raw credentials inside `idempotency_keys`, ordinary settings, application URLs, events, telemetry or diagnostics.
+**Alternatives considered.** Adding device authentication to human realtime connections would extend presence, subscriptions and scope-change handling. Dedicated pull operations provide a smaller application boundary.
 
-**Alternatives considered.**
+## 14. Device credentials and dispatch ownership — Q1 hold
 
-- Reuse a cashier session. Printer availability would depend on a staff session.
-- Give the bridge `INTERNAL_API_SECRET`. This grants unrelated server authority.
-- Look up the device globally through a privileged connection. This introduces an avoidable cross-tenant path.
-- Recover an issued token from the server. This conflicts with hash-only storage.
+**Not implemented until the owner confirms.**
 
-## 11. ESC/POS delivery and drawer control — Q1 hold
+**Decision.** Use high-entropy opaque credentials, fixed-length SHA-256 digests and a single-branch device transaction context.
 
-**Decision.** Encode the finished raster locally. Open outbound TCP connections to approved local printer destinations on port 9100.
+**Rationale.** `src/lib/admin/session.ts` provides the `randomBytes(32)` and token-hashing precedent.
 
-Use supported ESC/POS graphics commands and a tested completion response. Epson documents the current graphics commands and the older raster command in its [ESC/POS reference](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/gs_lv_0.html).
+`src/lib/db/tenant-context.ts` distinguishes human and system contexts. System context receives company-wide branch scope. A device needs one exact branch.
 
-Choose the qualified command sequence for the pilot hardware. Keep the server payload independent of printer-specific encoding.
+Introduce a narrow internal device context. Treat credential locators as untrusted routing information. Require credential verification before any work lookup.
 
-Support a directly attached USB printer through an explicitly configured local raw-print destination when needed. Verify that its driver preserves the ESC/POS bytes.
+The existing `src/lib/auth/rate-limit.ts` contains database-backed budgets for other workflows. Its ordinary failure handling permits requests when persistence fails. Device credential exchange needs its own explicit budgets and failure treatment.
 
-Use an independent drawer job associated with the original receipt identity. Only that job may produce the printer's drawer pulse command.
+Store the claiming credential generation on every thermal attempt. Lock the device during final claim and acknowledgement.
 
-A receipt retry or COPY contains no drawer instruction. Automatic receipt suppression must not suppress an eligible drawer obligation.
+Allow one outstanding physical attempt per active station. This serializes different documents even if two instances run with the same credential.
 
-**Alternatives considered.**
+**Alternatives considered.** A device-row uniqueness constraint alone does not serialize collectors. A local process mutex cannot coordinate two computers. Per-printer distributed locks add complexity without a present pilot requirement.
 
-- Append a pulse to every receipt. Copies would open the drawer.
-- Trigger the pulse directly from the payment modal. Successful payment recovery could trigger another pulse.
-- Require a receipt to print before opening the drawer. The automatic receipt setting can be off.
+## 15. Physical completion and long documents — Q1 hold
 
-The [plan's open questions](plan.md#open-questions) cover missing printer and delayed drawer recovery.
+**Not implemented until the owner confirms.**
 
-## 12. Migration, lifecycle and testing
+**Decision.** Require correlated completion evidence or explicit staff confirmation.
 
-**Decision.** Use additive PM-assigned migrations and the current migrated PGlite support.
+A socket write cannot prove complete paper. Epson documents a process-ID response for qualifying printing operations in [GS ( H Function 48](https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/gs_lparen_ch_fn48.html).
 
-**Rationale.** The inspected journal ends at `0159_attachment_branch_scope`. Intervening work and the planned 5.0 migration will change that boundary.
+Use a supported command sequence verified on the actual printer.
 
-`src/lib/db/test-support/replay-migrations.ts` already provides:
+An interrupted or unconfirmed output cannot be retried as an original.
 
-- `createMigratedPglite({ until })`
-- `applyJournaledMigration`
-- `pgliteAsPool`
+Use a seven-second inactivity deadline. Long documents may renew the current attempt through authenticated, increasing output progress. Enforce an absolute deadline derived from the prepared raster size and qualified throughput.
 
-Replay the actual preceding journal entry. Test transactional installation and rollback.
+No progress operation can issue a new claim.
 
-`src/lib/billing/delete-tenant.ts` deletes kitchen allocations, headers, restaurant items and orders before deleting sales, users and the tenant. Print ownership and actor references must tolerate that ordering.
+A failed physical destination releases the station for other eligible work once the attempt is terminal. Failure of the kitchen printer cannot permanently block receipt output.
 
-Preserve `assertNoUnsettledOnlinePayments` and the existing billing locks. Reuse the 5.0 supported deletion fixture without POS shifts or profiles. Test ordinary profile and opening associations separately.
+## 16. Drawer eligibility — D1–D3 hold
 
-Use `src/app/api/__tests__/ws-scope.pglite.test.ts` and the tests under `src/lib/websocket/__tests__/` as patterns for authenticated user scope, permission refresh and delivery assertions.
+**Not implemented until the owner confirms Q1 and the PM records D1–D3.**
 
-PGlite verifies the database invariants and competing conditional operations. Its shared session cannot prove blocking between independent PostgreSQL connections. Do not claim that evidence.
+**Decision.** Keep the drawer tied to the accepted original sale while giving it independent command states.
 
-**Alternatives considered.**
+`src/app/api/sales/route.ts` checks `createSales`, resolves the effective opening and evaluates positive cash through the existing shift rules.
 
-- Assign the next number during planning. The PM owns merge-order numbering.
-- Backfill every historical document. Existing orders and sales must not generate automatic output.
-- Add a separate PostgreSQL concurrency suite. The planned constraints and guarded writes can be tested without introducing that constitutional exception.
+`src/lib/pos/open-shift.ts` provides `checkOpenShiftForCash` and `findOpenShiftOfBranch`.
+
+The repository also contains other sale and payment writers.
+
+- `work-orders/[id]/invoice` can accept an actual cash payment.
+- `layaways/[id]/complete` writes a cash-labelled summary of earlier payments.
+- `sales/[id]/payments` records later collection and can materialize historical header money.
+- `sales-orders/[id]/create-invoice` and `vehicle-sales` also create sales.
+
+A generic payment-row trigger would therefore exceed the proposed pilot scope.
+
+Use an explicit eligible-writer boundary and the original accepted tender rows. Preserve existing cash authorization and opening rules.
+
+For manual Open drawer, the proposed permission mapping combines `createSales`, authorized sale visibility, an assigned active register, the cashier's open shift in the selected branch and effective availability of cash on that register.
+
+The current POS treats an empty profile payment-method list as the default cash, card and bank-transfer set. Preserve the approved interpretation when evaluating the effective payment configuration.
+
+No manual drawer action creates a payment or accounting transaction.
+
+## 17. Migration and concurrency verification
+
+**Decision.** Use additive journaled migrations and separate test environments for persistence and genuine races.
+
+The inspected journal ends at `0159_attachment_branch_scope`. Intervening work determines the real migration numbers.
+
+`src/lib/db/test-support/replay-migrations.ts` already exposes `createMigratedPglite({ until })`, `applyJournaledMigration` and `pgliteAsPool`.
+
+Use these helpers for migration, lifecycle, source, command and isolation tests.
+
+`src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts` provides the existing dedicated PostgreSQL race pattern. It uses `TEST_PG_URL`, independent connections and a disposable generated database.
+
+Follow constitution 1.1.0 K2 for races involving actual lock blocking, commit order and competing delivery ownership.
+
+`src/lib/billing/delete-tenant.ts` deletes kitchen children and restaurant records before sales, users and the tenant. Preserve its protected transaction and test the complete new ownership graph.
+
+**Alternatives considered.** A shared PGlite session cannot demonstrate independent connection blocking. Running ordinary persistence tests on a shared database is prohibited.

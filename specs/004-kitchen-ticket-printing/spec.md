@@ -17,6 +17,9 @@
 - Q: Which device prints a kitchen ticket? → A: The branch's print station (the bridge). The system keeps one print job per batch and per retraction, and the bridge acknowledges each job, so each ticket prints once whichever device sent the work. (PM, owner-delegated, 2026-12-12, Q3)
 - Q: When do kitchen tickets print? → A: Automatically, on every confirmed send (a batch ticket) and every confirmed retraction (a void ticket). Staff can reprint; a reprint is marked COPY. (PM, owner-delegated, 2026-12-12, Q4)
 - Q: Is the cash drawer kick in scope? → A: Yes. One drawer kick goes through the receipt printer only after a sale with a cash tender is committed. A reprint never kicks the drawer. (PM, owner-delegated, 2026-12-12, Q5)
+- Q: What happens to the drawer when the branch has no physical receipt printer? → A: The receipt prints through the browser and no drawer kick is attempted or queued. The cashier sees no warning at checkout. When a cash drawer is set up but the branch has no receipt printer, printer settings show a one-line note that drawer opening needs an assigned receipt printer. (PM, 2026-12-12, D1)
+- Q: What happens when a drawer kick fails or its outcome is uncertain? → A: It is never retried automatically. It shows as failed or uncertain. A user with cash permission may send one manual "open drawer" for that sale; the action is audited and creates no financial movement. (PM, 2026-12-12, D2)
+- Q: Which cash sales trigger the drawer kick? → A: Only POS checkout and Orders completion of a restaurant bill, when the committed sale has a cash tender. Layaway completion, later payments on an existing sale, work-order invoices and accounting summaries do not. Backlog: layaway instalment collections and later payments on an existing sale may be added as kick writers on request, because real cash moves at the counter there. (PM, 2026-12-12, D3)
 
 ## User Scenarios & Testing *(mandatory)*
 

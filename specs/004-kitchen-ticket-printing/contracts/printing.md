@@ -1,31 +1,33 @@
 # Staff printing and recovery contract
 
-Applies to POS, restaurant Orders, kitchen and branch printer settings.
+Applies to POS, restaurant Orders, kitchen, sales history and branch printer settings.
 
-All routes are proposed additions under `src/app/api/printing/`.
+All routes are proposed under `src/app/api/printing/`.
 
-The [data model](../data-model.md) defines source identity and state transitions. The [document contract](documents.md) defines printable content.
+The [data model](../data-model.md) defines persistence. The [document contract](documents.md) defines printed content.
+
+Every operation involving physical binding, device administration or physical testing is **not implemented until the owner confirms Q1**.
 
 ## Common access rules
 
-Resolve the authenticated company through `authWithCompany()` and use `withAuthTenant`, `withAuthTenantTransaction` or their existing tenant equivalents.
+Resolve `authWithCompany()` and use `withAuthTenant`, `withAuthTenantTransaction` or the existing authenticated tenant equivalents.
 
-Resolve the actual tenant user with the existing user-resolution helpers.
+Inside tenant context:
 
-Inside the tenant transaction:
-
-1. Obtain `scopeOf(session)`.
-2. Validate the selected branch and call `requireBranchAccess`.
-3. Check tenant ownership, activity membership, business type and active state.
-4. Apply the operation's current permission.
-5. Validate every source, child, assignment, device, job and attempt against the selected branch.
-6. Filter all queries by the explicit tenant and branch.
+1. Resolve the actual tenant user.
+2. Obtain `scopeOf(session)`.
+3. Validate the current action permission.
+4. Resolve the supplied branch or authorized source branch.
+5. Apply `requireBranchAccess` and explicit branch equality.
+6. Verify tenant, company, activity, business type and applicable active state.
+7. Validate all related sources, assignments, jobs and attempts.
+8. Filter every query by tenant and applicable branch.
 
 Use `branchFilter`, `visibleRow` and `assertRowFoundInScope` where applicable.
 
-A company-level session still selects one operational branch. The POS derives that branch from `activeShift?.branchId`. Orders and kitchen use their authorized current branch selection.
+Use `validateParams`, `validateSearchParams` and `validateBody` with strict Zod schemas.
 
-Use `validateParams`, `validateSearchParams` and `validateBody` with strict Zod schemas. Reject client-supplied tenant identities, monetary documents, printer commands and arbitrary output content.
+Reject supplied tenant identities, monetary documents, raw printer instructions and unsupported destination values.
 
 ### Permissions
 
@@ -33,33 +35,36 @@ Use `validateParams`, `validateSearchParams` and `validateBody` with strict Zod 
 |---|---|
 | Settings | `requirePermission(session, 'manageSettings')` and authorized branch. |
 | Kitchen | `requirePermission(session, 'manageRestaurantOrders')` and authorized restaurant branch. |
-| Receipt | Existing authenticated sale-detail permission and visibility. Preserve the applicable POS access checks. |
-| Document | Resolve Kitchen or Receipt from the stored root document. Test jobs require Settings. |
+| Receipt | Existing authenticated sale-detail visibility and applicable screen access. |
+| Document | Resolve Kitchen or Receipt from the stored root. Physical tests require Settings. |
 
-No print operation grants order-management, accounting, payment, refund or shift-close authority.
+Receipt recovery does not require an active opening.
 
-Check effective permissions and membership on every command and replay.
+The conditional drawer operation requires its own approved cash authority. Ordinary document access never grants drawer authority.
+
+Check current membership, permissions and scope on every operation and replay.
 
 ### Errors
 
 | HTTP | Meaning |
 |---|---|
-| `400` | Invalid parameters, body, unsupported width, role, language or idempotency key. |
-| `401` | Authentication or active company is missing. |
-| `403` | Missing action permission or an existing explicit branch-access refusal. |
+| `400` | Invalid input, unsupported role, width, locale or command identity. |
+| `401` | Missing authentication or active company. |
+| `403` | Missing action permission or existing explicit branch refusal. |
 | `404` | Missing or concealed source, assignment, job, attempt or device. |
-| `409` | Stale version, incompatible state, conflicting request identity or unresolved preceding delivery. |
-| `422` | Authorized source cannot produce a valid document from its saved evidence. |
-| `429` | Applicable request limit exceeded. |
-| `503` | Printing service unavailable before command acceptance. |
+| `409` | Stale version, incompatible state, conflicting request, changed destination or unresolved predecessor. |
+| `415` | Unsupported mutation content type. |
+| `422` | Recorded printing failure prevents safe projection. |
+| `429` | Applicable request budget exhausted. |
+| `503` | Printing service unavailable before accepting the operation. |
 
-Use stable application error codes and translated user messages. Never return raw SQL, stack traces, device paths, credentials or internal service information.
+Use stable error codes and translated messages.
 
-A failed printing request cannot convert a successful sale or kitchen submission into another payment or submission request.
+Never return raw SQL, internal diagnostics, local printer paths, credentials or unapproved business details.
 
-Return `Cache-Control: private, no-store` for print content and operational responses.
+Use `Cache-Control: private, no-store` for operational responses and printable content.
 
-### Command idempotency
+## Command idempotency
 
 Use an `Idempotency-Key` UUID on new staff mutations.
 
@@ -72,37 +77,123 @@ Reuse `src/lib/idempotency/server.ts`:
 - `authorizeReplay`
 - `operationBranch`
 
-Include route identity, request parameters and normalized command fields in the fingerprint.
+Include actor, membership, normalized command fields, operation and route resources.
 
-Verify current actor, membership, operation branch and source authority before returning a replay. Return `Idempotent-Replay: true` for a recorded successful command.
+Preserve existing payment and 5.0 request fingerprints.
 
-Use `AbortWrite` outside the transaction to preserve rollback semantics.
+### Stored response
 
-A replay returns identifiers and accepted operational metadata. It must never replay a physical document dispatch, pairing code, device credential or raster payload.
+`runIdempotentWrite` persists the successful handler response. Its handler must return operational metadata only.
 
-Keep explicit copy and test request IDs durable on their job rows.
+Example:
 
-Reads do not require an idempotency key.
+```json
+{
+  "jobId": "uuid",
+  "attemptId": "uuid",
+  "version": 4,
+  "status": "sent",
+  "result": "claim_accepted"
+}
+```
 
-## Branch selector
+The replay store may contain the applicable assignment or device ID, accepted revision, expiry, safe failure code and request outcome.
 
-`GET /api/printing/branches`
+It must never contain:
 
-**Permission.** Settings.
+- Pairing codes or device tokens.
+- Credential hashes.
+- Printable HTML or document source facts.
+- Raster images or printer command bytes.
+- Customer, payment or other unnecessary business details.
 
-**Request.** Current authenticated company.
+No credential belongs in the request hash inputs or route-resource record. Device credential exchange uses its own one-time consumption transaction.
 
-**Response.** Array of active authorized branches with `id`, `name`, `nameAr` and applicable activity identity.
+### One-time response construction
 
-Use the existing branch service and `branchFilter`. Do not expose another branch's assignments, user lists or counts.
+For browser claims and conditional pairing operations:
+
+1. Resolve current authority.
+2. Prepare authorized content where applicable.
+3. Execute the guarded mutation through `runIdempotentWrite`.
+4. Set request-local winning evidence only inside the successfully executed handler.
+5. Return safe internal metadata.
+6. Commit the enclosing transaction.
+7. Construct the one-time external response from the winning evidence.
+8. On replay, return metadata only with `Idempotent-Replay: true`.
+
+A replay cannot open another browser dialog, regenerate a secret or redispatch a document.
+
+A request that rolls back returns no sensitive payload.
+
+### Recorded presentation failure
+
+A failed projection must remain visible.
+
+Within the guarded transaction, record the failed attempt and return successful internal metadata containing `result: "print_failed"` and the safe failure code.
+
+After commit, map that result to the external `422` printing response.
+
+Apply the same mapping to a recorded replay.
+
+Do not return the internal `422` from the idempotent handler. That path would invoke `AbortWrite` and discard the failure record.
+
+Use `AbortWrite` for rejected commands that must leave no mutation.
+
+## Discover operational branches
+
+`GET /api/printing/branches?area={kitchen|receipts|settings}`
+
+**Permission.**
+
+- `kitchen` requires Kitchen.
+- `receipts` requires the existing authorized receipt-access context.
+- `settings` requires Settings.
+
+**Request.** Current authenticated company and validated area.
+
+**Response.**
+
+```json
+{
+  "branches": [
+    {
+      "id": "uuid",
+      "name": "Main restaurant",
+      "nameAr": "localized-name"
+    }
+  ]
+}
+```
+
+Return only branches accessible for the requested action. Apply the applicable activity and business filters.
+
+Do not return printer definitions, user lists or work counts through operational branch discovery.
 
 **Errors.** Common read errors.
 
 **Idempotency.** Read only.
 
-This narrow read allows printer administration without broadening the existing company-wide branch-management screen.
+### Branch selection
 
-## Read assignments
+Return `branchId` on the relevant authorized kitchen, retraction, restaurant-order and sale projections.
+
+Derive kitchen branch identity through the restaurant parent.
+
+Use the source branch for document actions. Never derive the destination from the most recently visited branch.
+
+For the outstanding list:
+
+- Select the only authorized branch automatically.
+- Require a visible branch selection when several branches are available.
+- Use the active POS shift branch as a default where applicable.
+- Permit recovery through authorized sales history without an active shift.
+
+The broader kitchen and Orders lists may retain their existing authorized scope. The outstanding printing view has one explicit selected branch.
+
+A change of selection clears the previous list, pending document fragments and command state.
+
+## Read printer definitions
 
 `GET /api/printing/branches/{branchId}/printers`
 
@@ -118,27 +209,24 @@ This narrow read allows printer administration without broadening the existing c
       "id": "uuid",
       "role": "kitchen",
       "printerName": "Kitchen counter",
-      "printerKey": "kitchen-main",
       "paperWidthMm": 80,
-      "revision": 3,
-      "binding": "active",
-      "availability": "online"
+      "revision": 3
     }
   ]
 }
 ```
 
-An absent role has no active assignment.
+An absent role has no defined printer.
 
-`binding` distinguishes `unbound` and `active`. A previously active assignment retains its binding while its device is unavailable.
+After Q1 confirmation, include binding, authorized alias, device display identity and availability.
 
-The confirmed transport supplies availability. Before Q1 implementation, saved definitions are unbound.
+An unbound definition supplies no physical delivery path.
 
 **Errors.** Common read errors.
 
 **Idempotency.** Read only.
 
-## Save or replace an assignment
+## Save or replace a printer definition
 
 `PUT /api/printing/branches/{branchId}/printers/{role}`
 
@@ -149,7 +237,6 @@ The confirmed transport supplies availability. Before Q1 implementation, saved d
 ```json
 {
   "printerName": "Receipt counter",
-  "printerKey": "counter-main",
   "paperWidthMm": 58,
   "expectedRevision": 2
 }
@@ -157,23 +244,23 @@ The confirmed transport supplies availability. Before Q1 implementation, saved d
 
 `role` is `kitchen` or `receipt`.
 
-Use `expectedRevision: 0` for initial creation. Require the current revision for an update.
+Use `expectedRevision: 0` for initial creation. For an update, include the current assignment identity and revision.
 
-Accept only a bounded local alias. Reject URLs, command strings and raw printer instructions.
+Accept only 58 or 80 mm.
 
-After Q1 confirmation, an explicit binding supplies the authorized `deviceId`. Check that the named alias belongs to that active device and branch.
+After Q1 confirmation, explicit binding also supplies the authorized `deviceId` and advertised `printerKey`. Reject arbitrary addresses and commands.
 
-**Response.** `201` for creation or `200` for replacement. Return the authorized assignment and new revision.
+**Response.** `201` for creation or `200` for replacement. Return the saved identity and revision.
 
-**Errors.** Common errors. Return `409` for stale assignment, unavailable binding or concurrent replacement.
+**Errors.** Common errors. `409` for stale identity, revision or competing replacement.
 
-**Idempotency.** Replay the same accepted assignment metadata. A matching already-applied request cannot advance the revision again.
+**Idempotency.** Replaying an accepted request cannot advance the revision again.
 
-Material changes affect new requests. Existing attempts preserve their original destination.
+An assignment change affects new requests. It cannot silently redirect queued or previously sent work.
 
-## Remove an assignment
+## Remove a printer definition
 
-`DELETE /api/printing/branches/{branchId}/printers/{role}?expectedRevision={revision}`
+`DELETE /api/printing/branches/{branchId}/printers/{role}?assignmentId={id}&expectedRevision={revision}`
 
 **Permission.** Settings.
 
@@ -186,55 +273,47 @@ Material changes affect new requests. Existing attempts preserve their original 
 }
 ```
 
-Remove only the selected role. Preserve historical destination snapshots and unresolved work.
+Remove only the selected role. Preserve every historical attempt and its destination.
 
-**Errors.** Common errors. Return `409` on revision conflict.
+**Errors.** Common errors and `409` for a stale assignment.
 
 **Idempotency.** Recorded replay returns the same removal result.
 
-New documents for the removed role use their browser fallback. Previously dispatched work requires reconciliation.
+New requests use the available fallback. Existing undispatched requests require the explicit redirect operation.
 
-## Test an assignment
+## Test a physical assignment — Q1 hold
+
+**Not implemented until the owner confirms.**
 
 `POST /api/printing/branches/{branchId}/printers/{role}/test`
 
 **Permission.** Settings.
 
-**Request.**
+**Request.** `assignmentId` and `expectedRevision`.
 
-```json
-{
-  "expectedRevision": 3
-}
-```
+Require a current bound assignment with an authorized device alias.
 
-**Response.** `202` with `jobId`, `status`, `role` and `paperWidthMm`.
+**Response.** `202` with `jobId`, `role`, `status` and `paperWidthMm`.
 
-Create exactly one test job for the request ID. Use the saved revision and current authorized binding.
+**Errors.** `404` for a missing definition. `409 PRINTER_NOT_BOUND` for a definition without physical delivery.
 
-The test identifies the branch, selected role, paper width and bilingual sample from the document contract.
+**Idempotency.** One physical test per explicit request UUID.
 
-**Errors.** `404` for a missing assignment. `409 PRINTER_NOT_BOUND` for an unbound definition. Other common errors apply.
+Use the bilingual test format in [documents.md](documents.md). Create no order, batch, sale, payment or drawer command.
 
-**Idempotency.** The same command creates one test document. A deliberately new test uses a new key.
+Before Q1 implementation, a browser layout check is explicitly identified as a layout check. It cannot report physical printer availability.
 
-A browser layout check before binding is explicitly labelled a layout check. It cannot report successful physical printer setup.
-
-No order, batch, sale, payment or drawer command is created.
-
-## Read print jobs
+## List print jobs
 
 `GET /api/printing/jobs?branchId={id}&area={kitchen|receipts|tests}&outstanding={boolean}&cursor={cursor}`
 
 Optional validated filters are `restaurantOrderId`, `kitchenOrderId` and `saleId`.
 
-**Permission.**
+The `tests` area is available only with physical test support.
 
-- `kitchen` requires Kitchen.
-- `receipts` requires Receipt.
-- `tests` requires Settings.
+**Permission.** Kitchen, Receipt or Settings according to area.
 
-Check the visibility of associated sources before returning rows or counts. Do not combine unauthorized categories.
+Verify associated source visibility before returning rows or counts.
 
 **Response.**
 
@@ -245,6 +324,7 @@ Check the visibility of associated sources before returning rows or counts. Do n
       "id": "uuid",
       "kind": "void_ticket",
       "documentKind": "void_ticket",
+      "branchId": "uuid",
       "restaurantOrderId": "uuid",
       "orderNo": "ORD-104",
       "kitchenOrderId": "uuid",
@@ -256,7 +336,7 @@ Check the visibility of associated sources before returning rows or counts. Do n
       "failureCode": "PAPER_OUT",
       "attemptCount": 1,
       "version": 3,
-      "actions": ["retry", "browser"]
+      "actions": ["retry", "redirect"]
     }
   ],
   "nextCursor": null,
@@ -264,19 +344,21 @@ Check the visibility of associated sources before returning rows or counts. Do n
 }
 ```
 
-For receipts return the authorized `saleId` and `invoiceNo` instead of kitchen identity.
+For historical unnumbered kitchen headers, return the durable batch ID and original timestamp. The UI applies the translated legacy label.
 
-Return a safe drawer outcome against the eligible original sale where applicable. Do not expose a general drawer-operation endpoint.
+For receipts, return the authorized `saleId` and `invoiceNo`.
 
-Use a stable cursor ordered by request time and ID. Return up to 100 rows. Restrict continuation to the same branch and authorized filters.
+Expose conditional drawer outcome separately from document actions. Never include drawer work as a printable document.
 
-Outstanding work includes awaiting, in-progress, failed and unconfirmed requested documents. Exclude successfully resolved replacements and unrequested receipt records.
+Use a stable request-time and ID cursor with a maximum of 100 rows. Bind continuation to the authorized branch and filters.
 
-Do not filter by active kitchen membership, current order status, personal opening or shift ownership.
+Include requested queued, sent, failed and unconfirmed work. Exclude unrequested manual receipt roots, historical roots and successfully resolved original obligations.
+
+Retain completed, cancelled and departed kitchen work.
 
 **Errors.** Common read errors.
 
-**Idempotency.** Read only. Expired dispatch state may be classified through the shared guarded expiry operation.
+**Idempotency.** Read only. Classify expired work through the shared guarded expiry operation.
 
 ## Read one job
 
@@ -284,17 +366,71 @@ Do not filter by active kitchen membership, current order status, personal openi
 
 **Permission.** Document.
 
-**Response.** Current job summary, source identity, permitted destination details, available actions and attempt history.
+**Response.** Authorized source identity, current state, available actions and attempt history.
 
-Each attempt includes its number, initiation time, trigger, destination, outcome, failure classification and applicable actor or device display identity.
+Include attempt number, destination, trigger, actor, timestamps, safe failure cause and applicable device display identity.
 
-Exclude credentials and document contents from ordinary status history.
+Do not return raw source evidence or credentials.
 
 **Errors.** `404` for absent or concealed work.
 
 **Idempotency.** Read only.
 
-## Request an original receipt
+## Discover a saved sale receipt
+
+`GET /api/printing/receipts/{saleId}?branchId={id}`
+
+**Permission.** Receipt.
+
+**Response.**
+
+```json
+{
+  "saleId": "uuid",
+  "branchId": "uuid",
+  "jobId": "uuid",
+  "automatic": true,
+  "status": "queued",
+  "version": 1,
+  "path": "browser",
+  "paperSize": "thermal_80mm",
+  "actions": ["browser"]
+}
+```
+
+Use the original saved preference and current job state.
+
+An unrequested manual receipt returns `automatic: false` and the available first-request action.
+
+A historical sale without a root returns the authorized historical-copy action. This read never creates an original.
+
+**Errors.** Common read errors.
+
+**Idempotency.** Read only.
+
+### Shared automatic initiation
+
+The eligible financial writer captures the original receipt preference and accepted cashier locale.
+
+If enabled, create the original requested receipt and queued attempt in the same transaction.
+
+If disabled, preserve the unrequested receipt evidence.
+
+After a successful response:
+
+1. POS `runPostSaleSteps` passes the accepted sale ID to shared receipt discovery.
+2. Orders `handleCompleteOrder` reads the accepted sale ID returned by the merged 5.0 completion contract.
+3. Orders invokes the same discovery operation before discarding receipt access.
+4. An authorized recovered payment or completion response follows the same operation.
+5. A verified linked-sale completion discovers the existing receipt identity.
+6. Only a queued automatic browser receipt can acquire an original browser claim.
+7. Existing printed, sent or uncertain work opens recovery instead of dispatching again.
+
+An automatic receipt waiting for a missing browser response remains available in the branch's outstanding receipts.
+
+Do not use a generic Orders refresh or a kitchen event to initiate browser printing.
+
+## Request the first manual receipt
 
 `POST /api/printing/receipts/{saleId}`
 
@@ -309,35 +445,39 @@ Exclude credentials and document contents from ordinary status history.
 }
 ```
 
-Validate the saved sale and its branch. Resolve the stored original receipt.
+Verify the saved sale and original receipt identity.
 
-If the receipt is awaiting manual request, set its first request metadata and resolve the applicable destination.
+Activate a previously unrequested receipt. Resolve its authorized destination and create its first attempt.
 
-If automatic printing already requested it, return the current job.
+If the original was already requested, return its current metadata.
 
-If the original printed or may have printed, return its outcome and authorized copy or confirmation actions. Do not create a copy implicitly.
+If the original printed or may have printed, return the available inspection and COPY actions. Do not produce an implicit copy.
 
-Historical reprinting follows the historical document rules in the data model.
-
-**Response.** `200` or `202` with `jobId`, `status`, `version`, `path`, `paperSize` and available actions.
+**Response.** `200` or `202` with job identity, status, version and path.
 
 **Errors.** Common errors.
 
-**Idempotency.** One original for the saved sale regardless of client keys or payment replays.
+**Idempotency.** Original receipt uniqueness applies independently of request keys.
 
-### Automatic initiation
+## Request a historical receipt copy
 
-The initial financial writer reads the effective `printReceiptOnComplete` setting.
+`POST /api/printing/receipts/{saleId}/copies`
 
-For an enabled successful sale, request the original in the same transaction. Preserve the requesting cashier's language.
+**Permission.** Receipt.
 
-For a disabled setting, retain the saved receipt facts without requesting output.
+**Request.** `branchId`, current `locale`, selected authorized path and `warningAccepted: true`.
 
-For ordinary return handling, preserve the existing manual receipt behaviour and refund labels. Do not introduce automatic return printing.
+Check that this is an authorized historical sale without a dispatchable original.
 
-`runPostSaleSteps` discovers the existing job after both ordinary and recovered payment responses. It does not create another original.
+Establish the historical root from provable evidence and create the tagged COPY in one transaction.
 
-The existing 5.0 `skipSaleCreation` completion path cannot produce an additional receipt or drawer command.
+Use the first accepted projection on later historical copies.
+
+**Response.** `201` with original identity, copy identity, path and safe historical limitation codes.
+
+**Errors.** Common errors. Refuse a historical request against a live original with `409`.
+
+**Idempotency.** One COPY per confirmed request ID. Competing first requests share one historical root.
 
 ## Claim browser output
 
@@ -354,56 +494,47 @@ The existing 5.0 `skipSaleCreation` completion path cannot produce an additional
 }
 ```
 
-Allow initial browser output for an unconfigured role or an A4 receipt. Allow explicitly selected browser recovery after confirmed non-delivery.
+Require a queued browser attempt.
 
-A configured thermal failure cannot automatically invoke this route.
+For kernel kitchen operations, follow the synchronized source claim in the [data model](../data-model.md#source-synchronization-and-delivery-order).
 
-Reject a live competing attempt. Require COPY for successful or uncertain originals.
+Prepare the authorized presentation outside the claim transaction. Verify that the source, version and destination still match before authorizing output.
 
-**Response.** `200` with a new `attemptId`, current `jobId`, `version`, `paperSize`, localized title and authorized printable presentation.
+**Response.** `200` for the winning execution with `jobId`, `attemptId`, `version`, applicable paper size, localized title and the one-time printable presentation.
 
-Use the document contract for the HTML and raster projection. Do not return raw internal database records.
+A replay contains metadata only. The caller must not open another dialog from that response.
 
-The delivery response is single-use. Persist only the claim metadata for idempotency. A repeated claim returns operational state without another printable payload.
+**Errors.** `409` for changed state, competing claim or incompatible destination. A committed presentation failure maps to `422`.
 
-**Errors.** `409` for a competing attempt, stale version, unresolved earlier destination or required copy. `422` for invalid document evidence.
+**Idempotency.** One successful dispatchable response per accepted attempt. The stored idempotency response contains no printable content.
 
-**Idempotency.** Guard the atomic transition from eligible job to browser attempt. Recovered commands cannot spawn a second dialog.
-
-## Report a browser attempt
+## Report browser output
 
 `POST /api/printing/jobs/{jobId}/attempts/{attemptId}/browser-result`
 
-**Permission.** Document and the current authorized browser attempt.
+**Permission.** Document and the original browser claimant.
 
-**Request.**
-
-```json
-{
-  "branchId": "uuid",
-  "result": "opened"
-}
-```
-
-Supported results:
+**Request.** `branchId` and `result`.
 
 | Result | Meaning |
 |---|---|
-| `blocked` | Confirmed failure before any possible print invocation. |
-| `opened` | Printing was invoked. Physical completion remains unknown. |
-| `unknown` | The browser may have invoked printing before an interruption. |
+| `blocked` | Confirmed failure before possible invocation. |
+| `opened` | Printing was invoked. Physical output remains unconfirmed. |
+| `unknown` | An interruption may have followed invocation. |
 
-The server accepts `blocked` only for a pre-invocation failure. The client cannot use this command to report physical success.
+Only confirmed pre-invocation failure permits safe retry.
 
-**Response.** `200` with the accepted status and available actions.
+A browser cannot report physical success through this endpoint.
 
-**Errors.** `409` for stale or conflicting attempt evidence. Other common errors apply.
+**Response.** `200` with accepted status and available actions.
 
-**Idempotency.** Repeated matching evidence returns the existing outcome. Conflicting evidence cannot reopen an original.
+**Errors.** `409` for incompatible evidence or an obsolete attempt.
 
-## Retry confirmed non-delivery
+**Idempotency.** Matching repeated evidence returns the recorded outcome.
 
-`POST /api/printing/jobs/{jobId}/retry`
+## Redirect an undispatched job
+
+`POST /api/printing/jobs/{jobId}/redirect`
 
 **Permission.** Document.
 
@@ -413,23 +544,56 @@ The server accepts `blocked` only for a pre-invocation failure. The client canno
 {
   "branchId": "uuid",
   "expectedVersion": 5,
-  "path": "assigned"
+  "attemptId": "uuid",
+  "previousAssignmentId": "uuid",
+  "previousRevision": 2,
+  "path": "browser"
 }
 ```
 
-`path` is `assigned` or `browser`.
+For a physical replacement, also supply its current authorized assignment identity and revision.
 
-Require confirmed non-delivery. Check the current assignment and its revision. If the destination changed, show the replacement destination before the user confirms.
+Require a queued attempt that has never acquired output authority, or a failed attempt with confirmed non-delivery.
 
-For a browser retry, return eligibility for a single browser claim. For thermal delivery, queue the existing job.
+Compare the stored previous destination with the user's confirmed selection. A removed assignment can still be matched through the immutable attempt snapshot.
 
-A failed copy retries as a copy.
+Under the job lock:
 
-**Response.** `202` with the existing job ID and new version.
+1. Verify that a competing claim has not won.
+2. Verify the old attempt has no possible output.
+3. Close the old queued attempt with recorded non-delivery.
+4. Record the responsible actor.
+5. Validate the chosen new destination.
+6. Create a queued attempt for the same original or COPY.
+7. Increment the job version.
 
-**Errors.** `409` for an uncertain, printed, live or stale attempt.
+**Response.** `202` with the existing job ID, new attempt ID, version and path.
 
-**Idempotency.** One accepted transition per failed version. Competing devices cannot schedule two original attempts.
+**Errors.** `409` for conflicting claim, stale destination, uncertainty or unresolved earlier output.
+
+**Idempotency.** One accepted destination change per previous version.
+
+Use this operation after removal, replacement, unavailable binding or device revocation. The new destination must be chosen explicitly.
+
+## Retry confirmed non-delivery
+
+`POST /api/printing/jobs/{jobId}/retry`
+
+**Permission.** Document.
+
+**Request.** `branchId`, `attemptId` and `expectedVersion`.
+
+Require `failed` and `no_output`.
+
+Reuse the same authorized destination only while its identity and revision remain valid. Otherwise require redirect.
+
+Create the next queued attempt on the existing job.
+
+**Response.** `202` with job ID, attempt ID and new version.
+
+**Errors.** `409` for stale state, changed destination or possible output.
+
+**Idempotency.** A single accepted retry per failed attempt. A failed copy remains a COPY.
 
 ## Confirm existing paper
 
@@ -437,25 +601,17 @@ A failed copy retries as a copy.
 
 **Permission.** Document.
 
-**Request.**
+**Request.** `branchId`, `attemptId` and `expectedVersion`.
 
-```json
-{
-  "branchId": "uuid",
-  "attemptId": "uuid",
-  "expectedVersion": 6
-}
-```
+Require explicit staff inspection of the complete paper.
 
-The screen requires explicit confirmation that staff inspected the complete document.
-
-Record the actual tenant user and database time. Preserve the delivery evidence that caused uncertainty.
+Record the authenticated actor and database timestamp. Preserve preceding uncertainty evidence.
 
 **Response.** `200` with `status: "printed"` and staff confirmation metadata.
 
-**Errors.** `409` for incorrect attempt, changed state or competing resolution.
+**Errors.** `409` for changed state or competing resolution.
 
-**Idempotency.** Replaying the same confirmation cannot create output or alter the responsible user.
+**Idempotency.** A matching replay cannot produce output or replace the original confirming actor.
 
 ## Request a marked copy
 
@@ -470,32 +626,38 @@ Record the actual tenant user and database time. Preserve the delivery evidence 
   "branchId": "uuid",
   "expectedVersion": 6,
   "locale": "en",
-  "path": "assigned",
+  "path": "browser",
   "warningAccepted": true
 }
 ```
 
-Show a translated warning that the existing document may already have printed.
+Require printed or unconfirmed output. Reject live delivery.
 
-Require a printed or unconfirmed document. Resolve its original identity and current authorized destination.
+Show a translated warning that the original may already exist.
 
-Use the original submitted or sold facts. Apply the current kitchen withdrawal overlay.
+Resolve the root and use its original accepted facts. Apply current withdrawal information to kitchen copies.
 
-Always render the COPY marking. A copied withdrawal retains VOID.
+Create one marked reprint for the confirmed request ID. A void copy includes VOID and COPY.
 
-**Response.** `201` with the new copy job ID, root original ID, status and selected path.
+If the copy replaces uncertain output, record the relationship and resolve the original only when the replacement succeeds.
 
-**Errors.** `409` for stale state or unresolved live delivery. `400` for missing explicit confirmation.
+**Response.** `201` with copy ID, root identity, status and path.
 
-**Idempotency.** One copy per confirmed request UUID. A deliberately separate request receives a fresh UUID.
+**Errors.** Common errors. `409` for stale state or an incompatible live attempt.
 
-No copy may create a drawer job.
+**Idempotency.** One copy per deliberate request. A separate confirmed action requires a fresh UUID.
 
-## Live updates and reconciliation
+## Drawer exclusion
+
+All document operations reject `drawer_kick`, including browser claim, paper confirmation, retry, redirect and COPY.
+
+Use the conditional [drawer contract](bridge.md#drawer-command-contract) for cash-authorized recovery.
+
+## Live updates
 
 Preserve the planned [5.0 kitchen event contract](../../002-order-to-kitchen-integrity/contracts/kitchen.md).
 
-For branch-scoped connections, the permitted envelope remains exactly:
+Branch-scoped connections retain exactly:
 
 ```json
 {
@@ -509,56 +671,58 @@ For branch-scoped connections, the permitted envelope remains exactly:
 }
 ```
 
-`id` remains the batch ID. PM A2 adds only `restaurantOrderId`. Preserve the existing company-level payload.
+`id` remains the batch identity. PM A2 adds only `restaurantOrderId`.
 
-Do not publish job bodies, job IDs, printer details, device credentials or print outcomes inside that envelope.
+Keep company-level event delivery unchanged.
 
-Preserve the current membership, branch and action check before WebSocket and SSE delivery.
+Validate current membership, tenant, parent branch and action permission before WebSocket or SSE delivery.
 
-An authorized kitchen or restaurant update may trigger a scoped refresh. Never create or dispatch a print from event observation.
+Do not add printer identity, job contents, device credentials or printing actions to this message.
 
-Refresh pending print outcomes every two seconds while the relevant screen is visible. Refresh immediately after a command, reconnection, return to the screen or scope establishment.
+Refresh authorized print outcomes after relevant events, reconnects, screen activation and accepted commands.
 
-Preserve 5.0's separate kitchen reconciliation cadence and active-work behaviour.
+Refresh outstanding print states every two seconds while visible. Preserve the independent 5.0 kitchen reconciliation intervals.
 
-Cancel requests and discard previous-scope responses on sign-out, company change, branch change or permission loss. Clear document fragments and print-action state. Require the new scope before accepting another claim.
+Cancel previous requests and discard prior-scope results on sign-out, tenant change, branch selection change or permission loss.
 
 ## UI contract
 
-Use the existing ui-sdk skill and documentation before implementing controls. Preserve the props and exports of touched shared components.
+Use the existing ui-sdk skill and documentation before implementing controls. Preserve touched shared component props and exports.
 
 ### Settings
 
-Show the selected branch and independent kitchen and receipt forms.
+Show branch selection, kitchen and receipt definitions, printer names and paper widths.
 
-Each form provides printer name, destination alias, paper width, save, replace and remove.
+Support independent save, replace, remove and browser layout verification.
 
-After Q1 confirmation, show pairing, current device, availability, rotation, revocation, binding and physical test results.
-
-Mask consumed pairing codes. Never display a persistent bearer token.
+Physical pairing, binding, credential management and testing follow Q1 confirmation.
 
 ### Kitchen and Orders
 
-Show the print outcome against each relevant batch and withdrawal.
+Show outcomes against each relevant batch and retraction.
 
-Provide a branch-wide outstanding list from both screens. Include completed, cancelled and departed orders.
+Provide a scoped branch selector and outstanding list to authorized kitchen workers without requiring Settings permission.
 
-Offer only the server-authorized actions. Keep preparation controls and withdrawal acknowledgements separate.
+Retain completed, cancelled and departed work.
 
-### POS
+Keep preparation controls and retraction acknowledgement separate.
 
-Show the original invoice identity and its print outcome.
+### POS and sales history
 
-Preserve manual receipt printing through `SaleSuccessModal`. Provide recovery after the modal closes or the shift changes.
+Show receipt state against the accepted sale.
 
-Keep a confirmed sale available even if receipt printing fails. Never repeat checkout as a recovery action.
+Keep the existing manual receipt action in `SaleSuccessModal`.
+
+Provide access to outstanding receipts when no shift is open and through authorized sales history.
+
+Do not require another checkout or payment for receipt recovery.
 
 ### Responsive behaviour
 
 Check Arabic RTL and English LTR at 390, 820, 1024 and 1440 px.
 
-Use logical spacing and mobile-first layouts. Keep 44 × 44 px minimum hit areas below 1024 px.
+Use logical spacing, mobile-first layout, container queries where appropriate and 44 × 44 px targets below 1024 px.
 
-At phone widths, keep every table column with 12 px cells, 11 px headers, no wrapping and horizontal scrolling inside the table container.
+At phone widths, preserve all table columns, 12 px cells, 11 px headers and internal horizontal scrolling.
 
-Use the existing full-width phone sheet, tablet overlay and desktop detail-panel conventions. No page-level horizontal scrolling or card conversion.
+Use full-width phone sheets, tablet overlays and desktop detail panels. No horizontal page scrolling or card conversion.
