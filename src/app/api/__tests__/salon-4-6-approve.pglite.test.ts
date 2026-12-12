@@ -1,0 +1,694 @@
+/** @jest-environment node */
+
+/**
+ * Station 4.6, T021: the approval contract of the salon commission statement
+ * (specs/003-salon-commission-statement/contracts/api.md section 7,
+ * spec.md US2, data-model.md sections 2.2, 3.2-3.3 and 6).
+ *
+ * The suite runs the real tenant helpers on a migrated PGlite database and
+ * calls the route of the station, so every assertion is about the HTTP
+ * contract: the approved answer, the refusal of a stale review, the refusal of
+ * a changed membership whose total is equal, the authorization, the duplicate
+ * requests, the invalid transitions and the fields a client may never send.
+ *
+ * The approval route does not exist yet (tasks.md T026): it is resolved inside
+ * each test, so a missing route fails the test that needs it with the name of
+ * the module, and the type check of the repository stays green meanwhile.
+ *
+ * Every test owns its database: the fixture is created and closed inside the
+ * test, so no row of one test can be observed by another one.
+ */
+
+import { randomUUID } from 'node:crypto'
+import { NextRequest } from 'next/server'
+import { pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import {
+  createSalon46Fixture,
+  SALON_46_IDS,
+  type Salon46Fixture,
+  type Salon46Session,
+} from '@/lib/commissions/__tests__/salon-4-6-fixture'
+
+const ids = SALON_46_IDS
+
+jest.setTimeout(900_000)
+
+type QueryConfig = string | { text: string; values?: unknown[]; rowMode?: 'array' }
+
+let testPool: {
+  connect: () => Promise<{
+    query: (queryOrText: QueryConfig, values?: unknown[]) => Promise<unknown>
+    release: () => void
+  }>
+  query: (queryOrText: QueryConfig, values?: unknown[]) => Promise<unknown>
+}
+
+function getTestPool() {
+  if (!testPool) throw new Error('PGlite testPool is not initialized yet')
+  return testPool
+}
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => getTestPool(),
+  getTenantPool: () => getTestPool(),
+  closeSharedPool: jest.fn(),
+}))
+
+jest.mock('@/lib/auth', () => ({
+  auth: jest.fn(),
+  authWithCompany: jest.fn(),
+  resolveUserId: jest.fn(),
+  resolveUserIdRequired: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  adjustFileStorage: jest.fn(async () => {}),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
+jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
+
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+
+type RouteHandler = (
+  request: NextRequest,
+  context?: { params: Promise<{ id: string }> },
+) => Promise<Response>
+
+let fixture: Salon46Fixture
+
+/** Resolves one route of the station; a route that does not exist fails the test that needs it. */
+async function callRoute(
+  specifier: string,
+  handler: string,
+  request: NextRequest,
+  params?: { id: string },
+): Promise<Response> {
+  const routeModule = (await import(specifier)) as unknown as Record<string, unknown>
+  const exported = routeModule[handler]
+  if (typeof exported !== 'function') {
+    throw new Error(`The route ${specifier} exports no ${handler} (tasks.md T026)`)
+  }
+  const call = exported as RouteHandler
+  return params ? call(request, { params: Promise.resolve(params) }) : call(request)
+}
+
+function postRequest(
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): NextRequest {
+  return new NextRequest(`http://localhost${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+}
+
+async function actAs(userId: string, tenantId: string): Promise<Salon46Session> {
+  const session = await fixture.session(userId, tenantId)
+  mockAuthWithCompany.mockResolvedValue(session)
+  mockResolveUserIdRequired.mockResolvedValue(userId)
+  return session
+}
+
+const LIST_ROUTE = '@/app/api/salon-statements/route'
+const APPROVE_ROUTE = '@/app/api/salon-statements/[id]/approve/route'
+
+async function jsonOf<T = Record<string, unknown>>(response: Response): Promise<T> {
+  return (await response.json()) as T
+}
+
+async function earn(
+  userId: string,
+  branchId: string,
+  amount: string,
+): Promise<{ saleId: string; lineId: string }> {
+  return fixture.postEarn({
+    tenantId: ids.tenantA,
+    branchId,
+    performers: [{ userId, shareBps: 10000 }],
+    amount,
+  })
+}
+
+/** Prepares (or refreshes) the draft of a stream through the route of the station. */
+async function prepareDraft(input: {
+  userId: string
+  month: string
+  currency?: string
+}): Promise<{ id: string; reviewDigest: string; body: Record<string, unknown> }> {
+  const response = await callRoute(
+    LIST_ROUTE,
+    'POST',
+    postRequest('/api/salon-statements', {
+      userId: input.userId,
+      month: input.month,
+      currency: input.currency ?? 'KWD',
+    }),
+  )
+  if (response.status !== 200 && response.status !== 201) {
+    throw new Error(`The preparation answered ${response.status}`)
+  }
+  const body = await jsonOf<Record<string, unknown>>(response)
+  return { id: String(body.id), reviewDigest: String(body.reviewDigest), body }
+}
+
+function approveRequest(
+  id: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): NextRequest {
+  return postRequest(`/api/salon-statements/${id}/approve`, body, headers)
+}
+
+async function approve(
+  id: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return callRoute(APPROVE_ROUTE, 'POST', approveRequest(id, body, headers), { id })
+}
+
+interface HeaderRow {
+  status: string
+  disposition: string | null
+  total_amount: string
+  commissions_count: number
+  approved_by: string | null
+  approved_at: string | null
+  paid_by: string | null
+  paid_at: string | null
+  payment_method: string | null
+  payment_reference: string | null
+  settled_amount: string | null
+  auto_posted: boolean | null
+  posting_note: string | null
+  employee_name: string
+  currency: string
+  edition: number
+  period_start: string
+  payout_no: string
+}
+
+async function headerOf(id: string): Promise<HeaderRow> {
+  const [row] = await fixture.query<HeaderRow>(
+    'SELECT status, disposition, total_amount::text AS total_amount, commissions_count,' +
+      ' approved_by,' +
+      ' to_char(approved_at AT TIME ZONE \'UTC\', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS approved_at,' +
+      ' paid_by, paid_at, payment_method, payment_reference, settled_amount::text AS settled_amount,' +
+      ' auto_posted, posting_note, employee_name, currency, edition,' +
+      ' period_start::text AS period_start, payout_no' +
+      ' FROM public.commission_payouts WHERE id = $1',
+    [id],
+  )
+  if (!row) throw new Error(`The statement ${id} does not exist`)
+  return row
+}
+
+async function linesOf(
+  id: string,
+): Promise<Array<{ event_id: string | null; carry_from_id: string | null; claimed: boolean }>> {
+  return fixture.query<{ event_id: string | null; carry_from_id: string | null; claimed: boolean }>(
+    'SELECT event_id, carry_from_id, claimed FROM public.salon_statement_lines' +
+      ' WHERE tenant_id = $1 AND payout_id = $2 ORDER BY event_id NULLS LAST, carry_from_id NULLS LAST',
+    [ids.tenantA, id],
+  )
+}
+
+async function countOf(text: string, params: unknown[]): Promise<number> {
+  const [row] = await fixture.query<{ rows: number }>(text, params)
+  return row.rows
+}
+
+/** The accounting evidence of the company: an approval never creates one. */
+async function vouchersOf(): Promise<number> {
+  return countOf('SELECT count(*)::int AS rows FROM public.gl_entries WHERE tenant_id = $1', [
+    ids.tenantA,
+  ])
+}
+
+/** A salon statement written with the columns of data-model.md section 2. */
+async function insertSalonStatement(input: {
+  id?: string
+  tenantId?: string
+  payoutNo: string
+  userId: string
+  employeeName?: string
+  periodStart: string
+  periodEnd: string
+  edition?: number
+  status: 'draft' | 'approved' | 'paid'
+  totalAmount: string
+  disposition?: 'payable' | 'closed_zero' | 'carry_forward'
+  createdBy?: string
+}): Promise<string> {
+  const id = input.id ?? randomUUID()
+  const approved = input.status !== 'draft'
+  const paid = input.status === 'paid'
+  await fixture.query(
+    'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
+      " currency, period_start, period_end, edition, status, commissions_count, total_amount," +
+      " created_by, created_at, approved_by, approved_at, disposition, paid_by, paid_at," +
+      ' payment_method, payment_reference, settled_amount, auto_posted, posting_note)' +
+      " VALUES ($1, $2, 'salon', $3, $4, $5, 'KWD', $6::date, $7::date, $8, $9, 1, $10, $11," +
+      " '2026-12-01T07:00:00.000Z', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+    [
+      id,
+      input.tenantId ?? ids.tenantA,
+      input.payoutNo,
+      input.userId,
+      input.employeeName ?? 'Stylist One',
+      input.periodStart,
+      input.periodEnd,
+      input.edition ?? 1,
+      input.status,
+      input.totalAmount,
+      input.createdBy ?? ids.managerA,
+      approved ? ids.managerA : null,
+      approved ? '2026-12-01T07:00:00.000Z' : null,
+      approved ? (input.disposition ?? 'payable') : null,
+      paid ? ids.payerA : null,
+      paid ? '2026-12-01T08:00:00.000Z' : null,
+      paid ? 'bank_transfer' : null,
+      paid ? 'BANK-20261201-018' : null,
+      paid ? input.totalAmount : null,
+      paid ? false : null,
+      paid ? 'posting skipped: auto-post off' : null,
+    ],
+  )
+  return id
+}
+
+describe('station 4.6 US2: the approval contract of the salon commission statement (PGlite)', () => {
+  const originalAppRole = process.env.DATABASE_APP_ROLE
+
+  beforeAll(() => {
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
+  })
+
+  afterAll(() => {
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    __resetAppRoleCheckForTests()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    fixture = await createSalon46Fixture({ migrations: 'all' })
+    const basePool = pgliteAsPool(fixture.pglite)
+    testPool = {
+      connect: () => basePool.connect(),
+      async query(queryOrText: QueryConfig, values?: unknown[]) {
+        const client = await basePool.connect()
+        try {
+          return await client.query(queryOrText, values)
+        } finally {
+          client.release()
+        }
+      },
+    }
+  })
+
+  afterEach(async () => {
+    if (fixture) await fixture.close()
+  })
+
+  it('approves an eligible draft and records the authenticated approver and the server instant', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    // November has closed in every applicable earning timezone.
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const before = await headerOf(draft.id)
+
+    const response = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+
+    const body = await jsonOf<Record<string, unknown>>(response)
+    expect(body).toMatchObject({
+      id: draft.id,
+      status: 'APPROVED',
+      disposition: 'payable',
+      due: '12.500',
+      currency: 'KWD',
+      approvedBy: ids.managerA,
+    })
+    // The approval time is the one the server sampled, never one of the client.
+    expect(String(body.approvedAt)).toBe('2026-12-01T07:00:00.000Z')
+
+    const after = await headerOf(draft.id)
+    expect(after).toMatchObject({
+      status: 'approved',
+      disposition: 'payable',
+      total_amount: '12.500',
+      approved_by: ids.managerA,
+      approved_at: '2026-12-01T07:00:00.000Z',
+    })
+    // The identity of the statement is frozen: nothing but the approval moved.
+    expect(after.payout_no).toBe(before.payout_no)
+    expect(after.employee_name).toBe(before.employee_name)
+    expect(after.currency).toBe(before.currency)
+    expect(after.edition).toBe(before.edition)
+    expect(after.period_start).toBe(before.period_start)
+    expect(after.total_amount).toBe(before.total_amount)
+
+    // An approval creates no payment evidence and no accounting entry.
+    expect(after).toMatchObject({
+      paid_by: null,
+      paid_at: null,
+      payment_method: null,
+      payment_reference: null,
+      settled_amount: null,
+      auto_posted: null,
+      posting_note: null,
+    })
+    expect(await vouchersOf()).toBe(0)
+
+    // The membership of the draft became the claimed evidence of the approval.
+    const lines = await linesOf(draft.id)
+    expect(lines).toHaveLength(1)
+    expect(lines.every((line) => line.claimed)).toBe(true)
+  })
+
+  it('refuses a stale digest, writes nothing, and approves once the refreshed evidence is reviewed', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    // An additional qualifying event arrived after the review.
+    fixture.setOperationInstant('2026-11-11T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchDubai, '10.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const refused = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(refused.status).toBe(409)
+    expect(String((await jsonOf(refused)).code ?? '')).toBe('STALE_REVIEW')
+
+    // Nothing was written: the statement is still the draft it was.
+    const untouched = await headerOf(draft.id)
+    expect(untouched).toMatchObject({ status: 'draft', disposition: null, approved_by: null, approved_at: null })
+    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+
+    // The refreshed evidence answers with another digest, and that one approves.
+    const refreshed = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    expect(refreshed.id).toBe(draft.id)
+    expect(refreshed.reviewDigest).not.toBe(draft.reviewDigest)
+    expect(refreshed.body).toMatchObject({ eventCount: 2, due: '13.500' })
+
+    const approved = await approve(refreshed.id, { reviewDigest: refreshed.reviewDigest })
+    expect(approved.status).toBe(200)
+    expect(await jsonOf(approved)).toMatchObject({ status: 'APPROVED', due: '13.500' })
+    expect((await linesOf(draft.id)).filter((line) => line.claimed)).toHaveLength(2)
+  })
+
+  it('refuses a changed membership whose total is equal', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    expect(draft.body).toMatchObject({ eventCount: 1, due: '12.500' })
+
+    // A zero-value earning joins the month: the membership changed and the
+    // exact total did not (FR-013).
+    fixture.setOperationInstant('2026-11-11T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchDubai, '0.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const refused = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(refused.status).toBe(409)
+    expect(String((await jsonOf(refused)).code ?? '')).toBe('STALE_REVIEW')
+
+    const refreshed = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    expect(refreshed.body).toMatchObject({ eventCount: 2, due: '12.500' })
+    expect(refreshed.reviewDigest).not.toBe(draft.reviewDigest)
+
+    const approved = await approve(refreshed.id, { reviewDigest: refreshed.reviewDigest })
+    expect(approved.status).toBe(200)
+    expect(await jsonOf(approved)).toMatchObject({ due: '12.500', disposition: 'payable' })
+    expect((await linesOf(draft.id)).filter((line) => line.claimed)).toHaveLength(2)
+  })
+
+  it('requires company-wide manageCommissions and discloses nothing to a refused actor', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    // The payer holds manageAccounting and not manageCommissions (Q4 A).
+    await actAs(ids.payerA, ids.tenantA)
+    const payer = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(payer.status).toBe(403)
+    const payerBody = await jsonOf(payer)
+
+    // An actor with neither permission.
+    await actAs(ids.nobodyA, ids.tenantA)
+    const nobody = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(nobody.status).toBe(403)
+    const nobodyBody = await jsonOf(nobody)
+
+    // A branch-limited manager is refused before any evidence is read.
+    await actAs(ids.scopedA, ids.tenantA)
+    const scoped = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(scoped.status).toBe(403)
+    const scopedBody = await jsonOf(scoped)
+    expect(String(scopedBody.code ?? scopedBody.reason ?? '')).toBe('COMPANY_SCOPE_REQUIRED')
+
+    // An actor whose account membership was revoked.
+    await fixture.setMembershipActive(ids.accountDualA, ids.tenantA, false)
+    await actAs(ids.dualA, ids.tenantA)
+    const revoked = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(revoked.status).toBe(403)
+    const revokedBody = await jsonOf(revoked)
+
+    for (const body of [payerBody, nobodyBody, scopedBody, revokedBody]) {
+      const text = JSON.stringify(body)
+      for (const forbidden of ['12.500', draft.reviewDigest, 'PAY-', 'totals', 'events']) {
+        expect(text).not.toContain(forbidden)
+      }
+    }
+
+    // No refused actor changed anything.
+    expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
+    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+  })
+
+  it('answers an unknown, a foreign and a legacy statement like a statement that does not exist', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+
+    const unknownId = randomUUID()
+    const unknown = await approve(unknownId, { reviewDigest: 'a'.repeat(64) })
+    expect(unknown.status).toBe(404)
+    const unknownBody = await jsonOf(unknown)
+    expect(String(unknownBody.code ?? '')).toBe('STATEMENT_NOT_FOUND')
+
+    const foreignId = await insertSalonStatement({
+      tenantId: ids.tenantB,
+      payoutNo: 'PAY-000811',
+      userId: ids.stylistB,
+      employeeName: 'Stylist B',
+      createdBy: ids.ownerB,
+      periodStart: '2026-11-01',
+      periodEnd: '2026-11-30',
+      status: 'draft',
+      totalAmount: '1.000',
+    })
+    const foreign = await approve(foreignId, { reviewDigest: 'a'.repeat(64) })
+    expect(foreign.status).toBe(404)
+    const foreignBody = await jsonOf(foreign)
+    expect(String(foreignBody.code ?? '')).toBe('STATEMENT_NOT_FOUND')
+
+    // A legacy payout is not a salon statement, whatever its state.
+    const legacyId = await fixture.seedLegacyPayout({
+      tenantId: ids.tenantA,
+      payoutNo: 'PAY-000812',
+      userId: ids.stylistA,
+      totalAmount: '5.000',
+      commissionsCount: 1,
+      status: 'draft',
+      createdBy: ids.managerA,
+    })
+    const legacy = await approve(legacyId, { reviewDigest: 'a'.repeat(64) })
+    expect(legacy.status).toBe(404)
+    const legacyBody = await jsonOf(legacy)
+    expect(String(legacyBody.code ?? '')).toBe('STATEMENT_NOT_FOUND')
+
+    // The three answers are the same body: a foreign identifier never discloses
+    // that the record exists.
+    expect(foreignBody).toEqual(unknownBody)
+    expect(legacyBody).toEqual(unknownBody)
+
+    expect(await headerOf(foreignId)).toMatchObject({ status: 'draft', approved_by: null })
+  })
+
+  it('refuses an invalid transition and keeps the recorded approval unchanged', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    const first = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(first.status).toBe(200)
+    const firstBody = await jsonOf(first)
+    const recorded = await headerOf(draft.id)
+
+    const second = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(second.status).toBe(409)
+    expect(String((await jsonOf(second)).code ?? '')).toBe('INVALID_TRANSITION')
+
+    // A second approval never overwrites the first one.
+    expect(await headerOf(draft.id)).toEqual(recorded)
+    expect((await linesOf(draft.id)).filter((line) => line.claimed)).toHaveLength(1)
+    expect(firstBody).toMatchObject({ approvedBy: ids.managerA })
+
+    // A paid statement is terminal too.
+    const paidId = await insertSalonStatement({
+      payoutNo: 'PAY-000821',
+      userId: ids.stylistA,
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+      status: 'paid',
+      disposition: 'payable',
+      totalAmount: '9.000',
+    })
+    const paid = await approve(paidId, { reviewDigest: 'b'.repeat(64) })
+    expect(paid.status).toBe(409)
+    expect(String((await jsonOf(paid)).code ?? '')).toBe('INVALID_TRANSITION')
+    expect(await headerOf(paidId)).toMatchObject({ status: 'paid', total_amount: '9.000' })
+  })
+
+  it('refuses a malformed request and every server-controlled field', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    const invalid: unknown[] = [
+      {},
+      { reviewDigest: '' },
+      { reviewDigest: 'not-a-digest' },
+      { reviewDigest: draft.reviewDigest.slice(0, 63) },
+      { reviewDigest: `${draft.reviewDigest}x` },
+      { reviewDigest: 12345 },
+    ]
+
+    for (const body of invalid) {
+      const response = await approve(draft.id, body)
+      expect(response.status).toBe(400)
+      expect(String((await jsonOf(response)).code ?? '')).toBe('INVALID_REQUEST')
+    }
+
+    // The client never supplies an actor, a time, a state or an amount.
+    const forbidden = [
+      { approvedBy: ids.payerA },
+      { approvedAt: '2026-12-01T07:00:00.000Z' },
+      { actorId: ids.payerA },
+      { tenantId: ids.tenantB },
+      { status: 'APPROVED' },
+      { disposition: 'payable' },
+      { due: '999.000' },
+      { totalAmount: '999.000' },
+      { number: 'PAY-999999' },
+      { edition: 2 },
+      { events: [] },
+      { carrySources: [] },
+      { unknownField: true },
+    ]
+
+    for (const extra of forbidden) {
+      const response = await approve(draft.id, { reviewDigest: draft.reviewDigest, ...extra })
+      expect(response.status).toBe(400)
+      expect(String((await jsonOf(response)).code ?? '')).toBe('INVALID_REQUEST')
+    }
+
+    // An identifier that is not a uuid is refused as a malformed request.
+    const malformed = await approve('not-a-uuid', { reviewDigest: draft.reviewDigest })
+    expect(malformed.status).toBe(400)
+    expect(String((await jsonOf(malformed)).code ?? '')).toBe('INVALID_REQUEST')
+
+    // No refused request approved anything.
+    expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
+    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+  })
+
+  it('records one approval for a replayed key and refuses a conflicting retry', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    const key = randomUUID()
+    const first = await approve(draft.id, { reviewDigest: draft.reviewDigest }, { 'Idempotency-Key': key })
+    expect(first.status).toBe(200)
+    const firstBody = await jsonOf(first)
+    const recorded = await headerOf(draft.id)
+
+    // The same confirmed action, retried with its key: the original answer.
+    const replay = await approve(draft.id, { reviewDigest: draft.reviewDigest }, { 'Idempotency-Key': key })
+    expect(replay.status).toBe(200)
+    expect(await jsonOf(replay)).toEqual(firstBody)
+
+    // The same key with other request facts is a conflicting retry.
+    const conflicting = await approve(
+      draft.id,
+      { reviewDigest: 'c'.repeat(64) },
+      { 'Idempotency-Key': key },
+    )
+    expect(conflicting.status).toBe(422)
+
+    // Another key and an unkeyed retry are refused as an invalid transition.
+    const other = await approve(
+      draft.id,
+      { reviewDigest: draft.reviewDigest },
+      { 'Idempotency-Key': randomUUID() },
+    )
+    expect(other.status).toBe(409)
+    expect(String((await jsonOf(other)).code ?? '')).toBe('INVALID_TRANSITION')
+
+    const unkeyed = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(unkeyed.status).toBe(409)
+    expect(String((await jsonOf(unkeyed)).code ?? '')).toBe('INVALID_TRANSITION')
+
+    // Exactly one approval, one claimed membership and no accounting entry.
+    expect(await headerOf(draft.id)).toEqual(recorded)
+    expect((await linesOf(draft.id)).filter((line) => line.claimed)).toHaveLength(1)
+    expect(await vouchersOf()).toBe(0)
+    expect(
+      await countOf(
+        "SELECT count(*)::int AS rows FROM public.commission_payouts WHERE tenant_id = $1 AND origin = 'salon'",
+        [ids.tenantA],
+      ),
+    ).toBe(1)
+  })
+})

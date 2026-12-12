@@ -177,6 +177,8 @@ export interface Salon46Fixture {
     amount: string
     quantity?: string
     itemId?: string
+    /** The currency of the earning; the company currency of the fixture when omitted. */
+    currency?: string
   }): Promise<{ saleId: string; lineId: string }>
   /**
    * Posts a salon return through station 4.5. The ledger then carries a
@@ -498,6 +500,7 @@ export async function createSalon46Fixture(
     amount: string
     quantity?: string
     itemId?: string
+    currency?: string
   }): Promise<{ saleId: string; lineId: string }> {
     const saleId = randomUUID()
     const lineId = randomUUID()
@@ -529,7 +532,7 @@ export async function createSalon46Fixture(
       await postSalonCommission(tx, {
         tenantId: input.tenantId,
         saleId,
-        currency: 'KWD',
+        currency: input.currency ?? 'KWD',
         invoiceDiscount: '0.000',
         loyaltyRedeemed: '0.000',
         operationInstant,
