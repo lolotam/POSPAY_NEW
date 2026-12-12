@@ -426,7 +426,14 @@ Reconcile physical transaction or settlement reports. An absent entry is insuffi
 
 Record the resolver separately from the original operator. Preserve decision identity and command replay.
 
-Key ownership: the original financial idempotency key stays owned by the cashier (user, membership and request hash unchanged). The manager's resolution is a separate command with its own key. Finalization runs the stored canonical request snapshot inside the manager's transaction and writes the financial result to the cashier's existing key row through a new server-side helper in `src/lib/idempotency/server.ts`; it never replays through the cashier's key check. The cashier's later replay follows the existing ownership and active-membership checks: a revoked or inactive membership gets `403`, as today (§1, "Recheck current authorization before replay"). Test both actors and the revoked membership.
+Key ownership: the durable authority for a protected attempt is `restaurant_bill_parts.pending_attempt` and its `attemptKey`, not an idempotency row. Idempotency rows follow the existing helper unchanged, including its seven-day cleanup (`src/app/api/cron/cleanup-idempotency-keys/route.ts`).
+
+- The cashier's financial request uses the existing helper as is. When the attempt becomes uncertain, that request completes with a stored response naming the protected `attemptKey` and state; its replay returns that response under the existing ownership and active-membership checks (a revoked membership gets `403`).
+- The manager's resolution is a separate command with its own idempotency key. It locks the attempt by `attemptKey` and `expectedAttemptRevision`, runs the stored canonical snapshot in its own transaction, and returns the financial result. Nothing is written to the cashier's key row.
+- The financial result, compensation and closure are recorded on the attempt. A second resolution of a closed attempt returns its recorded result. A compensated `attemptKey` can never create a charge, whether or not any idempotency row still exists; a new collection needs a fresh preparation.
+- Anyone authorized reads the outcome through the §3 read of [bill-split.md](bill-split.md).
+
+Test both actors, a revoked membership, a resolution after the cashier's idempotency row was cleaned up, and reuse of a compensated `attemptKey`.
 
 A manager-completed financial result belongs to the original financial attempt. Its authorized retry recovers the same result.
 
@@ -494,7 +501,7 @@ The original part remains unpaid or the existing invoice retains its prior outst
 
 Create no PosPay invoice, payment, refund, drawer movement, stock movement, balance adjustment or voucher.
 
-A duplicate decision returns its recorded result. The compensated financial key cannot create a subsequent charge. A new collection requires a fresh key and current admission.
+A duplicate decision returns its recorded result. The compensated `attemptKey` cannot create a subsequent charge, even after idempotency cleanup. A new collection requires a fresh key and current admission.
 
 ### Closed opening
 
@@ -679,7 +686,7 @@ Return the updated invoice obligation. Preserve restaurant settlement, original 
 
 ### Provider settlement
 
-The existing provider settlement writer (`applyTenantSalePayment` in `src/lib/payments/gateways/tenant-sale-payment.ts`) already locks the payment row, reads the invoice outstanding at company scope and marks the row `needs_review` when the payment exceeds the outstanding amount. For a part invoice it also takes the part invoice lock, and while that invoice has an uncertain terminal attempt it marks the row `needs_review` with its existing `markTenantRow` outcome instead of applying it. No new status is added. This touches a payments-owned file and needs payments-lead sign-off.
+The existing provider settlement writer (`applyTenantSalePayment` in `src/lib/payments/gateways/tenant-sale-payment.ts`) already locks the payment row, reads the invoice outstanding at company scope and marks the row `needs_review` when the payment exceeds the outstanding amount. For a part invoice it also takes the part invoice lock, and while that invoice has an uncertain terminal attempt it marks the row `needs_review` with its existing `markTenantRow` outcome instead of applying it. No new status is added. Decided (PM, 2026-12-12, C1 = A; matches WSR-013, never charge twice). This touches a payments-owned file; the payments lead signs off at PR review.
 
 ## 9. Shift and drawer
 
