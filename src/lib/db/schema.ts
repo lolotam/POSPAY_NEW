@@ -3387,7 +3387,7 @@ export const commissionPayouts = pgTable('commission_payouts', {
   // One active draft per employee, currency and month.
   uniqueIndex('salon_payout_active_draft_uq')
     .on(table.tenantId, table.userId, table.currency, table.periodStart)
-    .where(sql`${table.origin} = 'salon' AND ${table.status} = 'draft'`),
+    .where(sql`${table.origin} = 'salon' AND ${table.status} = 'draft'::payout_status`),
 ])
 
 // ==================== COMMISSION PLANS (station 4.4) ====================
