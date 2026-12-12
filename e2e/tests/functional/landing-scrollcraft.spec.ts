@@ -83,7 +83,10 @@ for (const path of ['/', '/en']) {
       return v.duration
     })
     expect(duration).toBeCloseTo(45, 0)
-    await expect.poll(() => film.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1)
+    await expect.poll(() => film.evaluate((v: HTMLVideoElement) =>
+      !v.seeking && Math.abs(v.currentTime - 42) < 0.15 && v.readyState >= 2,
+    )).toBe(true)
+    await expect(page.locator('.lp-film__salon-link')).toBeHidden()
     await expect(film).toHaveJSProperty('paused', true)
   })
 }
