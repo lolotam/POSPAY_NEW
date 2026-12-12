@@ -10,7 +10,7 @@ import {
 } from '@/lib/websocket/client'
 import { bumpSharedReadContext } from '@/lib/client/shared-read'
 import {
-  dropPostponedRealtimeRefreshes,
+  dropCompanyScopedRealtimeRefreshes,
   flushPostponedRealtimeRefreshes,
   postponeAllRealtimeRefreshes,
 } from '@/lib/client/realtime-refresh'
@@ -237,7 +237,7 @@ function readScope(
     if (next?.mode === 'company') {
       flushPostponedRealtimeRefreshes()
     } else {
-      dropPostponedRealtimeRefreshes()
+      dropCompanyScopedRealtimeRefreshes()
     }
     notify()
     return next

@@ -32,6 +32,19 @@ interface UseRealtimeDataOptions {
    * because the page has just read its data.
    */
   mountRead?: boolean
+  /**
+   * True when the endpoint of the surface needs the company scope.
+   *
+   * The server refuses a company-only read to a branch-limited person, so
+   * the refresh of such a surface is dropped when the scope is narrowed. A
+   * surface whose endpoint stays readable under a narrowed scope says that
+   * it does not, and its refresh is asked once more instead of being
+   * dropped.
+   *
+   * A surface that says nothing is read as a company-only one: the hook
+   * does not know the endpoint of the surface, so it fails closed.
+   */
+  requiresCompanyScope?: boolean
 }
 
 /** Why a surface is refreshed, and what the read has to carry. */
@@ -81,6 +94,7 @@ export function useRealtimeData(
     pollingInterval,
     coalesceKey,
     mountRead,
+    requiresCompanyScope,
   } = options
 
   const { isConnected } = useWebSocket()
@@ -132,7 +146,9 @@ export function useRealtimeData(
       // The events of a burst are gathered into one window: the surfaces
       // that share the key are refreshed once, and the read carries the
       // change that arrived last.
-      scheduleRealtimeRefresh(refreshKey, listener, Date.now())
+      scheduleRealtimeRefresh(refreshKey, listener, Date.now(), {
+        requiresCompanyScope: requiresCompanyScope ?? true,
+      })
     }
 
     // Subscribe to all events and filter in the handler
@@ -143,7 +159,7 @@ export function useRealtimeData(
       cancelRealtimeRefresh(refreshKey, listener)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entityTypesKey, enabled, isConnected, filterIds, refreshKey, listener])
+  }, [entityTypesKey, enabled, isConnected, filterIds, refreshKey, listener, requiresCompanyScope])
 
   // Polling fallback when WebSocket is disconnected
   useEffect(() => {
@@ -216,6 +232,7 @@ export function useRealtimeDataMultiple(
     pollingInterval,
     coalesceKey,
     mountRead,
+    requiresCompanyScope,
   } = options
 
   const { isConnected } = useWebSocket()
@@ -254,7 +271,9 @@ export function useRealtimeDataMultiple(
     const handleDataChange = (event: DataChangeEvent) => {
       if (!entityTypes.includes(event.type)) return
 
-      scheduleRealtimeRefresh(refreshKey, listener, Date.now())
+      scheduleRealtimeRefresh(refreshKey, listener, Date.now(), {
+        requiresCompanyScope: requiresCompanyScope ?? true,
+      })
     }
 
     const unsubscribe = wsClient.onDataChange('*', handleDataChange)
@@ -264,7 +283,7 @@ export function useRealtimeDataMultiple(
       cancelRealtimeRefresh(refreshKey, listener)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entityTypesKey, enabled, isConnected, refreshKey, listener])
+  }, [entityTypesKey, enabled, isConnected, refreshKey, listener, requiresCompanyScope])
 
   // Polling fallback when WebSocket is disconnected
   useEffect(() => {

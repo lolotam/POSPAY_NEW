@@ -18,14 +18,37 @@
 /** A listener that refreshes one surface. */
 export type RealtimeRefreshListener = (context: { fresh: boolean; since: number }) => void
 
+/** How a listener reads under the scope of the person. */
+export interface RealtimeRefreshOptions {
+  /** The window the events of one key are gathered in. */
+  windowMs?: number
+  /**
+   * True when the endpoint of the listener needs the company scope.
+   *
+   * The server refuses a company-only read to a branch-limited person, so
+   * the refresh of such a listener is dropped when the scope is narrowed.
+   * A listener of an endpoint that stays readable under a narrowed scope
+   * (the chat of the conversations of the person) says that it does not,
+   * and its refresh is asked once more instead of being dropped.
+   *
+   * A listener that says nothing is read as a company-only one: the
+   * coalescer does not know the endpoint of the listener, so it fails
+   * closed.
+   */
+  requiresCompanyScope?: boolean
+}
+
 /** The window the events of one key are gathered in. */
 export const REALTIME_REFRESH_WINDOW_MS = 300
 
 interface CoalesceState {
   /** The timer of the window, if one is open. */
   timer: ReturnType<typeof setTimeout> | null
-  /** The listeners of the key that wait for the window to close. */
-  listeners: Set<RealtimeRefreshListener>
+  /**
+   * The listeners of the key that wait for the window to close, with the
+   * scope each of them needs.
+   */
+  listeners: Map<RealtimeRefreshListener, boolean>
   /** The moment the last event of the window happened. */
   since: number
   /**
@@ -41,7 +64,7 @@ const states = new Map<string, CoalesceState>()
 function ensureState(key: string, since: number): CoalesceState {
   let state = states.get(key)
   if (!state) {
-    state = { timer: null, listeners: new Set(), since, postponed: false }
+    state = { timer: null, listeners: new Map(), since, postponed: false }
     states.set(key, state)
   }
   return state
@@ -57,10 +80,12 @@ export function scheduleRealtimeRefresh(
   key: string,
   listener: RealtimeRefreshListener,
   since: number = Date.now(),
-  windowMs: number = REALTIME_REFRESH_WINDOW_MS,
+  options: RealtimeRefreshOptions = {},
 ): void {
+  const windowMs = options.windowMs ?? REALTIME_REFRESH_WINDOW_MS
+  const requiresCompanyScope = options.requiresCompanyScope ?? true
   const state = ensureState(key, since)
-  state.listeners.add(listener)
+  state.listeners.set(listener, requiresCompanyScope)
   state.since = Math.max(state.since, since)
   state.postponed = false
 
@@ -70,7 +95,7 @@ export function scheduleRealtimeRefresh(
     if (!current) return
     current.timer = null
     current.postponed = false
-    const listeners = Array.from(current.listeners)
+    const listeners = Array.from(current.listeners.keys())
     current.listeners.clear()
     // The state of a key nobody listens to any more is dropped, so the map
     // does not grow with every conversation of the session.
@@ -109,16 +134,24 @@ export function postponeAllRealtimeRefreshes(): void {
 }
 
 /**
- * Throws the refreshes that waited for a new context away.
+ * Asks the refreshes that waited for a new context once more, and throws the
+ * ones that may not read under it away.
  *
- * Called when the new scope is known and the surface that waited for it may
- * not read under the new scope any more (the scope was narrowed): the
- * request would be refused by the server, so the listener is not called.
+ * Called when the new scope is known and it is not the company scope: a
+ * listener of a company-only endpoint may not read any more (the server
+ * refuses the read), so it is dropped. A listener of an endpoint that stays
+ * readable under the narrowed scope (the chat of the conversations of the
+ * person) is asked once more, so the change it carries is not lost.
  */
-export function dropPostponedRealtimeRefreshes(): void {
+export function dropCompanyScopedRealtimeRefreshes(): void {
   for (const [key, state] of [...states]) {
     if (!state.postponed) continue
     state.postponed = false
+    const asked: RealtimeRefreshListener[] = []
+    for (const [listener, requiresCompanyScope] of state.listeners) {
+      if (requiresCompanyScope) continue
+      asked.push(listener)
+    }
     state.listeners.clear()
     if (state.timer) {
       clearTimeout(state.timer)
@@ -126,6 +159,9 @@ export function dropPostponedRealtimeRefreshes(): void {
     }
     // The key nobody listens to any more is dropped.
     states.delete(key)
+    for (const registered of asked) {
+      registered({ fresh: true, since: state.since })
+    }
   }
 }
 
@@ -140,9 +176,9 @@ export function flushPostponedRealtimeRefreshes(): void {
   for (const [key, state] of [...states]) {
     if (!state.postponed) continue
     state.postponed = false
-    const listeners = Array.from(state.listeners)
+    const listeners = Array.from(state.listeners.keys())
     state.listeners.clear()
-    if (state.listeners.size === 0) states.delete(key)
+    states.delete(key)
     for (const registered of listeners) {
       registered({ fresh: true, since: state.since })
     }

@@ -78,7 +78,7 @@ export function BranchSwitcher({ className }: { className?: string }) {
   const tenantId = company?.tenantId
   const userId = company?.userId
   const { value, setBranchId } = useSelectedBranch(tenantId)
-  const { permissions } = useEffectivePermissions()
+  const { permissions, stale } = useEffectivePermissions()
   const { scope } = useMyScope({
     userId,
     tenantId,
@@ -94,10 +94,15 @@ export function BranchSwitcher({ className }: { className?: string }) {
   // The effective permissions carry the grants and the revocations of the
   // company: the switcher is read by the people who read the reports or who
   // work on the register.
-  const permissionsLoaded = permissions !== null
-  const canReadBranches = permissions
-    ? permissions.managePOS === true || permissions.viewReports === true
-    : false
+  //
+  // A stale map (the refresh that follows a change of the settings failed)
+  // may not open this read: the map may not carry the change, so the gate
+  // fails closed until the map is read again.
+  const permissionsLoaded = permissions !== null && !stale
+  const canReadBranches =
+    permissions && !stale
+      ? permissions.managePOS === true || permissions.viewReports === true
+      : false
 
   /**
    * The context the options on the screen belong to: the scope of the

@@ -74,6 +74,20 @@ export function useStaffChat() {
   const { scope } = useMyScope({ userId: currentUserId, tenantId })
   const scopeRef = useRef(scope)
   useEffect(() => { scopeRef.current = scope }, [scope])
+  /**
+   * True while the surface is mounted.
+   *
+   * A read that was cancelled by a change of the scope is asked once more
+   * when the new scope is known: a surface that is gone may not start
+   * that read.
+   */
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   /** True while a refresh of the list waits for the new scope. */
   const waitingForScopeRef = useRef(false)
   /**
@@ -145,6 +159,9 @@ export function useStaffChat() {
   const fetchConversations = useCallback(async (context?: RealtimeRefreshContext) => {
     const result = await readConversations(context)
     if (result.ok || result.superseded !== 'context') return
+    // The surface is gone: the read that follows the change of the scope
+    // may not start any more.
+    if (!mountedRef.current) return
     if (scopeRef.current) {
       // The new scope is known: the list is read again at once.
       void readConversations({ source: 'manual', fresh: true, since: Date.now() })
@@ -369,6 +386,10 @@ export function useStaffChat() {
           messagesKey(data.conversationId),
           messageListener(data.conversationId),
           Date.now(),
+          // The conversations of the person stay readable under a
+          // narrowed scope, so the refresh is asked once more and not
+          // dropped.
+          { requiresCompanyScope: false },
         )
       }
 
@@ -390,11 +411,21 @@ export function useStaffChat() {
 
       // If it's a new conversation we don't have, refresh the list
       if (data.type === 'new-conversation') {
-        scheduleRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener, Date.now())
+        scheduleRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener, Date.now(), {
+          // The conversations of the person stay readable under a
+          // narrowed scope, so the refresh is asked once more and not
+          // dropped.
+          requiresCompanyScope: false,
+        })
       }
     } else if (event.action === 'updated') {
       // Conversation updated (participants changed, etc.)
-      scheduleRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener, Date.now())
+      scheduleRealtimeRefresh(CONVERSATIONS_KEY, conversationsListener, Date.now(), {
+        // The conversations of the person stay readable under a
+        // narrowed scope, so the refresh is asked once more and not
+        // dropped.
+        requiresCompanyScope: false,
+      })
     }
   }, [conversationsListener, currentUserId, messageListener])
 

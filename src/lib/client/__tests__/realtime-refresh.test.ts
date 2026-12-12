@@ -1,6 +1,7 @@
 import {
   __resetRealtimeRefreshForTests,
   cancelRealtimeRefresh,
+  dropCompanyScopedRealtimeRefreshes,
   flushPostponedRealtimeRefreshes,
   getRealtimeRefreshStateCount,
   postponeAllRealtimeRefreshes,
@@ -70,5 +71,28 @@ describe('the coalescer of the realtime refetches', () => {
     // The window is not asked twice.
     flushPostponedRealtimeRefreshes()
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the listeners that need the company scope and asks the others once more', () => {
+    const companyScoped = jest.fn()
+    const chat = jest.fn()
+
+    scheduleRealtimeRefresh('alerts', companyScoped)
+    scheduleRealtimeRefresh('staff-chat:conversations', chat, Date.now(), {
+      requiresCompanyScope: false,
+    })
+    // The context of the shell changed: the windows wait for the new scope.
+    postponeAllRealtimeRefreshes()
+    jest.advanceTimersByTime(300)
+    expect(companyScoped).not.toHaveBeenCalled()
+    expect(chat).not.toHaveBeenCalled()
+
+    // The scope is narrowed: the listener of a company-only endpoint may not
+    // read any more, so it is dropped. The listener of an endpoint that stays
+    // readable is asked once more.
+    dropCompanyScopedRealtimeRefreshes()
+    expect(companyScoped).not.toHaveBeenCalled()
+    expect(chat).toHaveBeenCalledTimes(1)
+    expect(chat).toHaveBeenCalledWith({ fresh: true, since: expect.any(Number) })
   })
 })

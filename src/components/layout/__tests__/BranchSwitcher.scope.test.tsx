@@ -13,9 +13,13 @@ jest.mock('@/hooks/useEffectivePermissions', () => ({
   useEffectivePermissions: () => {
     const state = (globalThis as { __branchPermissions?: Record<string, boolean> | null })
       .__branchPermissions ?? null
+    // True when the map of the grants is old: the refresh that follows a
+    // change of the settings failed.
+    const stale = (globalThis as { __branchStale?: boolean }).__branchStale ?? false
     return {
       permissions: state,
       loading: state === null,
+      stale,
       hasPermission: (permission: string) => state?.[permission] === true,
       refresh: jest.fn(),
     }
@@ -81,6 +85,7 @@ describe('the branch switcher when the scope or the grants change', () => {
   afterEach(() => {
     global.fetch = originalFetch
     delete (globalThis as { __branchPermissions?: Record<string, boolean> | null }).__branchPermissions
+    delete (globalThis as { __branchStale?: boolean }).__branchStale
   })
 
   function countFetch(url: string): number {
@@ -176,6 +181,31 @@ describe('the branch switcher when the scope or the grants change', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Branch')).toBeInTheDocument()
     })
+  })
+
+  it('does not read the branches while the map of the grants is stale', async () => {
+    // The map of the grants is old: the refresh that follows a change of
+    // the settings failed.
+    ;(globalThis as { __branchStale?: boolean }).__branchStale = true
+
+    renderWithIntl(
+      <CompanyContextProvider value={COMPANY}>
+        <BranchSwitcher />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(countFetch('/api/my/scope')).toBe(1)
+    })
+    // The scope of the person is known: the switcher decides.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+
+    // The gate fails closed: the read of the branches is not opened and the
+    // switcher is not shown.
+    expect(countFetch('/api/branches/options')).toBe(0)
+    expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument()
   })
 
   it('hides the switcher when the grants no longer allow it', async () => {

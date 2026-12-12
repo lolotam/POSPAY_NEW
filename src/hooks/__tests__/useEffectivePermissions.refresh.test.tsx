@@ -183,4 +183,44 @@ describe('the refresh of the effective permissions', () => {
     // not bring it back.
     expect(screen.getByTestId('approve')).toHaveTextContent('false')
   })
+
+  it('marks the map stale when the refresh that follows a change fails, and asks it once more', async () => {
+    const { result } = renderHook(() => useEffectivePermissions())
+
+    await waitFor(() => {
+      expect(result.current.permissions?.approveRequisitions).toBe(false)
+    })
+    expect(result.current.stale).toBe(false)
+
+    // The refresh that follows the change of the settings fails.
+    fetchMock.mockImplementation(async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'unavailable' }),
+    }) as Response)
+
+    act(() => {
+      settingsChanged()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+
+    // The map that is on the screen stays, and it is marked stale: it may
+    // not be the map of the server any more.
+    expect(result.current.permissions?.approveRequisitions).toBe(false)
+    expect(result.current.stale).toBe(true)
+
+    // The read is asked once more after a short delay.
+    await waitFor(() => {
+      expect(countFetch('/api/role-permissions/effective')).toBe(3)
+    }, { timeout: 5000 })
+
+    // One retry only: a server that keeps refusing does not get more
+    // requests.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    })
+    expect(countFetch('/api/role-permissions/effective')).toBe(3)
+  }, 20000)
 })
