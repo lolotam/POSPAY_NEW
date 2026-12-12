@@ -20,12 +20,41 @@
  *   - `requestAnimationFrame` is bound to globalThis and drops a callback
  *     that re-schedules itself from inside its own frame: that is the
  *     engine's endless video tick, and this page carries no clips. One
- *     ordinary engine tick still runs during mount.
+ *     ordinary engine tick still runs during mount. The native frame ids
+ *     are kept, so dispose() cancels the ones still queued.
+ *   - `document` is a small facade over the document that owns the root,
+ *     without `fonts` on it, so the engine cannot lay out on its own when
+ *     a late font lands; the adapter does that wait itself, under the
+ *     abort signal.
  */
 export function mountScrollCraft(root) {
   const controller = new AbortController()
   const { signal } = controller
   let running = null
+
+  // The native frames this instance has scheduled and has not run yet. They
+  // are tracked so dispose() can cancel the ones still queued, instead of
+  // leaving a frame of a page that is no longer there.
+  const frameIds = new Set()
+
+  // The real document that owns the mounted root. The page is the owner of
+  // its fonts, and nothing here mutates it.
+  const page = (root && root.ownerDocument) || globalThis.document
+
+  // A tiny stand-in for the global document, used by the engine below. The
+  // engine needs these members only, and it gets them from the document that
+  // owns the root, so a mounted tree never reaches for another one.
+  // "fonts" is deliberately left out: the engine waits for the real face
+  // through document.fonts.ready and lays out again when it lands, and that
+  // wait outlives a disposed instance. The page below does that wait
+  // itself, on the real document, under the abort signal.
+  const document = {
+    documentElement: page.documentElement,
+    body: page.body,
+    createElement: page.createElement.bind(page),
+    createTextNode: page.createTextNode.bind(page),
+    querySelector: page.querySelector.bind(page),
+  }
 
   // Local stand-in for the global object. The engine stores ScrollCraft on
   // it and asks it whether IntersectionObserver exists; nothing else.
@@ -41,7 +70,8 @@ export function mountScrollCraft(root) {
     // engine's endless loop. There is nothing to drive here, so it is dropped
     // rather than left running for the life of the page.
     if (running === callback) return 0
-    return globalThis.requestAnimationFrame((time) => {
+    const id = globalThis.requestAnimationFrame((time) => {
+      frameIds.delete(id)
       if (signal.aborted) return
       running = callback
       try {
@@ -50,6 +80,8 @@ export function mountScrollCraft(root) {
         running = null
       }
     })
+    frameIds.add(id)
+    return id
   }
 
 /* ============================================================================
@@ -1266,10 +1298,24 @@ export function mountScrollCraft(root) {
 
   const instance = window.ScrollCraft.mount(root)
 
+  // The engine waited for the real face through its own document, which
+  // the facade above does not carry, so the wait is done here instead: on
+  // the real document, and only while this instance is still alive. The
+  // acts on this page carry no kinetic line splitting, so a plain layout
+  // is all the late face needs.
+  page.fonts?.ready?.then(() => {
+    if (!signal.aborted) instance.layout()
+  })
+
   return {
     layout: instance.layout,
     dispose() {
       controller.abort()
+      // Cancel the frames this instance still has queued, then let the set
+      // go: a frame of a disposed instance must not run against a page
+      // that is no longer there.
+      for (const id of frameIds) globalThis.cancelAnimationFrame(id)
+      frameIds.clear()
       document.documentElement.classList.remove('sc-ready')
     },
   }
