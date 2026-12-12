@@ -52,13 +52,14 @@ The larger workload must produce zero additional settings reads, zero additional
 - Arabic remains the default account language, KWD the default currency and `Asia/Kuwait` the default timezone.
 - Apply D1–D6 and PM1–PM6 exactly as recorded in `spec.md`.
 - Preserve `ar` and `en` as application locales. Formatting tags remain separate.
-- Preserve canonical decimal sources, bigint arithmetic, three-decimal storage, server-authoritative totals and existing rounding.
-- Preserve established GCC display scales and isolated dealership import behavior.
+- Preserve canonical decimal sources, exact three-decimal computational values, bigint arithmetic, three-decimal storage, server-authoritative totals and existing financial rounding rules.
+- Preserve established GCC display scales. Apply display rounding only at presentation.
+- Leave pre-existing non-GCC dealership import currency paths untouched under PM3. Record a backlog ticket requesting an explicit constitutional exception.
 - No new runtime formatting dependency or framework upgrade.
 - No changes to `common` or `nav`.
 - No widening of tenant, company, business or branch access.
 - No changes to payment protocols, serialized money, report periods, scheduling, tax, FX, ledger posting or historical messages.
-- Every touched interactive component follows the ui-sdk migration rule.
+- Every component touched by the station's UI tasks follows the ui-sdk migration and inventory rule.
 - Every changed screen receives bilingual responsive and accessibility verification.
 - No production mutation, deployment, shared database operation or external message delivery during testing.
 
@@ -86,23 +87,27 @@ The inventory includes tests under `src/`, formatter internals, operational uses
 
 Additional discovery includes `format.dateTime`, `format.relativeTime`, `fDate`, `fDateTime`, `fCurrency`, `displayMoney`, `formatMoney`, `formatImportMoney`, date-fns patterns, JSX interpolation, `toFixed`, inline HTML and translation placeholders.
 
+Classify pre-existing non-GCC dealership import currency occurrences as PM3 exclusions. Discovery provides evidence of the boundary and grants no authority to approve or modify those paths.
+
 The implementation baseline refresh and delivery reconciliation are execution evidence. They do not defer research or design decisions.
 
 ## Constitution Check
 
 **Constitution**: `.specify/memory/constitution.md`, version `1.0.0`, ratified 2026-12-12.
 
-**Planning assessment**: PASS. The following assessment applies to the pre-research and post-design checks. The dated decisions in the specification settle the applicable station-specific interpretations and deviations.
+**Planning assessment**: PASS. All seven principles pass the pre-research and post-design planning checks. The assessment incorporates the PM decisions dated 2026-12-12 and the documented pre-constitution location exception.
 
 | Principle | Status | Design and enforcement |
 |---|---|---|
 | I. Tenant Isolation | PASS | Reuse authorized tenant context. All tenant reads and writes use `withTenant`, `withTenantTransaction` or applicable `withAuthTenant*` wrappers, explicit tenant predicates and validated company, business and branch scope. No privileged tenant-row lookup by client ID alone. Every changed tenant-data path requires real two-tenant PGlite coverage, including separate renderer, automatic trigger and manual send tests. |
-| II. Money Correctness | PASS — PM2, PM3 | Preserve exact decimal sources, bigint arithmetic, three-decimal storage, half-up per-line rounding, existing currency behavior and server-authoritative totals. Preserve drawer, ledger, open-shift, tender-refund and Customer Advances rules. Keep dealership import references isolated. Record confirmed pre-existing financial mismatches in separate tickets. Require failing regressions before presentation fixes. |
+| II. Money Correctness | PASS | Preserve exact decimal sources, bigint arithmetic, three-decimal storage and computation for all six GCC currencies, half-up per-line rounding and server-authoritative totals. Test non-zero third decimals independently of display policy. Apply display rounding only at presentation. Preserve drawer, ledger, open-shift, tender-refund and Customer Advances rules. Leave pre-existing non-GCC dealership import currencies untouched and outside station scope under PM3. Record a backlog ticket for an explicit constitutional exception. Send any financial mismatch to the PM with reproducing evidence. Require failing regressions before presentation fixes. |
 | III. Test-Backed Delivery | PASS | Independent test authors establish failing regression coverage before fixes. Persistence tests use PGlite only. No weakened, skipped or deleted assertions. All four mandatory gates pass before review and after fixes. Playwright runs separately. Record isolated reruns of load-sensitive failures. |
 | IV. Migration Discipline | PASS | Existing settings suffice. No migration is planned. Any independently approved schema dependency must follow the migration contingency below. |
-| V. Arabic-First, Responsive UI | PASS — D1–D6, PM5, PM6 | Arabic RTL and English LTR, Latin digits, Gregorian dates, effective tenant settings, translated text, ui-sdk migration and preserved component contracts. Verify every changed screen at 390, 820, 1024 and 1440 CSS px. Preserve every table column and internal horizontal scrolling. Require 44 × 44 CSS px targets below 1280 px. |
+| V. Arabic-First, Responsive UI | PASS | Arabic RTL and English LTR, Latin digits, Gregorian dates, effective tenant settings and translated text. Inventory every component touched by UI tasks, migrate suitable equivalents to ui-sdk and preserve public contracts. Record specific reasons where no suitable equivalent exists. Verify every changed screen at 390, 820, 1024 and 1440 CSS px. Preserve every table column and internal horizontal scrolling. Require 44 × 44 CSS px targets below 1280 px. |
 | VI. Production and Secret Safety | PASS | PGlite and isolated fixtures only. Production remains read-only. No secrets, `.env*`, `graphify-out/`, bare `git stash` or push to `origin`. The lead uses `pospay` only. Ops performs read-only post-merge checks. |
-| VII. Spec-Driven Delivery | PASS — PM1, PM4 | Retain the approved pre-constitution station directory and dated decisions. Use the Spec Kit sequence, independent money-plan critique, M4 implementation, independent hydrogen tests, read-only Codex sol review and carbon debate. One station or scoped part per PR. No speculative options, flags or tables. |
+| VII. Spec-Driven Delivery | PASS | Retain the approved pre-constitution station directory and dated decisions. Use the Spec Kit sequence, independent money-plan critique, Codex sol implementation through `codex-delegate`, independent hydrogen tests and constitutional heavy review through Codex sol followed by independent M4 debate. M4 belongs to a different model family from the implementer. Every review and debate round checks all seven principles and documented deviations, with separate recorded results. Stop and report Codex quota exhaustion. Never switch implementation to M4. One station or scoped part per PR. No speculative options, flags or tables. |
+
+Every subsequent Codex sol review round and every M4 debate round must repeat the complete constitutional assessment against the exact reviewed head. Include all seven principles and every documented deviation in Complexity Tracking. Record the result of each principle, the disposition of each applicable deviation, the evidence examined and any findings. The planning assessment does not substitute for execution-stage review evidence.
 
 ### Decision compliance
 
@@ -113,14 +118,16 @@ The implementation baseline refresh and delivery reconciliation are execution ev
 | D5 | Settled | Grouped receipt amounts at all supported widths. |
 | D6 and PM5 | Settled | Deterministic validated timezone inheritance and tenant-timezone multi-branch reports. |
 | PM1 | Approved station exception | Preserve the configured pre-constitution feature directory. |
-| PM2 | Approved preservation of existing behavior | Three-decimal storage, unchanged currency behavior and separate tickets for confirmed pre-existing mismatches. |
-| PM3 | Approved scope boundary | Dealership non-GCC currencies remain import-only. |
-| PM4 | Approved station assignment | M4 implementation, independent hydrogen tests, Codex sol review and carbon debate. |
+| PM2 | Settled | Preserve three-decimal storage and computation independently of currency-specific display policy. Verify non-zero third decimals for all six GCC currencies. Send any mismatch to the PM with reproducing evidence. |
+| PM3 | Outside station scope | Leave pre-existing non-GCC dealership import currency code and data untouched. The station grants no approval or exception. Record the backlog ticket for an explicit constitutional exception. |
+| PM4 | Constitutional routing, no deviation | Codex sol (`gpt-6.2-sol` through `codex-delegate`) implements. Hydrogen writes independent tests. Codex sol review precedes independent M4 debate. Stop and report Codex quota exhaustion. Never route implementation to M4. |
 | PM6 | Approved stricter UI requirement | 44 × 44 CSS px below 1280 px. |
 
 **Planning gate**: Satisfied. Phase 0 research, Phase 1 data-model constraints, formatter contracts, channel contracts and validation instructions are included below. All station decisions have a single authoritative disposition.
 
 Implementation still requires the normal independent critique, updated cross-artifact analysis and execution checks. Passing this documentation gate makes no claim that implementation, tests, CI or reviews have already run.
+
+T008 may reopen a conflicting settled decision through the PM and owner authority if subsequent analysis establishes a genuine constitutional conflict. Record the resolution and repeat the affected planning checks before implementation proceeds.
 
 **Product scope**: GCC operating currencies, Arabic-first behavior, existing business types and owner roadmap order remain unchanged. No subscription, connector, pricing or pilot-scheduling changes are introduced.
 
@@ -200,6 +207,7 @@ src/
 │   │   ├── work-orders/
 │   │   ├── insurance-estimates/
 │   │   ├── pos/
+│   │   │   └── daily-summary/page.tsx
 │   │   ├── restaurant/
 │   │   ├── layaways/
 │   │   ├── customers/
@@ -234,7 +242,7 @@ src/
 │   ├── branches/
 │   ├── money/
 │   ├── utils/
-│   ├── dealership/import-currencies.ts
+│   ├── dealership/import-currencies.ts      # PM3 exclusion, untouched
 │   ├── labels/
 │   ├── workspace/metrics.ts
 │   ├── print/print-executor.ts
@@ -285,7 +293,9 @@ Keep arithmetic in `src/lib/money/` and operational date logic with its existing
 
 For example, converting `9999999999999.999` through a JavaScript floating-point number can produce `9999999999999.998` when rendered to three decimal places. The exact source must remain available.
 
-**Reason**: Grouping can be localized without changing financial rules. PM2 preserves existing behavior. PM3 retains the separate import formatter.
+`subMoney` derives its output precision from `currencyDecimals(currency)`. A two-decimal result from that helper cannot prove preservation of a non-zero third decimal. Test the actual stored and computed values before presentation using independent exact expectations for all six GCC currencies.
+
+**Reason**: Grouping can be localized without changing financial rules. PM2 preserves exact storage and computation separately from currency-specific presentation. PM3 excludes all pre-existing non-GCC dealership import currency paths. The station provides no approval for those paths.
 
 **Alternatives considered**: Floating-point currency formatting loses precision. Changing the supported scales, currency selection or arithmetic exceeds station scope.
 
@@ -364,7 +374,7 @@ The context is immutable and scoped to the applicable request, render, document 
 | `FormattingContext.dateFormat` | Authorized tenant setting when applicable | Optional validated `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`, `DD.MM.YYYY` or `YYYY/MM/DD`. Invalid or absent settings use the language convention. |
 | `FormattingContext.timeFormat` | Authorized tenant setting when applicable | Optional validated `12h` or `24h`. Invalid or absent settings use the language convention. |
 | `FormattingContext.timeZone` | Validated authorized business context | Required effective IANA timezone. PM5 determines inheritance. The final fallback is `Asia/Kuwait`. |
-| `FormattingContext.currency` | Authorized tenant or document currency | Existing supported operating currency for monetary consumers. Preserve the actual code and current compatibility rules. Do not route dealership non-GCC import references through an operating-currency expansion. |
+| `FormattingContext.currency` | Authorized tenant or document currency | Existing supported GCC operating currency for monetary consumers. Preserve the actual code and current compatibility rules. Exclude pre-existing non-GCC dealership import currency paths under PM3. |
 | `referenceTime` | Request, list, document or message composition clock | Explicit valid reference instant shared across consumers of the same rendering operation. Required for relative-time and current-time output. |
 
 Use `intlLocaleOf` to derive the formatting tag. Apply Gregorian calendar semantics explicitly.
@@ -433,16 +443,26 @@ The report timezone affects presentation only. Preserve data selection, report-p
 
 | Boundary | Required representation |
 |---|---|
-| Database money | Existing `numeric(14,3)` or `numeric(16,3)` |
-| Application exact money | Canonical decimal strings and applicable bigint arithmetic |
+| Database money | Existing `numeric(14,3)` or `numeric(16,3)`, preserving all three decimal places |
+| Application exact money | Canonical decimal strings and applicable bigint arithmetic, preserving three-decimal computational values for all six GCC currencies |
 | Operating currency | Existing GCC currency set |
-| Dealership import purchase reference | Existing import-specific currency code and scale |
-| Display | Existing currency-aware rounding, localized grouping and compatible prefix behavior |
+| Pre-existing non-GCC dealership import currencies | Outside Station 2.7 under PM3. Leave all related implementation and data untouched. Record the separate constitutional-exception backlog ticket. |
+| Display | Existing currency-specific presentation scales, half-up display rounding at the final presentation boundary, localized grouping and compatible prefix behavior |
 | Input, CSV and provider-neutral output | Existing `formatMoneyPlain` and serialization contracts |
 
 Keep the original decimal text independent from its localized output. Never reconstruct canonical values by parsing rendered strings.
 
-A confirmed existing financial mismatch must produce a separate reproducible ticket under PM2. The formatting change must not create an additional loss or alter policy.
+Test three distinct boundaries independently:
+
+1. Read and verify the canonical stored amount with a non-zero third decimal through real PGlite persistence.
+2. Exercise the actual affected computational path and compare its pre-presentation value with an independent exact three-decimal expectation.
+3. Render the exact value using the established currency display scale. Verify that rendering changes neither the stored nor the computational representation.
+
+For KWD, BHD, OMR, SAR, AED and QAR, `1234.567 - 0.001` must retain `1234.566` before presentation. The presentation may display `1,234.57` for SAR, AED and QAR while the underlying computed amount remains `1234.566`.
+
+A display-rounded value cannot satisfy the independent computation check. Do not feed it into further calculations, persistence or reconciliation.
+
+Any storage, calculation, serialization or presentation mismatch must produce a separate reproducible ticket to the PM under PM2. Record the affected currency, path, original values, calculation operands, expected and actual results and exact head. Preserve failing evidence. The formatting change must not create an additional loss or alter financial policy.
 
 ### Migration contingency
 
@@ -476,7 +496,8 @@ If implementation discovers an unavoidable persisted dependency:
 | `src/lib/utils/date-format.ts` | Preserve existing public exports and operational date helpers |
 | `src/lib/utils/money-values.ts` | Preserve existing public exports and canonical-value handling |
 | `src/lib/money/format.ts` | Exact currency grouping, compatible prefix and low-level locale handling |
-| `src/lib/dealership/import-currencies.ts` | Existing import-specific display, scale and serialization behavior |
+
+`src/lib/dealership/import-currencies.ts` and pre-existing non-GCC dealership import currency callers are excluded from integration under PM3. Leave them untouched.
 
 ### Semantic operations
 
@@ -486,7 +507,7 @@ If implementation discovers an unavoidable persisted dependency:
 | Quantity | Preserve domain precision and original numeric or canonical value |
 | Percentage | Distinguish percentage points from ratios and scale exactly once |
 | Compact number | Localized compact notation only for existing abbreviated chart displays |
-| Money | Canonical decimal input, actual currency, exact grouping, sign, applicable scale and symbol/code/amount-only compatibility |
+| Money | Canonical exact decimal input, actual GCC currency, exact grouping, sign, applicable presentation scale and symbol/code/amount-only compatibility. Apply display rounding only at presentation. |
 | Civil date | Validate Gregorian components and preserve calendar day independently of timezone |
 | Wall time | Preserve stored hour and minute and apply clock presentation only |
 | Instant | Convert a validated instant carrying `Z` or an offset into the effective display timezone |
@@ -497,7 +518,9 @@ Use locale-aware parts for date patterns, month names, day periods and monetary 
 
 Do not use `Number`, `parseFloat`, `toFixed` or an `Intl` currency formatter to produce monetary displays.
 
-Prefer authoritative balances. Otherwise use existing `subMoney` with unchanged operands and business rules.
+Prefer authoritative exact balances. Otherwise use an existing arithmetic path with unchanged operands and business rules only after proving that it preserves the required three-decimal result before presentation.
+
+`subMoney` applies currency precision. Verify its suitability independently for each affected currency. Do not substitute its rounded output for an exact computational value where a non-zero third decimal would be lost. Report any mismatch to the PM under PM2.
 
 ### Low-level Arabic-Indic compatibility
 
@@ -538,6 +561,8 @@ Tests may instrument constructor calls or formatter creation through test-local 
 Use the active application locale and applicable authorized company preferences. Recompute presentation after relevant changes while preserving source values.
 
 For tenant-independent screens, use language conventions for missing date and clock settings and the deterministic timezone fallback.
+
+For `src/app/c/[slug]/pos/daily-summary/page.tsx`, replace the local `toLocaleTimeString([])` presentation for `shift.openingTime` and `shift.closingTime` with the shared instant formatter. Resolve the authorized selected branch timezone according to PM5, apply the applicable `12h` or `24h` preference and active locale, and recompute when the selected branch or preferences change. Preserve business-date selection, existing request parameters, branch authorization, shift values and summary totals.
 
 ### Server
 
@@ -601,9 +626,47 @@ Read `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/llms.
 
 For new components, consult the relevant headings in `node_modules/@ui-sdk/react/docs/core.md` and read `node_modules/@ui-sdk/react/docs/rendering.md`.
 
-Migrate handwritten interactive components touched by each front-end batch to matching ui-sdk primitives. Preserve props, exports, refs, callbacks, keyboard behavior, accessible names and focus return.
+Every component touched by a Station 2.7 UI task is subject to the ui-sdk migration rule. Include interactive and non-interactive components, existing wrappers, route components, domain components, providers, tables, charts and print components. Include each affected component in a file containing multiple component definitions.
+
+Migrate every suitable equivalent within its owning batch. Retain already compliant SDK implementations and verify their contracts. Preserve props, exports, refs, callbacks, keyboard behavior, accessible names and focus return.
+
+When no direct equivalent exists, document the specific reason. Inspect the constituent controls independently and adopt suitable SDK primitives for them. A domain-specific container does not exempt its controls.
 
 Keep semantic print markup and data tables. Isolate mixed-direction amounts and identifiers with appropriate markup.
+
+### ui-sdk component inventory
+
+The following table establishes the inventory format and initial component mappings. It identifies known integration points available at planning time. T005 expands it against the exact implementation base before each UI batch. T104 reconciles the complete inventory against the delivery diff and verifies the migration and preserved contract for every component.
+
+The execution inventory must contain a separate row for every touched component, including additional components discovered while implementing a workflow. Use exact component identifiers and file paths. Record the actual SDK entry or `none, reason` with a specific explanation. A general statement that a component is non-interactive, pre-existing or domain-specific is insufficient without checking the available SDK equivalents.
+
+| Component | File | SDK equivalent or `none, reason` | Public contract kept |
+|---|---|---|---|
+| `AppIntlProvider` | `src/components/i18n/AppIntlProvider.tsx` | none, the application locale and message provider integrates Next.js and `next-intl` | Named async provider export, `children`, locale resolution and message delivery |
+| `CompanyContextProvider` | `src/components/providers/CompanyContextProvider.tsx` | none, the provider carries authorized company context rather than a visual primitive | Named provider export, `children`, existing `value` fields, `useCompany` and `useCompanyOptional` behavior |
+| `DocumentCommentsAndActivity` | `src/components/ui/document-comments.tsx` | `@ui-sdk/react/tabs`, `@ui-sdk/react/input`, `@ui-sdk/react/button` and `@ui-sdk/react/timeline` for the corresponding constituent behaviors | Named export, `documentType`, `documentId`, `entityType`, comment actions, activity selection and realtime updates |
+| `Timeline` | `src/components/ui/timeline.tsx` | `@ui-sdk/react/timeline`, retain and verify existing integration | Named export, `TimelineProps`, item data, ordering, maximum-item behavior and existing callbacks |
+| `ActivityFeed` | `src/components/ui/timeline.tsx` | `@ui-sdk/react/timeline` for the timeline presentation | Named export, `ActivityFeedProps`, item data, ordering and existing callbacks |
+| `ActivityList` | `src/components/ui/timeline.tsx` | `@ui-sdk/react/timeline` for applicable chronological item presentation | Named export, `ActivityListProps`, `items`, `className`, `maxItems` and existing list semantics |
+| `Pagination` | `src/components/ui/pagination.tsx` | `@ui-sdk/react/pagination`, retain and verify existing integration, and `@ui-sdk/react/select` for applicable page-size selection | Named export, page indexes, page size, total counts, `onPageChange`, `onPageSizeChange` and optional display props |
+| `EditableGrid` | `src/components/ui/editable-grid.tsx` | `@ui-sdk/react/checkbox`, `@ui-sdk/react/input`, `@ui-sdk/react/select`, `@ui-sdk/react/button` and applicable constituent controls. No direct editable data-grid primitive is available in the installed SDK. | Generic named export, `EditableGridProps`, `ColumnDef`, row callbacks, raw edit values, keyboard navigation, grouping, totals and manual-save behavior |
+| `NotificationLogTable` | `src/components/notifications/NotificationLogTable.tsx` | none, the installed SDK has no semantic notification data-table equivalent. Use SDK buttons, selection and pagination where applicable. | Named export, `channel`, existing filtering, paging, export behavior and semantic table columns |
+| `StockTransferDetailModal` | `src/components/modals/StockTransferDetailModal.tsx` | `@ui-sdk/react/dialog` and `@ui-sdk/react/button` for dialog and action behavior | Named export, existing modal props, transfer identity, close and action callbacks and focus return |
+| `DailySummaryPage` | `src/app/c/[slug]/pos/daily-summary/page.tsx` | none, the Next.js route owns branch-specific summary data and business-date selection. Use SDK button and compatible date controls for applicable constituents. | Default route export, selected date, branch selection, request parameters, shift expansion, opening and closing timestamps and totals |
+| `PrintPreview` | `src/components/print/PrintPreview.tsx` | `@ui-sdk/react/dialog`, `@ui-sdk/react/button` and `@ui-sdk/react/input` for corresponding interactive behavior | Named export, `isOpen`, `onClose`, `documentType`, `title`, `children`, `onPrint`, `locale` and captured preview behavior |
+| `EstimateTemplate` | `src/components/print/templates/EstimateTemplate.tsx` | none, the printable estimate layout and paper-specific document structure have no SDK equivalent | Existing export, template props, document identifiers, semantic markup and print dimensions |
+| `PurchaseInvoiceTemplate` | `src/components/print/templates/PurchaseInvoiceTemplate.tsx` | none, the printable invoice layout and document-specific balance presentation have no SDK equivalent | Existing export, template props, canonical invoice values, balance source and semantic markup |
+| `PurchaseOrderTemplate` | `src/components/print/templates/PurchaseOrderTemplate.tsx` | none, the printable purchase-order document structure has no SDK equivalent | Existing export, template props, canonical quantities, identifiers and semantic markup |
+| `ReceiptTemplate` | `src/components/print/templates/ReceiptTemplate.tsx` | none, thermal and full-page receipt layouts have no SDK document equivalent | Existing export, template props, transaction values, thermal widths and full-page output |
+| `SalesOrderTemplate` | `src/components/print/templates/SalesOrderTemplate.tsx` | none, the printable sales-order document structure has no SDK equivalent | Existing export, template props, source values, identifiers and semantic markup |
+| `StockTransferTemplate` | `src/components/print/templates/StockTransferTemplate.tsx` | none, the printable stock-transfer document structure has no SDK equivalent | Existing export, template props, quantities, identifiers and semantic markup |
+| `WorkOrderTemplate` | `src/components/print/templates/WorkOrderTemplate.tsx` | none, the printable work-order document structure has no SDK equivalent | Existing export, template props, service details, identifiers and semantic markup |
+
+For each remaining screen, modal, report, shared control, card, chart, chat component, file component, notification component and other component touched by the station, add an individual row using the same four columns before changing it. Check the installed documentation and current implementation for the actual fit. Record the preserved public contract and link the corresponding execution evidence.
+
+The inventory remains scoped to components touched by Station 2.7 UI tasks. It does not authorize an unrelated application-wide rewrite.
+
+### Translation contracts
 
 Reuse `src/i18n/messages.ts` and existing domain namespaces. Update both language files together when placeholders change.
 
@@ -668,13 +731,34 @@ Verify:
 
 ### 4. Currency checkpoint
 
-Run all currency suites, including the precision regression:
+Run all currency suites, including the separate calculation and storage precision regressions:
 
 ```sh
-npx jest --ci --runInBand --runTestsByPath src/lib/money/__tests__/format.test.ts src/hooks/__tests__/useCurrency.test.tsx src/lib/utils/__tests__/money-values.test.ts src/lib/dealership/__tests__/import-currencies-formatting.test.ts src/i18n/__tests__/money-formatting.test.ts
+npx jest --ci --runInBand --runTestsByPath src/lib/money/__tests__/format.test.ts src/hooks/__tests__/useCurrency.test.tsx src/lib/utils/__tests__/money-values.test.ts src/lib/money/__tests__/calculation-precision.test.ts src/lib/money/__tests__/storage-precision.pglite.test.ts src/i18n/__tests__/money-formatting.test.ts
 ```
 
-Verify the complete monetary matrix, low-level Arabic-Indic fixture, actual currency scales, unchanged plain serialization, independent import scales and exact subtraction.
+Verify the complete monetary matrix, low-level Arabic-Indic fixture, actual currency display scales, unchanged plain serialization and exact subtraction.
+
+Run the storage and calculation checks independently of the display-policy assertions.
+
+| Currency | Canonical stored amount | Exact operation | Required pre-display result | Expected amount-only display |
+|---|---|---|---|---|
+| KWD | `1234.567` | `1234.567 - 0.001` | `1234.566` | `1,234.566` |
+| BHD | `1234.567` | `1234.567 - 0.001` | `1234.566` | `1,234.566` |
+| OMR | `1234.567` | `1234.567 - 0.001` | `1234.566` | `1,234.566` |
+| SAR | `1234.567` | `1234.567 - 0.001` | `1234.566` | `1,234.57` |
+| AED | `1234.567` | `1234.567 - 0.001` | `1234.566` | `1,234.57` |
+| QAR | `1234.567` | `1234.567 - 0.001` | `1234.566` | `1,234.57` |
+
+Use the actual affected calculation path and an independent exact decimal or bigint expectation. Verify positive, negative and small non-zero third decimals. Include below-half, half-up tie and above-half presentation cases for the two-decimal currencies.
+
+For persistence, exercise real application storage behavior with isolated PGlite, two tenants and applicable authorized scope. Confirm the value before persistence, the value read back and the result before presentation. A raw database capacity check alone cannot establish application-level precision.
+
+Verify the original source and computed values again after presentation. Do not allow display rounding to modify calculations, storage or downstream numeric inputs.
+
+If any result differs, retain the failing assertion and send the PM a reproducible ticket with currency, input, expected and actual values, affected code path and head. Record the disposition separately. Never weaken the precision expectation to match an observed loss.
+
+Verify zero changes to the PM3-excluded non-GCC dealership import currency implementation and paths. Record the backlog ticket requesting an explicit constitutional exception.
 
 Extend the measured formatter-reuse checks to the completed money path.
 
@@ -682,7 +766,9 @@ Extend the measured formatter-reuse checks to the completed money path.
 
 Run each story's focused suites using `npx jest --ci --runInBand --runTestsByPath` with the complete test paths assigned to that story in `tasks.md`.
 
-Include the date utility and hook, timeline, comments, account relative-time, notification log, sales, POS, inventory, report, export, staff, workspace and print suites as applicable.
+Include the date utility and hook, timeline, comments, account relative-time, notification log, sales, POS, daily summary, inventory, report, export, staff, workspace and print suites as applicable.
+
+For the daily summary, exercise `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx`. Verify both opening and closing instants under active Arabic and English locales, `12h` and `24h`, a branch zone different from the tenant and host, branch switching and invalid-zone inheritance. Assert removal of host-dependent `toLocaleTimeString([])` presentation.
 
 For report tests, exercise both a single-branch control and a multi-branch aggregate report with reversed row order.
 
@@ -707,8 +793,10 @@ Record separate results for renderer, automatic trigger and manual route. Confir
 | Locale | Arabic and English, opposing cookies and account preferences, invalid preferences, request isolation and same-route switching |
 | Reference time | `2026-01-02T09:00:00Z`, three minutes before and after, just now, invalid input and seven-day boundary |
 | Money | `0.000`, `0.001`, `12.500`, `1234.500`, `-1234.500`, `99999999999.999`, `9999999999999.999` |
+| Storage and computation | KWD, BHD, OMR, SAR, AED and QAR each preserve `1234.567` in storage and `1234.566` after exact subtraction of `0.001`, before display. Include signed and small non-zero third-decimal cases. |
+| Display policy | Exact `1234.566` displays as `1,234.566` for KWD/BHD/OMR and `1,234.57` for SAR/AED/QAR. Verify separate rounding-boundary cases and unchanged underlying values. |
 | Receipt capacity | `99,999,999,999.999` at the sale-column maximum and `9,999,999,999,999.999` as a synthetic formatter/layout fixture at 58 mm and 80 mm |
-| Currency compatibility | Code, symbol, amount-only, established three- and two-decimal GCC behavior, import scales, unchanged plain serialization |
+| Currency compatibility | Code, symbol, amount-only, established three- and two-decimal GCC presentation and unchanged plain serialization |
 | Low-level digit compatibility | `ar-KW-u-nu-arab` amount-only `1234.500` KWD produces `١٬٢٣٤٫٥٠٠` |
 | Production digits | Arabic and English amount-only `1234.500` KWD produce `1,234.500` |
 | Ordinary numbers | Zero, plural counts, fractional quantities, percentage points `12.5`, ratio `0.125` |
@@ -717,6 +805,7 @@ Record separate results for renderer, automatic trigger and manual route. Confir
 | Instant | `2026-01-01T21:05:00Z`, January 2 at `00:05` in Kuwait and January 1 at `21:05` in UTC |
 | Zones | `Asia/Kuwait`, `UTC`, `Asia/Dubai`, `America/New_York`, null inheritance and invalid candidates at every level |
 | Aggregate report | Tenant `UTC`, branches `Asia/Kuwait` and `America/New_York`, same instant in both rows, tenant time in both rows, unchanged result after reversing row order |
+| POS daily summary | Opening and closing instants, authorized Kuwait branch, UTC tenant and host, Arabic and English, both clock preferences, branch switching, invalid-zone inheritance and unchanged date selection |
 | Channels | Same document on screen, inline receipt, shared print, SMS and email, including opposing recipient languages |
 | Machine contracts | Raw API fields, CSV values, inputs, identifiers, barcode payloads, OTPs, report ordering and date boundaries |
 
@@ -771,6 +860,8 @@ Verify:
 - Signs, decimal tails, currency codes, long identifiers and dates remain visible and correctly ordered.
 - Keyboard interaction, accessible names, focus return and logical alignment remain intact.
 - Thermal 58 mm, thermal 80 mm and A4 output remain legible without clipping.
+- Every component touched by the UI tasks appears in the component inventory with its SDK equivalent or specific absence reason and verified public contract.
+- Every suitable SDK migration is complete within its owning UI batch, including applicable constituent controls of domain-specific components.
 
 Capture evidence by screen, locale, viewport and exact head.
 
@@ -817,24 +908,26 @@ This plan contains the research outcomes, constrained data-model fields, formatt
 
 The specification contains the dated authoritative answers. The tasks consume these completed definitions.
 
-No implementation task is responsible for creating missing planning artifacts or obtaining confirmation of the settled decisions.
+No implementation task is responsible for creating missing planning artifacts or obtaining confirmation of the settled decisions. T008 retains the authority to escalate a newly discovered conflicting decision through the PM and owner process.
 
 ## Phase 2 — Implementation and verification sequence
 
 | Part | Delivery boundary | Acceptance |
 |---|---|---|
 | 2.7a | Formatting factory, adapters, context and isolation | Client/server parity, deterministic timezone resolution, request isolation, measured settings and formatter reuse |
-| 2.7b | Exact currency and compatibility helpers | Exact signed values, grouping, established scales, complete low-level digit compatibility and unchanged serialization |
+| 2.7b | Exact currency and compatibility helpers | Independent three-decimal storage and calculation checks for all six GCC currencies, separate display-scale tests, exact signed values, grouping, complete low-level digit compatibility and unchanged serialization |
 | 2.7c | Dates, comments, timeline and relative times | Stable civil dates and wall times, shared clock, localized wording and preserved cutoffs |
-| 2.7d | Sales, service, POS and inline receipt | Consistent sale, refund, shift and reprint values |
+| 2.7d | Sales, service, POS, daily summary and inline receipt | Consistent sale, refund, shift and reprint values. Daily-summary opening and closing times follow branch timezone, clock preference and locale. |
 | 2.7e | Inventory, purchasing and barcode labels | Consistent quantities, dates and prices with unchanged encoded values |
 | 2.7f | Accounting, report families and staff | Correct posting days, balances, percentages, payroll, audit output and multi-branch tenant-timezone reports |
-| 2.7g | Shared controls, workspace, settings and remaining live screens | Localized display values, measured reuse and stable raw contracts |
+| 2.7g | Shared controls, workspace, settings and remaining live screens | Localized display values, measured reuse and stable raw contracts. PM3-excluded currency paths remain untouched. |
 | 2.7h | Seven shared templates and print execution | Snapshot consistency across preview, direct print, iframe and popup |
 | 2.7i | SMS, email, previews and product-authored delivery | Recipient-specific exact rendering and independent two-tenant coverage of all changed notification entry points |
-| 2.7j | Inventory reconciliation and integration | Complete dispositions, responsive and channel evidence, Playwright results and passing gates |
+| 2.7j | Inventory reconciliation and integration | Complete dispositions, full touched-component ui-sdk inventory, responsive and channel evidence, Playwright results and passing gates |
 
 The POS batch owns `src/app/c/[slug]/pos/page.tsx` for both register presentation and inline receipt generation.
+
+The US3 batch also owns `src/app/c/[slug]/pos/daily-summary/page.tsx` and completes its explicit implementation and regression checks before T045.
 
 The US3 owner releases work-order and insurance-estimate preview entry points before US7 integrates its snapshot contract.
 
@@ -851,6 +944,8 @@ Shared files receive one implementation owner per batch.
 - Update obsolete presentation expectations only with a documented decision and equivalent or stronger coverage.
 - Run every focused suite assigned to the current phase before declaring its checkpoint complete.
 - Repeat applicable isolation, performance, responsive, Playwright and delivery checks for every independently delivered part.
+- Verify storage and calculation precision independently from display policy for all six GCC currencies. Preserve failing evidence and ticket every mismatch to the PM.
+- Verify the public contracts of every component inventoried by the station's UI tasks.
 
 ## Delivery and review
 
@@ -861,25 +956,56 @@ Follow `.specify/memory/constitution.md`, `docs/pospay/PIPELINE.md` and the bind
 1. Preserve the required sequence of `/speckit-specify`, `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze` and `/speckit-implement`, accounting for the existing pre-constitution specification.
 2. Use the prescribed read-only specification-author route for specification and plan drafting and the independent money-plan critique.
 3. Confirm live model availability before dispatch. Apply PM4's station assignment.
-4. Assign MiniMax M4 through `mcode` for implementation and applicable fixes. Use `minimax/MiniMax-M4` with the pipeline's applicable effort.
+4. Assign Codex sol through `codex-delegate`, using `gpt-6.2-sol`, for implementation and applicable fixes. If Codex quota runs out, stop and report to the PM. Never switch implementation to M4.
 5. Assign independent tests to `gemini-4-hydrogen-high`.
 6. Classify money and tenancy work as heavy.
 7. Run the four mandatory gates and affected Playwright scenarios before review.
-8. Conduct read-only heavy review through Codex sol, `gpt-6.2-sol`, followed by carbon debate, `gemini-4-carbon-high`. Both families differ from the MiniMax implementer.
+8. Conduct the constitutional heavy-review sequence through read-only Codex sol (`gpt-6.2-sol` through `codex-delegate`) followed by read-only MiniMax M4 debate (`minimax/MiniMax-M4` through `mcode-delegate`). M4 provides the independent review from a different model family than the implementer. Each stage of every round must check all seven constitutional principles and documented deviations and record its own result.
 9. Limit heavy local review to three rounds. A fourth requires the owner's approval. Respect any stricter applicable UI round limit.
-10. Record findings and disposition. Fix accepted findings and rerun all mandatory gates and affected focused checks.
+10. Record findings and disposition. Fix accepted findings through the assigned Codex sol implementer and rerun all mandatory gates and affected focused checks. Repeat the complete constitutional review and debate checks for each subsequent round.
 11. The lead inspects the final diff, commits and pushes only to `pospay`.
 12. The PM posts `@codex review` on heavy PRs and merges only after applicable reviews, findings and exact-head CI are green.
 13. After every merge, ops performs read-only checks of the container, migrations, logs, `/api/health` and `/login`.
 
 Production mutations remain separately authorized. Keep secrets, `.env*` and `graphify-out/` out of commits.
 
+### Mandatory constitutional review evidence
+
+For each local round, record separate Codex sol review and M4 debate results at the exact reviewed head. Each stage checks the complete implementation diff, relevant test evidence, the seven principles below and the documented deviations in Complexity Tracking.
+
+| Check | Required review evidence |
+|---|---|
+| I. Tenant Isolation | Tenant wrappers, explicit predicates, authorization, scope and two-tenant persistence coverage |
+| II. Money Correctness | Exact stored and computed values, independent display assertions, GCC-only station scope, PM3 exclusions and disposition of every precision mismatch |
+| III. Test-Backed Delivery | Pre-fix regressions, independent test authorship, real persistence coverage, meaningful assertions and actual gate results |
+| IV. Migration Discipline | Schema and journal diff, applicable migration approvals, numbering, transaction compatibility and data-change disclosure |
+| V. Arabic-First, Responsive UI | Bilingual output, settings, responsive evidence, complete touched-component inventory, SDK equivalents and preserved contracts |
+| VI. Production and Secret Safety | Production read-only boundary, secret exclusion, authorized remote and safe delivery evidence |
+| VII. Spec-Driven Delivery | Approved scope, planning traceability, model assignments, independent M4 review, round limits, findings disposition and delivery responsibilities |
+| Documented deviations | Each applicable Complexity Tracking entry, its authority, reason, permitted scope and continued validity. Identify any undocumented deviation as a finding. |
+
+Record the following fields for every review and debate stage:
+
+| Field | Required content |
+|---|---|
+| Round and stage | Round number and Codex sol review or M4 debate |
+| Exact head | Full reviewed commit identifier and applicable diff identity |
+| Model and route | Actual model, delegate route and read-only execution |
+| Principles I–VII | Separate `PASS` or `FAIL` result and evidence for each principle |
+| Documented deviations | Entries examined, scope verification, decision authority and individual result |
+| Findings | Finding identifiers, severity, evidence and applicable principle |
+| Disposition | Accepted, rejected with evidence, fixed or pending decision |
+| Overall result | `PASS` or `FAIL` for the stage, including unresolved blockers |
+| Follow-up | Fixes, repeated gate results and subsequent review round where applicable |
+
+A review stage with missing constitutional results is incomplete. The M4 debate independently verifies the seven principles and documented deviations even when the preceding Codex sol stage reported no findings. Repeat the checks after changes without copying a prior round's outcome.
+
 ## Risks
 
 | Risk | Mitigation | Verification |
 |---|---|---|
 | Decimal precision lost before display | Trace canonical sources and remove floating-point presentation conversions | One-fil, negative, maximum and balance regressions |
-| Existing stored/displayed mismatch | Preserve PM2 behavior and record reproducing evidence separately | Source-versus-display comparison and separate ticket when confirmed |
+| Existing stored or computed precision mismatch | Preserve PM2 financial boundaries and record reproducing evidence for the PM | Independent three-decimal storage and calculation tests for all GCC currencies, separate display comparisons and a ticket for every mismatch |
 | Unsupported sale fixture inserted into storage | Separate `numeric(14,3)` sale capacity from the larger synthetic fixture | PGlite storage-boundary test and independent layout fixtures |
 | Civil day shifts across zones | Validate civil dates separately from instants | UTC, Kuwait and west-of-UTC fixtures |
 | Invalid timezone suppresses a valid lower-level setting | Validate and skip each invalid candidate independently | Candidate-by-candidate precedence tests |
@@ -893,18 +1019,20 @@ Production mutations remain separately authorized. Keep secrets, `.env*` and `gr
 | Raw API or chart values change | Format at first-party display boundaries | Response, order, value and export assertions |
 | Thermal or RTL clipping | Exercise complete signed amounts at actual paper widths | Browser and print evidence |
 | Inventory misses indirect formatting | Reconcile helpers, templates, JSX and live legacy imports | Final call-site disposition register |
-| Broad UI migration causes unrelated regressions | Restrict SDK work to touched components | Keyboard, focus, callback and responsive coverage |
+| Broad UI migration causes unrelated regressions | Restrict SDK work to every component touched by the station's UI tasks and preserve public contracts | Complete component inventory, SDK disposition, keyboard, focus, callback and responsive coverage |
 | Browser tests appear covered by Jest | Execute the Playwright project explicitly | Recorded executed scenario counts and reports |
 
 ## Complexity Tracking
 
 The following entries record how the binding PM decisions apply to this station. The authoritative decision text and attribution are in `spec.md`.
 
+PM1 is the documented pre-constitution location exception. PM3 grants no exception for non-GCC currencies. PM4 follows the constitutional heavy-review sequence without a station-specific deviation. Every review and debate round must inspect these entries and record its findings against all seven principles.
+
 | Decision | Status | Reason and scope | Alternative excluded |
 |---|---|---|---|
 | PM1 — Specification location | Approved station exception | Station 2.7 predates ratification. Its configured directory remains `docs/pospay/specs/i18n-2-7-formatting/`. The exception is limited to this pre-existing station. | Moving the directory would disrupt the existing feature pointer and station history. |
-| PM2 — Currency behavior | Approved preservation | Keep storage at three decimals and preserve established currency-specific presentation, arithmetic and serialization. Confirmed pre-existing financial discrepancies receive separate tickets. | Changing SAR, AED or QAR policy or rewriting historical amounts exceeds this presentation station. |
-| PM3 — Dealership imports | Approved scope boundary | Retain existing import-only purchase currencies and precision. Operating currencies remain GCC-only. | Extending the operating currency set changes product scope. |
-| PM4 — Review independence | Approved station routing | M4 implements. Hydrogen writes independent tests. Codex sol reviews, followed by carbon debate. The reviewer families differ from the implementer's family. The heavy review depth, round limits, bot review and PM merge remain applicable. | Assigning M4 to debate M4's implementation would violate reviewer independence. |
+| PM2 — Currency behavior | Settled, no deviation | Preserve three-decimal storage and computation for all six GCC currencies. Apply existing display scales only at presentation. Test non-zero third decimals independently and send every mismatch to the PM with reproducing evidence. | Changing SAR, AED or QAR financial policy, accepting computational precision loss or rewriting historical amounts exceeds this presentation station. |
+| PM3 — Dealership imports | Outside station scope, no exception granted | Non-GCC dealership import currency code predates Station 2.7. Leave its implementation, callers, calculations, formatting, serialization and data untouched. Record a backlog ticket for the PM requesting an explicit constitutional exception through the owner. | Approval, modification or expansion of non-GCC currency support is outside the station's authority. |
+| PM4 — Review independence | Constitutional routing, no deviation | PM decision dated 2026-12-12. Codex sol (`gpt-6.2-sol` through `codex-delegate`) implements and fixes. Hydrogen writes independent tests. Codex sol review precedes independent M4 debate. M4 belongs to a different model family from the implementer. Heavy review depth, round limits, bot review and PM merge remain applicable. Stop and report Codex quota exhaustion. | M4 implementation or an implementation fallback to M4 would conflict with the assigned independent review role. |
 | PM5 — Timezone precedence | Approved technical decision | Validate document/event, authorized branch, tenant and fallback candidates in order. Use the tenant timezone for multi-branch reports. | Host-local or row-dependent report zones create inconsistent presentation. |
 | PM6 — Touch-target breakpoint | Approved stricter requirement | Require 44 × 44 CSS px below 1280 CSS px. | Applying the lower constitutional minimum alone would omit the station's 1024 px touch requirement. |
