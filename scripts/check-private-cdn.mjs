@@ -11,7 +11,7 @@
  * under `private/`, and every one of them has to be refused.
  *
  * It is READ-ONLY. It opens no database connection, it talks to no bucket API,
- * it writes no file and it changes nothing: the only traffic is the GET/HEAD
+ * it writes no file and it changes nothing: the only traffic is the GET
  * requests to the public CDN base, and only with the two methods it enforces
  * itself. The credentials of the bucket are never read.
  *
@@ -27,7 +27,7 @@
  * answer that never arrives (a network error) proves nothing.
  *
  * Usage:
- *   node scripts/check-private-cdn.mjs [--key key]... [key...] [--base url] [--method get|head] [--timeout ms]
+ *   node scripts/check-private-cdn.mjs [--key key]... [key...] [--base url] [--timeout ms]
  *
  *   --key      A key under `private/` (`private/acme/ab/x.png`) or the stored
  *              path of such a key (`/storage/private/acme/ab/x.png`). Repeatable.
@@ -37,7 +37,6 @@
  *   key        The same, given without the flag.
  *   --base     The public CDN base. Defaults to `R2_PUBLIC_URL`, the base the
  *              storage layer builds its public URLs from.
- *   --method   `get` (default, a plain GET) or `head`.
  *   --timeout  The timeout of one request in milliseconds (default 10000).
  *
  * Exit codes: 0 when every probed key was refused (401, 403), 1 when at least
@@ -48,7 +47,7 @@
 import { pathToFileURL } from 'node:url'
 
 /** The methods this read-only check may use. Anything else is refused. */
-export const ALLOWED_METHODS = ['GET', 'HEAD']
+export const ALLOWED_METHODS = ['GET']
 
 /** The statuses that prove the CDN refuses to serve the object. */
 export const PROTECTED_STATUSES = [401, 403]
@@ -91,11 +90,9 @@ export function parseArgs(argv) {
       continue
     }
     if (arg === '--method') {
-      const value = argv[index + 1]
-      if (value !== 'get' && value !== 'head') throw new Error('--method needs get or head')
-      options.method = value
-      index += 1
-      continue
+      // A CDN can refuse HEAD and still serve GET, so the probe is always a
+      // plain GET (bot P2 on #153).
+      throw new Error('--method is not supported: the probe is always a plain GET')
     }
     if (arg === '--timeout') {
       const value = Number.parseInt(argv[index + 1] ?? '', 10)
@@ -191,7 +188,7 @@ export async function checkPrivateCdn({
   const requestMethod = String(method ?? '').toUpperCase()
   if (!ALLOWED_METHODS.includes(requestMethod)) {
     throw new Error(
-      `Refusing to probe with "${method}": this check only reads, so the method is GET or HEAD.`
+      `Refusing to probe with "${method}": this check only reads with a plain GET (a refused HEAD proves nothing).`
     )
   }
 
@@ -332,9 +329,9 @@ async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
     console.log(
-      'Usage: node scripts/check-private-cdn.mjs [--key key]... [key...] [--base url] [--method get|head] [--timeout ms]'
+      'Usage: node scripts/check-private-cdn.mjs [--key key]... [key...] [--base url] [--timeout ms]'
     )
-    console.log('Read-only: unauthenticated GET/HEAD requests to the public CDN base for keys under private/.')
+    console.log('Read-only: unauthenticated GET requests to the public CDN base for keys under private/.')
     console.log('Exit codes: 0 refused, 1 served or not refused, 2 bad arguments, 3 inconclusive (404).')
     return
   }

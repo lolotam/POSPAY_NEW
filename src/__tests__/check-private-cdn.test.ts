@@ -301,11 +301,29 @@ describe('Station 1.9c.v: the read-only check of the public CDN', () => {
       expect(report.results[0].location).toBe('https://cdn.example.com/public.png')
     })
 
-    it('sends a HEAD request when the method is head', () => {
-      const answer = runCheck({ [URL_A]: 403 }, [KEY_A], { method: 'HEAD' })
-      expect(answer.value!.report.ok).toBe(true)
-      expect(answer.value!.calls[0].method).toBe('HEAD')
-      expect(answer.value!.calls[0].headers.Range).toBeUndefined()
+    it('never passes on a refused HEAD while GET serves the object (bot P2 on #153)', () => {
+      const answer = runInModule<{ ok: boolean | null; error: string | null; methods: string[] }>(
+        [
+          'const methods = [];',
+          "const fakeFetch = async (url, init) => { methods.push(init?.method); return { status: init?.method === 'HEAD' ? 403 : 200, headers: { get: () => null }, body: { cancel: async () => {} } }; };",
+          'let ok = null; let error = null;',
+          'try {',
+          `  const report = await mod.checkPrivateCdn({ baseUrl: ${JSON.stringify(CDN)}, keys: [${JSON.stringify(KEY_A)}], fetchImpl: fakeFetch, method: 'HEAD' });`,
+          '  ok = report.ok;',
+          '} catch (caught) { error = caught.message; }',
+          'return { ok, error, methods };',
+        ].join('\n')
+      )
+
+      expect(answer.value!.ok).not.toBe(true)
+      expect(answer.value!.methods).not.toContain('HEAD')
+    })
+
+    it('rejects --method on the command line: the probe is always a plain GET', () => {
+      const answer = runInModule<{ error: string | null }>(
+        "let error = null; try { mod.parseArgs(['--key', 'private/a', '--method', 'head']) } catch (caught) { error = caught.message } return { error };"
+      )
+      expect(answer.value!.error).toBeTruthy()
     })
   })
 
@@ -327,7 +345,6 @@ describe('Station 1.9c.v: the read-only check of the public CDN', () => {
 
       expect(answer.ok).toBe(true)
       expect(answer.value!.error).toContain('GET')
-      expect(answer.value!.error).toContain('HEAD')
       // A refused method never reaches the network.
       expect(answer.value!.calls).toEqual([])
     })

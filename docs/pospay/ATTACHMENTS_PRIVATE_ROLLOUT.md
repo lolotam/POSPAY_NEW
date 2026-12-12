@@ -10,7 +10,7 @@ agent. The order matters and is not negotiable: the public CDN has to refuse the
 "switch on" and "CDN checked" would be reachable by anyone who guesses the key.
 
 The check of the CDN is read-only: no database, no bucket API, no credentials — only
-unauthenticated GET/HEAD requests to the public CDN base (`R2_PUBLIC_URL`, or
+unauthenticated plain GET requests to the public CDN base (`R2_PUBLIC_URL`, or
 `--base`).
 
 ## 1. Deploy the code with the switch off — **needs owner yes**
