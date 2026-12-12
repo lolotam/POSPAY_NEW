@@ -1,5 +1,8 @@
 <!--
 Sync Impact Report
+- 1.1.1 (2026-12-12): PATCH. Principle II clarified: a cash movement is posted at most once in the
+  ledger, and exactly once when auto-posting is on. No change in meaning. Provenance: owner (card),
+  2026-12-12, relayed by PM.
 - 1.1.0 (2026-12-12): MINOR. Owner approved amendments K1–K4 in chat (decision cards, recommended
   option each), recorded by the PM. K1 (II): money is stored at scale 3 and each amount is rounded to its
   currency's minor unit per src/lib/money/currencies.ts. K2 (III): `*.pg.test.ts` against a local throwaway
@@ -46,7 +49,7 @@ owner's Dokploy server.
   currency stay GCC.
 - Rounding is half-up, per line. The server computes every total and refuses a client total that does not
   match.
-- Each cash movement is counted once in the drawer and posted once in the ledger. Cash needs an open shift
+- Each cash movement is counted once in the drawer and posted at most once in the ledger, and exactly once when the tenant's auto-post setting is on (the tenant's `autoPostSales` setting). Cash needs an open shift
   (decision A). The expected cash of a shift is the money actually kept, per method.
 - Refunds never exceed what was received for the tender being refunded. Overpayment goes to Customer
   Advances, never to the receivable.
@@ -139,4 +142,4 @@ owner's Dokploy server.
 - Every spec's "Constitution Check" and every review checks compliance. A deviation is written in the
   plan's Complexity Tracking with its reason, or it is not allowed.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 1.1.1 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
