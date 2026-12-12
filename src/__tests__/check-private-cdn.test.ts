@@ -241,6 +241,18 @@ describe('Station 1.9c.v: the read-only check of the public CDN', () => {
       expect(report.inconclusive.map((result) => result.url)).toEqual([URL_B])
     })
 
+    it('reports how many keys answered 404 when only some of them did', () => {
+      const answer = runInModule<string[]>(`
+        const refused = { url: 'https://cdn.test/private/a', method: 'GET', status: 403, inconclusive: false }
+        const missing = { url: 'https://cdn.test/private/b', method: 'GET', status: 404, inconclusive: true }
+        return mod.formatReport({ verdict: 'inconclusive', ok: false, results: [refused, missing], exposed: [], failed: [], inconclusive: [missing] })
+      `)
+
+      const text = answer.value!.join('\n')
+      expect(text).toContain('INCONCLUSIVE: 1 of 2 probed key(s) answered 404')
+      expect(text).not.toContain('every probed key answered 404')
+    })
+
     it('fails, never inconclusive, when a key is served next to a key that is not found', () => {
       const answer = runCheck({ [URL_A]: 200, [URL_B]: 404 }, [KEY_A, KEY_B])
       const { report } = answer.value!

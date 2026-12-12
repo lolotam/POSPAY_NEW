@@ -316,7 +316,9 @@ export function formatReport(report) {
 
   // Only keys the CDN does not have are left: a 404 says nothing about the
   // rule, so the run proves nothing (review round 1, finding 2).
-  lines.push('INCONCLUSIVE: every probed key answered 404, so nothing was proven.')
+  lines.push(
+    `INCONCLUSIVE: ${report.inconclusive.length} of ${report.results.length} probed key(s) answered 404 (key not found on CDN), so protection is not proven for them.`
+  )
   for (const result of report.inconclusive) {
     lines.push(
       `  - ${result.url} (status ${result.status}: key not found on CDN, cannot prove protection)`

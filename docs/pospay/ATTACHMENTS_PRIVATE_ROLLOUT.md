@@ -45,7 +45,7 @@ Keep that object in place: it is the key every check below probes. Note the exac
   downloaded.
 - **PASS (exit 0)** only when every probed key is refused with 401 or 403. That proves
   the rule holds for an object that exists.
-- **INCONCLUSIVE (exit 3)**: every probed key answered 404 — "key not found on CDN,
+- **INCONCLUSIVE (exit 3)**: no key was served, but at least one probed key answered 404 — "key not found on CDN,
   cannot prove protection". That is NOT a PASS: fix the key (wrong slug, wrong path,
   probe object not uploaded) and re-run. Do not enable the switch on an inconclusive
   run.
@@ -76,10 +76,12 @@ INCONCLUSIVE goes to step 6.
 A FAIL means the public CDN serves the private prefix: every object stored there is
 reachable by anyone who has the key. Stop the exposure first, investigate second.
 
-1. **Block the prefix on the CDN** — the object storage public-access rule, or the
-   custom domain that fronts the bucket: exclude `private/*` from public access
-   (R2: bucket → Settings → Public access → the public-access rule / custom domain
-   must not match the `private/` prefix). Turning the application switch off is NOT
+1. **Block the prefix on the CDN.** In Cloudflare R2, bucket Public access only turns
+   the whole bucket's public domains on or off; it has no per-prefix setting. Put the
+   block on the custom domain that fronts the bucket: a WAF custom rule (or a
+   Cloudflare Access policy) on that hostname that blocks requests whose URI path starts
+   with `/private/`. If the bucket's `r2.dev` public URL is enabled, disable it, because
+   that rule does not cover it. Turning the application switch off is NOT
    enough: it stops new private uploads, but the objects already stored under
    `private/` stay there and stay reachable.
 2. **Verify the block from outside** — not from the app host, and not with the bucket
@@ -91,11 +93,13 @@ reachable by anyone who has the key. Stop the exposure first, investigate second
    INCONCLUSIVE (exit 3): the key was not found, so nothing is proven — probe the key
    of an object you know exists. A 2xx is still an exposure (exit 1).
 
-   The same check by hand, with the public base URL:
+   If you check by hand as well, use a plain GET, not HEAD (`curl -sI` sends HEAD, and
+   a CDN can refuse HEAD while still serving GET):
 
-       curl -sI "https://<public-cdn-base>/private/<slug>/cdn-probe/probe.txt"
+       curl -s -o /dev/null -w "%{http_code}\n" "https://<public-cdn-base>/private/<slug>/cdn-probe/probe.txt"
 
-   has to answer 401 or 403, never 200.
+   It has to print 401 or 403, never 200. The incident is closed only when the script
+   run above prints PASS (exit 0); a manual check alone does not close it.
 3. Only when the block is verified: fix the cause (CDN rule, bucket policy, custom
    domain), re-run step 5, and keep the switch off until a run prints PASS.
 
