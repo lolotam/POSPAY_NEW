@@ -50,14 +50,14 @@ These stations supply the offline part of the [restaurant pilot](../../docs/posp
 
 ## Constitution Check
 
-Checked against [constitution 1.1.0](../../.specify/memory/constitution.md) before research and after design.
+Checked against [constitution 1.1.1](../../.specify/memory/constitution.md) before research and after design.
 
 These are design assessments. The physical feasibility exercise, implementation and validation gates have not been executed.
 
 | Principle | Before research | After design |
 |---|---|---|
 | I. Tenant isolation | PASS. Require tenant transactions, explicit predicates and two-tenant persistence tests. | PASS in design. Qualify touched reads, counts, relationships and writes. Preserve branch RLS. Restrict company-wide financial calculations to bounded aggregate reads. Start enrollment and grant reads inside the verified tenant context. Use tenant and parent cascades. Test two branches per tenant and populated tenant deletion. |
-| II. Money correctness | K1 applies. See the Principle II deviation below. Preserve exact restaurant calculations and original opening attribution. | Justified M1 deviation in Complexity Tracking. Use scale-3 storage, bigint minor units, deterministic line ordering, shared receivable calculations, reservation protection and append-only late reconciliation. Use `postIfEnabled` for late-sale GL posting. Preserve ordinary open-shift enforcement and submitted variance. |
+| II. Money correctness | K1 applies. Principle II as clarified in 1.1.1 (posted at most once, exactly once when auto-post is on). Preserve exact restaurant calculations and original opening attribution. | PASS under Principle II 1.1.1. Use scale-3 storage, bigint minor units, deterministic line ordering, shared receivable calculations, reservation protection and append-only late reconciliation. Use `postIfEnabled` for late-sale GL posting. Preserve ordinary open-shift enforcement and submitted variance. |
 | III. Test-backed delivery | PASS under K2. Require regression-first delivery. | PASS in design. Use migrated PGlite for persistence. Reserve disposable PostgreSQL for observed independent-connection races. Require physical feasibility, browser interruption and the four gates. |
 | IV. Migration discipline | PASS. The PM assigns numbers in merge order. | PASS. Use contiguous journaled SQL. Exercise every pending migration in one outer transaction and prove complete rollback. No historical order, payment or identity backfill. |
 | V. Arabic-first, responsive UI | PASS. Require paired translations, ui-sdk and tenant presentation settings. | PASS in design. Check all eight width and language combinations. Preserve complete phone tables, internal scrolling, touch targets and visible checkout status. |
@@ -286,7 +286,7 @@ The final product includes every owner-approved tender.
 
 ### Delivery gates
 
-Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and constitution 1.1.0.
+Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and constitution 1.1.1.
 
 1. Complete `/speckit-tasks` and `/speckit-analyze` against the dated decisions.
 2. Verify merged station 5.0 and its financial prerequisites.
@@ -462,10 +462,6 @@ Keep M1 on the shared accounting rule, M2 in one currency defaults definition an
 
 ## Complexity Tracking
 
-### Principle II — conditional GL posting
+No constitutional deviations.
 
-Constitution 1.1.0 says each cash movement is posted once. M1 requires the ordinary sales rule. `postSaleToGL` in `src/lib/accounting/auto-post.ts` returns null when auto-post is off. Forcing a late entry would override the tenant setting. A second posting path could double-post the sale.
-
-Record this justified deviation. Count retained cash once. Use `postIfEnabled` for the approved late sale. With auto-post off, create no GL entry. With auto-post on, post exactly once or roll back. A missing required result raises `PostingRequiredError`. Replay returns the original result even after a settings change.
-
-A constitution PATCH clarification has been proposed to the PM/owner — “posted at most once, exactly once when auto-post is on”. Approval is pending. If approved and recorded, replace this deviation with a citation to the amended Principle II.
+Late-sale GL posting follows Principle II as clarified in constitution 1.1.1 (#157): a cash movement is counted once in the drawer and posted at most once in the ledger, exactly once when the tenant's `autoPostSales` setting is on. Use `postIfEnabled` for the approved late sale: with auto-post off, no GL entry; with auto-post on, exactly one posting or roll back (`PostingRequiredError` on a missing result). Replay returns the original result even after a settings change. Retained cash is counted once.
