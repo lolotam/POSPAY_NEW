@@ -1,368 +1,611 @@
-# Printable document contract
+# Contract: Branch output and browser documents
 
-The same authorized business facts supply browser and thermal documents.
+**Station**: 5.3  
+**Date**: 2026-12-12
 
-The server selects printable content. Clients cannot submit monetary values, arbitrary HTML or raw printer instructions.
+## 1. Boundary
 
-Physical bridge delivery and physical testing are **not implemented until the owner confirms Q1**.
+Use existing authenticated routes to load authorized facts.
 
-## Common rules
+Build localized HTML in the browser. Invoke browser printing on the selected PC.
 
-| Field | Rule |
+Printing creates no business mutation.
+
+All route extensions are additive. Preserve existing response fields and access restrictions.
+
+Station 5.0 interfaces below are planned dependencies. Verify their final names after merge.
+
+## 2. Branch configuration
+
+### Read the administrative setting
+
+`GET /api/branches`
+
+Include `kitchenOutput` in each authorized branch row.
+
+Preserve existing list permissions, branch filtering and inactive-branch behaviour.
+
+### Change the setting
+
+`PATCH /api/branches/{id}`
+
+Example request:
+
+```json
+{
+  "kitchenOutput": "cashier_kds"
+}
+```
+
+Allowed values:
+
+| Value | KDS | Manual kitchen printing | Automatic option |
+|---|---|---|---|
+| `kds` | Enabled | None | None |
+| `cashier` | Disabled | Cashier POS and Orders | POS |
+| `cashier_kds` | Enabled | Cashier POS and Orders | POS |
+| `kitchen_pc` | Enabled | Kitchen PC KDS | KDS |
+
+Require `manageTenant` and existing company-wide branch administration scope.
+
+Use `validateParams`, `validateBody` and `updateBranchSchema`.
+
+Return the existing updated branch response with its saved `kitchenOutput`.
+
+Reject invalid identifiers, unknown values, incompatible actions and invalid restaurant activity changes.
+
+No server request accepts or updates an automatic printing preference.
+
+## 3. Operational discovery
+
+### Branch choices for authorized kitchen operators
+
+Extend the existing kitchen read.
+
+`GET /api/kitchen-orders?view=outputs`
+
+Return active restaurant branches within the operator's effective scope.
+
+```json
+{
+  "branches": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "name": "Branch A",
+      "nameAr": null,
+      "outputMode": {
+        "kitchen": "kitchen_pc",
+        "receipt": "browser"
+      }
+    }
+  ]
+}
+```
+
+Require current authentication, `manageRestaurantOrders`, tenant context and applicable branch scope.
+
+Validate the query through `src/lib/validation/schemas/restaurant.ts`.
+
+Keep this view separate from active ticket and reconciliation responses. Reject incompatible query combinations.
+
+Return only the branch identities, names and effective modes required by the screen.
+
+A branch with no active tickets must still be discoverable.
+
+When exactly one eligible branch is available, it may be selected automatically.
+
+When several are available, require an explicit branch selection before starting automatic printing.
+
+A change of selected branch invalidates pending work and requires a fresh baseline.
+
+### Order detail
+
+`GET /api/restaurant-orders/{id}`
+
+For an authorized restaurant operator, return the source branch identity and effective mode.
+
+```json
+{
+  "branchId": "10000000-0000-4000-8000-000000000001",
+  "outputMode": {
+    "kitchen": "cashier",
+    "receipt": "browser"
+  }
+}
+```
+
+This fragment extends the confirmed order response.
+
+The caller cannot override the stored source branch.
+
+## 4. KDS visibility and printing location
+
+The KDS displays work only from branches with an enabled kitchen screen.
+
+Preserve the 5.0 authorization, quantity, paid-state, departure and reconciliation rules.
+
+A disabled KDS selection shows a translated explanation and no active cards or kitchen alerts for that branch.
+
+Changing a mode never deletes submitted work.
+
+When the mode is `kitchen_pc`, display the kitchen and VOID actions on the KDS.
+
+When the mode is `cashier` or `cashier_kds`, display kitchen and VOID actions at the cashier.
+
+The `cashier_kds` KDS displays work without automatic or manual printing controls.
+
+The cashier continues to print receipts in every mode.
+
+The application does not enumerate hardware or select a printer by name.
+
+## 5. Kitchen document discovery
+
+Use the confirmed order's `kitchenOrders` projection and the KDS's authorized batch details.
+
+Each printable batch needs:
+
+- Batch ID and original order ID.
+- Batch number when available.
+- Original submission time.
+- Current preparation and departure state.
+- Applicable withdrawal summaries.
+
+Each withdrawal summary needs:
+
+- Withdrawal ID.
+- Original batch ID.
+- Original allocation ID.
+- Item name.
+- Withdrawn quantity.
+- Confirmation time.
+
+Include acknowledged and outstanding withdrawals for authorized historical detail.
+
+Preserve the existing outstanding KDS notice contract.
+
+On the kitchen PC, retain access to a selected batch's recorded documents after its active card leaves. Allow an authorized recorded order or batch reference to open the same document view without restoring an active card.
+
+Do not rely on the POS running-bill list for completed or cancelled orders.
+
+Do not offer a new document for an empty submission, rejected request or unsent replacement.
+
+## 6. Kitchen document read
+
+`GET /api/kitchen-orders/{id}`
+
+Reuse the authorized 5.0 batch detail.
+
+Reload the selected batch before printing.
+
+Include its source branch identity, effective kitchen mode and applicable recorded withdrawals.
+
+Require:
+
+- Current company authentication.
+- `manageRestaurantOrders`.
+- Current tenant and restaurant activity.
+- Authorized parent branch.
+- Matching restaurant order and batch.
+- Matching allocations, original lines and withdrawals.
+
+A concealed or absent source returns 404.
+
+Preserve existing permission and validation errors.
+
+The renderer accepts the selected batch or one withdrawal belonging to that batch.
+
+Recheck the current screen and mode immediately before invocation.
+
+If the selected printing location changed, cancel the action and refresh the controls.
+
+No print command endpoint is required.
+
+## 7. Kitchen ticket
+
+| Section | Required content |
 |---|---|
-| Document kind | Kitchen ticket, void ticket, receipt or authorized test. |
-| Copy | True only for an explicitly authorized replacement or reprint. |
-| Language | `ar` or `en`. |
-| Source time | Original send, withdrawal or sale time. Preserve it on copies. |
-| Paper format | Assigned thermal width or applicable browser profile format. |
-| Direction | Derived from the selected language. |
+| Heading | Translated kitchen ticket heading and COPY when applicable |
+| Identity | Order number, service type, batch identifier and original send time |
+| Service | Available table, area and assigned server |
+| Items | Original submitted quantities, accepted names, modifiers and preparation notes |
+| Corrections | Withdrawn and remaining quantities where applicable |
+| Warning | Prominent translated warning when nothing remains to prepare |
 
-Automatic kitchen documents use the printing station's language. Browser kitchen documents without a station use the requesting staff member's language.
+Keep allocations with different instructions separate.
 
-Receipts use the requesting cashier's saved language. Explicit copies may use the current authorized session language.
+When available and authorized, a non-private service label may identify takeaway or delivery work.
 
-Use the paired translation files. Omit missing optional fields.
+Never print prices, modifier charges, tender information, telephone numbers, delivery addresses or unrelated order lines.
 
-## Kitchen ticket
+### Quantity rules
 
-### Source
+Use the 5.0 allocation projection.
 
-Use one accepted 5.0 `kitchen_orders` row and its original allocations.
+- `submittedQuantity` is the original submitted quantity for a numbered allocation.
+- `retractedQuantity` is the confirmed withdrawn quantity.
+- `quantity` is the remaining allocation quantity.
 
-Resolve the restaurant parent and branch. Verify every allocation belongs to the same original order.
-
-### Content
-
-| Section | Content |
-|---|---|
-| Heading | Translated kitchen heading and prominent COPY where applicable. |
-| Identity | Order number, service type, batch identifier and original send date and time. |
-| Location | Original table for dine-in. Available permitted customer or delivery label for other orders. |
-| Staff | Original assigned server when present. |
-| Lines | Submitted quantity, accepted item name, modifier names and preparation notes. |
-| Withdrawals | Original quantity, withdrawn quantity and remaining preparation when applicable. |
-
-Keep separate lines for different original allocation identities.
-
-Exclude prices, modifier charges, financial information, private contact information, driver details, unsent quantities and unrelated batches.
-
-The order number and type are sufficient when no optional service label exists.
-
-### Delayed or copied batches
-
-Read all applicable withdrawal identities and quantities.
+Example:
 
 ```text
-Order ORD-104     Batch 2
 Karak Tea
 Submitted 3
 Withdrawn 2
-Prepare 1
+Remaining 1
 ```
 
-A fully withdrawn submission carries a prominent translated warning equivalent to `NOTHING LEFT TO PREPARE`.
+A fully withdrawn batch retains its original instructions and displays a clear warning equivalent to `NOTHING LEFT TO PREPARE`.
 
-Keep historical instructions associated with their original lines.
+Show the recorded status on historical documents. Do not describe previously served, bumped or departed work as a new submission.
 
-Before releasing a prepared image, follow the parent-locked source validation in the [data model](../data-model.md#source-synchronization-and-delivery-order).
+For legacy allocations with no verified submitted quantity, use only the baseline and quantities established by 5.0.
 
-A changed withdrawal projection invalidates the prepared image. Rebuild it outside the transaction.
+Identify an unnumbered legacy batch with a translated legacy label, its complete ID and available original time.
 
-Do not dispatch an obsolete image or change the printed quantities after dispatch.
+## 8. VOID ticket
 
-## Void ticket
+One ticket represents one persisted withdrawal.
 
-### Source
-
-Use one `restaurant_order_item_voids.id`, its original allocation, kitchen batch and accepted restaurant line.
-
-### Content
-
-| Section | Content |
+| Section | Required content |
 |---|---|
-| Heading | Prominent translated VOID. Include COPY on an authorized reprint. |
-| Instruction | Translated stop-preparation instruction. |
-| Identity | Original order, service type and batch identifier. |
-| Item | Original item name, withdrawn quantity, modifiers and notes. |
-| Correction | Recorded withdrawal time and reason. |
+| Heading | Prominent translated VOID |
+| Instruction | Translated instruction to stop preparing the withdrawn quantity |
+| Identity | Original order number, service type and original batch identifier |
+| Item | Original item name, modifiers and preparation notes |
+| Quantity | Exact quantity withdrawn by this record |
+| Correction | Confirmation time and recorded reason when available |
 
-A single correction spanning several recorded withdrawals produces a separate original document for every withdrawal row.
+Use the original allocation and restaurant line.
 
-Exclude a later replacement line until its own submission.
+A replacement appears only on its subsequent confirmed batch.
 
-Do not expose withdrawal financial values or shift reporting details.
+Do not include withdrawal values, actor accounting information or shift totals.
 
-### Historical batch identification
+Acknowledging a notice does not create or suppress a withdrawal record.
 
-For a numbered 5.0 batch, print the original `batch_no` even when the batch predates 5.3 activation.
+VOID tickets are manual. A withdrawal notification never triggers automatic printing.
 
-For an unnumbered legacy header, print:
+## 9. Device-local automatic printing
 
-- Translated Legacy batch label.
-- Original `kitchen_orders.id` as a readable complete identifier.
-- Original available submission time.
+### Eligible screens
 
-Wrap the identifier without losing characters.
-
-Use the verified 5.0 baseline and original allocation evidence for the withdrawal. Do not invent a batch sequence.
-
-A new withdrawal against a historical batch is independently printable when there is no earlier original printing obligation.
-
-Never create a historical batch original merely to satisfy ordering.
-
-## Receipt
-
-### Source
-
-Resolve the saved sale through the existing sale-detail authorization boundary.
-
-Capture accepted original receipt facts when the sale and its initial children are written.
-
-Read the applicable `sale_items`, performer associations, serial evidence and original `payments` rows with explicit tenant and branch qualification.
-
-Use the 5.0 sale snapshots for service and preparation information.
-
-Preserve the scoped sale-detail restrictions. Never expose another branch's collections or elevated refund evidence.
-
-### Content
-
-| Section | Content |
+| Branch mode | Eligible screen |
 |---|---|
-| Business | Business name, available address and phone and effective header. |
-| Identity | Original invoice number, sale date and time. Prominent translated COPY for reprints. |
-| Customer | Saved customer name when present. |
-| Restaurant | Original order details, table and server when available. |
-| Items | Accepted item name, quantity, unit price, applicable line discount and line total. |
-| Instructions | Accepted modifier names and preparation notes attached to each line. |
-| Serial numbers | Original displayed serial text where available. |
-| Performers | Names in `sortPerformersForDisplay` order and applicable multi-performer shares. |
-| Totals | Saved subtotal, applicable header discount, tax, inclusion distinction, currency and total. |
-| Payments | Original individual tender methods and gross amounts. |
-| Change | Positive `change_amount` only. |
-| Footer | Effective original footer or established translated default. |
+| `kds` | None |
+| `cashier` | Cashier POS |
+| `cashier_kds` | Cashier POS |
+| `kitchen_pc` | Kitchen PC KDS |
 
-Use only billable accepted lines.
+The Orders drawer never runs an automatic listener.
 
-A modifier-inclusive price is already part of `sale_items.unit_price`.
+The automatic option is for verified PC or laptop configurations. iPads remain screen clients.
 
-The original tender rows use `paymentRowsInTenderOrder`. Preserve the gross `amount`, including applicable cash handed over before change.
+### Toggle
 
-Never recalculate a tax, total, discount, tip or tender allocation for printing.
+Display the translated "Auto-print on this screen" control only on the eligible printing screen.
 
-Preserve existing refund signs and labels where return receipts are already available.
+The initial value is off unless that browser profile already has a valid local opt-in for the selected scope and screen.
 
-## Exact money presentation — Constitution 1.1.0 K1
+Before activation, explain:
 
-Known-currency receipt amounts must be valid decimal strings.
+- Use a dedicated PC with the OS printer installed.
+- Set and verify the intended default printer.
+- Launch a verified Chrome or Edge shortcut with `--kiosk-printing`.
+- The application cannot detect the launch flag.
+- A normal print dialog may appear without a working kiosk configuration.
+- Other enabled computers can each print their own copy.
 
-Use the shared currency definitions and money helpers.
+Turning the toggle off stops future automatic invocations immediately. Retain the handled IDs.
 
-```text
-currency = verified saved currency
-digits = currencyDecimals(currency)
-plain = formatMoneyPlain(savedText, currency)
+### Initial baseline
 
-require compareMoneyExact(savedText, plain) = 0
-require plain has exactly digits fractional digits
-```
+1. Resolve the authorized branch and eligible screen.
+2. Start collecting scoped creation identities.
+3. Read the full active 5.0 snapshot and its server time.
+4. Record the initial active IDs and activation boundary in memory.
+5. Display existing work without printing it.
+6. Process buffered identities after initialization.
 
-Validate the currency with `isSupportedCurrency`.
+If the snapshot or server boundary is unavailable, show a translated warning. Do not start automatic printing.
 
-Reject null, empty, malformed or nonrepresentable required monetary values before formatting. Do not rely on a formatter's default zero.
+A new page load or fresh activation establishes a new baseline.
 
-After exact comparison succeeds, use the existing grouped display presentation where applicable.
+### New batch eligibility
 
-`normalizeMoneyScale` may retain excess precision. It cannot independently certify that a value is printable without changing it.
+Use 5.0 creation identity delivery and confirmed reconciliation.
 
-Use `compareMoney`, `subMoney` and the verified original value for existing refund presentation. Do not negate a return total twice.
+For every candidate:
 
-### Acceptance examples
+1. Check the selected branch and screen.
+2. Check the local opt-in.
+3. Check the activation boundary and initial baseline.
+4. Load the current authorized batch detail.
+5. Require a numbered, non-empty confirmed batch.
+6. Require active remaining preparation.
+7. Exclude withdrawn, served or departed work that has no active preparation.
+8. Check the current branch output mode.
+9. Prepare its localized HTML.
+10. Claim its batch ID using the coordinated local operation.
+11. Request one browser print invocation.
 
-| Saved value | Currency | Expected result |
-|---|---|---|
-| `3.000` | KWD | `3.000` |
-| `0.001` | KWD | `0.001` |
-| `1234.500` | KWD | Established grouped presentation equivalent to `1,234.500` |
-| `0.000` change | KWD | Omit change line |
-| `0.500` change | KWD | Show `0.500` |
-| `3.500` | AED | `3.50` |
-| `3.501` | AED | `INVALID_RECEIPT_AMOUNT` |
-| `3.505` | AED | `INVALID_RECEIPT_AMOUNT` |
-| `3.500` | SAR or QAR | `3.50` |
-| `3.500` | BHD or OMR | `3.500` |
-| Positive return total `2.750` | KWD | Existing refund label and `-2.750` |
-| Negative return total `-2.750` | KWD | Preserve `-2.750` |
+Do not automatically print an older submission discovered only through historical overlap.
 
-For a KWD 2.750 burger with KWD 0.250 Extra cheese, display the accepted KWD 3.000 unit price once.
+A partial withdrawal changes the content of an eligible first print. It does not trigger a second automatic print.
 
-No floating-point money is permitted.
+### Reconnect and reload
 
-## Presentation failure boundary
+Reuse 5.0's event and reconciliation behaviour.
 
-The original job must exist before presentation validation.
+- Repeated creation identities must not repeat automatic printing.
+- Status, quantity, paid and withdrawal updates remain applicable.
+- Reconnects retain the current printing activation boundary.
+- Visibility restoration retains the same boundary.
+- Routine full KDS reloads and cursor resets retain the printing boundary.
+- A newly discovered eligible active batch may print through reconciliation.
+- A departed identity discovered during reconciliation never prints automatically.
+- A new page instance establishes a fresh baseline and reads the persistent printed set.
 
-Save accepted source strings and original evidence inside the business transaction. Do not require that transaction to render a document or pass display validation.
+Do not reset printing history whenever a 5.0 observation session resets.
 
-If validation fails:
+### Local state and claim
 
-1. Preserve the original sale and printing identity.
-2. Record the failed delivery attempt with `no_output`.
-3. Record the applicable safe failure code.
-4. Expose recovery through the original sale.
-5. Commit printing failure metadata before constructing the external error.
+Use the state and locking rules in [data-model.md](../data-model.md).
 
-Never print a rounded substitute amount.
+The automatic claim key is the 5.0 batch ID inside the current tenant and branch's browser-local namespace.
 
-A failure to persist the required source obligation remains a transactional failure. A later projection failure remains a printing failure.
+Use an exclusive same-origin lock across tabs.
 
-## Historical receipts
+Read the latest local preference and printed IDs inside the lock.
 
-A historical sale without a station receipt snapshot is available through an authorized COPY request.
+Persist the ID before the automatic browser call.
 
-Use saved original evidence only.
+Two tabs observing the same candidate must produce one automatic invocation in that browser profile.
 
-| Missing or ambiguous evidence | Presentation |
+Different browser profiles may each produce one invocation.
+
+The set contains at most 1,024 handled IDs per tenant and branch.
+
+### Failure handling
+
+| Condition | Behaviour |
 |---|---|
-| Original tender provenance | Omit unprovable tender lines. Show a translated original-payment-details-unavailable message. |
-| Original currency | Preserve recorded decimal text. Omit the currency code and show a translated original-currency-unavailable message. |
-| Inclusive-tax evidence | Use a neutral translated tax label. Omit the inclusion claim. |
-| Original service labels | Omit missing optional fields. |
-| Original serial or performer display text | Include only verifiable original information. |
-| Historical physical outcome | Mark the requested document COPY. Do not assert an earlier successful print. |
+| Source loading fails before claim | Show the failure. Allow a later eligible observation or manual retry. |
+| Storage is unavailable, invalid or full | Disable automatic printing visibly. Preserve manual printing. |
+| Cross-tab coordination is unavailable | Disable automatic printing visibly. |
+| Scope or mode changes | Discard pending work. |
+| Failure after the local claim | Retain the ID. Offer an explicit manual copy. |
+| Browser dialog is cancelled | Never automatically repeat the request. |
+| Printer output is uncertain | Ask staff to check the printer before requesting a manual copy. |
 
-Never infer initial tender membership from a sale timestamp, payment timestamp, payment method, sorting order or aggregate header money.
+Never claim that the application detected successful physical printing.
 
-`src/app/api/sales/[id]/payments/route.ts` can materialize earlier header money using the sale's original timestamp. Exclude those rows from reconstructed original tender evidence.
+### Reset
 
-Later collections cannot change a previously captured historical COPY projection.
+Offer a translated local reset action.
 
-Use current authorized header and footer presentation only where original preferences are unavailable. Do not claim these values were recorded at sale time.
+Require confirmation, disable automatic printing, invalidate candidates and clear only the selected branch's local key under the same lock.
 
-## Receipt preferences
+Other tenants and branches must retain their state.
 
-| Condition | Output |
+A fresh opt-in establishes a new baseline before any automatic invocation.
+
+## 10. Receipt source
+
+`GET /api/sales/{id}`
+
+Use the existing authorized sale-detail read for POS and Orders.
+
+Obtain the sale ID from a successful accepted sale or an authorized saved-sale reference.
+
+Never submit a cart as receipt data.
+
+Validate the sale before loading related presentation facts.
+
+Preserve:
+
+- Explicit tenant qualification.
+- Current branch visibility.
+- Public performer information.
+- Payment visibility restrictions.
+- Existing restrictions on historical and scoped financial data.
+
+Add the effective supported currency to the authorized receipt input where the merged projection does not already supply it.
+
+Validate source decimal text before normalization can lose precision.
+
+Keep a presentation failure separate from the normal financial read.
+
+Use saved tax breakdown evidence for inclusion labels.
+
+Resolve serial numbers through the existing authorized `GET /api/serial-numbers/by-ids` path. Use groups of at most 100 IDs belonging to visible sale items.
+
+Do not expose elevated refund calculations, synthetic header payment rows or concealed collections.
+
+## 11. Receipt content
+
+| Section | Required content |
 |---|---|
-| Saved automatic setting enabled | One requested original on successful eligible sale creation. |
-| Saved automatic setting disabled | First manual receipt remains available. |
-| Assigned thermal receipt printer | Use the assignment's width for thermal output. |
-| Unassigned receipt role | Existing browser receipt format. |
-| Explicit A4 preference | Existing A4 browser presentation. |
-| Configured physical failure | Visible recovery with explicit browser selection. |
-| Historical sale | Explicit marked COPY using available original evidence. |
+| Business | Business name, available address and phone, configured receipt header |
+| Identity | Original invoice number and sale date and time |
+| Copy | Prominent translated COPY when required |
+| Customer | Saved customer name when available |
+| Restaurant | Saved order number, service type, table and assigned server |
+| Items | Accepted name, quantity, unit price, applicable line discount and line total |
+| Instructions | Saved modifier names and preparation notes |
+| Serials | Available authorized serial numbers |
+| Performers | Available names and shares in `sortPerformersForDisplay` order |
+| Totals | Subtotal, applicable header discount, tax, currency and total |
+| Payments | Authorized recorded tender methods and gross amounts |
+| Change | Positive saved `changeAmount` |
+| Footer | Configured footer or the existing translated default |
 
-The saved original automatic preference controls POS and Orders recovery.
+Preserve existing optional receipt fields supplied by the merged 5.0 implementation.
 
-Preserve existing `skipPrintPreview` and `showLogoOnReceipt` settings. Do not introduce new logo content or preview behaviour.
+Use the saved modifier-inclusive unit price. A KWD 2.750 burger with a KWD 0.250 accepted modifier prints KWD 3.000 as its unit price.
 
-## Test document — Q1 hold
+Never calculate a unit price from modifier descriptions.
 
-**Physical test printing is not implemented until the owner confirms.**
+Do not add a discount or tax a second time.
 
-Include:
+Preserve the existing refund label and negative total presentation. Do not negate an already negative amount again.
 
-- Prominent translated TEST heading.
-- Authorized branch display name.
-- Selected printer role and recognizable name.
-- Paper width.
-- Tenant-local timestamp.
-- Arabic and English sample lines.
-- Mixed-language identifiers and Latin digits.
-- A wrapping sample.
+### Payment evidence
 
-Use synthetic content. No real order, customer, sale, tender or drawer command.
+Use `paymentRowsInTenderOrder` where payment rows are read.
 
-An unbound browser layout check uses the same sample content without claiming successful physical setup.
+Show the saved gross `amount`. Do not substitute `appliedAmount`.
 
-## Language and direction
+Exclude voided rows and rows identified by `isLegacyHeaderPinRow`.
 
-Reuse `resolveLocale`, `intlLocaleOf` and `dirOf` from `src/i18n/config.ts`.
+Keep later authorized collections distinguishable as recorded payments.
 
-Use the existing request locale resolution in `src/i18n/request.ts`.
+Do not infer original checkout tender membership from timestamps or ordering.
 
-Apply tenant `date_format`, `time_format` and `timezone`. Use Latin digits and the Gregorian calendar.
+If payment information is restricted or historically incomplete, retain authorized sale facts and show a translated limitation where needed.
 
-Interpret source timestamps according to their actual database storage convention. Preserve existing wall-clock handling and avoid applying the server time zone twice.
+### Historical evidence
 
-Use trusted directional isolation around invoice numbers, serials, phone numbers and Latin identifiers.
+Use the saved 5.0 service snapshots when present.
 
-Use `<bdi dir="ltr">` in browser HTML where applicable.
+A renamed menu item, reused table or newly assigned server must not replace saved restaurant details.
 
-Shape complete Arabic strings. Do not reverse text or split joined Arabic into individual characters.
+Omit missing historical service labels and instructions.
 
-Escape user content independently for HTML and Pango markup. Do not interpret source text as layout markup, bidirectional formatting instructions or printer commands.
+Use available authorized serial and performer display information.
 
-## Raster layout
+Do not infer historical tax inclusion from today's tenant settings. Use a neutral translated tax label when inclusion evidence is absent or mixed.
 
-Use the server's Node runtime and existing `sharp` text renderer.
+### Profile preferences
 
-| Paper | Canvas width | Raster bytes per row |
-|---|---:|---:|
-| 58 mm | 384 dots | 48 |
-| 80 mm | 576 dots | 72 |
+Preserve the existing mappings.
 
-Use 203 dpi and explicitly packaged Arabic and Latin fonts.
-
-1. Resolve the translated labels and directional runs.
-2. Measure each logical text block.
-3. Wrap at its available printable width.
-4. Preserve item instructions beside their corresponding quantities.
-5. Move long amounts to a separate full-width line where necessary.
-6. Extend the document height to fit every required field.
-7. Compose black text on white.
-8. Convert to monochrome after shaping and layout.
-9. Emit ordered lossless image blocks.
-
-Do not set a fixed height that shrinks or clips long instructions.
-
-Use word wrapping with character fallback for long identifiers. Never truncate monetary strings.
-
-Preserve full shaped lines when splitting the document.
-
-Require the isolated Linux Nixpacks rendering rehearsal before activating browser raster output.
-
-### Physical representation — Q1 hold
-
-**Not implemented until the owner confirms.**
-
-Encode the prepared image as ordered packed monochrome strips. Include width, row counts and bytes.
-
-Do not send the underlying sale, order, payment or customer JSON to the device.
-
-## Browser layout
-
-Retain `printReceiptForSale` and `quickPrint` settings resolution.
-
-```text
-58mm -> thermal_58mm
-80mm -> thermal_80mm
-A4   -> a4
-```
-
-Thermal-format browser documents use the shared raster presentation. Preserve localized semantic HTML and the existing escaping and receipt regression coverage. Ensure only one visual representation reaches paper.
-
-Preserve the existing A4 receipt layout. Do not create a second A4 format.
-
-Use the existing print executor for manual kitchen and void documents. Default the unconfigured kitchen browser layout to 80 mm.
-
-Require all printable images to decode before invoking printing. If decoding fails before invocation, record confirmed non-delivery.
-
-Permit popup fallback only when the first print invocation certainly did not occur.
-
-Preserve a single document per authorized claim. General print-copy settings cannot multiply a station original.
-
-## Failure classifications
-
-| Code | Meaning |
+| Profile format | Browser paper |
 |---|---|
-| `SOURCE_UNAVAILABLE` | The authorized source cannot be projected safely. |
-| `INVALID_RECEIPT_AMOUNT` | Currency formatting would change an accepted amount. |
-| `INVALID_ALLOCATION` | Submitted and withdrawn quantities disagree. |
-| `FONT_UNAVAILABLE` | A required print face or expected glyph coverage is missing. |
-| `RENDER_FAILED` | Rendering failed before dispatch. |
-| `IMAGE_DECODE_FAILED` | Browser images failed to decode before invocation. |
-| `BROWSER_BLOCKED` | Printing could not start. |
-| `OUTPUT_UNCONFIRMED` | Complete physical output cannot be established. |
+| `58mm` | `thermal_58mm` |
+| `80mm` | `thermal_80mm` |
+| `A4` | `a4` |
 
-A historical limitation is separate from a rendering failure. Display the approved historical limitation without inventing unavailable details.
+Use the applicable authorized profile's receipt header, footer and format.
 
-All printing failures preserve the accepted financial and kitchen records.
+For an Orders receipt without an active cashier profile, use an available authorized sale-linked profile. Otherwise use existing receipt defaults.
+
+Never use another branch's profile.
+
+The saved automatic receipt and preview preferences do not initiate restaurant printing.
+
+## 12. Exact money presentation
+
+Use `@/lib/money`.
+
+| Currency | Required decimals |
+|---|---:|
+| KWD, BHD, OMR | 3 |
+| SAR, AED, QAR | 2 |
+
+For every printed monetary amount:
+
+1. Require a valid decimal string and supported currency.
+2. Format it with `formatMoneyPlain`.
+3. Compare the formatted and saved values with `compareMoneyExact`.
+4. Stop printing if the values differ.
+5. Apply the existing grouped display format.
+
+Reject missing required amounts. Do not silently replace them with zero.
+
+Omit absent optional amounts. Preserve valid zero totals.
+
+Do not use `Number`, `parseFloat` or `toFixed` for monetary presentation.
+
+Quantities and performer shares are separate from currency amounts.
+
+## 13. Browser layout
+
+A prepared document contains its localized title, escaped HTML, locale and resolved layout settings.
+
+Reuse `resolvePrintLocale`, `buildStandaloneDocument` and the browser print helpers.
+
+Capture the locale when the document is requested.
+
+### Thermal paper
+
+Use portrait layouts for both thermal widths.
+
+- Follow the cashier profile's thermal format on the cashier PC.
+- On the kitchen PC, use the existing browser thermal receipt paper setting when available.
+- Fall back to 80 mm for kitchen tickets when no thermal format is available.
+- Preserve the existing A4 receipt path.
+- Express paper dimensions and margins in millimetres.
+- Respect the available content width after margins.
+- Use logical alignment and flexible rows.
+- Wrap long names, identifiers, modifiers and notes.
+- Keep amounts associated with their labels.
+- Allow long documents to continue onto additional browser pages.
+- Avoid splitting an item from its instructions where browser pagination permits.
+
+Do not apply fixed-height clipping, ellipsis or horizontal scrolling to printed content.
+
+### Language and direction
+
+Use `lang="ar"` and `dir="rtl"` for Arabic. Use `lang="en"` and `dir="ltr"` for English.
+
+Use a browser font stack that supports joined Arabic text.
+
+Isolate invoice numbers, currency amounts, serials, quantities and mixed-direction identifiers.
+
+Use Latin digits, Gregorian dates and tenant date, clock and time-zone preferences.
+
+Escape dynamic HTML text, including names, notes, reasons, profile text and translated substitutions.
+
+## 14. Manual invocation and copies
+
+One application tap prepares the selected document and requests browser printing.
+
+The browser may require printer selection and confirmation.
+
+Disable repeated taps for the same pending document.
+
+| Situation | Required behaviour |
+|---|---|
+| Source read fails | Show a translated error. Retain the action. |
+| Source is concealed or scope changed | Discard prepared content. |
+| Printing location changed | Refresh the setup and available controls. |
+| Required amount is invalid | Stop printing. Show a translated presentation error. |
+| Browser invocation fails | Show a translated error. Offer manual recovery. |
+| Browser invocation is requested | Do not claim physical delivery. |
+| Dialog closes or is cancelled | Do not repeat automatically or mutate business records. |
+| Explicit receipt reprint | Include COPY. |
+| Explicit repeat of a locally handled batch | Include COPY. |
+
+A fresh accepted sale offers Print receipt. A reopened receipt offers Reprint.
+
+After browser invocation, another receipt request from the same view is a copy.
+
+A detectable pre-invocation failure leaves the original action available.
+
+## 15. Offline-compatible execution
+
+Separate online source loading from document preparation and browser invocation.
+
+A caller with an authorized, complete set of facts, translated labels, locale and layout settings must be able to:
+
+1. Build the document.
+2. Build its browser styles.
+3. Invoke browser printing.
+
+These steps must make zero network requests.
+
+Keep the current `quickPrint` signature compatible. Extract prepared-document execution so a caller can bypass the settings fetch.
+
+No offline business persistence or synchronization is introduced here.
+
+## 16. Prohibited side effects
+
+Document preparation and invocation must never:
+
+- Send an order or create a batch.
+- Create or acknowledge a withdrawal.
+- Advance preparation or change departure.
+- Complete, reopen or cancel an order.
+- Create a sale, payment, refund, cash movement, inventory movement or accounting entry.
+- Persist any server print outcome.
+- Issue a drawer command.
