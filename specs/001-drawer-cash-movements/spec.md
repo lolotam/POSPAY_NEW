@@ -4,7 +4,7 @@
 
 **Created** 2026-12-12
 
-**Status** Clarified for planning · 2026-12-12
+**Status** Clarified · 2026-12-12
 
 **Input** Record pay-ins, pay-outs, petty cash and safe drops during an open POS shift. Reconcile the physical drawer, the final shift report (Z) and the general ledger (GL).
 
@@ -14,7 +14,7 @@
 
 | ID | Decision | Recorded by |
 | --- | --- | --- |
-| Q1 A + approval | Separate drawer permission for cashier, POS user, manager and owner on their own open shift. Above the tenant limit, each pay-out or safe drop needs a second person's approval at confirmation (FR-015). | PM (owner-delegated, 2026-12-12) |
+| Q1 A + approval | Separate drawer permission for cashier, POS user, manager and owner on their own open shift. Option A sets the tenant approval limit to 0.000 by default. Only a cashier or POS user recording an original pay-out or safe drop strictly above it needs a different manager or owner to approve at confirmation. A manager or owner can record alone, including in a one-person shop. Reject explicit self-approval. The audit row records the approver ID and server approval time when approved (FR-015). | PM (owner-delegated, 2026-12-12) |
 | Q2 A | Ordinary pay-ins and pay-outs share one company transfer clearing asset. | PM (owner-delegated, 2026-12-12) |
 | Q3 A | Petty cash pays a minor expense against one configured expense account. | PM (owner-delegated, 2026-12-12) |
 | Q4 A | Safe drops transfer cash to one separate company safe asset. Keep branch detail on each movement. | PM (owner-delegated, 2026-12-12) |
@@ -22,7 +22,7 @@
 | Q6 A | An in-scope manager or owner may make one linked, full, reasoned reversal on the same open shift. | PM (owner-delegated, 2026-12-12) |
 | Q7 A | Accept new movements on every open shift from rollout. Preserve prior history without importing handovers. | PM (owner-delegated, 2026-12-12) |
 
-The roadmap note “حد للفرق يحتاج موافقة المدير” applies here to individual pay-outs and safe drops. Closing variance rules remain separate. The tenant stores one three-decimal limit in company settings, default 0.000 in company currency. Equality needs no approval. A different manager or owner verifies their credentials at the till after reviewing the exact handover. No pending movement exists. Refusal code `DRAWER_APPROVAL_REQUIRED` displays “Manager approval is required for this movement.” / “تتطلب هذه الحركة موافقة المدير.”
+The roadmap note “حد للفرق يحتاج موافقة المدير” applies here to individual pay-outs and safe drops. Closing variance rules remain separate. The tenant stores one three-decimal limit in company currency across all branches. When required, the second person verifies their credentials at the till after reviewing the exact handover. No pending movement exists. Refusal code `DRAWER_APPROVAL_REQUIRED` displays “Manager approval is required for this movement.” / “تتطلب هذه الحركة موافقة المدير.”
 
 ## User Scenarios & Testing
 
@@ -46,8 +46,13 @@ A cashier receives change float, hands cash to a runner, pays a minor business e
 1. **Given** the open drawer, **when** the cashier confirms each row, **then** history shows four references in sequence order, cash in 5.000, cash out 9.625 and net −4.625. Sales, returns and sales count remain zero.
 2. **Given** a lost response on the last handover, **when** the cashier retries even after close, **then** the same authorised attempt returns its original reference and no second drop occurs.
 3. **Given** a closed, cancelled, missing, other cashier's or wrong register shift, **when** a new movement is attempted, **then** no cash or ledger effect occurs. A new branch's first movement also requires an open shift.
-4. **Given** a 5.000 limit and sufficient cash, **when** recording either a pay-out or a safe drop, **then** 4.999 and 5.000 pass without approval. At 5.001 refusal leaves cash, history and GL unchanged. With a distinct authorised manager's confirmation the cashier records one movement showing both identities, approval time and applied limit.
-5. **Given** the default 0.000 limit and posting OFF, **when** a cashier tries a 0.001 pay-out or drop, **then** approval is still required. A pay-in or petty expense of the same amount needs no approval.
+4. **Given** a 5.000 limit and sufficient cash, **when** a cashier or POS user records either a pay-out or a safe drop, **then** 4.999 and 5.000 pass without approval. At 5.001 refusal leaves cash, history and GL unchanged. With a distinct authorised manager's confirmation the cashier records one movement showing both identities, approval time and applied limit.
+5. **Given** a 0.000 default limit and 10.000 available on a fresh shift per trial, **when** recording a 0.001 pay-out or safe drop, **then** apply the following tests with posting both ON and OFF. Repeat cashier cases for a POS user.
+   - **(a)** A cashier submits without approval. Refuse with `DRAWER_APPROVAL_REQUIRED` and keep 10.000.
+   - **(b)** A cashier obtains approval from a different eligible manager or owner. Accept once, leave 9.999 and verify the audit row identifies the cashier and contains the approver ID and server approval time.
+   - **(c)** A manager or owner records on their own shift without an approver. Accept once, leave 9.999 and verify the audit row identifies the recorder with both approval fields null.
+   - **(d)** The submitted approver is the recording user, including a manager or owner explicitly submitting themselves. Refuse with `DRAWER_APPROVAL_REQUIRED` and keep 10.000. Neither refusal creates a movement, success audit row or voucher.
+6. **Given** the same limit, **when** a cashier records a pay-in or petty expense of 0.001, **then** neither needs approval.
 
 ### User Story 2 — Count the drawer and print Z (Priority P1)
 
@@ -94,7 +99,7 @@ An accountant can see whether each cash change generated a balanced voucher or w
 ### Functional Requirements
 
 - **FR-001** All new entries require one identified open shift in the current company, business, branch and register. Check current access at confirmation. Never infer another shift or disclose out-of-scope balances, references or reasons.
-- **FR-002** A shift holder with sales and dedicated drawer permissions records the four kinds on their own shift. The shift holder with POS read access and in-scope managers or owners with POS management rights can inspect history. Only these supervisors can reverse movements. Existing close rights remain independent.
+- **FR-002** A cashier, POS user, manager or owner with sales and dedicated drawer permissions records the four kinds on their own open shift. The shift holder with POS read access and in-scope managers or owners with POS management rights can inspect history. Only these supervisors can reverse movements. Existing close rights remain independent.
 - **FR-003** Require one category, positive company-currency amount and a nonblank reason. Show direction, amount, currency, register and reason before confirmation. For originals, only pay-ins add cash. Pay-outs, petty expenses and safe drops remove cash. A reversal retains the original category and inverts the direction. Never count a subtype twice.
 - **FR-004** Use exact three-decimal money, KWD by default. Accept 0.001 KWD. For movements, refuse zero, negative, unsupported precision, invalid or out-of-range amounts without rounding. The company determines currency and the system determines sign, actor, time and balances.
 - **FR-005** Save one immutable movement including its posting decision and count its signed amount exactly once. Apply FR-010 atomically. A repeat of the same authorised attempt returns its original outcome. Distinguish unknown delivery from definitive failure. Preserve the attempt for retry without moving physical cash twice.
@@ -107,13 +112,13 @@ An accountant can see whether each cash change generated a balanced voucher or w
 - **FR-012** Refuse cancellation of an opening with any movement history. Cancelling a closing under existing rules reopens the shift and reverses only its closing variance. Reclosing includes all movements through the new close exactly once. Preserve previous closing records.
 - **FR-013** Existing shifts start with no synthetic movements. Closed shifts retain their saved values. A shift already open at rollout may record new movements from rollout onward.
 - **FR-014** Support Modern Standard Arabic RTL and English LTR, Latin digits, Gregorian dates and company time settings. At 390, 820, 1024 and 1440 px prevent horizontal page overflow. Keep all table columns with scroll inside tables and touch targets at least 44 px below 1024 px. Provide labelled controls, keyboard operation, loading, empty, refusal and retry states. Preserve the cart throughout.
-- **FR-015** Company-wide accounting administrators can set a nonnegative three-place approval limit subject to FR-004 currency precision. At confirmation, compare each original pay-out or safe drop to the current limit in either posting mode. Only if the amount exceeds that limit, require a distinct active manager or owner with POS management rights in the same tenant, business, branch and register scope. Missing, declined, invalid, self or out-of-scope approval gives `DRAWER_APPROVAL_REQUIRED` with no movement or financial effect. Record the applied limit, approving identity and server time with the actor and handover. Never retain credentials. Replays need current access and reuse the recorded result. Pay-ins, petty expenses and FR-011 reversals are exempt.
+- **FR-015** Company-wide accounting administrators can set the tenant approval limit (default 0.000, nonnegative, FR-004 precision). At confirmation in either posting mode, check the recorder's current role and snapshot the current limit for original pay-outs and safe drops. Only a cashier or POS user strictly above that limit needs approval by a different active manager or owner with POS management rights in the same tenant, business, branch and register scope. A manager or owner can record alone. Equality, lower amounts, pay-ins, petty expenses and reversals require no approval. Reject explicit self-approval even on an exempt recording. Missing required, declined, invalid, inactive or out-of-scope approval gives `DRAWER_APPROVAL_REQUIRED` with no movement or financial effect. Atomically audit the recorder, role, movement, applicable limit, approver ID and server approval time. The last two are both null without approval. Never retain credentials. Replays require current access and reuse the recorded result.
 
 ### Key Entities
 
 - **Shift** identifies a cashier, company, branch, register, opening balances and the interval in which cash can move.
-- **Movement** records the shift, unique reference, kind, amount, currency, actor, time and reason. It preserves the posting decision and any approval evidence. A correction also identifies its original.
-- **Approval limit** is the tenant-wide amount above which a second person must approve a pay-out or safe drop.
+- **Movement** records the shift, unique reference, kind, amount, currency, actor, role at confirmation, time and reason. Its audit trail preserves the posting decision and any approval evidence. A correction also identifies its original.
+- **Approval limit** is the tenant-wide amount above which a cashier or POS user needs a different manager or owner to approve an original pay-out or safe drop.
 - **Voucher** records the equal debit and credit for a movement recorded with posting ON and its accounting date.
 - **Closing and Z report** preserve the counted amounts, differences and the set of movements included at that close.
 
@@ -121,12 +126,12 @@ An accountant can see whether each cash change generated a balanced voucher or w
 
 ### Measurable Outcomes
 
-- **SC-001** In both worked shifts, every displayed, stored and printed expected amount agrees to 0.001 KWD. Trade totals by tender and sale counts stay unchanged. The reconciliation includes cash exactly once whenever movements exist.
+- **SC-001** In the three worked shifts (S1–S3), every displayed, stored and printed expected amount agrees to 0.001 KWD. Trade totals by tender and sale counts stay unchanged. The reconciliation includes cash exactly once whenever movements exist.
 - **SC-002** Across ten retries of one accepted handover there is exactly one movement and either one balanced voucher (ON) or zero vouchers (OFF), based on the first success. Every rejected or rolled-back attempt leaves zero financial changes.
 - **SC-003** In both orderings of each competing operation, no accepted withdrawal exceeds available cash and every successful close includes exactly the committed movements in its count.
 - **SC-004** A cashier can record all four kinds and a supervisor can trace a difference to its source without a manual journal or spreadsheet in all eight language and width combinations.
 - **SC-005** Reprinting any closed example after reopening or reconfiguration changes none of its historical amounts. Out-of-scope users see zero movement details.
-- **SC-006** For both controlled kinds in both posting modes, all above-limit handovers require valid approval and retain its evidence. None at or below the limit require approval.
+- **SC-006** For both controlled kinds in both posting modes, every above-limit cashier or POS-user movement requires a different eligible approver and retains their ID and approval time. Without an approval submission, every manager or owner recording and every at-or-below-limit recording passes the approval check with null approval fields. Every explicit self-approval fails.
 
 ## Scope boundaries
 
