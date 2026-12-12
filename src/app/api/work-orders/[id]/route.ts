@@ -326,7 +326,17 @@ export async function PUT(
       // previous assignee the assignment history copies, has to be available
       // to this request before anything is read from them or written.
       const supplied: TenantReference[] = []
-      if (customerId) supplied.push({ kind: 'customer', id: customerId })
+      // A cancellation voids the invoice of the work order and reverses the
+      // credit of its customer, so a customer this request may write is locked
+      // for update here, at its first read: the cancellation pass below never
+      // upgrades a lock this transaction already holds.
+      if (customerId) {
+        supplied.push(
+          status === 'cancelled'
+            ? { kind: 'customer', id: customerId, lock: 'update' }
+            : { kind: 'customer', id: customerId },
+        )
+      }
       if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
       if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
       if (assignedTo) supplied.push({ kind: 'user', id: assignedTo })
@@ -346,7 +356,9 @@ export async function PUT(
         if (notifiedVehicleId) supplied.push({ kind: 'vehicle', id: notifiedVehicleId })
       }
       if (status === 'cancelled' && currentWorkOrder.status === 'invoiced' && currentWorkOrder.saleId) {
-        supplied.push({ kind: 'sale', id: currentWorkOrder.saleId })
+        // The invoice is voided by this request, so it is locked for update at
+        // its first read.
+        supplied.push({ kind: 'sale', id: currentWorkOrder.saleId, lock: 'update' })
       }
       await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
 
@@ -450,15 +462,19 @@ export async function PUT(
       const cancellationConsumed: TenantReference[] = []
       if (status === 'cancelled') {
         if (sale) {
-          cancellationConsumed.push({ kind: 'sale', id: sale.id })
+          // Every row this cancellation writes is locked for update: the
+          // invoice, its customer and its payments.
+          cancellationConsumed.push({ kind: 'sale', id: sale.id, lock: 'update' })
           if (!saleAlreadyVoided) {
-            if (sale.customerId) cancellationConsumed.push({ kind: 'customer', id: sale.customerId })
+            if (sale.customerId) {
+              cancellationConsumed.push({ kind: 'customer', id: sale.customerId, lock: 'update' })
+            }
             const salePayments = await tx
               .select({ id: payments.id })
               .from(payments)
               .where(eq(payments.saleId, sale.id))
             for (const payment of salePayments) {
-              cancellationConsumed.push({ kind: 'payment', id: payment.id, saleId: sale.id })
+              cancellationConsumed.push({ kind: 'payment', id: payment.id, saleId: sale.id, lock: 'update' })
             }
           }
         }
@@ -479,21 +495,21 @@ export async function PUT(
           .from(appointments)
           .where(eq(appointments.workOrderId, id))
         for (const linked of linkedAppointmentRows) {
-          cancellationConsumed.push({ kind: 'appointment', id: linked.id })
+          cancellationConsumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
         }
         const linkedEstimateRows = await tx
           .select({ id: insuranceEstimates.id })
           .from(insuranceEstimates)
           .where(eq(insuranceEstimates.workOrderId, id))
         for (const estimate of linkedEstimateRows) {
-          cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimate.id })
+          cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimate.id, lock: 'update' })
         }
         const convertedLineRows = await tx
           .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
           .from(insuranceEstimateItems)
           .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
         for (const line of convertedLineRows) {
-          cancellationConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId })
+          cancellationConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
         }
       }
       await assertReferencesAvailable(tx as unknown as TenantDb, session, cancellationConsumed)
@@ -1096,28 +1112,28 @@ export async function DELETE(
         // request before the first dependent change.
         const cleanupConsumed: TenantReference[] = []
         for (const inspection of inspectionsToCleanup) {
-          cleanupConsumed.push({ kind: 'inspection', id: inspection.id, workOrderId: id })
+          cleanupConsumed.push({ kind: 'inspection', id: inspection.id, workOrderId: id, lock: 'update' })
         }
         const linkedAppointmentRows = await tx
           .select({ id: appointments.id })
           .from(appointments)
           .where(eq(appointments.workOrderId, id))
         for (const linked of linkedAppointmentRows) {
-          cleanupConsumed.push({ kind: 'appointment', id: linked.id })
+          cleanupConsumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
         }
         const linkedEstimateRows = await tx
           .select({ id: insuranceEstimates.id })
           .from(insuranceEstimates)
           .where(eq(insuranceEstimates.workOrderId, id))
         for (const estimate of linkedEstimateRows) {
-          cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimate.id })
+          cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimate.id, lock: 'update' })
         }
         const convertedLineRows = await tx
           .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
           .from(insuranceEstimateItems)
           .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
         for (const line of convertedLineRows) {
-          cleanupConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId })
+          cleanupConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
         }
         await assertReferencesAvailable(tx as unknown as TenantDb, session, cleanupConsumed)
 

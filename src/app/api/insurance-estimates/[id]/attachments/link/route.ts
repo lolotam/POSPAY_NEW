@@ -15,6 +15,7 @@ import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import {
   assertReferencesAvailable,
+  normalizeReferenceId,
   referenceErrorResponse,
   ReferenceUnavailableError,
   type TenantReference,
@@ -42,7 +43,14 @@ export async function POST(
     const { id: estimateId } = paramsParsed.data
     const parsed = await validateBody(request, linkAttachmentsSchema)
     if (!parsed.success) return parsed.response
-    const { attachmentIds } = parsed.data
+    const { attachmentIds: suppliedIds } = parsed.data
+
+    // Review round 1, R1-14: the validator matches a supplied identifier in
+    // its canonical form, so the link matches the same form in the execution
+    // as well. One source named in two spellings is one source, not two
+    // references: the set of the requested sources is built from the
+    // normalized identifiers.
+    const attachmentIds = suppliedIds.map((id) => normalizeReferenceId(id) ?? id)
 
     return await withTenant(session, async (db) => {
       const estimate = await db.query.insuranceEstimates.findFirst({

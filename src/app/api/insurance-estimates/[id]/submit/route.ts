@@ -87,7 +87,11 @@ export async function POST(
 
       // Spec 007, T056: every relationship the submission snapshots or reads
       // is checked before the revision is created.
-      const consumed: TenantReference[] = []
+      const consumed: TenantReference[] = [
+        // The status of this estimate is written by the submission, so the
+        // estimate is locked for update at its first read.
+        { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      ]
       if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
       if (estimate.customerId) consumed.push({ kind: 'customer', id: estimate.customerId })
       if (estimate.vehicleId) consumed.push({ kind: 'vehicle', id: estimate.vehicleId })

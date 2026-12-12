@@ -870,6 +870,13 @@ const REFUSALS: Array<[string, Refusal]> = [
 ]
 
 /**
+ * The two entry points of the shared validator: the void form that only
+ * refuses, and the form that answers the rows it locked. A handler calls one
+ * of them inside its transaction, never from a rejection handler.
+ */
+const VALIDATOR_ENTRY_POINTS = ['assertReferencesAvailable(', 'lockReferences(']
+
+/**
  * The bodies of the rejection handlers of a source file: every catch clause and
  * every `.catch(...)` callback of a promise, by matching braces from the
  * opening brace of the handler.
@@ -1281,7 +1288,10 @@ describe('spec 007 slice 1: the public refusal contract across the families', ()
           handler,
           imports: true,
         })
-        expect({ handler, validator: source.includes('assertReferencesAvailable(') }).toEqual({
+        expect({
+          handler,
+          validator: VALIDATOR_ENTRY_POINTS.some((entry) => source.includes(entry)),
+        }).toEqual({
           handler,
           validator: true,
         })
@@ -1310,7 +1320,10 @@ describe('spec 007 slice 1: the public refusal contract across the families', ()
         })
 
         for (const body of bodies) {
-          expect({ handler, validatorInCatch: body.includes('assertReferencesAvailable(') }).toEqual({
+          expect({
+            handler,
+            validatorInCatch: VALIDATOR_ENTRY_POINTS.some((entry) => body.includes(entry)),
+          }).toEqual({
             handler,
             validatorInCatch: false,
           })

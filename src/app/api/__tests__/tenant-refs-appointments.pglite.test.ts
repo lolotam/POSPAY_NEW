@@ -92,6 +92,48 @@ const mockTriggerNotification = triggerNotification as jest.Mock
 
 const originalAppRole = process.env.DATABASE_APP_ROLE
 
+/** The statements the database received, to read the locks a route takes. */
+let recordedStatements: string[] = []
+
+let recording = false
+
+function recordStatements(): void {
+  // The wrapper reads the current array, so it is installed once: a second
+  // wrapper would record every statement twice.
+  if (recording) return
+  recording = true
+  const target = fixture.pglite as unknown as { query: (...args: unknown[]) => Promise<unknown> }
+  const original = target.query.bind(target)
+  target.query = (...args: unknown[]) => {
+    recordedStatements.push(String(args[0]))
+    return original(...args)
+  }
+}
+
+/** The recorded statements that read one table. */
+function readsOf(table: string): string[] {
+  return recordedStatements.filter((text) => text.includes(`from "${table}"`))
+}
+
+/**
+ * Every read of the table takes the final lock of the rows the handler writes:
+ * no statement of the transaction may still hold the weaker share lock a later
+ * write would have to upgrade.
+ */
+function expectLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+  expect(reads.some((text) => /\bfor share\b/.test(text))).toBe(false)
+}
+
+/** At least one read of the table takes the final lock. */
+function expectSomeLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+}
+
 /**
  * The rows this suite needs and the shared fixture does not carry.
  *
@@ -1109,6 +1151,31 @@ describe('spec 007 slice 1: appointment writes (WSR-012)', () => {
       expect(stored).toBeDefined()
       expect(await businessState()).toEqual(before)
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('R1-06 sweep: a row the handler writes is locked for update at its first read', () => {
+    it('takes FOR UPDATE on the work order it links and writes', async () => {
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const [request, context] = updateRequest(IDS.appointmentA, { workOrderId: IDS.workOrderA1 })
+      const raw = await readRaw(await updateAppointment(request, context))
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('work_orders')
+    })
+
+    it('takes FOR UPDATE on the recurring children it deletes', async () => {
+      await seedChildOfTenantA()
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const [request, context] = deleteRequest(IDS.appointmentA)
+      const raw = await readRaw(await deleteAppointment(request, context))
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('appointments')
     })
   })
 

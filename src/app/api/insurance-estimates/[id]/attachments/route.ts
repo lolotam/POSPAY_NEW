@@ -376,8 +376,10 @@ export async function DELETE(
 
       // Spec 007, T054: the removed row is an attachment of THIS estimate, and
       // the stock location of the estimate decides the branch of the event.
+      // The attachment row is deleted by this request, so it is locked for
+      // update at its first read.
       const consumed: TenantReference[] = [
-        { kind: 'estimateAttachment', id: attachmentId, estimateId },
+        { kind: 'estimateAttachment', id: attachmentId, estimateId, lock: 'update' },
       ]
       if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
       await assertReferencesAvailable(db, session, consumed)

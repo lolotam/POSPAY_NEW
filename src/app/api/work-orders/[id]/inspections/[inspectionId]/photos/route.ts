@@ -331,9 +331,12 @@ export async function DELETE(
 
       // Spec 007, T049: the path inspection and the query photoId are relationships
       // under the primary work order; they are validated before any deletion.
+      // The photo is deleted by this request, and the inspection it hangs on is
+      // locked with it: the parent first, so no two requests of the inspection
+      // tree ever meet on a lock upgrade.
       const supplied: TenantReference[] = [
-        { kind: 'inspection', id: inspectionId, workOrderId },
-        { kind: 'inspectionPhoto', id: photoId, inspectionId },
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+        { kind: 'inspectionPhoto', id: photoId, inspectionId, lock: 'update' },
       ]
       await assertReferencesAvailable(db, session, supplied)
 

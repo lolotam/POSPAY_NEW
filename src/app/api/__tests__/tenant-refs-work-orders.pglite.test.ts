@@ -116,6 +116,49 @@ const mockDeleteFilesByDocument = deleteFilesByDocument as jest.Mock
 
 const originalAppRole = process.env.DATABASE_APP_ROLE
 
+/** The statements the database received, to read the locks a route takes. */
+let recordedStatements: string[] = []
+
+let recording = false
+
+function recordStatements(): void {
+  // The wrapper reads the current array, so it is installed once: a second
+  // wrapper would record every statement twice.
+  if (recording) return
+  recording = true
+  const target = fixture.pglite as unknown as { query: (...args: unknown[]) => Promise<unknown> }
+  const original = target.query.bind(target)
+  target.query = (...args: unknown[]) => {
+    recordedStatements.push(String(args[0]))
+    return original(...args)
+  }
+}
+
+/** The recorded statements that read one table. */
+function readsOf(table: string): string[] {
+  return recordedStatements.filter((text) => text.includes(`from "${table}"`))
+}
+
+/**
+ * Every read of the table takes the final lock of the rows the handler writes:
+ * no statement of the transaction may still hold the weaker share lock a later
+ * write would have to upgrade.
+ */
+function expectLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+  expect(reads.some((text) => /\bfor share\b/.test(text))).toBe(false)
+}
+
+/** At least one read of the table takes the final lock. */
+function expectSomeLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+}
+
+
 function actAs(actor: { user: Record<string, unknown> }): void {
   mockAuthWithCompany.mockResolvedValue(actor)
   mockResolveUserIdRequired.mockResolvedValue(actor.user.id)
@@ -1204,6 +1247,78 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
     })
   })
 
+  describe('R1-06 sweep: a line the handler writes is locked for update at its first read', () => {
+    it('takes FOR UPDATE on the part line it merges, updates and deletes', async () => {
+      actAs(companyActorA())
+      await addPart(
+        childRequest('POST', partsUrl(IDS.workOrderA1), { itemId: IDS.itemA, quantity: 1 }),
+        childContext(IDS.workOrderA1),
+      )
+      const stored = await withoutTenant((tx) =>
+        tx.query.workOrderParts.findFirst({
+          where: (table, { eq: equals }) => equals(table.workOrderId, IDS.workOrderA1),
+        }),
+      )
+      const partId = stored?.id
+      if (!partId) throw new Error('The part was not stored')
+
+      recordStatements()
+      recordedStatements = []
+      const merged = await addPart(
+        childRequest('POST', partsUrl(IDS.workOrderA1), { itemId: IDS.itemA, quantity: 2 }),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(merged)).toBe(200)
+      expectLockedForUpdate('work_order_parts')
+
+      recordStatements()
+      recordedStatements = []
+      const updated = await updatePart(
+        childRequest('PUT', partsUrl(IDS.workOrderA1), { partId, quantity: 3, unitPrice: '12.000' }),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(updated)).toBe(200)
+      expectLockedForUpdate('work_order_parts')
+
+      recordStatements()
+      recordedStatements = []
+      const removed = await deletePart(
+        childRequest('DELETE', partsUrl(IDS.workOrderA1) + '?partId=' + partId),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(removed)).toBe(200)
+      expectLockedForUpdate('work_order_parts')
+    })
+
+    it('takes FOR UPDATE on the service line it updates and deletes', async () => {
+      await seedService(SERVICE_ON_A1, IDS.workOrderA1, IDS.tenantA)
+      actAs(companyActorA())
+
+      recordStatements()
+      recordedStatements = []
+      const assigned = await updateService(
+        childRequest('PUT', servicesUrl(IDS.workOrderA1), {
+          serviceId: SERVICE_ON_A1,
+          hours: 1,
+          rate: 10,
+          technicianId: IDS.otherUserA,
+        }),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(assigned)).toBe(200)
+      expectLockedForUpdate('work_order_services')
+
+      recordStatements()
+      recordedStatements = []
+      const removed = await deleteService(
+        childRequest('DELETE', servicesUrl(IDS.workOrderA1) + '?serviceId=' + SERVICE_ON_A1),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(removed)).toBe(200)
+      expectLockedForUpdate('work_order_services')
+    })
+  })
+
   describe('services: an unavailable reference is refused and nothing is written', () => {
     const unavailableServiceInputs: Array<[string, Record<string, unknown>]> = [
       ['a missing service type', { serviceTypeId: IDS.missing }],
@@ -1489,6 +1604,33 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
       expect(Number(state.stock)).toBe(98)
     })
 
+    it('takes FOR UPDATE on the customer whose balance it changes at its first read', async () => {
+      await prepareInvoiceableWorkOrder()
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.customers)
+          .set({ balance: '100.000' })
+          .where(eq(schema.customers.id, IDS.customerA))
+      })
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const response = await createInvoice(
+        childRequest('POST', invoiceUrl(IDS.workOrderA1), {
+          paymentMethod: 'card',
+          paidAmount: 0,
+          creditAmount: 5,
+        }),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(response)).toBe(200)
+
+      const customerReads = recordedStatements.filter((text) => /"customers"/.test(text))
+      expect(customerReads.length).toBeGreaterThan(0)
+      expect(customerReads.some((text) => /\bfor share\b/.test(text))).toBe(false)
+      expect(customerReads[0]).toMatch(/\bfor update\b/)
+    })
+
     it('stores the reference of a card payment as text', async () => {
       await prepareInvoiceableWorkOrder()
       const response = await createInvoice(
@@ -1744,6 +1886,31 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
       expect(Number(state.stock)).toBe(100)
     })
 
+    it('takes FOR UPDATE on the sale, its payments and its customer before it writes them', async () => {
+      await prepareInvoiceableWorkOrder()
+      const invoiced = await createInvoice(
+        childRequest('POST', invoiceUrl(IDS.workOrderA1), { paymentMethod: 'card', paidAmount: 10, reference: 'REF-1' }),
+        childContext(IDS.workOrderA1),
+      )
+      expect(await statusOf(invoiced)).toBe(200)
+
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const [request, context] = updateRequest(IDS.workOrderA1, {
+        status: 'cancelled',
+        cancellationReason: 'Customer left',
+      })
+      const response = await updateWorkOrder(request, context)
+      expect(response.status).toBe(200)
+
+      // No row the cancellation writes may be read under the weaker share lock
+      // first: the final lock is taken at the first read of the row.
+      expectSomeLockedForUpdate('sales')
+      expectLockedForUpdate('payments')
+      expectLockedForUpdate('customers')
+    })
+
     it('notifies with the identifiers of the current tenant on a completion', async () => {
       await withoutTenant(async (tx) => {
         await tx.update(schema.workOrders).set({ status: 'in_progress' }).where(eq(schema.workOrders.id, IDS.workOrderA1))
@@ -1956,6 +2123,23 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
       expect(state.appointmentLink).toBeNull()
       expect(state.estimateLink).toBeNull()
       expect(state.convertedLine).toBeNull()
+    })
+
+    it('takes FOR UPDATE on the appointments, the estimates and the lines it clears', async () => {
+      const workOrderId = await seedDeletableWorkOrder()
+      await seedLinkedAppointment(LINKED_APPOINTMENT, workOrderId, IDS.branchA1)
+      await seedLinkedEstimate(LINKED_ESTIMATE, LINKED_ESTIMATE_LINE, workOrderId, IDS.warehouseA1)
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const raw = await readRaw(
+        await deleteWorkOrder(childRequest('DELETE', workOrderUrl(workOrderId)), childContext(workOrderId)),
+      )
+      expect(raw.status).toBe(200)
+
+      expectLockedForUpdate('appointments')
+      expectSomeLockedForUpdate('insurance_estimates')
+      expectLockedForUpdate('insurance_estimate_items')
     })
 
     it('leaves a linked appointment the actor cannot see untouched', async () => {

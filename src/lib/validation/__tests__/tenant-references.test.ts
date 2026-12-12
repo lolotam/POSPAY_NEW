@@ -93,13 +93,18 @@ describe('assertReferencesAvailable (unit)', () => {
   })
 
   it('accepts a child that belongs to the required parent', async () => {
-    const { tx } = stubTx({
+    // The parent is locked in its own tenant-filtered statement and decides
+    // the scope of the child, so the fixture declares it like the database
+    // would answer it.
+    const { tx, calls } = stubTx({
       work_order_parts: [{ id: IDS.estimateLineA, workOrderId: IDS.workOrderA1 }],
+      work_orders: [{ id: IDS.workOrderA1, branchId: null }],
     })
     const refs: TenantReference[] = [
       { kind: 'workOrderPart', id: IDS.estimateLineA, workOrderId: IDS.workOrderA1 },
     ]
     await expect(assertReferencesAvailable(tx, sessionWith(COMPANY_SCOPE), refs)).resolves.toBeUndefined()
+    expect(calls.map((call) => call.table).sort()).toEqual(['work_order_parts', 'work_orders'])
   })
 
   it('refuses a mixed set whose last reference is unavailable', async () => {

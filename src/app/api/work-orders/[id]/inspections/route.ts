@@ -201,6 +201,14 @@ export async function POST(
       if (vehicleType?.id) supplied.push({ kind: 'vehicleType', id: vehicleType.id })
       if (selectedTemplateId) {
         supplied.push({ kind: 'inspectionTemplate', id: selectedTemplateId })
+        // Review round 1, R1-08: a template has to apply to the vehicle of
+        // the inspection. A template that names no vehicle type applies to
+        // every vehicle; a template of another vehicle type does not.
+        supplied.push({
+          kind: 'inspectionTemplateForVehicle',
+          id: selectedTemplateId,
+          vehicleTypeId: vehicleType?.id ?? null,
+        })
         for (const item of templateItems) {
           supplied.push({ kind: 'checklistItem', id: item.id, templateId: selectedTemplateId })
         }

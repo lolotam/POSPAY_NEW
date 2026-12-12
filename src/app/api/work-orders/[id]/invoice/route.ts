@@ -28,7 +28,7 @@ import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/
 import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
-  assertReferencesAvailable,
+  lockReferences,
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
@@ -142,8 +142,34 @@ export async function POST(
       // type and the inventory item of every line, and the linked appointments it
       // marks — has to be available to this request before a stock query, a
       // financial effect or a write.
+      // The amounts are money: the total of the work order and the amounts paid.
+      const { customerId } = workOrder
+      const totalAmount = moneyText(workOrder.total, currency)
+      const cashCardAmount = paidAmountText.value
+      const creditUsed = creditAmountText.value
+      const totalPaid = addMoney(cashCardAmount, creditUsed, currency)
+      const overpayment = subMoney(totalPaid, totalAmount, currency)
+      const keepOverpayment = Boolean(
+        addOverpaymentToCredit &&
+          customerId &&
+          compareMoney(cashCardAmount, '0', currency) > 0 &&
+          compareMoney(overpayment, '0', currency) > 0,
+      )
+      const usesCredit = compareMoney(creditUsed, '0', currency) > 0
+      // Review round 1, R1-06: this invoice changes the balance of the
+      // customer when it uses credit or keeps an overpayment, so the customer
+      // is locked FOR UPDATE at its FIRST read. A FOR SHARE followed by the
+      // UPDATE of the balance deadlocks two invoices of the same customer.
+      const customerRowChanges = usesCredit || keepOverpayment
+
       const consumed: TenantReference[] = []
-      if (workOrder.customerId) consumed.push({ kind: 'customer', id: workOrder.customerId })
+      if (workOrder.customerId) {
+        consumed.push({
+          kind: 'customer',
+          id: workOrder.customerId,
+          lock: customerRowChanges ? 'update' : 'share',
+        })
+      }
       if (workOrder.warehouseId) consumed.push({ kind: 'warehouse', id: workOrder.warehouseId })
       if (workOrder.costCenterId) consumed.push({ kind: 'costCenter', id: workOrder.costCenterId })
       for (const service of workOrder.services) {
@@ -156,8 +182,11 @@ export async function POST(
         .select({ id: appointments.id })
         .from(appointments)
         .where(and(eq(appointments.workOrderId, workOrderId), eq(appointments.tenantId, session.user.tenantId)))
-      for (const linked of linkedAppointmentRows) consumed.push({ kind: 'appointment', id: linked.id })
-      await assertReferencesAvailable(db as unknown as TenantDb, session, consumed)
+      for (const linked of linkedAppointmentRows) {
+        // The invoice marks the linked appointments as completed.
+        consumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
+      }
+      const locked = await lockReferences(db as unknown as TenantDb, session, consumed)
 
       // Issue 8: Verify stock using available stock (currentStock - reservations from OTHER sources)
       // Calculate reserved stock from other work orders, held sales, and estimates (RLS scopes)
@@ -445,38 +474,22 @@ export async function POST(
         }
 
         // Calculate payment amounts
-        // The amounts are money: the total of the work order and the amounts paid.
-        const { customerId } = workOrder
-        const totalAmount = moneyText(workOrder.total, currency)
-        const cashCardAmount = paidAmountText.value
-        const creditUsed = creditAmountText.value
-        const totalPaid = addMoney(cashCardAmount, creditUsed, currency)
         const saleStatus = Number(totalPaid) >= Number(totalAmount) ? 'completed' : Number(totalPaid) > 0 ? 'partial' : 'pending'
 
-        const overpayment = subMoney(totalPaid, totalAmount, currency)
-        const keepOverpayment = addOverpaymentToCredit && customerId &&
-          compareMoney(cashCardAmount, '0', currency) > 0 && compareMoney(overpayment, '0', currency) > 0
         if (keepOverpayment) {
           const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
           if (errorResponse) return errorResponse
         }
 
-        // Lock order (station 1.10, F4): work order -> customer -> nextCounterNumber -> the
-        // insert of the sale. The customer row is locked before the counter, so an invoice that
-        // waits for the counter cannot block a return that holds the customer row. The lock
-        // is only as strong as the request needs: a request that changes the balance of the
-        // customer locks the row for update, every other request locks it for key share.
-        const usesCredit = compareMoney(creditUsed, '0', currency) > 0
-        const customerRowChanges = usesCredit || keepOverpayment
-        const [lockedCustomer] = customerId
-          ? await tx.select({ balance: customers.balance })
-            .from(customers)
-            .where(and(
-              eq(customers.id, customerId),
-              eq(customers.tenantId, session.user.tenantId),
-            ))
-            .for(customerRowChanges ? 'update' : 'key share')
-          : []
+        // Lock order (station 1.10, F4): the counter is taken after the customer row is
+        // locked, so an invoice that waits for the counter cannot block a return that holds
+        // the customer row.
+        //
+        // Review round 1, R1-06: the customer is locked at its FIRST read, by the validator,
+        // with the mode this request needs: FOR UPDATE when the balance changes and FOR SHARE
+        // otherwise. The row locked there is the row this invoice reads, so the balance
+        // cannot change between the two.
+        const lockedCustomer = customerId ? locked.row('customer', customerId) : undefined
         let creditBalance = moneyText(lockedCustomer?.balance || '0', currency)
         if (usesCredit && customerId) {
           if (!lockedCustomer) throw new Error('CUSTOMER_NOT_FOUND')

@@ -91,6 +91,9 @@ export async function POST(
       // 404 the lookup of a row that does not exist would give.
       await assertReferencesAvailable(db, session, [
         { kind: 'estimateTemplate', id: templateId },
+        // The lines are inserted into this estimate and its totals are
+        // rewritten, so the estimate is locked for update at its first read.
+        { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
       ])
 
       // Get the template (RLS scopes to tenant)

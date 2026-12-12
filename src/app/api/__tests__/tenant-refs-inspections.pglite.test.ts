@@ -130,6 +130,48 @@ const mockUploadToR2 = uploadToR2 as jest.Mock
 
 const originalAppRole = process.env.DATABASE_APP_ROLE
 
+/** The statements the database received, to read the locks a route takes. */
+let recordedStatements: string[] = []
+
+let recording = false
+
+function recordStatements(): void {
+  // The wrapper reads the current array, so it is installed once: a second
+  // wrapper would record every statement twice.
+  if (recording) return
+  recording = true
+  const target = fixture.pglite as unknown as { query: (...args: unknown[]) => Promise<unknown> }
+  const original = target.query.bind(target)
+  target.query = (...args: unknown[]) => {
+    recordedStatements.push(String(args[0]))
+    return original(...args)
+  }
+}
+
+/** The recorded statements that read one table. */
+function readsOf(table: string): string[] {
+  return recordedStatements.filter((text) => text.includes(`from "${table}"`))
+}
+
+/**
+ * Every read of the table takes the final lock of the rows the handler writes:
+ * no statement of the transaction may still hold the weaker share lock a later
+ * write would have to upgrade.
+ */
+function expectLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+  expect(reads.some((text) => /\bfor share\b/.test(text))).toBe(false)
+}
+
+/** At least one read of the table takes the final lock. */
+function expectSomeLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+}
+
 // The children of the inspections, and the second vehicle type of tenant A.
 const INSPECTION_B = '0b000000-0000-4000-8000-0000000002c1'
 const DAMAGE_MARK_A = '0a000000-0000-4000-8000-0000000002d1'
@@ -145,6 +187,8 @@ const OTHER_VEHICLE_TYPE_A = '0a000000-0000-4000-8000-0000000002b1'
 const OTHER_DIAGRAM_VIEW_A = '0a000000-0000-4000-8000-0000000002b2'
 const DEDUP_KEY = 'alpha-garage/dd/dedup.png'
 const DEDUP_FILE = '0a000000-0000-4000-8000-0000000002f5'
+const VEHICLE_SYSTEM_TYPE = '0a000000-0000-4000-8000-0000000003c1'
+const WORK_ORDER_SYSTEM_TYPE = '0a000000-0000-4000-8000-0000000003c2'
 
 function actAs(actor: { user: Record<string, unknown> } | null): void {
   mockAuthWithCompany.mockResolvedValue(actor)
@@ -390,6 +434,34 @@ async function seedDeduplicatedObject(): Promise<void> {
   mockObjectStore.set(DEDUP_KEY, Buffer.from(pngBytes()))
 }
 
+/** A work order of tenant A whose vehicle carries the system vehicle type. */
+async function seedSystemTypeWorkOrder(): Promise<void> {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.vehicles).values({
+      id: VEHICLE_SYSTEM_TYPE,
+      tenantId: IDS.tenantA,
+      customerId: IDS.customerA,
+      vehicleTypeId: IDS.vehicleTypeSystem,
+      make: 'Toyota',
+      model: 'Camry',
+      year: 2022,
+      licensePlate: 'ALPHA-SYS',
+      vin: 'VIN-ALPHA-0009',
+    })
+    await tx.insert(schema.workOrders).values({
+      id: WORK_ORDER_SYSTEM_TYPE,
+      tenantId: IDS.tenantA,
+      orderNo: 'WO-A-SYS',
+      customerId: IDS.customerA,
+      vehicleId: VEHICLE_SYSTEM_TYPE,
+      warehouseId: IDS.warehouseA1,
+      branchId: IDS.branchA1,
+      status: 'draft',
+      createdBy: IDS.ownerA,
+    })
+  })
+}
+
 describe('spec 007 slice 1: inspection writes', () => {
   beforeAll(async () => {
     fixture = await createTenantReferenceFixture()
@@ -432,13 +504,16 @@ describe('spec 007 slice 1: inspection writes', () => {
     })
 
     it('creates an inspection with an authorized system template', async () => {
+      // The system template belongs to the system vehicle type, so it applies
+      // to a vehicle of that type only.
+      await seedSystemTypeWorkOrder()
       const before = await businessState()
       const response = await createInspection(
-        jsonRequest(workOrderUrl(IDS.workOrderA1, '/inspections'), 'POST', {
+        jsonRequest(workOrderUrl(WORK_ORDER_SYSTEM_TYPE, '/inspections'), 'POST', {
           inspectionType: 'check_out',
           templateId: IDS.templateSystem,
         }),
-        orderParams(IDS.workOrderA1),
+        orderParams(WORK_ORDER_SYSTEM_TYPE),
       )
       expect(response.status).toBe(200)
       expect((await businessState()).inspections).toBe(before.inspections + 1)
@@ -541,6 +616,87 @@ describe('spec 007 slice 1: inspection writes', () => {
     })
   })
 
+  describe('R1-06 sweep: a row the handler writes is locked for update at its first read', () => {
+    it('takes FOR UPDATE on the inspection it updates and on the one it deletes', async () => {
+      recordStatements()
+      recordedStatements = []
+      const updated = await updateInspection(
+        jsonRequest(inspectionUrl(IDS.workOrderA1, IDS.inspectionA), 'PUT', { notes: 'checked in' }),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+      expect(updated.status).toBe(200)
+      expectLockedForUpdate('vehicle_inspections')
+
+      recordStatements()
+      recordedStatements = []
+      const deleted = await deleteInspection(
+        queryRequest(inspectionUrl(IDS.workOrderA1, IDS.inspectionA), 'DELETE'),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+      expect(deleted.status).toBe(200)
+      expectLockedForUpdate('vehicle_inspections')
+    })
+
+    it('takes FOR UPDATE on the damage mark it updates and deletes, and on its inspection', async () => {
+      await seedChildren()
+      recordStatements()
+      recordedStatements = []
+      const updated = await updateDamageMark(
+        jsonRequest(inspectionUrl(IDS.workOrderA1, IDS.inspectionA, '/damage-marks'), 'PUT', {
+          markId: DAMAGE_MARK_A,
+          description: 'deeper than it looks',
+        }),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+      expect(updated.status).toBe(200)
+      expectLockedForUpdate('inspection_damage_marks')
+      expectSomeLockedForUpdate('vehicle_inspections')
+
+      recordStatements()
+      recordedStatements = []
+      const deleted = await deleteDamageMark(
+        queryRequest(
+          inspectionUrl(IDS.workOrderA1, IDS.inspectionA, '/damage-marks') + '?markId=' + DAMAGE_MARK_A,
+          'DELETE',
+        ),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+      expect(deleted.status).toBe(200)
+      expectLockedForUpdate('inspection_damage_marks')
+      expectSomeLockedForUpdate('vehicle_inspections')
+    })
+
+    it('takes FOR UPDATE on the photo it deletes and on its inspection', async () => {
+      await seedChildren()
+      recordStatements()
+      recordedStatements = []
+      const response = await deletePhoto(
+        queryRequest(
+          inspectionUrl(IDS.workOrderA1, IDS.inspectionA, '/photos') + '?photoId=' + PHOTO_A,
+          'DELETE',
+        ),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+      expect(response.status).toBe(200)
+      expectLockedForUpdate('inspection_photos')
+      expectSomeLockedForUpdate('vehicle_inspections')
+    })
+
+    it('takes FOR UPDATE on the inspection whose responses it writes', async () => {
+      recordStatements()
+      recordedStatements = []
+      const response = await upsertResponses(
+        jsonRequest(inspectionUrl(IDS.workOrderA1, IDS.inspectionA, '/responses'), 'POST', {
+          checklistItemId: IDS.checklistItemA,
+          response: 'ok',
+        }),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+      expect(response.status).toBe(200)
+      expectLockedForUpdate('vehicle_inspections')
+    })
+  })
+
   describe('the template of a new inspection is validated before anything is written', () => {
     it('refuses a template of another tenant and writes nothing', async () => {
       const before = await businessState()
@@ -574,6 +730,26 @@ describe('spec 007 slice 1: inspection writes', () => {
       expect(raw.status).toBe(400)
       expect(raw.body).toBe(EXPECTED_LEGACY_BODY)
       expect(await businessState()).toEqual(before)
+      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+    })
+
+    it('refuses an explicit template of another vehicle type and writes nothing', async () => {
+      // The vehicle of this work order is of the vehicle type of tenant A, and
+      // the system template belongs to the system vehicle type.
+      const before = await businessState()
+      const response = await createInspection(
+        jsonRequest(workOrderUrl(IDS.workOrderA1, '/inspections'), 'POST', {
+          inspectionType: 'check_out',
+          templateId: IDS.templateSystem,
+        }),
+        orderParams(IDS.workOrderA1),
+      )
+      const raw = await readRaw(response)
+
+      expect(raw.status).toBe(400)
+      expect(raw.body).toBe(EXPECTED_LEGACY_BODY)
+      expect(await businessState()).toEqual(before)
+      expect(await storedTemplates()).not.toContain(IDS.templateSystem)
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
     })
   })

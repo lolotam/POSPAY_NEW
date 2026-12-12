@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderServices, workOrderParts, items, warehouseStock, warehouses } from '@/lib/db/schema'
+import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderServices, workOrderParts, warehouseStock, warehouses } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
@@ -22,7 +22,8 @@ import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import {
-  assertReferencesAvailable,
+  lockReferences,
+  normalizeReferenceId,
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
@@ -85,6 +86,16 @@ export async function POST(
       // Empty body is OK for backward compatibility
     }
 
+    // Review round 1, R1-14: the validator matches a supplied identifier in
+    // its canonical form, so this conversion matches the same form in the
+    // execution as well. An adjustment whose identifier is spelled in another
+    // case is the adjustment of that line, not a second adjustment nobody
+    // reads: the line would otherwise convert with its original quantity.
+    itemAdjustments = itemAdjustments.map((adjustment) => ({
+      ...adjustment,
+      itemId: normalizeReferenceId(adjustment.itemId) ?? adjustment.itemId,
+    }))
+
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
@@ -100,6 +111,19 @@ export async function POST(
           eq(insuranceEstimates.id, estimateId),
           eq(insuranceEstimates.tenantId, session.user.tenantId)
         ))
+        .for('update')
+
+      // Review round 1 (R1-06 sweep): this conversion writes the lines of the
+      // estimate, so they are locked FOR UPDATE before they are read, in id
+      // order. The read below is then the authoritative one.
+      await db
+        .select({ id: insuranceEstimateItems.id })
+        .from(insuranceEstimateItems)
+        .where(and(
+          eq(insuranceEstimateItems.estimateId, estimateId),
+          eq(insuranceEstimateItems.tenantId, session.user.tenantId)
+        ))
+        .orderBy(insuranceEstimateItems.id)
         .for('update')
 
       // Get estimate with items (RLS scopes to tenant)
@@ -154,13 +178,18 @@ export async function POST(
       for (const linkedId of estimate.workOrderIds || []) consumed.push({ kind: 'workOrder', id: linkedId })
       for (const item of estimate.items) {
         if (item.serviceTypeId) consumed.push({ kind: 'serviceType', id: item.serviceTypeId })
-        if (item.itemId) consumed.push({ kind: 'item', id: item.itemId })
+        // Review round 1, R1-06: this conversion locks the inventory item of
+        // every part it converts FOR UPDATE, so the item is locked with that
+        // mode at its first read. A FOR SHARE followed by that lock deadlocks
+        // two conversions that share an item.
+        if (item.itemId) consumed.push({ kind: 'item', id: item.itemId, lock: 'update' })
         if (item.convertedToWorkOrderId) consumed.push({ kind: 'workOrder', id: item.convertedToWorkOrderId })
       }
       for (const adjustment of itemAdjustments) {
-        consumed.push({ kind: 'estimateLine', id: adjustment.itemId, estimateId: estimate.id })
+        // The adjusted lines are written by this conversion.
+        consumed.push({ kind: 'estimateLine', id: adjustment.itemId, estimateId: estimate.id, lock: 'update' })
       }
-      await assertReferencesAvailable(db, session, consumed)
+      const locked = await lockReferences(db, session, consumed)
 
       const isDirectEstimate = estimate.estimateType === 'direct'
 
@@ -241,9 +270,8 @@ export async function POST(
 
       for (const part of approvedParts) {
         if (part.itemId) {
-          const item = await db.query.items.findFirst({
-            where: eq(items.id, part.itemId),
-          })
+          // The row the validator locked FOR UPDATE at its first read.
+          const item = locked.row('item', part.itemId)
           if (item) {
             const requiredQty = parseFloat(part.quantity || '1')
             const trackStock = item.trackStock
@@ -556,11 +584,10 @@ export async function POST(
         if (partsToConvert.length > 0) {
           for (const p of partsToConvert) {
             if (p.itemId) {
-              const [lockedItem] = await tx
-                .select()
-                .from(items)
-                .where(eq(items.id, p.itemId))
-                .for('update')
+              // The row the validator locked FOR UPDATE at its first read: the
+              // stock check of this conversion reads the locked row instead of
+              // taking a second, stronger lock on it.
+              const lockedItem = locked.row('item', p.itemId)
 
               if (lockedItem && lockedItem.trackStock && estimate.warehouseId) {
                 // Use adjusted quantity if available

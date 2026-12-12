@@ -240,9 +240,12 @@ export async function PUT(
 
       // Spec 007, T048: the path inspection and the body markId are relationships
       // under the primary work order; an unavailable one is the generic refusal.
+      // The mark is written by this request, and the inspection it hangs on is
+      // locked with it: the parent first, so no two requests of the inspection
+      // tree ever meet on a lock upgrade.
       const supplied: TenantReference[] = [
-        { kind: 'inspection', id: inspectionId, workOrderId },
-        { kind: 'damageMark', id: markId, inspectionId },
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+        { kind: 'damageMark', id: markId, inspectionId, lock: 'update' },
       ]
       await assertReferencesAvailable(db, session, supplied)
 
@@ -341,9 +344,12 @@ export async function DELETE(
 
       // Spec 007, T048: the path inspection and the query markId are relationships
       // under the primary work order; an unavailable one is the generic refusal.
+      // The mark is written by this request, and the inspection it hangs on is
+      // locked with it: the parent first, so no two requests of the inspection
+      // tree ever meet on a lock upgrade.
       const supplied: TenantReference[] = [
-        { kind: 'inspection', id: inspectionId, workOrderId },
-        { kind: 'damageMark', id: markId, inspectionId },
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+        { kind: 'damageMark', id: markId, inspectionId, lock: 'update' },
       ]
       await assertReferencesAvailable(db, session, supplied)
 

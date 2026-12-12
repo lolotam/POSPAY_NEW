@@ -38,47 +38,62 @@ type SimpleReferenceKind =
 // helpers only: verifyVehicleImportReferences (vehicle imports), the warehouse hierarchy
 // agreement utility, and the document-scope utility (comments, files). Adding a kind
 // requires updating this contract, data-model.md section 3 and task T015 together.
+// The mode of the row lock a reference takes at its first read (review round
+// 1, R1-06). 'share' is the default: the row cannot change owner, branch or
+// parent while the operation runs. 'update' is requested by a caller that
+// writes the row itself, so the final lock is taken at the first read and two
+// concurrent operations never meet on a lock upgrade.
+type ReferenceLockMode = 'share' | 'update'
+
 type TenantReference =
-  | { kind: SimpleReferenceKind; id: string }
+  | { kind: SimpleReferenceKind; id: string; lock?: ReferenceLockMode }
   | {
       kind: 'workOrderPart' | 'workOrderService' | 'inspection'
       id: string
       workOrderId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'inspectionResponse' | 'damageMark' | 'inspectionPhoto'
       id: string
       inspectionId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'checklistItem'
       id: string
       templateId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'diagramView'
       id: string
       vehicleTypeId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'estimateLine'
       id: string
       estimateId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'estimateAttachment'
       id: string
       estimateId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'attachmentSource'
       id: string
       targetEstimateId: string
+      lock?: ReferenceLockMode
     }
   | {
       kind: 'payment'
       id: string
       saleId: string
+      lock?: ReferenceLockMode
     }
   // Added with the slice 1 callers of the estimate routes: an assessor may only
   // be stored next to the insurance company it belongs to, so the pair is one
@@ -87,8 +102,39 @@ type TenantReference =
       kind: 'insuranceAssessorOfCompany'
       id: string
       insuranceCompanyId: string
+      lock?: ReferenceLockMode
+    }
+  // Review round 1, R1-08: an explicitly supplied inspection template has to
+  // apply to the vehicle of the inspection. A template that names no vehicle
+  // type applies to every vehicle; a template of another vehicle type does
+  // not. 'vehicleTypeId' is the type of the vehicle, or null when the vehicle
+  // carries none (data-model.md section 3, inspection_templates.vehicle_type_id).
+  | {
+      kind: 'inspectionTemplateForVehicle'
+      id: string
+      vehicleTypeId: string | null
+      lock?: ReferenceLockMode
     }
 
+// The canonical form of the id of a reference (lower case, trimmed), or null
+// when the value is not a uuid. A caller that matches a supplied id against
+// database rows uses this form for the match, in validation and in execution.
+export declare function normalizeReferenceId(value: unknown): string | null
+
+// The rows lockReferences read and locked, for the caller that reuses them.
+// LockedReferenceRow maps every kind to the row type of its table.
+export interface LockedReferences {
+  row<K extends keyof LockedReferenceRow>(kind: K, id: string): LockedReferenceRow[K] | undefined
+}
+
+export declare function lockReferences(
+  tx: ReferenceDb,
+  session: TenantSessionContext,
+  refs: readonly TenantReference[],
+): Promise<LockedReferences>
+
+// The void-returning form of lockReferences, for the callers that only need
+// the refusal.
 export declare function assertReferencesAvailable(
   tx: ReferenceDb,
   session: TenantSessionContext,
@@ -103,7 +149,10 @@ export declare function referenceErrorResponse(
 ): Response | null
 ```
 
-This is the intended API shape. The union is closed (see the rule above the type):
+This is the intended API shape. Every reference takes a row lock at its
+first read: `share` by default and `update` when the caller writes the row
+itself. `lockReferences` answers the rows it locked, so a caller reuses the
+locked row instead of reading it again. The union is closed (see the rule above the type):
 a new kind is added only together with `data-model.md` §3 and T015. For slice 1,
 `file` and `inspectionCategory` are checked inside their parent relationships
 (`inspectionPhoto`/`estimateAttachment` and `inspectionTemplate`), not as separate
@@ -124,10 +173,14 @@ Drizzle methods.
 6. Optional values are handled according to their schema before collection.
 7. The route supplies typed relationship contexts, never raw table names,
    SQL expressions or a client-selected ownership policy.
+8. The route requests `lock: 'update'` for every row the operation writes
+   itself, in the first validation pass that references the row, so no later
+   pass of the same transaction upgrades a lock it already holds.
 
 ### Success
 
-Resolve with `undefined` when every supplied relationship is available.
+Resolve when every supplied relationship is available: `lockReferences`
+resolves with the locked rows and `assertReferencesAvailable` with `undefined`.
 
 An empty reference set succeeds without an availability query. It does not
 replace the caller's authentication or authorization requirements.
@@ -147,6 +200,9 @@ Throw `ReferenceUnavailableError` if any required relationship:
 - Has an unavailable required parent, warehouse or catalogue ancestor.
 - Fails the existing attachment-source scope restrictions.
 - Becomes unavailable before the operation can establish the relationship.
+- Carries an identifier that is not a uuid.
+- Is an explicit inspection template that does not apply to the vehicle of
+  the inspection (`inspectionTemplateForVehicle`).
 
 The exception carries no public submitted ID, owner, branch, table name,
 database error, constraint name or field-level disclosure.
@@ -199,8 +255,11 @@ Ordinary references cannot request a scope exemption.
 For each independent validation set:
 
 1. Group IDs by physical reference table.
-2. Normalize and deduplicate UUID lookups.
-3. Execute one set-based availability query per participating table.
+2. Normalize and deduplicate UUID lookups with `normalizeReferenceId`, once,
+   before any map, set or query is built, and use the normalized value in
+   validation and in execution.
+3. Execute one set-based availability query per participating table, locking
+   its rows in ascending id order.
 4. Include the required ownership, scope and relationship columns.
 5. Match every requested relationship against the returned rows.
 6. Reject the set when any required relationship is unavailable.
@@ -213,9 +272,33 @@ requirements.
 
 ### Transaction guarantees
 
-Use the caller's transaction for validation and persistence. Acquire
-appropriate shared locks on mutable references and preserve stronger
-existing document locks.
+Use the caller's transaction for validation and persistence.
+
+Lock modes (review round 1, R1-06):
+
+- Every reference takes its row lock at its first read. `share` is the
+  default; a caller that writes the row requests `update`.
+- One batch of one table carries the strongest mode requested for that table.
+- Rows are locked in ascending id order.
+- A caller requests `update` in the first validation pass that references a
+  row it may write, so no later pass of the same transaction upgrades a lock
+  it already holds.
+
+Locked ancestry (review round 1, R1-07, R1-08):
+
+- The parents of a child, and the stock location an estimate reaches its
+  branch through, are locked with it in tenant-filtered batched queries, and
+  the scope is computed from the locked rows.
+- A parent lock is `share` unless the caller also references the parent with
+  `lock: 'update'`. Simple kinds are read before child kinds, so a parent a
+  caller locks for update is locked before its children.
+- The rows of the current tenant in a catalogue with a nullable owner column
+  are locked, with their ancestors (`checklist item → category → template →
+  vehicle type`). A shared row (`tenant_id IS NULL`) is read without a lock:
+  its policy is `SELECT`-only (migration 0123), so a locking read would hide
+  every system default from the caller.
+
+Preserve stronger existing document locks.
 
 Use the authoritative locked source for conversions, including its line
 membership and carried relationships. Do not treat an earlier unlocked

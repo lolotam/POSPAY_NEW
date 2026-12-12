@@ -374,7 +374,9 @@ export async function PUT(
     if (customerId) supplied.push({ kind: 'customer', id: customerId })
     if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
     if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
-    if (workOrderId) supplied.push({ kind: 'workOrder', id: workOrderId })
+    // The linked work order is written by this update, so it is locked for
+    // update at its first read.
+    if (workOrderId) supplied.push({ kind: 'workOrder', id: workOrderId, lock: 'update' })
     // The schema of this update accepts a stock location. The ordinary update
     // does not write it, but the request still supplies it, so it is checked
     // like every other supplied relationship instead of being ignored.
@@ -692,7 +694,9 @@ export async function DELETE(
     // their work orders are checked before they are read.
     const childConsumed: TenantReference[] = []
     for (const child of childAppointments) {
-      childConsumed.push({ kind: 'appointment', id: child.id })
+      // The recurring children are deleted by this request, so they are locked
+      // for update at their first read.
+      childConsumed.push({ kind: 'appointment', id: child.id, lock: 'update' })
       if (child.workOrderId) childConsumed.push({ kind: 'workOrder', id: child.workOrderId })
     }
     await assertReferencesAvailable(tx, session, childConsumed)

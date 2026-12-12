@@ -129,7 +129,11 @@ export async function POST(
 
       // Spec 007, T047: the path inspection is a relationship under the primary
       // work order, so an unavailable one is the generic refusal and not a 404.
-      await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
+      // The responses of this inspection are written by this request, so the
+      // inspection they hang on is locked for update at its first read.
+      await assertReferencesAvailable(db, session, [
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+      ])
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(

@@ -243,7 +243,9 @@ export async function PUT(
     }
 
     // Ticket A (T041): the line and the technician this update supplies.
-    const supplied: TenantReference[] = [{ kind: 'workOrderService', id: serviceId, workOrderId }]
+    // The line is written by this request, so it is locked for update at its
+    // first read.
+    const supplied: TenantReference[] = [{ kind: 'workOrderService', id: serviceId, workOrderId, lock: 'update' }]
     if (technicianId) supplied.push({ kind: 'user', id: technicianId })
     await assertReferencesAvailable(db, session, supplied)
 
@@ -342,7 +344,7 @@ export async function DELETE(
 
     // Ticket A (T041): the line this deletion consumes.
     await assertReferencesAvailable(db, session, [
-      { kind: 'workOrderService', id: serviceId, workOrderId },
+      { kind: 'workOrderService', id: serviceId, workOrderId, lock: 'update' },
     ])
 
     const [deleted] = await db.delete(workOrderServices)

@@ -46,6 +46,15 @@ import * as schema from '@/lib/db/schema'
 
 const originalAppRole = process.env.DATABASE_APP_ROLE
 
+/** The rows this suite adds on top of the shared fixture. */
+const SECOND_CUSTOMER = '0a000000-0000-4000-8000-0000000006a1'
+const ATTACHMENT_ON_ESTIMATE = '0a000000-0000-4000-8000-0000000006a2'
+const SOURCE_ON_WORK_ORDER = '0a000000-0000-4000-8000-0000000006a3'
+const SOURCE_ON_ESTIMATE = '0a000000-0000-4000-8000-0000000006a4'
+const TEMPLATE_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b1'
+const CATEGORY_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b2'
+const ITEM_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b3'
+
 /** The statements the database received, to count the availability queries. */
 let statements: string[] = []
 
@@ -452,12 +461,283 @@ describe('assertReferencesAvailable (two tenants, PGlite)', () => {
       expect(rows.map((row) => row.id)).toContain(IDS.customerA)
     })
   })
+
+  describe('lock modes (R1-06)', () => {
+    it('takes FOR UPDATE on a customer the caller will modify', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [{ kind: 'customer', id: IDS.customerA, lock: 'update' } as TenantReference]),
+      ).resolves.toBeUndefined()
+
+      const reads = statements.filter((text) => /"customers"/.test(text))
+      expect(reads.length).toBeGreaterThan(0)
+      for (const text of reads) expect(text).toMatch(/for update/)
+    })
+
+    it('keeps FOR SHARE on a customer nobody will modify', async () => {
+      recordStatements()
+      statements = []
+      await expect(run(companyActorA(), [{ kind: 'customer', id: IDS.customerA }])).resolves.toBeUndefined()
+
+      const reads = statements.filter((text) => /"customers"/.test(text))
+      expect(reads.length).toBeGreaterThan(0)
+      for (const text of reads) expect(text).toMatch(/for share/)
+    })
+
+    it('takes the strongest mode of one table in one statement', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.customers).values({
+          id: SECOND_CUSTOMER,
+          tenantId: IDS.tenantA,
+          name: 'Alpha Second Driver',
+        })
+      })
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [
+          { kind: 'customer', id: IDS.customerA },
+          { kind: 'customer', id: SECOND_CUSTOMER, lock: 'update' } as TenantReference,
+        ]),
+      ).resolves.toBeUndefined()
+
+      const reads = statements.filter((text) => /"customers"/.test(text))
+      expect(reads).toHaveLength(1)
+      expect(reads[0]).toMatch(/for update/)
+    })
+
+    it('takes FOR UPDATE on an inventory item the caller will modify', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [{ kind: 'item', id: IDS.itemA, lock: 'update' } as TenantReference]),
+      ).resolves.toBeUndefined()
+
+      const reads = statements.filter((text) => /"items"/.test(text))
+      expect(reads.length).toBeGreaterThan(0)
+      for (const text of reads) expect(text).toMatch(/for update/)
+    })
+  })
+
+  describe('parent and warehouse locks (R1-07)', () => {
+    it('locks the estimate and the warehouse of an estimate line', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [{ kind: 'estimateLine', id: IDS.estimateLineA, estimateId: IDS.estimateA }]),
+      ).resolves.toBeUndefined()
+
+      expect(locksTable(statements, 'insurance_estimates')).toBe(true)
+      expect(locksTable(statements, 'warehouses')).toBe(true)
+      // The warehouse is filtered by its own tenant, not by RLS alone.
+      expect(statements.some((text) => /"warehouses"\."tenant_id"/.test(text))).toBe(true)
+    })
+
+    it('locks the estimate and the warehouse of an estimate attachment', async () => {
+      await seedFile({ id: ATTACHMENT_ON_ESTIMATE, attachedToId: IDS.estimateA, branchId: IDS.branchA1 })
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [
+          { kind: 'estimateAttachment', id: ATTACHMENT_ON_ESTIMATE, estimateId: IDS.estimateA },
+        ]),
+      ).resolves.toBeUndefined()
+
+      expect(locksTable(statements, 'insurance_estimates')).toBe(true)
+      expect(locksTable(statements, 'warehouses')).toBe(true)
+    })
+
+    it('locks the estimate and the warehouse of an estimate', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [{ kind: 'insuranceEstimate', id: IDS.estimateA }]),
+      ).resolves.toBeUndefined()
+
+      expect(locksTable(statements, 'insurance_estimates')).toBe(true)
+      expect(locksTable(statements, 'warehouses')).toBe(true)
+    })
+
+    it('locks the parent document of an attachment source', async () => {
+      // No branch stamp: the branch of this source is the branch of its parent.
+      await seedFile({
+        id: SOURCE_ON_WORK_ORDER,
+        attachedToId: IDS.workOrderA1,
+        branchId: null,
+        attachedToType: 'work_order',
+      })
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [
+          { kind: 'attachmentSource', id: SOURCE_ON_WORK_ORDER, targetEstimateId: IDS.estimateA },
+        ]),
+      ).resolves.toBeUndefined()
+
+      expect(locksTable(statements, 'work_orders')).toBe(true)
+    })
+
+    it('locks the estimate and the warehouse of an attachment source on an estimate', async () => {
+      await seedFile({
+        id: SOURCE_ON_ESTIMATE,
+        attachedToId: IDS.estimateA,
+        branchId: IDS.branchA1,
+        attachedToType: 'estimate',
+      })
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [
+          { kind: 'attachmentSource', id: SOURCE_ON_ESTIMATE, targetEstimateId: IDS.estimateA },
+        ]),
+      ).resolves.toBeUndefined()
+
+      expect(locksTable(statements, 'insurance_estimates')).toBe(true)
+      expect(locksTable(statements, 'warehouses')).toBe(true)
+    })
+  })
+
+  describe('catalogue locks and ancestry (R1-08)', () => {
+    it('locks the tenant checklist item, its category, its template and its vehicle type', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [{ kind: 'checklistItem', id: IDS.checklistItemA, templateId: IDS.templateA }]),
+      ).resolves.toBeUndefined()
+
+      for (const table of [
+        'inspection_checklist_items',
+        'inspection_categories',
+        'inspection_templates',
+        'vehicle_types',
+      ]) {
+        expect(locksTable(statements, table)).toBe(true)
+      }
+    })
+
+    it('locks only the tenant rows of a shared checklist chain', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [
+          { kind: 'checklistItem', id: IDS.checklistItemSystem, templateId: IDS.templateSystem },
+        ]),
+      ).resolves.toBeUndefined()
+
+      for (const table of [
+        'inspection_checklist_items',
+        'inspection_categories',
+        'inspection_templates',
+        'vehicle_types',
+      ]) {
+        const reads = statements.filter((text) => new RegExp(`from "${table}"`).test(text))
+        expect(reads.length).toBeGreaterThan(0)
+
+        // A locking read is always restricted to the rows of the tenant: a
+        // shared row is never locked.
+        for (const text of reads) {
+          if (!/\bfor (?:share|update)\b/.test(text)) continue
+          expect(text).toContain(`"${table}"."tenant_id" = $`)
+        }
+
+        // And the shared rows are read by a statement that takes no lock.
+        expect(
+          reads.some((text) => /"tenant_id" is null/.test(text) && !/\bfor (?:share|update)\b/.test(text)),
+        ).toBe(true)
+      }
+    })
+
+    it('locks the tenant rows of a template and of a diagram view and their vehicle type', async () => {
+      recordStatements()
+      statements = []
+      await expect(
+        run(companyActorA(), [
+          { kind: 'inspectionTemplate', id: IDS.templateA },
+          { kind: 'diagramView', id: IDS.diagramViewA, vehicleTypeId: IDS.vehicleTypeA },
+        ]),
+      ).resolves.toBeUndefined()
+
+      expect(locksTable(statements, 'inspection_templates')).toBe(true)
+      expect(locksTable(statements, 'vehicle_type_diagram_views')).toBe(true)
+      expect(locksTable(statements, 'vehicle_types')).toBe(true)
+    })
+
+    it('refuses a checklist item whose template belongs to a vehicle type of another tenant', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.inspectionTemplates).values({
+          id: TEMPLATE_ON_FOREIGN_TYPE,
+          tenantId: IDS.tenantA,
+          vehicleTypeId: IDS.vehicleTypeB,
+          name: 'Alpha On A Foreign Type',
+          isActive: true,
+        })
+        await tx.insert(schema.inspectionCategories).values({
+          id: CATEGORY_ON_FOREIGN_TYPE,
+          tenantId: IDS.tenantA,
+          templateId: TEMPLATE_ON_FOREIGN_TYPE,
+          name: 'Alpha Foreign Exterior',
+          sortOrder: 0,
+        })
+        await tx.insert(schema.inspectionChecklistItems).values({
+          id: ITEM_ON_FOREIGN_TYPE,
+          tenantId: IDS.tenantA,
+          categoryId: CATEGORY_ON_FOREIGN_TYPE,
+          itemName: 'Alpha Foreign Lights',
+          isRequired: false,
+          sortOrder: 0,
+        })
+      })
+
+      const error = await refusal(companyActorA(), [
+        { kind: 'checklistItem', id: ITEM_ON_FOREIGN_TYPE, templateId: TEMPLATE_ON_FOREIGN_TYPE },
+      ])
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).name).toBe('ReferenceUnavailableError')
+    })
+
+    it('accepts an explicit template of the vehicle type of the vehicle', async () => {
+      await expect(
+        run(companyActorA(), [
+          {
+            kind: 'inspectionTemplateForVehicle',
+            id: IDS.templateA,
+            vehicleTypeId: IDS.vehicleTypeA,
+          } as unknown as TenantReference,
+        ]),
+      ).resolves.toBeUndefined()
+    })
+
+    it('refuses an explicit template of another vehicle type', async () => {
+      const error = await refusal(companyActorA(), [
+        {
+          kind: 'inspectionTemplateForVehicle',
+          id: IDS.templateSystem,
+          vehicleTypeId: IDS.vehicleTypeA,
+        } as unknown as TenantReference,
+      ])
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).name).toBe('ReferenceUnavailableError')
+    })
+
+    it('refuses an explicit template of a specific type for a vehicle without a type', async () => {
+      const error = await refusal(companyActorA(), [
+        {
+          kind: 'inspectionTemplateForVehicle',
+          id: IDS.templateA,
+          vehicleTypeId: null,
+        } as unknown as TenantReference,
+      ])
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).name).toBe('ReferenceUnavailableError')
+    })
+  })
 })
 
 async function seedFile(options: {
   id: string
   attachedToId: string
-  branchId: string
+  branchId?: string | null
   attachedToType?: string
 }): Promise<void> {
   await withoutTenant(async (tx) => {
@@ -478,4 +758,21 @@ async function seedFile(options: {
 /** An equality on the primary key of a table, for the fixtures of this suite. */
 function eqId(column: Parameters<typeof eq>[0], value: string) {
   return eq(column, value)
+}
+
+/**
+ * True when one statement takes a row lock that covers the table.
+ *
+ * A locking read names the tables it locks (`for share of "a", "b"`), and a
+ * locking read of one table carries no `of` clause at all.
+ */
+function locksTable(statements: readonly string[], table: string): boolean {
+  return statements.some((text) => {
+    const lock = /\bfor (?:share|update)\b/i.exec(text)
+    if (!lock) return false
+    const rest = text.slice(lock.index + lock[0].length)
+    const of = /^\s+of\b/i.exec(rest)
+    if (of) return rest.slice(of[0].length).includes(`"${table}"`)
+    return new RegExp(`(?:from|join) "${table}"`).test(text)
+  })
 }

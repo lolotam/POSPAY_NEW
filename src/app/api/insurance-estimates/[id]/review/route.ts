@@ -96,7 +96,7 @@ export async function PUT(
       }
       if (items && Array.isArray(items)) {
         for (const itemUpdate of items) {
-          consumed.push({ kind: 'estimateLine', id: itemUpdate.id, estimateId })
+          consumed.push({ kind: 'estimateLine', id: itemUpdate.id, estimateId, lock: 'update' })
         }
       }
       await assertReferencesAvailable(db, session, consumed)

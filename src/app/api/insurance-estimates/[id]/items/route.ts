@@ -353,7 +353,9 @@ export async function POST(
 
     // Spec 007, T052: every relationship the new line establishes or consumes
     // is checked before the inventory is read and before the line is written.
-    const supplied: TenantReference[] = []
+    // The line is inserted into this estimate and its totals are recalculated,
+    // so the estimate is locked for update at its first read.
+    const supplied: TenantReference[] = [{ kind: 'insuranceEstimate', id: estimateId, lock: 'update' }]
     if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
     if (itemId) supplied.push({ kind: 'item', id: itemId })
     if (estimate.warehouseId) supplied.push({ kind: 'warehouse', id: estimate.warehouseId })
@@ -538,8 +540,11 @@ export async function PUT(
     }
 
     // Spec 007, T052: the supplied identifier is a line of THIS estimate.
+    // The line and the totals of its estimate are written by this request:
+    // the estimate is locked first, then the line.
     await assertReferencesAvailable(db, session, [
-      { kind: 'estimateLine', id: estimateItemId, estimateId },
+      { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      { kind: 'estimateLine', id: estimateItemId, estimateId, lock: 'update' },
     ])
 
     const currentItem = await db.query.insuranceEstimateItems.findFirst({
@@ -774,8 +779,11 @@ export async function DELETE(
     }
 
     // Spec 007, T052: the supplied identifier is a line of THIS estimate.
+    // The line is removed and the totals of its estimate are recalculated:
+    // the estimate is locked first, then the line.
     await assertReferencesAvailable(db, session, [
-      { kind: 'estimateLine', id: itemId, estimateId },
+      { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      { kind: 'estimateLine', id: itemId, estimateId, lock: 'update' },
     ])
 
     const itemToDelete = await db.query.insuranceEstimateItems.findFirst({

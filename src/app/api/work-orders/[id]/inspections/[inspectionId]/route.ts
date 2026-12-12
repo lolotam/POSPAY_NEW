@@ -178,7 +178,9 @@ export async function PUT(
 
       // Spec 007, T046: the pair above is the primary target and keeps its 404.
       // The inspection is consumed as a child of this work order.
-      await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
+      await assertReferencesAvailable(db, session, [
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+      ])
 
       const updateData: Record<string, unknown> = {
         updatedAt: new Date(),
@@ -317,9 +319,12 @@ export async function DELETE(
       // Spec 007, T046: the inspection and the photos it deletes are consumed
       // relationships; their membership is validated before the dependent rows
       // change and before any object is removed.
-      const consumed: TenantReference[] = [{ kind: 'inspection', id: inspectionId, workOrderId }]
+      // The inspection and every photo the cascade removes are written by
+      // this request, so each of them is locked for update at its first read,
+      // the inspection before its photos.
+      const consumed: TenantReference[] = [{ kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' }]
       for (const photo of photosToDelete) {
-        consumed.push({ kind: 'inspectionPhoto', id: photo.id, inspectionId })
+        consumed.push({ kind: 'inspectionPhoto', id: photo.id, inspectionId, lock: 'update' })
       }
       await assertReferencesAvailable(db, session, consumed)
 

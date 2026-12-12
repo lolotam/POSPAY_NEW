@@ -280,7 +280,7 @@ export async function POST(
     if (matchingPart) {
       // Ticket A (T040): the line this request merges into belongs to this work order.
       await assertReferencesAvailable(db, session, [
-        { kind: 'workOrderPart', id: matchingPart.id, workOrderId },
+        { kind: 'workOrderPart', id: matchingPart.id, workOrderId, lock: 'update' },
       ])
 
       // Combine quantities (preserve existing discount)
@@ -428,7 +428,9 @@ export async function PUT(
     }
 
     // Ticket A (T040): the line and the stock location this update consumes.
-    const supplied: TenantReference[] = [{ kind: 'workOrderPart', id: partId, workOrderId }]
+    // The line is written by this request, so it is locked for update at its
+    // first read.
+    const supplied: TenantReference[] = [{ kind: 'workOrderPart', id: partId, workOrderId, lock: 'update' }]
     if (workOrder.warehouseId) supplied.push({ kind: 'warehouse', id: workOrder.warehouseId })
     await assertReferencesAvailable(db, session, supplied)
 
@@ -566,7 +568,9 @@ export async function DELETE(
     }
 
     // Ticket A (T040): the line and the stock location this deletion consumes.
-    const supplied: TenantReference[] = [{ kind: 'workOrderPart', id: partId, workOrderId }]
+    // The line is deleted by this request, so it is locked for update at its
+    // first read.
+    const supplied: TenantReference[] = [{ kind: 'workOrderPart', id: partId, workOrderId, lock: 'update' }]
     if (workOrder.warehouseId) supplied.push({ kind: 'warehouse', id: workOrder.warehouseId })
     await assertReferencesAvailable(db, session, supplied)
 

@@ -133,6 +133,49 @@ const mockTriggerNotification = triggerNotification as jest.Mock
 
 const originalAppRole = process.env.DATABASE_APP_ROLE
 
+/** The statements the database received, to read the locks a route takes. */
+let recordedStatements: string[] = []
+
+let recording = false
+
+function recordStatements(): void {
+  // The wrapper reads the current array, so it is installed once: a second
+  // wrapper would record every statement twice.
+  if (recording) return
+  recording = true
+  const target = fixture.pglite as unknown as { query: (...args: unknown[]) => Promise<unknown> }
+  const original = target.query.bind(target)
+  target.query = (...args: unknown[]) => {
+    recordedStatements.push(String(args[0]))
+    return original(...args)
+  }
+}
+
+/** The recorded statements that read one table. */
+function readsOf(table: string): string[] {
+  return recordedStatements.filter((text) => text.includes(`from "${table}"`))
+}
+
+/**
+ * Every read of the table takes the final lock of the rows the handler writes:
+ * no statement of the transaction may still hold the weaker share lock a later
+ * write would have to upgrade.
+ */
+function expectLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+  expect(reads.some((text) => /\bfor share\b/.test(text))).toBe(false)
+}
+
+/** At least one read of the table takes the final lock. */
+function expectSomeLockedForUpdate(table: string): void {
+  const reads = readsOf(table)
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+}
+
+
 /**
  * The identifiers this suite adds to the shared fixture.
  *
@@ -173,6 +216,8 @@ const LOCAL = {
   /** An approved estimate with a line whose service type belongs to tenant B. */
   estimateForeignService: '0a000000-0000-4000-8000-0000000001d3',
   estimateForeignServiceLine: '0a000000-0000-4000-8000-0000000001d4',
+  /** A second line of the approved estimate of the shared fixture. */
+  secondLineOfEstimateA: '0a000000-0000-4000-8000-0000000001d5',
 } as const
 
 function actAs(actor: { user: Record<string, unknown> }): void {
@@ -976,6 +1021,89 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
 
       expect(await businessState()).toEqual(before)
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+    })
+
+    it('applies a skip decision whose identifier is written in another case', async () => {
+      actAs(companyActorA())
+      const [request, context] = convertRequest(IDS.estimateA, {
+        itemAdjustments: [{ itemId: IDS.estimateLineA.toUpperCase(), action: 'skip' }],
+      })
+      const raw = await readRaw(await convertEstimate(request, context))
+
+      // The only line of this estimate is skipped, so the route answers its own
+      // refusal instead of converting the line it was told to skip.
+      expect(raw.status).toBe(400)
+      expect(raw.body).toContain('No items could be converted')
+
+      const line = await readLine(IDS.estimateLineA)
+      expect(line?.convertedToWorkOrderId).toBeNull()
+      expect(line?.conversionSkippedReason).toContain('Skipped by user')
+    })
+
+    it('skips only the line whose identifier is written in another case', async () => {
+      actAs(companyActorA())
+      await seedEstimateLine({
+        id: LOCAL.secondLineOfEstimateA,
+        estimateId: IDS.estimateA,
+        itemType: 'part',
+        itemId: IDS.itemA,
+        quantity: '1.000',
+        unitPrice: '45.000',
+        status: 'approved',
+      })
+      const [request, context] = convertRequest(IDS.estimateA, {
+        itemAdjustments: [{ itemId: IDS.estimateLineA.toUpperCase(), action: 'skip' }],
+      })
+      const raw = await readRaw(await convertEstimate(request, context))
+      expect(raw.status).toBe(200)
+
+      const body = JSON.parse(raw.body) as {
+        converted: { parts: number }
+        skipped: { byUser: number }
+        workOrder: { id: string }
+      }
+      expect(body.converted.parts).toBe(1)
+      expect(body.skipped.byUser).toBe(1)
+
+      const links = await readEstimateLinks(IDS.estimateA)
+      expect(links).toHaveLength(2)
+      expect(links).toEqual(
+        expect.arrayContaining([
+          { id: IDS.estimateLineA, convertedToWorkOrderId: null },
+          { id: LOCAL.secondLineOfEstimateA, convertedToWorkOrderId: body.workOrder.id },
+        ]),
+      )
+    })
+
+    it('applies a partial decision whose identifier is written in another case', async () => {
+      actAs(companyActorA())
+      const [request, context] = convertRequest(IDS.estimateA, {
+        itemAdjustments: [{ itemId: IDS.estimateLineA.toUpperCase(), action: 'partial', quantity: 1 }],
+      })
+      const raw = await readRaw(await convertEstimate(request, context))
+      expect(raw.status).toBe(200)
+
+      const body = JSON.parse(raw.body) as {
+        converted: { parts: number; partialParts: number }
+        workOrder: { parts: Array<{ quantity: string }> } | null
+      }
+      expect(body.converted.parts).toBe(1)
+      expect(body.converted.partialParts).toBe(1)
+      expect(Number(body.workOrder?.parts[0]?.quantity)).toBe(1)
+    })
+
+    it('never takes FOR SHARE on an inventory item it locks for update', async () => {
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const [request, context] = convertRequest(IDS.estimateA, {})
+      const raw = await readRaw(await convertEstimate(request, context))
+      expect(raw.status).toBe(200)
+
+      const itemReads = recordedStatements.filter((text) => /"items"/.test(text))
+      expect(itemReads.length).toBeGreaterThan(0)
+      expect(itemReads.some((text) => /\bfor share\b/.test(text))).toBe(false)
+      expect(itemReads.some((text) => /\bfor update\b/.test(text))).toBe(true)
     })
   })
 
@@ -2408,6 +2536,27 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       expect(mockLogAndBroadcast).toHaveBeenCalledTimes(1)
     })
 
+    it('counts one source once whatever the case of its identifier', async () => {
+      await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
+      await seedEstimate({ id: LOCAL.otherEstimate, estimateNo: 'EST-FAM-OTHER', status: 'approved' })
+      await seedFile({
+        id: FAMILY.fileOnOtherEstimate,
+        attachedToId: LOCAL.otherEstimate,
+        branchId: IDS.branchA1,
+        contentHash: 'c'.repeat(64),
+        fileUrl: 'https://r2.test/alpha-garage/cc/seed-other.png',
+      })
+      actAs(companyActorA())
+      const before = await familyState()
+      const raw = await rawOf(
+        postLink(FAMILY.draft, [FAMILY.fileOnOtherEstimate, FAMILY.fileOnOtherEstimate.toUpperCase()]),
+      )
+
+      expect(raw.status).toBe(200)
+      expect(JSON.parse(raw.body)).toMatchObject({ linked: 1 })
+      expect((await familyState()).files.length).toBe(before.files.length + 1)
+    })
+
     it('refuses a source of another tenant and copies nothing', async () => {
       await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
       await seedFile({
@@ -2885,6 +3034,108 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       actAs(companyActorA())
       const raw = await rawOf(postRevise(IDS.missing, { changeReason: 'Parts repriced' }))
       expect(raw.status).toBe(404)
+    })
+  })
+
+  describe('R1-06 sweep: a row the handler writes is locked for update at its first read', () => {
+    it('takes FOR UPDATE on the line it edits and on the estimate whose totals it recalculates', async () => {
+      await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const raw = await rawOf(putItem(FAMILY.draft, { itemId: FAMILY.draftLineOne, quantity: '3', unitPrice: '60' }))
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('insurance_estimate_items')
+      expectSomeLockedForUpdate('insurance_estimates')
+    })
+
+    it('takes FOR UPDATE on the line it removes and on the estimate whose totals it recalculates', async () => {
+      await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
+      await seedEstimateLine({
+        id: FAMILY.draftLineTwo,
+        estimateId: FAMILY.draft,
+        itemType: 'part',
+        itemId: IDS.itemA,
+        quantity: '2.000',
+        unitPrice: '45.000',
+      })
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const raw = await rawOf(deleteItem(FAMILY.draft, FAMILY.draftLineOne))
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('insurance_estimate_items')
+      expectSomeLockedForUpdate('insurance_estimates')
+    })
+
+    it('takes FOR UPDATE on the attachment it removes', async () => {
+      await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
+      await seedFile({
+        id: FAMILY.fileOnDraft,
+        attachedToId: FAMILY.draft,
+        branchId: IDS.branchA1,
+        contentHash: 'b'.repeat(64),
+        fileUrl: 'https://r2.test/alpha-garage/bb/seed-draft.png',
+      })
+      mockObjectStore.set('alpha-garage/bb/seed-draft.png', Buffer.from(pngBytes()))
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const raw = await rawOf(deleteUpload(FAMILY.draft, FAMILY.fileOnDraft))
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('files')
+    })
+
+    it('takes FOR UPDATE on the estimate a template application and a submission write', async () => {
+      await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
+      await seedTemplate(FAMILY.templateAuthorized, [
+        { itemType: 'part', itemId: IDS.itemA, partName: 'Alpha Shock Absorber', quantity: 2, unitPrice: 45 },
+      ])
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const applied = await rawOf(postTemplate(FAMILY.draft, FAMILY.templateAuthorized))
+
+      expect(applied.status).toBe(200)
+      expectLockedForUpdate('insurance_estimates')
+
+      recordStatements()
+      recordedStatements = []
+      const submitted = await rawOf(postSubmit(FAMILY.draft))
+
+      expect(submitted.status).toBe(200)
+      expectLockedForUpdate('insurance_estimates')
+    })
+
+    it('takes FOR UPDATE on the estimate and the lines a revision resets', async () => {
+      await seedPair({ estimate: FAMILY.rejected, line: FAMILY.rejectedLine, status: 'rejected' })
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const raw = await rawOf(postRevise(FAMILY.rejected, { changeReason: 'Parts repriced' }))
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('insurance_estimate_items')
+      expectSomeLockedForUpdate('insurance_estimates')
+    })
+
+    it('takes FOR UPDATE on the lines a review writes', async () => {
+      await seedPair({ estimate: FAMILY.submitted, line: FAMILY.submittedLine, status: 'submitted' })
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      const raw = await rawOf(
+        putReview(FAMILY.submitted, {
+          status: 'approved',
+          items: [{ id: FAMILY.submittedLine, status: 'approved' }],
+        }),
+      )
+
+      expect(raw.status).toBe(200)
+      expectLockedForUpdate('insurance_estimate_items')
     })
   })
 })

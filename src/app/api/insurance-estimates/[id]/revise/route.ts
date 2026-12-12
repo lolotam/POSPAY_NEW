@@ -82,7 +82,12 @@ export async function POST(
 
       // Spec 007, T058: every relationship the revision snapshots or reads is
       // checked before the snapshot is written. `changeReason` stays text.
-      const consumed: TenantReference[] = []
+      const consumed: TenantReference[] = [
+        // The revision resets every line of this estimate and rewrites the
+        // estimate itself, so the estimate is locked for update at its first
+        // read and every line with it.
+        { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      ]
       if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
       if (estimate.customerId) consumed.push({ kind: 'customer', id: estimate.customerId })
       if (estimate.vehicleId) consumed.push({ kind: 'vehicle', id: estimate.vehicleId })
@@ -92,6 +97,7 @@ export async function POST(
       for (const line of estimate.items) {
         if (line.serviceTypeId) consumed.push({ kind: 'serviceType', id: line.serviceTypeId })
         if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+        consumed.push({ kind: 'estimateLine', id: line.id, estimateId, lock: 'update' })
       }
       await assertReferencesAvailable(db, session, consumed)
 

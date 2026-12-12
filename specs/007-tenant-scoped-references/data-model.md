@@ -150,12 +150,23 @@ Additional membership rules:
 | `vehicleType` | `vehicle_types` | Nullable `tenant_id` | Documented system default or current tenant | 1432-1441 |
 | `diagramView` | `vehicle_type_diagram_views` | Nullable `tenant_id` | Authorized `vehicle_type_id` | 1446-1455 |
 | `inspectionTemplate` | `inspection_templates` | Nullable `tenant_id` | System default or current tenant, applicable vehicle type | 2190-2200 |
+| `inspectionTemplateForVehicle` | `inspection_templates` | Nullable `tenant_id` | Available template whose `vehicle_type_id` is null or the type of the vehicle | 2190-2200 |
 | `inspectionCategory` | `inspection_categories` | Nullable `tenant_id` | Authorized `template_id` | 2204-2210 |
 | `checklistItem` | `inspection_checklist_items` | Nullable `tenant_id` | Authorized `category_id`, then expected template | 2215-2224 |
 
 A nullable owner column is not a general exemption from isolation. Accept a
 system row only when the catalogue's established semantics permit it and its
 required ancestry is available.
+
+An explicitly supplied inspection template has to apply to the vehicle of the
+inspection (review round 1, R1-08). The kind
+`inspectionTemplateForVehicle` (`{ id, vehicleTypeId }`) is available only
+when the template is available to the caller and its `vehicle_type_id` is
+null (it applies to every vehicle) or equals `vehicleTypeId`.
+`vehicleTypeId: null` means the vehicle carries no vehicle type, so a
+type-specific template is refused; a context value that is not a uuid is
+refused and is never read as "no vehicle type". The kind is declared in
+`contracts/reference-validation.md` §1.
 
 The existing default inspection template selection explicitly permits a null
 tenant at `src/app/api/work-orders/[id]/inspections/route.ts:149-166`.
@@ -181,6 +192,36 @@ tenant-customizable vehicle types.
 - Document numbers, notes, reasons, statuses and optimistic timestamps.
 
 Continue applying their existing format and domain validation.
+
+### Lock modes and locked ancestry (review round 1)
+
+Every reference takes a row lock at its first read. The mode is the optional
+`lock` of the reference, declared in
+`contracts/reference-validation.md` §1:
+
+| Mode | Requested by | Meaning |
+|---|---|---|
+| `share` (default) | A reference that is only read | The row cannot change owner, branch or parent while the operation runs |
+| `update` | A caller that writes the row itself | The final lock is taken at the first read, so two concurrent operations never meet on a lock upgrade |
+
+Rules:
+
+- One batch of one table carries the strongest mode requested for that table,
+  and its rows are locked in ascending id order.
+- The parents of a child and the stock location an estimate reaches its branch
+  through are locked with it, in tenant-filtered batched queries, and the
+  scope is computed from the locked rows.
+- A parent lock is `share` unless the caller also references the parent with
+  `lock: 'update'`. Simple kinds are read before child kinds, so a parent a
+  caller locks for update is locked before its children.
+- A row of a shared catalogue (`tenant_id IS NULL`) is read without a lock:
+  migration 0123 grants a shared row `SELECT` only, so a locking read would
+  hide every system default. The rows of the current tenant are locked like
+  every other tenant row, with their ancestors (`checklist item → category →
+  template → vehicle type`).
+- A caller that writes a row requests `lock: 'update'` in the first
+  validation pass that references it, so no later pass of the same transaction
+  upgrades a lock it already holds.
 
 ## 4. Reference kinds for later slices
 

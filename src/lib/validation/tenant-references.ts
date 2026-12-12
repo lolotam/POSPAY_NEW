@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm'
+import { and, eq, getTableColumns, inArray, isNull, type SQL } from 'drizzle-orm'
 import {
   appointments,
   branches,
@@ -33,7 +33,7 @@ import {
   workOrders,
 } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
-import { branchFilter, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import { branchFilter, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import {
   BRANCH_PARENTED_ATTACHMENT_TYPES,
   PARENT_RESOLVED_ATTACHMENT_TYPES,
@@ -70,6 +70,18 @@ export type SimpleReferenceKind =
   | 'sale'
 
 /**
+ * How strongly a reference is locked at its first read.
+ *
+ * `share` (the default) keeps the row from changing owner, branch or parent
+ * while the operation runs. `update` is the lock a caller asks for when the
+ * operation itself writes the row: the final lock is then taken at the first
+ * read of that row, so two concurrent operations never meet on a lock upgrade
+ * (FOR SHARE followed by FOR UPDATE), which PostgreSQL resolves by aborting
+ * one of the two transactions.
+ */
+export type ReferenceLockMode = 'share' | 'update'
+
+/**
  * The closed union of the relationships the shared validator understands.
  *
  * The union is closed on purpose: a caller names a kind, never a table, a
@@ -77,19 +89,85 @@ export type SimpleReferenceKind =
  * or parent requirement. Adding a kind means updating
  * `specs/007-tenant-scoped-references/contracts/reference-validation.md` §1,
  * `data-model.md` §3 and task T015 together.
+ *
+ * `lock` is the mode of the row lock the reference takes (see
+ * `ReferenceLockMode`). A caller that writes a row it also references asks
+ * for `'update'`; every other caller omits it.
  */
 export type TenantReference =
-  | { kind: SimpleReferenceKind; id: string }
-  | { kind: 'workOrderPart' | 'workOrderService' | 'inspection'; id: string; workOrderId: string }
-  | { kind: 'inspectionResponse' | 'damageMark' | 'inspectionPhoto'; id: string; inspectionId: string }
-  | { kind: 'checklistItem'; id: string; templateId: string }
-  | { kind: 'diagramView'; id: string; vehicleTypeId: string }
-  | { kind: 'estimateLine' | 'estimateAttachment'; id: string; estimateId: string }
-  | { kind: 'attachmentSource'; id: string; targetEstimateId: string }
-  | { kind: 'payment'; id: string; saleId: string }
+  | { kind: SimpleReferenceKind; id: string; lock?: ReferenceLockMode }
+  | {
+      kind: 'workOrderPart' | 'workOrderService' | 'inspection'
+      id: string
+      workOrderId: string
+      lock?: ReferenceLockMode
+    }
+  | {
+      kind: 'inspectionResponse' | 'damageMark' | 'inspectionPhoto'
+      id: string
+      inspectionId: string
+      lock?: ReferenceLockMode
+    }
+  | { kind: 'checklistItem'; id: string; templateId: string; lock?: ReferenceLockMode }
+  | { kind: 'diagramView'; id: string; vehicleTypeId: string; lock?: ReferenceLockMode }
+  | { kind: 'estimateLine' | 'estimateAttachment'; id: string; estimateId: string; lock?: ReferenceLockMode }
+  | { kind: 'attachmentSource'; id: string; targetEstimateId: string; lock?: ReferenceLockMode }
+  | { kind: 'payment'; id: string; saleId: string; lock?: ReferenceLockMode }
   // Added with the slice 1 callers of the estimate routes: an assessor may only
   // be stored next to the insurance company it belongs to (data-model §3.x).
-  | { kind: 'insuranceAssessorOfCompany'; id: string; insuranceCompanyId: string }
+  | { kind: 'insuranceAssessorOfCompany'; id: string; insuranceCompanyId: string; lock?: ReferenceLockMode }
+  // Review round 1, R1-08: an explicitly supplied inspection template has to
+  // apply to the vehicle of the inspection. A template that names no vehicle
+  // type applies to every vehicle; a template of another vehicle type does
+  // not. `vehicleTypeId` is the type of the vehicle, or null when the vehicle
+  // carries none.
+  | { kind: 'inspectionTemplateForVehicle'; id: string; vehicleTypeId: string | null; lock?: ReferenceLockMode }
+
+/** The row of the table a reference kind reads, as the caller may reuse it. */
+export type LockedReferenceRow = {
+  customer: typeof customers.$inferSelect
+  vehicle: typeof vehicles.$inferSelect
+  warehouse: typeof warehouses.$inferSelect
+  branch: typeof branches.$inferSelect
+  user: typeof users.$inferSelect
+  costCenter: typeof costCenters.$inferSelect
+  serviceType: typeof serviceTypes.$inferSelect
+  item: typeof items.$inferSelect
+  insuranceCompany: typeof insuranceCompanies.$inferSelect
+  insuranceAssessor: typeof insuranceAssessors.$inferSelect
+  insuranceAssessorOfCompany: typeof insuranceAssessors.$inferSelect
+  estimateTemplate: typeof estimateTemplates.$inferSelect
+  inspectionTemplate: typeof inspectionTemplates.$inferSelect
+  inspectionTemplateForVehicle: typeof inspectionTemplates.$inferSelect
+  vehicleType: typeof vehicleTypes.$inferSelect
+  workOrder: typeof workOrders.$inferSelect
+  appointment: typeof appointments.$inferSelect
+  insuranceEstimate: typeof insuranceEstimates.$inferSelect
+  sale: typeof sales.$inferSelect
+  workOrderPart: typeof workOrderParts.$inferSelect
+  workOrderService: typeof workOrderServices.$inferSelect
+  inspection: typeof vehicleInspections.$inferSelect
+  inspectionResponse: typeof inspectionResponses.$inferSelect
+  damageMark: typeof inspectionDamageMarks.$inferSelect
+  inspectionPhoto: typeof inspectionPhotos.$inferSelect
+  checklistItem: typeof inspectionChecklistItems.$inferSelect
+  diagramView: typeof vehicleTypeDiagramViews.$inferSelect
+  estimateLine: typeof insuranceEstimateItems.$inferSelect
+  estimateAttachment: typeof files.$inferSelect
+  attachmentSource: typeof files.$inferSelect
+  payment: typeof payments.$inferSelect
+}
+
+/**
+ * The rows `lockReferences` read and locked, for the caller that reuses them.
+ *
+ * A row of a shared catalogue (`tenant_id IS NULL`) is read without a lock
+ * (migration 0123), every other row is locked with the mode of its reference.
+ */
+export interface LockedReferences {
+  /** The row of one reference, or undefined when no row was read for it. */
+  row<K extends keyof LockedReferenceRow>(kind: K, id: string): LockedReferenceRow[K] | undefined
+}
 
 /**
  * The refusal of an unavailable supplied reference.
@@ -107,8 +185,14 @@ export class ReferenceUnavailableError extends Error {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The id of a reference in its canonical form, or null when it is not a uuid. */
-function normalizeId(value: unknown): string | null {
+/**
+ * The id of a reference in its canonical form, or null when it is not a uuid.
+ *
+ * A caller that matches a supplied id against the rows of the database has to
+ * use this form for the match: a uuid is stored in lower case, so a request
+ * that spells it in another case names the same row.
+ */
+export function normalizeReferenceId(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const id = value.trim().toLowerCase()
   return UUID_PATTERN.test(id) ? id : null
@@ -119,8 +203,17 @@ function idsOf(refs: readonly TenantReference[], kind: TenantReference['kind']):
   const ids = new Set<string>()
   for (const ref of refs) {
     if (ref.kind !== kind) continue
-    const id = normalizeId(ref.id)
+    const id = normalizeReferenceId(ref.id)
     if (id) ids.add(id)
+  }
+  return [...ids].sort()
+}
+
+/** The ids of a list of rows, deduplicated, in a stable order. */
+function uniqueIds(values: ReadonlyArray<string | null | undefined>): string[] {
+  const ids = new Set<string>()
+  for (const value of values) {
+    if (typeof value === 'string' && value.length > 0) ids.add(value)
   }
   return [...ids].sort()
 }
@@ -132,10 +225,28 @@ function allOf(...parts: Array<SQL | undefined>): SQL | undefined {
   return and(...list) ?? undefined
 }
 
+/**
+ * The strongest mode the references of these kinds ask for.
+ *
+ * One batch of one table carries one lock mode: a batch that holds a row the
+ * caller writes locks the whole batch for update, so no transaction ever
+ * upgrades a lock it already holds.
+ */
+function modeOf(
+  refs: readonly TenantReference[],
+  ...kinds: ReadonlyArray<TenantReference['kind']>
+): ReferenceLockMode {
+  for (const ref of refs) {
+    if (!kinds.includes(ref.kind)) continue
+    if (ref.lock === 'update') return 'update'
+  }
+  return 'share'
+}
+
 /** The context field of a reference, in its canonical form. */
 function contextOf(ref: TenantReference, field: string): string | null {
   const value = (ref as unknown as Record<string, unknown>)[field]
-  return normalizeId(value)
+  return normalizeReferenceId(value)
 }
 
 /** The key that identifies one satisfied relationship. */
@@ -143,25 +254,63 @@ function keyOf(kind: string, id: string, context: string | null): string {
   return context === null ? `${kind}:${id}` : `${kind}:${id}:${context}`
 }
 
+/** True when a branch is inside the scope of the person. */
+function inScope(scope: BranchScope, branchId: string | null | undefined): boolean {
+  if (scope.mode === 'company') return true
+  if (typeof branchId !== 'string') return false
+  return scope.branchIds.includes(branchId)
+}
+
+/** What one validation run accumulates. */
+interface LoadContext {
+  tx: ReferenceDb
+  tenantId: string
+  scope: BranchScope
+  refs: readonly TenantReference[]
+  available: Set<string>
+  rows: Map<string, unknown>
+}
+
+/** Records one satisfied relationship and the row that satisfied it. */
+function offer(
+  ctx: LoadContext,
+  kind: TenantReference['kind'],
+  id: string,
+  context: string | null,
+  row: unknown,
+): void {
+  ctx.available.add(keyOf(kind, id, context))
+  ctx.rows.set(`${kind}:${id}`, row)
+}
+
 /**
- * Asserts that every supplied relationship is available to this request.
+ * Locks every supplied relationship and answers the rows it locked.
  *
  * Availability means: the row exists, it belongs to the authenticated tenant,
  * it satisfies the effective branch scope where the kind is branch dependent,
  * and it belongs to the required parent where the kind is a child.
  *
- * One set-based query runs per participating reference table, so the query
- * count follows the number of tables and dependency stages, never the number
- * of document lines.
+ * One set-based query runs per participating table, so the query count
+ * follows the number of tables and dependency stages, never the number of
+ * document lines. Every row that decides the ownership, the scope or the
+ * parentage of a reference is locked with it: the leaf, the parents and the
+ * stock location an estimate reaches its branch through.
  *
  * @throws ReferenceUnavailableError when any relationship is unavailable
  */
-export async function assertReferencesAvailable(
+export async function lockReferences(
   tx: ReferenceDb,
   session: TenantSessionContext,
   refs: readonly TenantReference[],
-): Promise<void> {
-  if (refs.length === 0) return
+): Promise<LockedReferences> {
+  const rows = new Map<string, unknown>()
+  const rowOf = <K extends keyof LockedReferenceRow>(kind: K, id: string): LockedReferenceRow[K] | undefined => {
+    const normalized = normalizeReferenceId(id)
+    if (!normalized) return undefined
+    return rows.get(`${kind}:${normalized}`) as LockedReferenceRow[K] | undefined
+  }
+
+  if (refs.length === 0) return { row: rowOf }
 
   const tenantId = session?.user?.tenantId
   if (typeof tenantId !== 'string' || tenantId.length === 0) {
@@ -177,22 +326,63 @@ export async function assertReferencesAvailable(
   // refused instead of being sent to the database, so a malformed value never
   // becomes a database error.
   for (const ref of refs) {
-    if (!normalizeId(ref.id)) throw new ReferenceUnavailableError()
+    if (!normalizeReferenceId(ref.id)) throw new ReferenceUnavailableError()
+    if (ref.kind === 'inspectionTemplateForVehicle') vehicleTypeContextOf(ref)
   }
 
-  const available = new Set<string>()
-  await loadSimpleKinds(tx, tenantId, scope, refs, available)
-  await loadCatalogueKinds(tx, tenantId, scope, refs, available)
-  await loadChildKinds(tx, tenantId, scope, refs, available)
-  await loadAttachmentKinds(tx, tenantId, scope, refs, available)
+  const ctx: LoadContext = { tx, tenantId, scope, refs, available: new Set<string>(), rows }
+
+  await loadSimpleKinds(ctx)
+  await loadCatalogueKinds(ctx)
+  await loadChildKinds(ctx)
+  await loadAttachmentKinds(ctx)
 
   for (const ref of refs) {
-    const id = normalizeId(ref.id) as string
+    const id = normalizeReferenceId(ref.id) as string
+    if (ref.kind === 'inspectionTemplateForVehicle') {
+      const context = vehicleTypeContextOf(ref)
+      // A template that names no vehicle type applies to every vehicle.
+      if (ctx.available.has(keyOf(ref.kind, id, context))) continue
+      if (ctx.available.has(keyOf(ref.kind, id, null))) continue
+      throw new ReferenceUnavailableError()
+    }
     const context = contextKeyOf(ref)
-    if (!available.has(keyOf(ref.kind, id, context))) {
+    if (!ctx.available.has(keyOf(ref.kind, id, context))) {
       throw new ReferenceUnavailableError()
     }
   }
+
+  return { row: rowOf }
+}
+
+/**
+ * Asserts that every supplied relationship is available to this request.
+ *
+ * The void-returning form of `lockReferences`, for the callers that only
+ * need the refusal.
+ *
+ * @throws ReferenceUnavailableError when any relationship is unavailable
+ */
+export async function assertReferencesAvailable(
+  tx: ReferenceDb,
+  session: TenantSessionContext,
+  refs: readonly TenantReference[],
+): Promise<void> {
+  await lockReferences(tx, session, refs)
+}
+
+/**
+ * The vehicle type an explicit inspection template has to apply to.
+ *
+ * null means the vehicle carries no vehicle type. A value that is not a uuid
+ * is refused: it is never read as "no vehicle type".
+ */
+function vehicleTypeContextOf(ref: TenantReference): string | null {
+  const raw = (ref as unknown as Record<string, unknown>).vehicleTypeId
+  if (raw === null || raw === undefined) return null
+  const normalized = normalizeReferenceId(raw)
+  if (!normalized) throw new ReferenceUnavailableError()
+  return normalized
 }
 
 /** The context a reference must match, or null for a simple kind. */
@@ -226,115 +416,115 @@ function contextKeyOf(ref: TenantReference): string | null {
 
 /**
  * The tenant-wide and branch-dependent kinds: one query per table, every row
- * locked FOR SHARE in a deterministic order so a referenced row cannot change
- * owner, branch or parent before the operation completes.
+ * locked in a deterministic order so a referenced row cannot change owner,
+ * branch or parent before the operation completes.
+ *
+ * The lock is as strong as the caller asked for: `share` by default and
+ * `update` for the rows the operation writes itself.
  */
-async function loadSimpleKinds(
-  tx: ReferenceDb,
-  tenantId: string,
-  scope: BranchScope,
-  refs: readonly TenantReference[],
-  available: Set<string>,
-): Promise<void> {
+async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
+  const { tx, tenantId, scope, refs } = ctx
+
   const customerIds = idsOf(refs, 'customer')
   if (customerIds.length > 0) {
     const rows = await tx
-      .select({ id: customers.id })
+      .select(getTableColumns(customers))
       .from(customers)
       .where(and(eq(customers.tenantId, tenantId), inArray(customers.id, customerIds)))
       .orderBy(customers.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('customer', row.id, null))
+      .for(modeOf(refs, 'customer'))
+    for (const row of rows) offer(ctx, 'customer', row.id, null, row)
   }
 
   const vehicleIds = idsOf(refs, 'vehicle')
   if (vehicleIds.length > 0) {
     const rows = await tx
-      .select({ id: vehicles.id })
+      .select(getTableColumns(vehicles))
       .from(vehicles)
       .where(and(eq(vehicles.tenantId, tenantId), inArray(vehicles.id, vehicleIds)))
       .orderBy(vehicles.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('vehicle', row.id, null))
+      .for(modeOf(refs, 'vehicle'))
+    for (const row of rows) offer(ctx, 'vehicle', row.id, null, row)
   }
 
   const userIds = idsOf(refs, 'user')
   if (userIds.length > 0) {
     const rows = await tx
-      .select({ id: users.id })
+      .select(getTableColumns(users))
       .from(users)
       .where(and(eq(users.tenantId, tenantId), inArray(users.id, userIds)))
       .orderBy(users.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('user', row.id, null))
+      .for(modeOf(refs, 'user'))
+    for (const row of rows) offer(ctx, 'user', row.id, null, row)
   }
 
   const costCenterIds = idsOf(refs, 'costCenter')
   if (costCenterIds.length > 0) {
     const rows = await tx
-      .select({ id: costCenters.id })
+      .select(getTableColumns(costCenters))
       .from(costCenters)
       .where(and(eq(costCenters.tenantId, tenantId), inArray(costCenters.id, costCenterIds)))
       .orderBy(costCenters.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('costCenter', row.id, null))
+      .for(modeOf(refs, 'costCenter'))
+    for (const row of rows) offer(ctx, 'costCenter', row.id, null, row)
   }
 
   const serviceTypeIds = idsOf(refs, 'serviceType')
   if (serviceTypeIds.length > 0) {
     const rows = await tx
-      .select({ id: serviceTypes.id })
+      .select(getTableColumns(serviceTypes))
       .from(serviceTypes)
       .where(and(eq(serviceTypes.tenantId, tenantId), inArray(serviceTypes.id, serviceTypeIds)))
       .orderBy(serviceTypes.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('serviceType', row.id, null))
+      .for(modeOf(refs, 'serviceType'))
+    for (const row of rows) offer(ctx, 'serviceType', row.id, null, row)
   }
 
   const itemIds = idsOf(refs, 'item')
   if (itemIds.length > 0) {
     const rows = await tx
-      .select({ id: items.id })
+      .select(getTableColumns(items))
       .from(items)
       .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
       .orderBy(items.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('item', row.id, null))
+      .for(modeOf(refs, 'item'))
+    for (const row of rows) offer(ctx, 'item', row.id, null, row)
   }
 
   const insuranceCompanyIds = idsOf(refs, 'insuranceCompany')
   if (insuranceCompanyIds.length > 0) {
     const rows = await tx
-      .select({ id: insuranceCompanies.id })
+      .select(getTableColumns(insuranceCompanies))
       .from(insuranceCompanies)
       .where(and(eq(insuranceCompanies.tenantId, tenantId), inArray(insuranceCompanies.id, insuranceCompanyIds)))
       .orderBy(insuranceCompanies.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('insuranceCompany', row.id, null))
+      .for(modeOf(refs, 'insuranceCompany'))
+    for (const row of rows) offer(ctx, 'insuranceCompany', row.id, null, row)
   }
 
   const assessorIds = idsOf(refs, 'insuranceAssessor')
+  const assessorOfCompanyIds = idsOf(refs, 'insuranceAssessorOfCompany')
+  const assessorMode = modeOf(refs, 'insuranceAssessor', 'insuranceAssessorOfCompany')
   if (assessorIds.length > 0) {
     const rows = await tx
-      .select({ id: insuranceAssessors.id })
+      .select(getTableColumns(insuranceAssessors))
       .from(insuranceAssessors)
       .where(and(eq(insuranceAssessors.tenantId, tenantId), inArray(insuranceAssessors.id, assessorIds)))
       .orderBy(insuranceAssessors.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('insuranceAssessor', row.id, null))
+      .for(assessorMode)
+    for (const row of rows) offer(ctx, 'insuranceAssessor', row.id, null, row)
   }
 
-  const assessorOfCompanyIds = idsOf(refs, 'insuranceAssessorOfCompany')
   if (assessorOfCompanyIds.length > 0) {
     const rows = await tx
-      .select({ id: insuranceAssessors.id, companyId: insuranceAssessors.insuranceCompanyId })
+      .select(getTableColumns(insuranceAssessors))
       .from(insuranceAssessors)
       .where(and(eq(insuranceAssessors.tenantId, tenantId), inArray(insuranceAssessors.id, assessorOfCompanyIds)))
       .orderBy(insuranceAssessors.id)
-      .for('share')
+      .for(assessorMode)
     for (const row of rows) {
-      if (row.companyId) {
-        available.add(keyOf('insuranceAssessorOfCompany', row.id, row.companyId))
+      if (row.insuranceCompanyId) {
+        offer(ctx, 'insuranceAssessorOfCompany', row.id, row.insuranceCompanyId, row)
       }
     }
   }
@@ -342,19 +532,19 @@ async function loadSimpleKinds(
   const templateIds = idsOf(refs, 'estimateTemplate')
   if (templateIds.length > 0) {
     const rows = await tx
-      .select({ id: estimateTemplates.id })
+      .select(getTableColumns(estimateTemplates))
       .from(estimateTemplates)
       .where(and(eq(estimateTemplates.tenantId, tenantId), inArray(estimateTemplates.id, templateIds)))
       .orderBy(estimateTemplates.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('estimateTemplate', row.id, null))
+      .for(modeOf(refs, 'estimateTemplate'))
+    for (const row of rows) offer(ctx, 'estimateTemplate', row.id, null, row)
   }
 
   // A stock location is branch dependent: the stamp of the row answers the scope.
   const warehouseIds = idsOf(refs, 'warehouse')
   if (warehouseIds.length > 0) {
     const rows = await tx
-      .select({ id: warehouses.id })
+      .select(getTableColumns(warehouses))
       .from(warehouses)
       .where(
         allOf(
@@ -364,25 +554,25 @@ async function loadSimpleKinds(
         ),
       )
       .orderBy(warehouses.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('warehouse', row.id, null))
+      .for(modeOf(refs, 'warehouse'))
+    for (const row of rows) offer(ctx, 'warehouse', row.id, null, row)
   }
 
   const branchIds = idsOf(refs, 'branch')
   if (branchIds.length > 0) {
     const rows = await tx
-      .select({ id: branches.id })
+      .select(getTableColumns(branches))
       .from(branches)
       .where(allOf(eq(branches.tenantId, tenantId), inArray(branches.id, branchIds), branchFilter(scope, branches.id)))
       .orderBy(branches.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('branch', row.id, null))
+      .for(modeOf(refs, 'branch'))
+    for (const row of rows) offer(ctx, 'branch', row.id, null, row)
   }
 
   const workOrderIds = idsOf(refs, 'workOrder')
   if (workOrderIds.length > 0) {
     const rows = await tx
-      .select({ id: workOrders.id })
+      .select(getTableColumns(workOrders))
       .from(workOrders)
       .where(
         allOf(
@@ -392,14 +582,14 @@ async function loadSimpleKinds(
         ),
       )
       .orderBy(workOrders.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('workOrder', row.id, null))
+      .for(modeOf(refs, 'workOrder'))
+    for (const row of rows) offer(ctx, 'workOrder', row.id, null, row)
   }
 
   const appointmentIds = idsOf(refs, 'appointment')
   if (appointmentIds.length > 0) {
     const rows = await tx
-      .select({ id: appointments.id })
+      .select(getTableColumns(appointments))
       .from(appointments)
       .where(
         allOf(
@@ -409,201 +599,409 @@ async function loadSimpleKinds(
         ),
       )
       .orderBy(appointments.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('appointment', row.id, null))
+      .for(modeOf(refs, 'appointment'))
+    for (const row of rows) offer(ctx, 'appointment', row.id, null, row)
   }
 
   const saleIds = idsOf(refs, 'sale')
   if (saleIds.length > 0) {
     const rows = await tx
-      .select({ id: sales.id })
+      .select(getTableColumns(sales))
       .from(sales)
       .where(allOf(eq(sales.tenantId, tenantId), inArray(sales.id, saleIds), branchFilter(scope, sales.branchId)))
       .orderBy(sales.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('sale', row.id, null))
+      .for(modeOf(refs, 'sale'))
+    for (const row of rows) offer(ctx, 'sale', row.id, null, row)
   }
 
-  // An estimate carries no branch: it reaches its branch through its stock location.
+  // An estimate carries no branch: it reaches its branch through its stock
+  // location, so the estimate and that stock location are both locked and the
+  // scope is answered from the locked rows.
   const estimateIds = idsOf(refs, 'insuranceEstimate')
   if (estimateIds.length > 0) {
-    const rows = await tx
-      .select({ id: insuranceEstimates.id })
-      .from(insuranceEstimates)
-      .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
-      .where(
-        allOf(
-          eq(insuranceEstimates.tenantId, tenantId),
-          inArray(insuranceEstimates.id, estimateIds),
-          warehouseBranchFilter(scope, warehouses.branchId),
-        ),
-      )
-      .orderBy(insuranceEstimates.id)
-      .for('share', { of: insuranceEstimates })
-    for (const row of rows) available.add(keyOf('insuranceEstimate', row.id, null))
+    const estimates = await lockEstimates(ctx, estimateIds, modeOf(refs, 'insuranceEstimate'))
+    const warehouseBranch = await lockWarehouses(
+      ctx,
+      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
+      'share',
+    )
+    for (const [id, estimate] of estimates) {
+      if (!estimateInScope(scope, estimate, warehouseBranch)) continue
+      offer(ctx, 'insuranceEstimate', id, null, estimate.row)
+    }
   }
+}
+
+/**
+ * The estimates of these ids, locked in id order, with their stock location.
+ *
+ * A caller that writes the estimate asks for `'update'` on an
+ * `insuranceEstimate` reference; an estimate that is only the parent of a
+ * line, of an attachment or of a link source is locked for share.
+ */
+async function lockEstimates(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Map<string, { warehouseId: string | null; row: typeof insuranceEstimates.$inferSelect }>> {
+  const found = new Map<string, { warehouseId: string | null; row: typeof insuranceEstimates.$inferSelect }>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select(getTableColumns(insuranceEstimates))
+    .from(insuranceEstimates)
+    .where(and(eq(insuranceEstimates.tenantId, ctx.tenantId), inArray(insuranceEstimates.id, [...ids])))
+    .orderBy(insuranceEstimates.id)
+    .for(mode)
+  for (const row of rows) found.set(row.id, { warehouseId: row.warehouseId ?? null, row })
+  return found
+}
+
+/** The stock locations of these ids, locked in id order, with their branch. */
+async function lockWarehouses(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Map<string, string | null>> {
+  const found = new Map<string, string | null>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select({ id: warehouses.id, branchId: warehouses.branchId })
+    .from(warehouses)
+    .where(and(eq(warehouses.tenantId, ctx.tenantId), inArray(warehouses.id, [...ids])))
+    .orderBy(warehouses.id)
+    .for(mode)
+  for (const row of rows) found.set(row.id, row.branchId ?? null)
+  return found
+}
+
+/** The work orders of these ids, locked in id order, with their branch. */
+async function lockWorkOrders(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Map<string, string | null>> {
+  const found = new Map<string, string | null>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select({ id: workOrders.id, branchId: workOrders.branchId })
+    .from(workOrders)
+    .where(and(eq(workOrders.tenantId, ctx.tenantId), inArray(workOrders.id, [...ids])))
+    .orderBy(workOrders.id)
+    .for(mode)
+  for (const row of rows) found.set(row.id, row.branchId ?? null)
+  return found
+}
+
+/** The inspections of these ids, locked in id order, with their work order. */
+async function lockInspections(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select({ id: vehicleInspections.id, workOrderId: vehicleInspections.workOrderId })
+    .from(vehicleInspections)
+    .where(and(eq(vehicleInspections.tenantId, ctx.tenantId), inArray(vehicleInspections.id, [...ids])))
+    .orderBy(vehicleInspections.id)
+    .for(mode)
+  for (const row of rows) {
+    if (row.workOrderId) found.set(row.id, row.workOrderId)
+  }
+  return found
+}
+
+/** The sales of these ids, locked in id order. */
+async function lockSales(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Set<string>> {
+  const found = new Set<string>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select({ id: sales.id })
+    .from(sales)
+    .where(and(eq(sales.tenantId, ctx.tenantId), inArray(sales.id, [...ids])))
+    .orderBy(sales.id)
+    .for(mode)
+  for (const row of rows) found.add(row.id)
+  return found
+}
+
+/**
+ * True when the estimate is inside the scope, from the locked rows.
+ *
+ * An estimate reaches its branch through its stock location: an estimate
+ * without one belongs to no branch, and a stock location the caller may not
+ * read answers no branch either. A company-wide caller keeps both.
+ */
+function estimateInScope(
+  scope: BranchScope,
+  estimate: { warehouseId: string | null } | undefined,
+  warehouseBranch: Map<string, string | null>,
+): boolean {
+  if (!estimate) return false
+  const branchId = estimate.warehouseId ? (warehouseBranch.get(estimate.warehouseId) ?? null) : null
+  return inScope(scope, branchId)
 }
 
 /**
  * The catalogues whose owner column is nullable: a row of the current tenant,
  * or a documented system row whose required ancestry is available.
  *
- * These five tables are read WITHOUT a row lock on purpose. `SELECT ... FOR
- * SHARE` applies the UPDATE policies of the table, and the policy of a shared
- * row (`tenant_id IS NULL`) is SELECT-only (migration 0123): a locking read
- * would hide every system default from the caller. The rows of these tables
- * are catalogues the privileged seed owns, so a caller cannot change their
- * owner, branch or parent during the operation.
+ * Every table is read twice. The rows of the current tenant are LOCKED, like
+ * every other tenant row: they are editable by their own tenant, so they can
+ * change owner, branch or parent between the check and the write. The shared
+ * rows (`tenant_id IS NULL`) are read WITHOUT a lock: a locking read applies
+ * the UPDATE policy of the table, and the policy of a shared row is
+ * SELECT-only (migration 0123), so a lock would hide every system default from
+ * the caller.
+ *
+ * The ancestry of a row is locked with it: a checklist item is reachable only
+ * through a category of the expected template, and a template only through a
+ * vehicle type the caller may use.
  */
-async function loadCatalogueKinds(
-  tx: ReferenceDb,
-  tenantId: string,
-  scope: BranchScope,
-  refs: readonly TenantReference[],
-  available: Set<string>,
-): Promise<void> {
+async function loadCatalogueKinds(ctx: LoadContext): Promise<void> {
+  const { refs } = ctx
+
   const vehicleTypeIds = idsOf(refs, 'vehicleType')
   if (vehicleTypeIds.length > 0) {
-    const rows = await tx
-      .select({ id: vehicleTypes.id })
-      .from(vehicleTypes)
-      .where(
-        and(
-          inArray(vehicleTypes.id, vehicleTypeIds),
-          or(eq(vehicleTypes.tenantId, tenantId), and(isNull(vehicleTypes.tenantId), eq(vehicleTypes.isSystemDefault, true))),
-        ),
-      )
-      .orderBy(vehicleTypes.id)
-    for (const row of rows) available.add(keyOf('vehicleType', row.id, null))
+    const rows = await readVehicleTypes(ctx, vehicleTypeIds, modeOf(refs, 'vehicleType'))
+    for (const row of rows) offer(ctx, 'vehicleType', row.id, null, row)
   }
 
-  const inspectionTemplateIds = idsOf(refs, 'inspectionTemplate')
+  const inspectionTemplateIds = uniqueIds([
+    ...idsOf(refs, 'inspectionTemplate'),
+    ...idsOf(refs, 'inspectionTemplateForVehicle'),
+  ])
   if (inspectionTemplateIds.length > 0) {
-    const rows = await tx
-      .select({ id: inspectionTemplates.id, vehicleTypeId: inspectionTemplates.vehicleTypeId })
-      .from(inspectionTemplates)
-      .where(
-        and(
-          inArray(inspectionTemplates.id, inspectionTemplateIds),
-          or(eq(inspectionTemplates.tenantId, tenantId), isNull(inspectionTemplates.tenantId)),
-        ),
-      )
-      .orderBy(inspectionTemplates.id)
+    const mode = modeOf(refs, 'inspectionTemplate', 'inspectionTemplateForVehicle')
+    const rows = await readInspectionTemplates(ctx, inspectionTemplateIds, mode)
 
     // The ancestry of a template is its vehicle type: a template of a vehicle
     // type the caller may not use is not available.
-    const parentIds = [...new Set(rows.map((row) => row.vehicleTypeId).filter((id): id is string => typeof id === 'string'))]
-    const usableParents = new Set<string>()
-    if (parentIds.length > 0) {
-      const parents = await tx
-        .select({ id: vehicleTypes.id })
-        .from(vehicleTypes)
-        .where(
-          and(
-            inArray(vehicleTypes.id, parentIds),
-            or(eq(vehicleTypes.tenantId, tenantId), and(isNull(vehicleTypes.tenantId), eq(vehicleTypes.isSystemDefault, true))),
-          ),
-        )
-      for (const parent of parents) usableParents.add(parent.id)
-    }
+    const usableTypes = await usableVehicleTypeIds(
+      ctx,
+      rows.map((row) => row.vehicleTypeId),
+    )
 
     for (const row of rows) {
-      if (row.vehicleTypeId && !usableParents.has(row.vehicleTypeId)) continue
-      available.add(keyOf('inspectionTemplate', row.id, null))
+      if (row.vehicleTypeId && !usableTypes.has(row.vehicleTypeId)) continue
+      // A template is available as itself, and as a template that applies to
+      // the vehicle type it names (or to every vehicle when it names none).
+      offer(ctx, 'inspectionTemplate', row.id, null, row)
+      offer(ctx, 'inspectionTemplateForVehicle', row.id, row.vehicleTypeId ?? null, row)
     }
   }
 
   const diagramViewIds = idsOf(refs, 'diagramView')
   if (diagramViewIds.length > 0) {
-    const rows = await tx
-      .select({
-        id: vehicleTypeDiagramViews.id,
-        vehicleTypeId: vehicleTypeDiagramViews.vehicleTypeId,
-        tenantId: vehicleTypeDiagramViews.tenantId,
-      })
-      .from(vehicleTypeDiagramViews)
-      .where(
-        and(
-          inArray(vehicleTypeDiagramViews.id, diagramViewIds),
-          or(eq(vehicleTypeDiagramViews.tenantId, tenantId), isNull(vehicleTypeDiagramViews.tenantId)),
-        ),
-      )
-      .orderBy(vehicleTypeDiagramViews.id)
+    const rows = await readDiagramViews(ctx, diagramViewIds, modeOf(refs, 'diagramView'))
 
     // A diagram view is available only through the vehicle type it belongs to.
-    const parentIds = [...new Set(rows.map((row) => row.vehicleTypeId))]
-    const usableParents = new Set<string>()
-    if (parentIds.length > 0) {
-      const parents = await tx
-        .select({ id: vehicleTypes.id })
-        .from(vehicleTypes)
-        .where(
-          and(
-            inArray(vehicleTypes.id, parentIds),
-            or(eq(vehicleTypes.tenantId, tenantId), and(isNull(vehicleTypes.tenantId), eq(vehicleTypes.isSystemDefault, true))),
-          ),
-        )
-      for (const parent of parents) usableParents.add(parent.id)
-    }
+    const usableTypes = await usableVehicleTypeIds(
+      ctx,
+      rows.map((row) => row.vehicleTypeId),
+    )
 
     for (const row of rows) {
-      if (!usableParents.has(row.vehicleTypeId)) continue
-      available.add(keyOf('diagramView', row.id, row.vehicleTypeId))
+      if (!usableTypes.has(row.vehicleTypeId)) continue
+      offer(ctx, 'diagramView', row.id, row.vehicleTypeId, row)
     }
   }
 
   const checklistItemIds = idsOf(refs, 'checklistItem')
   if (checklistItemIds.length > 0) {
-    // A checklist item is reachable only through a category of the expected template.
-    const rows = await tx
-      .select({
-        id: inspectionChecklistItems.id,
-        templateId: inspectionCategories.templateId,
-      })
-      .from(inspectionChecklistItems)
-      .innerJoin(inspectionCategories, eq(inspectionChecklistItems.categoryId, inspectionCategories.id))
-      .where(
-        and(
-          inArray(inspectionChecklistItems.id, checklistItemIds),
-          or(eq(inspectionChecklistItems.tenantId, tenantId), isNull(inspectionChecklistItems.tenantId)),
-        ),
-      )
-      .orderBy(inspectionChecklistItems.id)
+    // A checklist item is reachable only through a category of the expected
+    // template, and that template only through a vehicle type the caller may
+    // use: item -> category -> template -> vehicle type.
+    const rows = await readChecklistItems(ctx, checklistItemIds, modeOf(refs, 'checklistItem'))
+    const categories = await readCategories(ctx, uniqueIds(rows.map((row) => row.categoryId)), 'share')
+    const templateOfCategory = new Map(categories.map((category) => [category.id, category.templateId]))
 
-    const templateIds = [...new Set(rows.map((row) => row.templateId))]
-    const usableTemplates = new Set<string>()
-    if (templateIds.length > 0) {
-      const templates = await tx
-        .select({ id: inspectionTemplates.id })
-        .from(inspectionTemplates)
-        .where(
-          and(
-            inArray(inspectionTemplates.id, templateIds),
-            or(eq(inspectionTemplates.tenantId, tenantId), isNull(inspectionTemplates.tenantId)),
-          ),
-        )
-      for (const template of templates) usableTemplates.add(template.id)
-    }
+    const templates = await readInspectionTemplates(
+      ctx,
+      uniqueIds([...templateOfCategory.values()]),
+      'share',
+    )
+    const usableTypes = await usableVehicleTypeIds(
+      ctx,
+      templates.map((template) => template.vehicleTypeId),
+    )
+    const usableTemplates = new Set(
+      templates
+        .filter((template) => !template.vehicleTypeId || usableTypes.has(template.vehicleTypeId))
+        .map((template) => template.id),
+    )
 
     for (const row of rows) {
-      if (!usableTemplates.has(row.templateId)) continue
-      available.add(keyOf('checklistItem', row.id, row.templateId))
+      const templateId = templateOfCategory.get(row.categoryId)
+      if (!templateId || !usableTemplates.has(templateId)) continue
+      offer(ctx, 'checklistItem', row.id, templateId, row)
     }
   }
 }
 
-/** The kinds that must belong to an exact parent, and inherit its scope. */
-async function loadChildKinds(
-  tx: ReferenceDb,
-  tenantId: string,
-  scope: BranchScope,
-  refs: readonly TenantReference[],
-  available: Set<string>,
-): Promise<void> {
+/** The vehicle types of these ids the caller may use, as ancestors. */
+async function usableVehicleTypeIds(
+  ctx: LoadContext,
+  ids: ReadonlyArray<string | null | undefined>,
+): Promise<Set<string>> {
+  const rows = await readVehicleTypes(ctx, uniqueIds(ids), 'share')
+  return new Set(rows.map((row) => row.id))
+}
+
+/** The available vehicle types: the tenant's own rows and the system defaults. */
+async function readVehicleTypes(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Array<typeof vehicleTypes.$inferSelect>> {
+  if (ids.length === 0) return []
+  const { tx, tenantId } = ctx
+
+  const own = await tx
+    .select(getTableColumns(vehicleTypes))
+    .from(vehicleTypes)
+    .where(and(eq(vehicleTypes.tenantId, tenantId), inArray(vehicleTypes.id, [...ids])))
+    .orderBy(vehicleTypes.id)
+    .for(mode)
+  const shared = await tx
+    .select(getTableColumns(vehicleTypes))
+    .from(vehicleTypes)
+    .where(
+      and(
+        inArray(vehicleTypes.id, [...ids]),
+        isNull(vehicleTypes.tenantId),
+        eq(vehicleTypes.isSystemDefault, true),
+      ),
+    )
+    .orderBy(vehicleTypes.id)
+  return [...own, ...shared]
+}
+
+/** The available inspection templates: the tenant's own rows and the shared rows. */
+async function readInspectionTemplates(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Array<typeof inspectionTemplates.$inferSelect>> {
+  if (ids.length === 0) return []
+  const { tx, tenantId } = ctx
+
+  const own = await tx
+    .select(getTableColumns(inspectionTemplates))
+    .from(inspectionTemplates)
+    .where(and(eq(inspectionTemplates.tenantId, tenantId), inArray(inspectionTemplates.id, [...ids])))
+    .orderBy(inspectionTemplates.id)
+    .for(mode)
+  const shared = await tx
+    .select(getTableColumns(inspectionTemplates))
+    .from(inspectionTemplates)
+    .where(and(inArray(inspectionTemplates.id, [...ids]), isNull(inspectionTemplates.tenantId)))
+    .orderBy(inspectionTemplates.id)
+  return [...own, ...shared]
+}
+
+/** The available diagram views: the tenant's own rows and the shared rows. */
+async function readDiagramViews(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Array<typeof vehicleTypeDiagramViews.$inferSelect>> {
+  if (ids.length === 0) return []
+  const { tx, tenantId } = ctx
+
+  const own = await tx
+    .select(getTableColumns(vehicleTypeDiagramViews))
+    .from(vehicleTypeDiagramViews)
+    .where(
+      and(eq(vehicleTypeDiagramViews.tenantId, tenantId), inArray(vehicleTypeDiagramViews.id, [...ids])),
+    )
+    .orderBy(vehicleTypeDiagramViews.id)
+    .for(mode)
+  const shared = await tx
+    .select(getTableColumns(vehicleTypeDiagramViews))
+    .from(vehicleTypeDiagramViews)
+    .where(and(inArray(vehicleTypeDiagramViews.id, [...ids]), isNull(vehicleTypeDiagramViews.tenantId)))
+    .orderBy(vehicleTypeDiagramViews.id)
+  return [...own, ...shared]
+}
+
+/** The available checklist items: the tenant's own rows and the shared rows. */
+async function readChecklistItems(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Array<typeof inspectionChecklistItems.$inferSelect>> {
+  if (ids.length === 0) return []
+  const { tx, tenantId } = ctx
+
+  const own = await tx
+    .select(getTableColumns(inspectionChecklistItems))
+    .from(inspectionChecklistItems)
+    .where(
+      and(eq(inspectionChecklistItems.tenantId, tenantId), inArray(inspectionChecklistItems.id, [...ids])),
+    )
+    .orderBy(inspectionChecklistItems.id)
+    .for(mode)
+  const shared = await tx
+    .select(getTableColumns(inspectionChecklistItems))
+    .from(inspectionChecklistItems)
+    .where(and(inArray(inspectionChecklistItems.id, [...ids]), isNull(inspectionChecklistItems.tenantId)))
+    .orderBy(inspectionChecklistItems.id)
+  return [...own, ...shared]
+}
+
+/**
+ * The available categories: the tenant's own rows and the shared rows.
+ *
+ * A category of another tenant is not available, so a checklist item can never
+ * reach a template through a category the caller does not own.
+ */
+async function readCategories(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Array<typeof inspectionCategories.$inferSelect>> {
+  if (ids.length === 0) return []
+  const { tx, tenantId } = ctx
+
+  const own = await tx
+    .select(getTableColumns(inspectionCategories))
+    .from(inspectionCategories)
+    .where(and(eq(inspectionCategories.tenantId, tenantId), inArray(inspectionCategories.id, [...ids])))
+    .orderBy(inspectionCategories.id)
+    .for(mode)
+  const shared = await tx
+    .select(getTableColumns(inspectionCategories))
+    .from(inspectionCategories)
+    .where(and(inArray(inspectionCategories.id, [...ids]), isNull(inspectionCategories.tenantId)))
+    .orderBy(inspectionCategories.id)
+  return [...own, ...shared]
+}
+
+/**
+ * The kinds that must belong to an exact parent, and inherit its scope.
+ *
+ * The leaf is locked with the mode of its references; the parents that decide
+ * its parentage and its scope are locked for share, each table in its own
+ * statement and in id order, and the scope is answered from those locked rows.
+ */
+async function loadChildKinds(ctx: LoadContext): Promise<void> {
+  const { tx, tenantId, scope, refs } = ctx
+
   const partIds = idsOf(refs, 'workOrderPart')
   if (partIds.length > 0) {
     const rows = await tx
-      .select({ id: workOrderParts.id, workOrderId: workOrderParts.workOrderId })
+      .select(getTableColumns(workOrderParts))
       .from(workOrderParts)
       .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
       .where(
@@ -611,18 +1009,23 @@ async function loadChildKinds(
           eq(workOrderParts.tenantId, tenantId),
           inArray(workOrderParts.id, partIds),
           eq(workOrders.tenantId, tenantId),
-          branchFilter(scope, workOrders.branchId),
         ),
       )
       .orderBy(workOrderParts.id)
-      .for('share', { of: workOrderParts })
-    for (const row of rows) available.add(keyOf('workOrderPart', row.id, row.workOrderId))
+      .for(modeOf(refs, 'workOrderPart'), { of: workOrderParts })
+
+    const parents = await lockWorkOrders(ctx, uniqueIds(rows.map((row) => row.workOrderId)), 'share')
+    for (const row of rows) {
+      const branchId = parents.get(row.workOrderId)
+      if (branchId === undefined || !inScope(scope, branchId)) continue
+      offer(ctx, 'workOrderPart', row.id, row.workOrderId, row)
+    }
   }
 
   const serviceIds = idsOf(refs, 'workOrderService')
   if (serviceIds.length > 0) {
     const rows = await tx
-      .select({ id: workOrderServices.id, workOrderId: workOrderServices.workOrderId })
+      .select(getTableColumns(workOrderServices))
       .from(workOrderServices)
       .innerJoin(workOrders, eq(workOrderServices.workOrderId, workOrders.id))
       .where(
@@ -630,18 +1033,23 @@ async function loadChildKinds(
           eq(workOrderServices.tenantId, tenantId),
           inArray(workOrderServices.id, serviceIds),
           eq(workOrders.tenantId, tenantId),
-          branchFilter(scope, workOrders.branchId),
         ),
       )
       .orderBy(workOrderServices.id)
-      .for('share', { of: workOrderServices })
-    for (const row of rows) available.add(keyOf('workOrderService', row.id, row.workOrderId))
+      .for(modeOf(refs, 'workOrderService'), { of: workOrderServices })
+
+    const parents = await lockWorkOrders(ctx, uniqueIds(rows.map((row) => row.workOrderId)), 'share')
+    for (const row of rows) {
+      const branchId = parents.get(row.workOrderId)
+      if (branchId === undefined || !inScope(scope, branchId)) continue
+      offer(ctx, 'workOrderService', row.id, row.workOrderId, row)
+    }
   }
 
   const inspectionIds = idsOf(refs, 'inspection')
   if (inspectionIds.length > 0) {
     const rows = await tx
-      .select({ id: vehicleInspections.id, workOrderId: vehicleInspections.workOrderId })
+      .select(getTableColumns(vehicleInspections))
       .from(vehicleInspections)
       .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
       .where(
@@ -649,18 +1057,23 @@ async function loadChildKinds(
           eq(vehicleInspections.tenantId, tenantId),
           inArray(vehicleInspections.id, inspectionIds),
           eq(workOrders.tenantId, tenantId),
-          branchFilter(scope, workOrders.branchId),
         ),
       )
       .orderBy(vehicleInspections.id)
-      .for('share', { of: vehicleInspections })
-    for (const row of rows) available.add(keyOf('inspection', row.id, row.workOrderId))
+      .for(modeOf(refs, 'inspection'), { of: vehicleInspections })
+
+    const parents = await lockWorkOrders(ctx, uniqueIds(rows.map((row) => row.workOrderId)), 'share')
+    for (const row of rows) {
+      const branchId = parents.get(row.workOrderId)
+      if (branchId === undefined || !inScope(scope, branchId)) continue
+      offer(ctx, 'inspection', row.id, row.workOrderId, row)
+    }
   }
 
   const responseIds = idsOf(refs, 'inspectionResponse')
   if (responseIds.length > 0) {
     const rows = await tx
-      .select({ id: inspectionResponses.id, inspectionId: inspectionResponses.inspectionId })
+      .select(getTableColumns(inspectionResponses))
       .from(inspectionResponses)
       .innerJoin(vehicleInspections, eq(inspectionResponses.inspectionId, vehicleInspections.id))
       .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
@@ -670,18 +1083,18 @@ async function loadChildKinds(
           inArray(inspectionResponses.id, responseIds),
           eq(vehicleInspections.tenantId, tenantId),
           eq(workOrders.tenantId, tenantId),
-          branchFilter(scope, workOrders.branchId),
         ),
       )
       .orderBy(inspectionResponses.id)
-      .for('share', { of: inspectionResponses })
-    for (const row of rows) available.add(keyOf('inspectionResponse', row.id, row.inspectionId))
+      .for(modeOf(refs, 'inspectionResponse'), { of: inspectionResponses })
+
+    await offerInspectionChildren(ctx, rows, 'inspectionResponse')
   }
 
   const markIds = idsOf(refs, 'damageMark')
   if (markIds.length > 0) {
     const rows = await tx
-      .select({ id: inspectionDamageMarks.id, inspectionId: inspectionDamageMarks.inspectionId })
+      .select(getTableColumns(inspectionDamageMarks))
       .from(inspectionDamageMarks)
       .innerJoin(vehicleInspections, eq(inspectionDamageMarks.inspectionId, vehicleInspections.id))
       .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
@@ -691,18 +1104,18 @@ async function loadChildKinds(
           inArray(inspectionDamageMarks.id, markIds),
           eq(vehicleInspections.tenantId, tenantId),
           eq(workOrders.tenantId, tenantId),
-          branchFilter(scope, workOrders.branchId),
         ),
       )
       .orderBy(inspectionDamageMarks.id)
-      .for('share', { of: inspectionDamageMarks })
-    for (const row of rows) available.add(keyOf('damageMark', row.id, row.inspectionId))
+      .for(modeOf(refs, 'damageMark'), { of: inspectionDamageMarks })
+
+    await offerInspectionChildren(ctx, rows, 'damageMark')
   }
 
   const photoIds = idsOf(refs, 'inspectionPhoto')
   if (photoIds.length > 0) {
     const rows = await tx
-      .select({ id: inspectionPhotos.id, inspectionId: inspectionPhotos.inspectionId })
+      .select(getTableColumns(inspectionPhotos))
       .from(inspectionPhotos)
       .innerJoin(vehicleInspections, eq(inspectionPhotos.inspectionId, vehicleInspections.id))
       .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
@@ -712,38 +1125,46 @@ async function loadChildKinds(
           inArray(inspectionPhotos.id, photoIds),
           eq(vehicleInspections.tenantId, tenantId),
           eq(workOrders.tenantId, tenantId),
-          branchFilter(scope, workOrders.branchId),
         ),
       )
       .orderBy(inspectionPhotos.id)
-      .for('share', { of: inspectionPhotos })
-    for (const row of rows) available.add(keyOf('inspectionPhoto', row.id, row.inspectionId))
+      .for(modeOf(refs, 'inspectionPhoto'), { of: inspectionPhotos })
+
+    await offerInspectionChildren(ctx, rows, 'inspectionPhoto')
   }
 
   const estimateLineIds = idsOf(refs, 'estimateLine')
   if (estimateLineIds.length > 0) {
     const rows = await tx
-      .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+      .select(getTableColumns(insuranceEstimateItems))
       .from(insuranceEstimateItems)
       .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-      .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
       .where(
         allOf(
           eq(insuranceEstimateItems.tenantId, tenantId),
           inArray(insuranceEstimateItems.id, estimateLineIds),
           eq(insuranceEstimates.tenantId, tenantId),
-          warehouseBranchFilter(scope, warehouses.branchId),
         ),
       )
       .orderBy(insuranceEstimateItems.id)
-      .for('share', { of: insuranceEstimateItems })
-    for (const row of rows) available.add(keyOf('estimateLine', row.id, row.estimateId))
+      .for(modeOf(refs, 'estimateLine'), { of: insuranceEstimateItems })
+
+    const estimates = await lockEstimates(ctx, uniqueIds(rows.map((row) => row.estimateId)), 'share')
+    const warehouseBranch = await lockWarehouses(
+      ctx,
+      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
+      'share',
+    )
+    for (const row of rows) {
+      if (!estimateInScope(scope, estimates.get(row.estimateId), warehouseBranch)) continue
+      offer(ctx, 'estimateLine', row.id, row.estimateId, row)
+    }
   }
 
   const paymentIds = idsOf(refs, 'payment')
   if (paymentIds.length > 0) {
     const rows = await tx
-      .select({ id: payments.id, saleId: payments.saleId })
+      .select(getTableColumns(payments))
       .from(payments)
       .where(
         allOf(
@@ -753,8 +1174,39 @@ async function loadChildKinds(
         ),
       )
       .orderBy(payments.id)
-      .for('share')
-    for (const row of rows) available.add(keyOf('payment', row.id, row.saleId))
+      .for(modeOf(refs, 'payment'))
+
+    // The sale decides the parentage of the payment: it is locked with it.
+    const parents = await lockSales(ctx, uniqueIds(rows.map((row) => row.saleId)), 'share')
+    for (const row of rows) {
+      if (!row.saleId || !parents.has(row.saleId)) continue
+      offer(ctx, 'payment', row.id, row.saleId, row)
+    }
+  }
+}
+
+/**
+ * Offers the children of an inspection whose inspection and work order are
+ * both available, from the locked parents.
+ */
+async function offerInspectionChildren(
+  ctx: LoadContext,
+  rows: ReadonlyArray<{ id: string; inspectionId: string }>,
+  kind: 'inspectionResponse' | 'damageMark' | 'inspectionPhoto',
+): Promise<void> {
+  const inspections = await lockInspections(
+    ctx,
+    uniqueIds(rows.map((row) => row.inspectionId)),
+    'share',
+  )
+  const parents = await lockWorkOrders(ctx, uniqueIds([...inspections.values()]), 'share')
+
+  for (const row of rows) {
+    const workOrderId = inspections.get(row.inspectionId)
+    if (!workOrderId) continue
+    const branchId = parents.get(workOrderId)
+    if (branchId === undefined || !inScope(ctx.scope, branchId)) continue
+    offer(ctx, kind, row.id, row.inspectionId, row)
   }
 }
 
@@ -762,52 +1214,52 @@ async function loadChildKinds(
  * The attachment kinds: an estimate attachment is a row of the unified files
  * table that is attached to the estimate, and a link source is a row whose
  * own source scope may not widen the scope of the caller.
+ *
+ * The file is locked with the mode of its references; the document it is
+ * attached to, and the stock location an estimate reaches its branch through,
+ * are locked for share and answer the scope.
  */
-async function loadAttachmentKinds(
-  tx: ReferenceDb,
-  tenantId: string,
-  scope: BranchScope,
-  refs: readonly TenantReference[],
-  available: Set<string>,
-): Promise<void> {
+async function loadAttachmentKinds(ctx: LoadContext): Promise<void> {
+  const { tx, tenantId, scope, refs } = ctx
+
   const attachmentIds = idsOf(refs, 'estimateAttachment')
   if (attachmentIds.length > 0) {
     const rows = await tx
-      .select({ id: files.id, attachedToId: files.attachedToId })
+      .select(getTableColumns(files))
       .from(files)
       .innerJoin(insuranceEstimates, eq(files.attachedToId, insuranceEstimates.id))
-      .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
       .where(
         allOf(
           eq(files.tenantId, tenantId),
           eq(files.attachedToType, 'estimate'),
           inArray(files.id, attachmentIds),
           eq(insuranceEstimates.tenantId, tenantId),
-          warehouseBranchFilter(scope, warehouses.branchId),
         ),
       )
       .orderBy(files.id)
-      .for('share', { of: files })
+      .for(modeOf(refs, 'estimateAttachment'), { of: files })
+
+    const estimates = await lockEstimates(ctx, uniqueIds(rows.map((row) => row.attachedToId)), 'share')
+    const warehouseBranch = await lockWarehouses(
+      ctx,
+      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
+      'share',
+    )
     for (const row of rows) {
-      if (row.attachedToId) available.add(keyOf('estimateAttachment', row.id, row.attachedToId))
+      if (!row.attachedToId) continue
+      if (!estimateInScope(scope, estimates.get(row.attachedToId), warehouseBranch)) continue
+      offer(ctx, 'estimateAttachment', row.id, row.attachedToId, row)
     }
   }
 
   const sourceIds = idsOf(refs, 'attachmentSource')
   if (sourceIds.length > 0) {
     const rows = await tx
-      .select({
-        id: files.id,
-        attachedToType: files.attachedToType,
-        attachedToId: files.attachedToId,
-        branchId: files.branchId,
-        linkedFromFileId: files.linkedFromFileId,
-        linkSourceBranchId: files.linkSourceBranchId,
-      })
+      .select(getTableColumns(files))
       .from(files)
       .where(and(eq(files.tenantId, tenantId), inArray(files.id, sourceIds)))
       .orderBy(files.id)
-      .for('share')
+      .for(modeOf(refs, 'attachmentSource'))
 
     // The parents of the rows whose branch is not answered by the row itself
     // are resolved in one query per document type.
@@ -822,7 +1274,7 @@ async function loadAttachmentKinds(
       return !stampIsAuthoritative && Boolean(row.attachedToId)
     })
 
-    const parentBranch = await loadParentBranches(tx, tenantId, needsParent)
+    const parentBranch = await loadParentBranches(ctx, needsParent)
 
     for (const row of rows) {
       const resolution = resolveRowBranch(row, parentBranch)
@@ -839,18 +1291,23 @@ async function loadAttachmentKinds(
       // its own id, and the destination is authorized by the route itself.
       for (const ref of refs) {
         if (ref.kind !== 'attachmentSource') continue
-        if (normalizeId(ref.id) !== row.id) continue
+        if (normalizeReferenceId(ref.id) !== row.id) continue
         const target = contextOf(ref, 'targetEstimateId')
-        if (target) available.add(keyOf('attachmentSource', row.id, target))
+        if (target) offer(ctx, 'attachmentSource', row.id, target, row)
       }
     }
   }
 }
 
-/** The branch of the parent documents of the attachment rows that need one. */
+/**
+ * The branch of the parent documents of the attachment rows that need one.
+ *
+ * Every parent is locked for share, in id order, and filtered by its own
+ * tenant: a parent that decides the scope of a link source may not change
+ * branch, and may not be read through RLS alone.
+ */
 async function loadParentBranches(
-  tx: ReferenceDb,
-  tenantId: string,
+  ctx: LoadContext,
   rows: Array<{ attachedToType: string | null; attachedToId: string | null }>,
 ): Promise<Map<string, string | null>> {
   const byType = new Map<string, Set<string>>()
@@ -865,37 +1322,47 @@ async function loadParentBranches(
   for (const [type, ids] of byType) {
     const list = [...ids].sort()
     if (type === 'work_order') {
-      const found = await tx
-        .select({ id: workOrders.id, branchId: workOrders.branchId })
-        .from(workOrders)
-        .where(and(eq(workOrders.tenantId, tenantId), inArray(workOrders.id, list)))
-      for (const row of found) branches.set(`work_order:${row.id}`, row.branchId ?? null)
+      const found = await lockWorkOrders(ctx, list, 'share')
+      for (const [id, branchId] of found) branches.set(`work_order:${id}`, branchId)
     } else if (type === 'purchase') {
-      const found = await tx
+      const found = await ctx.tx
         .select({ id: purchases.id, branchId: purchases.branchId })
         .from(purchases)
-        .where(and(eq(purchases.tenantId, tenantId), inArray(purchases.id, list)))
+        .where(and(eq(purchases.tenantId, ctx.tenantId), inArray(purchases.id, list)))
+        .orderBy(purchases.id)
+        .for('share')
       for (const row of found) branches.set(`purchase:${row.id}`, row.branchId ?? null)
     } else if (type === 'purchase-order') {
-      const found = await tx
+      const found = await ctx.tx
         .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
         .from(purchaseOrders)
-        .where(and(eq(purchaseOrders.tenantId, tenantId), inArray(purchaseOrders.id, list)))
+        .where(and(eq(purchaseOrders.tenantId, ctx.tenantId), inArray(purchaseOrders.id, list)))
+        .orderBy(purchaseOrders.id)
+        .for('share')
       for (const row of found) branches.set(`purchase-order:${row.id}`, row.branchId ?? null)
     } else if (type === 'inspection') {
-      const found = await tx
-        .select({ id: vehicleInspections.id, branchId: workOrders.branchId })
-        .from(vehicleInspections)
-        .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
-        .where(and(eq(vehicleInspections.tenantId, tenantId), inArray(vehicleInspections.id, list)))
-      for (const row of found) branches.set(`inspection:${row.id}`, row.branchId ?? null)
+      const inspections = await lockInspections(ctx, list, 'share')
+      const orders = await lockWorkOrders(ctx, uniqueIds([...inspections.values()]), 'share')
+      for (const [id, workOrderId] of inspections) {
+        const branchId = orders.get(workOrderId)
+        if (branchId === undefined) continue
+        branches.set(`inspection:${id}`, branchId)
+      }
     } else if (type === 'estimate') {
-      const found = await tx
-        .select({ id: insuranceEstimates.id, branchId: warehouses.branchId })
-        .from(insuranceEstimates)
-        .innerJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
-        .where(and(eq(insuranceEstimates.tenantId, tenantId), inArray(insuranceEstimates.id, list)))
-      for (const row of found) branches.set(`estimate:${row.id}`, row.branchId ?? null)
+      // An estimate reaches its branch through its stock location, and a
+      // stock location that is not the caller's own answers no parent at all.
+      const estimates = await lockEstimates(ctx, list, 'share')
+      const warehouseBranch = await lockWarehouses(
+        ctx,
+        uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
+        'share',
+      )
+      for (const [id, estimate] of estimates) {
+        if (!estimate.warehouseId) continue
+        const branchId = warehouseBranch.get(estimate.warehouseId)
+        if (branchId === undefined) continue
+        branches.set(`estimate:${id}`, branchId)
+      }
     }
   }
   return branches
