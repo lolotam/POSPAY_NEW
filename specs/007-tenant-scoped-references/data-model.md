@@ -218,6 +218,23 @@ This classification is a planning inventory. The acceptance inventory must
 still record each applicable method, its exact supplied relationships and
 its test result before Ticket A closes.
 
+### 3.x Slice 1 reference fields (analyze round 4)
+
+| Field | References | Owner and scope rule | Null |
+|---|---|---|---|
+| `vehicle_inspections.template_id` | `inspection_templates.id` | same tenant | yes |
+| `inspection_responses.checklist_item_id` | checklist item of the inspection's template | same tenant, item belongs to that template | no |
+| `inspection_damage_marks.diagram_view_id` | diagram view of the vehicle type | same tenant or global vehicle-type catalogue, view belongs to that type | yes |
+| `inspection_photos.damage_mark_id` | `inspection_damage_marks.id` | same tenant, mark belongs to the same inspection | yes |
+| `inspection_photos.response_id` | `inspection_responses.id` | same tenant, response belongs to the same inspection | yes |
+| `inspection_photos.file_id` | `files.id` | same tenant, file scope may not widen (1.9c.iv) | yes |
+| `inspection_templates.vehicle_type_id` | `vehicle_types.id` | same tenant or global catalogue | yes |
+| `insurance_estimates.insurance_company_id` | `insurance_companies.id` | same tenant | yes |
+| `insurance_estimates.assessor_id` | `insurance_assessors.id` | same tenant, assessor belongs to that company when both set | yes |
+| `insurance_estimates.work_order_id` | `work_orders.id` | same tenant and branch scope | yes |
+| `insurance_estimates.work_order_ids` | `work_orders.id[]` | each: same tenant and branch scope | yes |
+| `insurance_estimate_items.converted_to_work_order_id` | `work_orders.id` | same tenant and branch scope | yes |
+
 ## 5. Lifecycle and invariants
 
 ### Create
