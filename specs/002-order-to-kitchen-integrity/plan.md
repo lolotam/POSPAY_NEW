@@ -34,7 +34,7 @@ The plan, tasks and analysis were revalidated against constitution 1.1.0 on 2026
 | Testing | Jest, PGlite with migrated tables and restricted tenant roles, React Testing Library and Playwright. K2 covers dedicated real-concurrency tests against disposable local PostgreSQL. |
 | Target Platform | Online restaurant POS, Orders drawer, kitchen display, delivery operations, shift close and daily summary |
 | Project Type | Existing Next.js application and custom `server.ts` |
-| Performance Goals | Connected same-network visibility within 2 seconds under SC-001, SC-003 and SC-005. Lost notifications recover within 20 seconds. A lost send response starts the 20-second measurement at server commit. Reconcile every 15 seconds and perform a full active reload at least every 60 seconds. |
+| Performance Goals | Connected same-network visibility within 2 seconds under SC-001, SC-003 and SC-005. Lost notifications recover within 20 seconds. A lost send response starts the 20-second measurement at server commit. A late commit older than the overlap is held to 60 seconds from commit (SC-001). Reconcile every 15 seconds and perform a full active reload at least every 60 seconds. |
 | Constraints | GCC currencies, KWD default, numeric storage at scale 3, bigint minor units, deterministic discount allocation and half-up tax per discounted line under K1. Preserve financial authority and accounting rules. |
 | Scale/Scope | 60-order dinner service, at least 100 successful sends, 30 corrections, up to 50 concurrent batches, 20 handovers, 20 conflicting actions and SC-001–014. Three heavy PRs. |
 

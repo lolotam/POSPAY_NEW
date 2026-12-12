@@ -48,7 +48,7 @@ Schedule at most one creation notification through deferred `logAndBroadcast` fo
 
 The notification carries `restaurantOrderId` and the batch identity. The existing event envelope carries the authorized resource identity and event action.
 
-A branch-scoped connection receives exactly the B19 identity-only keys (`type`, `action`, `tenantId`, `userId`, `id`, `timestamp`) plus `restaurantOrderId`; `id` is the batch identity. No other key is added and no line content is sent. A company-level connection keeps today's payload. The existing branch check runs before delivery, so a scoped connection never receives an event for an order outside its branches (PM A2).
+A branch-scoped connection receives exactly the B19 identity-only keys that the source event carries (`type`, `action`, `tenantId`, `id` and `timestamp` always; `userId` only when the source event has one, because JSON serialization drops an undefined `userId` on both WebSocket and SSE) plus `restaurantOrderId`; `id` is the batch identity. No other key is added and no line content is sent. A company-level connection keeps today's payload. The existing branch check runs before delivery, so a scoped connection never receives an event for an order outside its branches (PM A2).
 
 The ordinary successful path publishes one creation. A rollback, empty operation or replay publishes none.
 
@@ -224,7 +224,7 @@ Use the same full reload when the server cannot supply the required boundary.
 
 Discard the unfinished continuation after the full reload. A full cursor reset starts a new screen session (PM A1): batches already active are shown from the full read without replaying the new-order alert, and cards are keyed by batch identity.
 
-Every full reload also reads, within the same scope, batches that departed since the previous cursor and every batch whose departure or update falls in the last 10 minutes, so a batch that departed before its first display is still observed once (PM I4). The departed-since read pages until exhausted, using the same ordered tuples and page size, and is not cut by the ten-page limit of the incremental read; a fallback, cursor reset or backlog truncation therefore never drops an unseen departed identity.
+Every full reload also reads, within the same scope, batches that departed since the previous cursor and every batch whose departure or update falls in the last 12 minutes (the 10-minute transaction bound plus reload latency and margin), so a batch that departed before its first display is still observed once (PM I4). The departed-since read pages until exhausted, using the same ordered tuples and page size, and is not cut by the ten-page limit of the incremental read; a fallback, cursor reset or backlog truncation therefore never drops an unseen departed identity.
 
 When the full read lacks a server time, keep the refresh warning and retry the full read. Never guess a client-side boundary.
 
@@ -263,14 +263,14 @@ Use up to 50 concurrent batches on the same local network.
 |---|---|
 | Normal successful send | Exactly one recorded batch. At most one creation publication. One observation per screen within 2 seconds of POS confirmation. |
 | Duplicate transport delivery | One observation per screen. No duplicate card or quantity. |
-| Lost live creation notification | Observation through reconciliation within 20 seconds of confirmed send. |
-| Lost response to committed send | Observation within 20 seconds of the server's commit time. |
+| Lost live creation notification | Observation through reconciliation within 20 seconds of confirmed send, or 60 seconds from commit for a late commit older than the overlap (SC-001). |
+| Lost response to committed send | Observation within 20 seconds of the server's commit time, or 60 seconds for a late commit older than the overlap (SC-001). |
 | Interruption after commit before publication | Zero creation publications are possible. Reconciliation recovers the committed identity. |
 | Correction | Confirmed withdrawal and remaining work within 2 seconds normally or 20 seconds after lost notification. |
 | Settlement or cancellation | Correct paid state and departure within 2 seconds normally or 20 seconds after lost notification. |
 | Completion or cancellation | Associated table status visible within 2 seconds normally or 20 seconds after lost notification. |
 | Departed before first display | Recovery read identifies the batch once. No active card is recreated. |
-| Delayed transaction older than overlap | The next full active reload discovers surviving active work within 60 seconds of commit. A late-committing batch that has already departed is returned by the 10-minute departed window and observed once. Request transactions are short; a transaction held open longer than 10 minutes is outside this guarantee. |
+| Delayed transaction older than overlap | The next full active reload discovers surviving active work within 60 seconds of commit. A late-committing batch that has already departed is returned by the 12-minute departed window and observed once. Request transactions are short. A transaction held open longer than 10 minutes is a server fault, outside this guarantee: it is logged as an error with the transaction's age and route, so Ops sees it in the post-deploy and daily checks (PM, 2026-12-12). |
 | Excessive backlog or missing boundary | Show refreshing, reload all active tickets and reset the cursor. |
 
 **Delayed-commit example.** A batch receives `updated_at` at 18:00:02. Concurrent activity advances the cursor to 18:00:45. The first transaction commits at 18:00:50. The next incremental read may exclude it. The next complete active reload must show it by 18:01:50 if it remains active.
