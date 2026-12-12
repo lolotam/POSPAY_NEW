@@ -51,6 +51,14 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
         button.focus()
         await user.keyboard('{Enter}')
         expect(film.currentTime).toBe(times[index])
+        expect(button).toHaveAttribute('aria-current', 'true')
+        const links = within(film.closest('figure')!).queryAllByRole('link')
+        if (index === 2) {
+          expect(links).toHaveLength(1)
+          expect(links[0]).toHaveAttribute('href', localizedHref('/salon', locale))
+        } else {
+          expect(links).toHaveLength(0)
+        }
       }
       expect(play).toHaveBeenCalledTimes(7)
     } finally {
@@ -78,6 +86,9 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
     expect(steps.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
       '#salon', '#restaurant', '#laundry', '#retail', '#supermarket', '#auto-service', '#dealership',
     ])
+    const salon = document.getElementById('salon')
+    if (!salon) throw new Error('Missing salon story')
+    expect(within(salon).getByRole('link')).toHaveAttribute('href', localizedHref('/salon', locale))
     for (const example of [...types.items, ...types.more.items]) {
       const scene = document.getElementById(example.id)
       if (!scene) throw new Error(`Missing story for ${example.id}`)

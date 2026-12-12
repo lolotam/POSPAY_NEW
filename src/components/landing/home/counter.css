@@ -235,6 +235,14 @@
     align-self: center;
   }
 
+  /*
+   * The Arabic headline is set a little smaller on a wide screen: its
+   * letters are taller, so the line keeps its room and stays on two lines.
+   */
+  .lp-root[lang='ar'] .lp-hero--home .lp-hero__copy .lp-hero__headline {
+    font-size: clamp(56px, 5.4vw, 80px);
+  }
+
   .lp-root .lp-hero--home .lp-hero__visual {
     position: relative;
     align-self: center;

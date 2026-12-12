@@ -62,6 +62,53 @@
   direction: ltr;
 }
 
+/*
+ * The length of the film and the link to the salon share one cell of the
+ * caption bar, so the line keeps its width while the film runs and the
+ * reader sees no jump.
+ */
+.lp-root .lp-film__meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+  align-items: baseline;
+  /* The cell keeps its width, so the line never jumps while the film runs. */
+  flex: none;
+}
+
+.lp-root .lp-film__meta > * {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.lp-root .lp-film__duration[data-hidden='true'] {
+  visibility: hidden;
+}
+
+/* The way to the salon, shown while the salon chapter plays. */
+.lp-root .lp-film__salon-link {
+  visibility: hidden;
+  margin: 0;
+  color: var(--lp-hero-accent, #f9a273);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.lp-root .lp-film__salon-link[data-visible='true'] {
+  visibility: visible;
+}
+
+.lp-root .lp-film__salon-link:hover {
+  text-decoration: underline;
+}
+
+.lp-root .lp-film__salon-link:focus-visible {
+  outline: 2px solid var(--lp-hero-accent, #f9a273);
+  outline-offset: 2px;
+}
+
 /* ===== The player ===== */
 
 /*
@@ -98,7 +145,12 @@
   gap: 8px;
 }
 
-.lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
+/* The row of chapters is folded away until the page is alive. */
+.lp-root .lp-film__chapters[hidden] {
+  display: none;
+}
+
+.lp-root .lp-film__chapters .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -121,20 +173,20 @@
     box-shadow 0.2s ease;
 }
 
-.lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary']:hover {
+.lp-root .lp-film__chapters .lp-film__chapter[data-slot='button'][data-variant='secondary']:hover {
   color: #fffdf9;
   border-color: rgb(249 162 115 / 0.55);
 }
 
 /* The chapter that is on the screen keeps the warm light of the counter. */
-.lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'][aria-current='true'] {
+.lp-root .lp-film__chapters .lp-film__chapter[data-slot='button'][data-variant='secondary'][aria-current='true'] {
   color: #fffdf9;
   border-color: rgb(249 162 115 / 0.7);
   background-color: rgb(200 57 29 / 0.3);
   box-shadow: 0 0 26px -10px rgb(200 57 29 / 0.9);
 }
 
-.lp-root .lp-film__chapter[data-slot='button']:focus-visible {
+.lp-root .lp-film__chapters .lp-film__chapter[data-slot='button']:focus-visible {
   outline: 2px solid var(--lp-hero-accent, #f9a273);
   outline-offset: 2px;
 }
@@ -166,7 +218,7 @@
     border-radius: 14px;
   }
 
-  .lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
+  .lp-root .lp-film__chapters .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
     min-height: 44px;
     padding-inline: 10px;
     font-size: 12px;
@@ -175,7 +227,7 @@
 
 /* On the narrowest phones the chapters keep two words on a line. */
 @media (max-width: 359px) {
-  .lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
+  .lp-root .lp-film__chapters .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
     gap: 6px;
     padding-inline: 9px;
     font-size: 11.5px;

@@ -20,8 +20,17 @@ export type BusinessTypeId =
   | 'auto-service'
   | 'dealership'
 
-/** The kinds of business the home page names without a page of their own. */
+/** The kinds of business the home page shows in the band of the types. */
 export type MoreBusinessTypeId = 'salon' | 'laundry'
+
+/**
+ * The kinds of business the landing site solves, each with a page of its own.
+ *
+ * The salon joined the pages of the site after the five kinds that were there
+ * first, so it is named here beside them. The kinds of business themselves, and
+ * the screens of the types, keep their own list.
+ */
+export type LandingSolutionId = BusinessTypeId | 'salon'
 
 /** The chapters of the hero film, in the order they appear in it. */
 export type FilmChapterId =
@@ -42,7 +51,7 @@ export type PageKey =
   | 'contact'
   | 'privacy'
   | 'terms'
-  | BusinessTypeId
+  | LandingSolutionId
 
 /** The mock screens a business type page can show. */
 export type BusinessTypeMockId =
@@ -171,7 +180,7 @@ export interface LandingDictionary {
     languageLabel: string
     /** The name of the other language: what the switch leads to. */
     otherLanguage: string
-    solutions_items: { id: BusinessTypeId; label: string; description: string }[]
+    solutions_items: { id: LandingSolutionId; label: string; description: string }[]
   }
 
   hero: {
@@ -195,6 +204,8 @@ export interface LandingDictionary {
     caption: string
     /** The length of the film, at the other edge of the same line. */
     duration: string
+    /** The label of the link to the page of the salon, shown while its chapter plays. */
+    salonLink: string
     /** The accessible name of the film. */
     videoLabel: string
     /** The label of the row of chapters under the player. */
@@ -265,6 +276,8 @@ export interface LandingDictionary {
         claims: string[]
         /** The picture of `public/landing` and what it shows. */
         image: { name: string; alt: string }
+        /** The label of the link to the page of this type, for the kinds that have one. */
+        linkLabel?: string
       }[]
     }
   }
