@@ -48,11 +48,19 @@ Preserve the assigned server. Copy an eligible table server to an unassigned ord
 
 Release only the matching current order pointer. Payment alone does not release a table while linked completion is outstanding.
 
-The existing `reservations` table supplies `tenant_id`, `table_id`, `reservation_date` and `status`. On release, check for a pending or confirmed reservation on the current business date. Restore `reserved` if one exists. Otherwise restore `available`.
+The existing `reservations` table supplies `tenant_id`, `table_id`, `reservation_date` and `status`.
 
-The release operation does not change reservation records.
+At release, check for a reservation belonging to the same tenant and table with `reservation_date` equal to the current business date and `status` equal to `pending` or `confirmed`.
 
-**Alternative considered.** Client-side availability cannot serialize claims. Expanding the table directory to branch scope would change the platform's existing access decision.
+Restore `reserved` when such a reservation exists. Otherwise restore `available`.
+
+Use the current business date in the tenant's configured time zone. Keep the existing daily-summary reporting boundary separate.
+
+The release operation leaves reservation records unchanged.
+
+Test both release outcomes. Include current pending and confirmed reservations, expired and cancelled reservations, reservations for other dates and foreign tenant references.
+
+**Alternative considered.** Client-side availability cannot serialize claims. Restoring the table's original status blindly would ignore reservations that changed during service. Expanding the table directory to branch scope would change the platform's existing access decision.
 
 ## 3. How do saved bills survive navigation?
 
@@ -120,30 +128,76 @@ The POS page distributes header discounts using a floating-point ratio. The gene
 
 `src/lib/money/money.ts` already implements `allocate` using bigint arithmetic and largest remainders. Equal remainders go to earlier input positions.
 
+`src/lib/money/currencies.ts` defines three minor digits for KWD, BHD and OMR. AED, SAR and QAR use two.
+
 `src/lib/utils/tax-template.ts` already uses `allocateInclusiveTaxes` and `percentOf`. Its public calculation result currently exposes monetary numbers. The restaurant calculation needs an exact text result through persistence.
 
 **Decision.** Validate a new item, changed modifier selection or requested price override against the applicable current rules. Persist accepted modifier names, selections and prices. Store the modifier-inclusive unit price once.
 
 Use the saved price for quantity edits, note-only replacements, handover, send and settlement. An inactive modifier or changed menu price cannot re-price an accepted line.
 
-Add one shared `allocateDiscount` helper to `src/lib/money/money.ts`. Export it through the existing `@/lib/money` entry point. Build it on `allocate`.
+### Shared discount allocation
 
-The restaurant calculation uses the following sequence.
+Add one shared helper to `src/lib/money/money.ts`.
+
+```ts
+export function allocateDiscount(
+  lineTotals: readonly MoneyInput[],
+  discount: MoneyInput,
+  currency: string,
+): string[]
+```
+
+Expose it through the existing `@/lib/money` entry point.
+
+The helper accepts monetary line totals, an already calculated monetary discount and the supported currency.
+
+Return one exact decimal-text discount share for each input line, in the same order.
+
+Use the existing `allocate(discount, lineTotals, currency)` implementation for proportional largest-remainder distribution in minor units.
+
+Validate nonnegative line totals and discount. Reject a discount exceeding their sum.
+
+A zero discount returns zero shares at the currency's scale. A discount equal to the total returns each line's full amount.
+
+All-zero lines accept only zero discount. They return corresponding zero shares. Reject a positive discount on an all-zero subtotal before calling `allocate`.
+
+A zero-valued line receives no share of a positive discount on a nonzero subtotal.
+
+Keep the helper independent of restaurant orders, line IDs, tax templates, customer exemptions and payment rules. The caller determines eligibility and input order.
+
+Write the failing unit tests first in `src/lib/money/__tests__/allocate-discount.test.ts`.
+
+| Case | Expected result |
+|---|---|
+| Unequal remainder distribution | Largest remainders receive the remaining minor units. |
+| Equal remainders | Earlier input positions receive the remaining minor units. |
+| Zero discount | One correctly scaled zero per input line. |
+| Discount equal to subtotal | Every line receives its full amount. |
+| All-zero lines | Zero shares for zero discount. Reject a positive discount. |
+| KWD | Three-decimal output and exact fils conservation. |
+| AED | Two-decimal output and exact minor-unit conservation. |
+
+Implement and verify the helper before integrating the restaurant bill caller.
+
+### Restaurant caller
+
+`src/lib/pos/restaurant-bill.ts` performs the restaurant-specific calculation.
 
 1. Read positive accepted lines under the order lock.
-2. Sort by stable order-line UUID for deterministic remainder ties.
+2. Sort eligible lines by stable order-line UUID for deterministic remainder ties.
 3. Calculate each line amount using `mulMoney`.
 4. Sum the line amounts using `sumMoney`.
 5. Compute the authorized fixed or percentage header discount exactly.
-6. Allocate the discount over the eligible line amounts in fils.
-7. Subtract each share from its accepted line amount.
+6. Call `allocateDiscount(lineTotals, discount, currency)`.
+7. Subtract each returned share from its corresponding accepted line amount.
 8. Resolve tenant-qualified tax templates and customer exemption.
-9. Calculate tax half-up per discounted line. Preserve inclusive and exclusive component treatment.
+9. Call the existing tax helpers for half-up tax per discounted line. Preserve inclusive and exclusive component treatment.
 10. Sum the exact components and apply the existing tip, loyalty and tender rules.
 11. Compare the submitted bill and total with the server calculation.
 12. Persist server-derived sale amounts, discounts and tax fields.
 
-An allocation must sum exactly to the discount. A zero discount produces zero shares. Reject a discount exceeding its eligible subtotal. A zero eligible subtotal cannot receive a positive discount.
+An allocation must sum exactly to the discount.
 
 Keep an exact decimal-text result through the restaurant tax calculation. Reuse the established tax rules and exact primitives. Preserve the public behaviour of unrelated tax callers.
 
@@ -153,11 +207,11 @@ Never persist a client-calculated per-line discount, tax amount, template choice
 
 The submitted item set must still match the locked order. Reject substitutions even when the grand total is unchanged.
 
-Add failing PR 1 tests for one-fils discrepancies, allocation remainders, deterministic ties, mixed inclusive and exclusive taxes, customer exemption and equivalent-grand-total substitutions.
+Add failing PR 1 integration tests for one-fils discrepancies, allocation remainders, deterministic ties, mixed inclusive and exclusive taxes, customer exemption and equal-grand-total substitutions.
 
-The generic retail POS money correction belongs to payments. Its future caller will reuse `allocateDiscount`.
+The generic retail POS money correction belongs to payments. Its later caller will reuse the same `allocateDiscount` helper. Station 5.0 makes no retail POS integration change.
 
-**Alternative considered.** Reusing the current floating ratio or converting computed restaurant values through `Number` would violate Constitution II.
+**Alternative considered.** Reusing the current floating ratio or converting authoritative restaurant values through `Number` would violate Constitution II. A restaurant-specific allocation implementation would duplicate the shared money operation needed by payments.
 
 ## 7. How are submitted price changes audited?
 
@@ -165,17 +219,25 @@ An authorized employee can change the accepted price of an unpaid line under the
 
 The existing `logActivityTx` in `src/lib/utils/activity-log.ts` writes through an existing transaction. It propagates a failure to its caller.
 
-**Decision.** Use `logActivityTx` for an accepted price change on a line with submission history.
+The existing `activity_logs` table has `tenant_id`, `user_id`, `action`, `entity_type`, `entity_id`, `metadata` and `created_at`.
 
-Record the tenant, actual actor, restaurant line ID, order identity, old price, new price and confirmation time. Use decimal text for both prices.
+**Decision.** Use `logActivityTx` for an authorized price change on a line with submission history.
+
+Record the tenant, actual actor, restaurant line ID, order identity, old price, new price and confirmation time. Store both prices as exact decimal text in `metadata`.
+
+Use the existing `update` action. The activity entry identifies the restaurant order item.
 
 The audit and accepted price change commit together. A failure rolls back both. Replaying an accepted change creates no additional activity entry.
 
 A later sent-item withdrawal uses the stored accepted price at the moment of withdrawal. The submission-time price does not override an authorized later price change.
 
-A price edit alone creates no new preparation request.
+For example, an authorized change from KWD 3.000 to KWD 3.250 produces one price-change activity entry. Withdrawing one submitted unit afterwards records a withdrawal value of KWD 3.250.
 
-**Alternative considered.** A new price-history table has no additional current caller. The existing transactional activity log records the required evidence.
+A price edit alone creates no withdrawal, preparation request or void-report count.
+
+Write the failing price-audit test before implementing the mutation. Cover the actual actor, old price, new price, time, subsequent withdrawal, unauthorized change, rollback and replay.
+
+**Alternative considered.** Extending the withdrawal table to store price changes would require rows without withdrawn quantities or kitchen allocations. It would complicate notice and reporting queries. A new history table would duplicate the existing transactional activity log.
 
 ## 8. Which shared reads need tenant work?
 

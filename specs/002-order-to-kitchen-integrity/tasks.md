@@ -13,13 +13,13 @@
 - `[P]` identifies tasks that can run concurrently after their prerequisites are satisfied, with separate files and no unresolved dependencies.
 - `[US1]` through `[US7]` identify the user stories in [spec.md](spec.md).
 - Paths are relative to the repository root. New files are identified by their creation tasks.
-- Task IDs remain stable across revision. T167–T170 are inserted into their implementing phases. Execute tasks in phase order.
+- Task IDs remain stable across revision. T167–T171 are inserted into their implementing phases. Execute tasks in phase order.
 - T099, T111, T114 and T147 retain their original IDs and move to PR 1.
 - Every database behaviour test uses a `*.pglite.test.ts` file beginning with `/** @jest-environment node */`. Use real migrated tables, `createMigratedPglite`, `pgliteAsPool`, restricted tenant roles and actual handlers.
 - Every tenant-data change requires two-tenant coverage, separate authorized and unauthorized branches, explicit tenant predicates, reference validation and concealment checks. Mock only authentication and external effects where necessary.
 - Exercise the existing privileged tenant-deletion operation separately under the justified deviation in [plan.md](plan.md#complexity-tracking).
 - Run failing tests before changing their corresponding production code. Capture all affected regressions before a shared fix.
-- Use exact GCC money through `@/lib/money`, decimal text, bigint minor units and three-decimal half-up rounding per line.
+- Use exact GCC money through `@/lib/money`, decimal text, bigint minor units and half-up rounding per line. Respect the currency's minor-unit scale. KWD uses three decimals.
 - For every frontend task, follow `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/llms.txt`. Consult relevant component documentation, `core.md` and `rendering.md` for new compositions. Preserve existing props and exports.
 - Every changed phone table retains all columns, uses a smaller font than larger screens and scrolls inside its own container. Never replace a table with cards.
 - Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) for focused briefs, independent test authorship and implementation routing. The lead reviews the diff, runs gates and commits. Implementers never commit or push.
@@ -59,7 +59,8 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 - [ ] T011 [P] Create new test file `src/lib/pos/__tests__/restaurant-bill.pglite.test.ts` for GCC precision, half-up rounding, inclusive, exclusive and exempt taxes, discounts, tips, overrides, modifier-inclusive pricing, performer shares and rejection of inconsistent submitted amounts.
 - [ ] T012 [P] Create new test file `src/app/api/__tests__/order-to-kitchen-commands.pglite.test.ts` for authenticated reservations, exact resource and request hashes, revoked membership, branch-aware replay, strict timestamp equality, future versions, monotonic millisecond versions, rollback and deferred effects.
 - [ ] T013 [P] Extend `src/__tests__/branch-scope-ratchet.test.ts` and `src/app/api/__tests__/branch-scope-child-writes.pglite.test.ts` with failing coverage for the audit table, new handlers, mismatched parent-child references and concealed resources.
-- [ ] T167 [P] Create new test files `src/lib/money/__tests__/allocate-discount.test.ts` and `src/app/api/__tests__/order-to-kitchen-exact-money.pglite.test.ts`. Reproduce the incorrect restaurant money behaviour before the fix. Cover one-fils discrepancies, largest-remainder allocation, deterministic ties, reordered inputs, zero and excessive discounts, mixed tax, exemption, manipulated client tax and discount values and equal-grand-total substitutions through both settlement writers.
+- [ ] T171 [P] Create new test file `src/lib/money/__tests__/allocate-discount.test.ts`. Import `allocateDiscount` from `@/lib/money`. Write and run failing unit tests for largest-remainder distribution, deterministic input-order ties, zero discount, discount equal to total, zero-valued lines, all-zero lines, invalid excessive discounts, KWD at three decimals and AED at two decimals. Verify exact sum preservation and output order. Record the failure before T168.
+- [ ] T167 [P] Create new test file `src/app/api/__tests__/order-to-kitchen-exact-money.pglite.test.ts`. Reproduce incorrect restaurant money behaviour before the fix. Cover one-fils discrepancies, largest-remainder allocation, reordered inputs, excessive discounts, mixed tax, exemption, manipulated client tax and discount values and equal-grand-total substitutions through both settlement writers.
 
 #### Implementation
 
@@ -72,12 +73,12 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 - [ ] T020 [P] Qualify tax and modifier reads in `src/lib/utils/tax-template-resolver.ts`, `src/lib/utils/tax-recalculate.ts` and `src/lib/pos/profile-rules.ts`. Pass tenant identity through `src/app/api/work-orders/[id]/parts/route.ts` and `src/app/api/work-orders/[id]/services/route.ts` without changing their calculation policies.
 - [ ] T021 [P] Qualify opening headers and every nested tenant-owned read in `src/app/api/pos-opening-entries/[id]/route.ts`. Preserve `visibleRow` and the existing detail audience. Verify T010.
 - [ ] T022 [P] Register the audit table and new restaurant and kitchen handlers in `src/lib/branches/scope-coverage.ts`. Reuse `src/lib/db/tenant-context.ts`, `src/lib/db/with-auth-tenant.ts` and `src/lib/branches/scope.ts`. Preserve company-only table discovery.
-- [ ] T168 Implement `allocateDiscount` in `src/lib/money/money.ts` using the existing `allocate`. Expose it through `src/lib/money/index.ts`. Use exact largest-remainder allocation, stable input-order ties, sum preservation and validated monetary bounds. Verify the helper tests in T167. Preserve generic retail behaviour.
-- [ ] T023 Create `src/lib/pos/restaurant-bill.ts` for accepted bill calculation and the exact settlement projection. Reuse `src/lib/money/index.ts`, `src/lib/utils/tax-template.ts`, `src/lib/utils/money-values.ts`, `src/lib/pos/cart-money.ts` and existing profile rules. Preserve exact text through tax calculation. Validate shares with `src/lib/sales/performers.ts` and `src/lib/branches/staff.ts`. Apply the rules for `restaurant_order_items.item_id`, `restaurant_order_items.item_name`, `restaurant_order_items.unit_price`, `restaurant_order_items.modifiers`, `restaurant_order_items.performers`, `restaurant_orders.subtotal`, `restaurant_orders.discount_amount`, `restaurant_orders.tax_amount`, `restaurant_orders.tax_breakdown`, `restaurant_orders.tip_amount`, `restaurant_orders.delivery_fee` and `restaurant_orders.total`. Sort stable IDs before `allocateDiscount` and calculate half-up tax per discounted line.
+- [ ] T168 After T171 fails, implement `allocateDiscount(lineTotals, discount, currency)` in `src/lib/money/money.ts`. Export it through the existing `src/lib/money/index.ts` entry point for `@/lib/money`. Build it on `allocate(discount, lineTotals, currency)`. Return exact monetary shares in input order. Validate bounds and handle zero and full discounts at the currency's scale. Keep tax and restaurant logic outside the helper. Verify T171 passes before T023. Leave retail POS integration to payments.
+- [ ] T023 After T168 passes, create `src/lib/pos/restaurant-bill.ts` for the accepted bill and exact settlement projection. Sort eligible lines by stable identity. Call `allocateDiscount(lineTotals, discount, currency)` from `@/lib/money`. Subtract the returned shares and call the existing tax helpers in `src/lib/utils/tax-template.ts` and `src/lib/utils/tax-recalculate.ts` for half-up tax per discounted line. Preserve exact text through calculation. Reuse `src/lib/utils/money-values.ts`, `src/lib/pos/cart-money.ts` and existing profile rules. Validate shares with `src/lib/sales/performers.ts` and `src/lib/branches/staff.ts`. Apply the rules for `restaurant_order_items.item_id`, `restaurant_order_items.item_name`, `restaurant_order_items.unit_price`, `restaurant_order_items.modifiers`, `restaurant_order_items.performers`, `restaurant_orders.subtotal`, `restaurant_orders.discount_amount`, `restaurant_orders.tax_amount`, `restaurant_orders.tax_breakdown`, `restaurant_orders.tip_amount`, `restaurant_orders.delivery_fee` and `restaurant_orders.total`.
 - [ ] T024 Establish shared scoped order locking, exact version comparison, monotonic version advancement and transaction-bound command handling in `src/lib/pos/restaurant-bill.ts`. Reuse `src/lib/idempotency/server.ts`, `src/lib/branches/operations.ts` and `src/lib/effects/scope.ts`. Resolve authorized replay before stale checks. Preserve opening-first lock ordering.
 - [ ] T025 Update affected fixture requests and assertions in `src/app/api/__tests__/restaurant-order-sale-link.pglite.test.ts`, `src/app/api/__tests__/qa-shift-restaurant-order.pglite.test.ts`, `src/app/api/__tests__/money-jsonb.pglite.test.ts`, `src/app/api/__tests__/branch-round1-fixes.pglite.test.ts`, `src/app/api/__tests__/branch-scope-stock-oracle.pglite.test.ts`, `src/app/api/__tests__/branch-scope-strict-404.pglite.test.ts` and `src/app/api/__tests__/branch-scope-round2-regressions.pglite.test.ts` for first-line creation, versions and plural batches. Preserve every original money, authorization, stock and replay invariant.
 
-**Checkpoint**: Migration replay, rollback, protected deletion, isolated pricing and the shared exact calculation are verified. Complete both settlement integration cases from T167 in Phase 6.
+**Checkpoint**: Migration replay, rollback, protected deletion, shared discount allocation, isolated pricing and the restaurant bill caller are verified. Complete both settlement integration cases from T167 in Phase 6.
 
 ### Phase 3: US1 — Send a dine-in order in batches (P1) — MVP
 
@@ -116,20 +117,20 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 #### Tests first
 
 - [ ] T039 [P] [US2] Create new test file `src/app/api/__tests__/order-to-kitchen-service-types.pglite.test.ts`. Reproduce B2 for all service types, optional delivery details, pre-table persistence, assignment, pre-send type changes, missing-table refusal on send, close and payment, and immutable type and table after first submission.
-- [ ] T040 [P] [US2] Create new test file `src/app/api/__tests__/order-to-kitchen-table-claim.pglite.test.ts`. Reproduce abandoned-selection B4. Cover available and reserved first-item claims, unavailable and inactive tables, simultaneous claims, transaction and counter rollback, eligible server inheritance, matching-pointer release and company-only assignment. Test release with pending or confirmed current reservations and release without one. Include foreign and other-date reservations.
+- [ ] T040 [P] [US2] Create new test file `src/app/api/__tests__/order-to-kitchen-table-claim.pglite.test.ts`. Reproduce abandoned-selection B4. Cover available and reserved first-item claims, unavailable and inactive tables, simultaneous claims, transaction and counter rollback, eligible server inheritance, matching-pointer release and company-only assignment. Write failing FR-035a tests for release to `reserved` with a pending or confirmed reservation for the same table and current business date, and release to `available` without one. Include inactive, foreign and other-date reservations. Record both failures before T043.
 - [ ] T041 [P] [US2] Create new test files `src/app/c/[slug]/pos/__tests__/order-to-kitchen-service-types.test.tsx` and `src/components/restaurant/__tests__/order-creation.test.tsx` for pre-table entry, type switching, reserved selection, failed assignment, preserved input and initial item collection in Orders and waitstaff.
 - [ ] T169 [P] [US2] Create new test files `src/app/api/__tests__/order-to-kitchen-header-edits.pglite.test.ts` and `src/app/c/[slug]/pos/__tests__/order-to-kitchen-header-edits.test.tsx`. Cover confirmed customer assignment and clearing, exemption changes, tips, fixed and percentage discounts, reasons, delivery address, phone, notes and fee. Verify exact recalculation, authorized scope, stale rejection, replay and UI rollback after save failure.
 
 #### Implementation
 
 - [ ] T042 [US2] Update creation and header-edit schemas in `src/lib/validation/schemas/restaurant.ts`. Permit unassigned dine-in and optional delivery details. Reject inapplicable table references. Support explicit permitted clearing and action-specific table requirements.
-- [ ] T043 [US2] Implement transactional company-authorized claim, attachment and conditional release in `src/lib/pos/restaurant-bill.ts`, `src/app/api/restaurant-orders/route.ts` and `src/app/api/restaurant-orders/[id]/route.ts`. Apply [data-model.md](data-model.md) rules for `restaurant_tables.tenant_id`, `restaurant_tables.id`, `restaurant_tables.status`, `restaurant_tables.is_active`, `restaurant_tables.current_order_id`, `restaurant_tables.occupied_at`, `restaurant_tables.server_id`, `restaurant_orders.order_type`, `restaurant_orders.table_id`, `restaurant_orders.server_id`, `reservations.tenant_id`, `reservations.table_id`, `reservations.reservation_date` and `reservations.status`. Lock tables in stable order. Claim reserved tables only on first saved work. Restore `reserved` for a current active reservation and `available` otherwise.
+- [ ] T043 [US2] After T040, implement transactional company-authorized claim, attachment and conditional release in `src/lib/pos/restaurant-bill.ts`, `src/app/api/restaurant-orders/route.ts` and `src/app/api/restaurant-orders/[id]/route.ts`. Apply [data-model.md](data-model.md) rules for `restaurant_tables.tenant_id`, `restaurant_tables.id`, `restaurant_tables.status`, `restaurant_tables.is_active`, `restaurant_tables.current_order_id`, `restaurant_tables.occupied_at`, `restaurant_tables.server_id`, `restaurant_orders.order_type`, `restaurant_orders.table_id`, `restaurant_orders.server_id`, `reservations.tenant_id`, `reservations.table_id`, `reservations.reservation_date` and `reservations.status`. Lock tables in stable order. Claim available and reserved tables on first saved work. At release, restore `reserved` when a pending or confirmed reservation exists for that table on the current business date. Otherwise restore `available`. Verify T040.
 - [ ] T044 [US2] Replace selection-time creation in `handleTableSelect` and `ensureRestaurantOrder` in `src/app/c/[slug]/pos/page.tsx`. Preserve pre-table line IDs, handle disputed ownership without losing input and prevent service-type changes after submission.
 - [ ] T045 [US2] Convert touched controls in `src/components/pos/TableSelector.tsx`, `src/components/pos/OrderTypeSelector.tsx`, `src/app/c/[slug]/restaurant/orders/page.tsx` and `src/app/c/[slug]/restaurant/waitstaff/page.tsx` to ui-sdk. Obtain an initial billable item before creation. Use confirmed versions. Keep complete smaller-font phone tables with internal scrolling.
 - [ ] T170 [US2] Implement the validated customer, tip, discount and delivery-detail PUT in `src/app/api/restaurant-orders/[id]/route.ts` using `src/lib/pos/restaurant-bill.ts`. Synchronize confirmed header fields, recalculated totals and versions in `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/CartPanel.tsx`, `src/components/pos/POSPaymentModal.tsx` and `src/components/restaurant/OrderDetailDrawer.tsx`. Preserve Q6 fee treatment. Verify T169.
 - [ ] T046 [P] [US2] Add paired service-type, header-edit, assignment, discount, conflict and missing-table messages in `messages/ar/restaurant.json`, `messages/en/restaurant.json`, `messages/ar/pos.json` and `messages/en/pos.json`.
 
-**Checkpoint**: All service types and supported header changes persist before settlement. Selection alone creates no occupancy. Table ownership remains exclusive.
+**Checkpoint**: All service types and supported header changes persist before settlement. Selection alone creates no occupancy. Table ownership remains exclusive. Release respects current active reservations.
 
 ### Phase 5: US3 — Correct quantities and retract sent items (P1)
 
@@ -141,7 +142,7 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 
 - [ ] T047 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-corrections.pglite.test.ts`. Reproduce B3's incorrect KWD 4.750 amount. Assert KWD 4.500 after correction, held-only removal, increases, held-first reductions, newest-first allocation, submitted removal and final-item termination. Compare DELETE and PUT quantity zero for held-only, submitted and mixed bills.
 - [ ] T048 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-replacements.pglite.test.ts`. Build a mixed line by adding two burgers, sending all two and adding three more. Replace one submitted portion using `affectedQuantity` and `affectedSentQuantity`. Verify KWD 14.750 total, KWD 3.000 withdrawal, identity preservation, held-only splits, note-only pricing, inherited performers, invalid selection, rollback and replay.
-- [ ] T049 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-void-audit.pglite.test.ts` for Q2, Q4 and Q5. Cover permission separation, listed reasons, fallback, rejected free text, actual actor, opening attribution, no-opening withdrawal, exact values, served history and paid refusal. Test authorized KWD 3.000 to KWD 3.250 submitted-line override, actor and price activity, rollback on audit failure and subsequent KWD 3.250 withdrawal.
+- [ ] T049 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-void-audit.pglite.test.ts` for Q2, Q4, Q5 and FR-050b. Cover permission separation, listed reasons, fallback, rejected free text, actual actor, opening attribution, no-opening withdrawal, exact values, served history and paid refusal. Write and run a failing test for an authorized submitted-line change from KWD 3.000 to KWD 3.250. Require the actual user, old price, new price and time in `activity_logs`. Verify no withdrawal from the price edit alone, a subsequent KWD 3.250 withdrawal, audit rollback, unauthorized-change refusal and replay without duplicate evidence. Record the failure before T056.
 - [ ] T050 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-retractions.pglite.test.ts` for independent outstanding notices, original instructions, partial and full withdrawals, cancellation and departure survival, conditional acknowledgement, actor preservation, replay and unauthorized access.
 - [ ] T051 [P] [US3] Create new test files `src/components/restaurant/__tests__/order-corrections.test.tsx` and `src/app/c/[slug]/restaurant/kitchen/__tests__/retractions.test.tsx` for targeted quantity selection, listed reasons, confirmed totals, failed saves, distinct notices, acknowledgement and reload.
 - [ ] T052 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-zero-lines.pglite.test.ts` for retained zero-quantity history, billable projections, recipe consumption, sale contents and `getMenuPerformance` distinct order counts. Verify removal equivalence under replay and permission refusal.
@@ -150,15 +151,15 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 
 - [ ] T053 [US3] Extend `src/lib/validation/schemas/restaurant.ts` and use `src/lib/validation/helpers.ts` for item PUT and DELETE bodies, explicit clearing, affected quantities, notes, modifier selections, price changes, performer assignments and listed cancellation reasons. Permit absolute quantity zero as removal. Reject negative quantity, ambiguous instruction changes and financial-route preparation status changes.
 - [ ] T054 [US3] Implement deterministic withdrawal allocation and targeted replacement in `src/lib/pos/restaurant-kitchen.ts`. Freeze applicable legacy baselines before mutation. Preserve submitted instructions, stable `restaurant_order_items.id` and served history. Keep `restaurant_order_items.status` limited to legacy presentation. Preserve remaining preparation status and cancel fully withdrawn nonterminal work.
-- [ ] T055 [US3] Enforce `manageRestaurantOrders` and active tenant-specific `sales_order` reasons in `src/lib/pos/restaurant-kitchen.ts` and `src/app/api/cancellation-reasons/route.ts`. Reuse the built-in fallback. Resolve `findOpenShiftOfCashier` before the order lock. Snapshot accepted `restaurant_order_items.unit_price` at withdrawal and calculate immutable values using `mulMoney`.
-- [ ] T056 [US3] Replace duplicated recalculation, kitchen-status propagation and destructive deletion in `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts`. Use one removal operation for DELETE and quantity-zero PUT. Audit authorized submitted-line price changes through `logActivityTx` in `src/lib/utils/activity-log.ts`, including `activity_logs.tenant_id`, `activity_logs.user_id`, `activity_logs.entity_id`, `activity_logs.metadata` and `activity_logs.created_at`. Return confirmed identities, terminate empty bills without payment, release only matching ownership and publish committed changes.
+- [ ] T055 [US3] Enforce `manageRestaurantOrders` and active tenant-specific `sales_order` reasons in `src/lib/pos/restaurant-kitchen.ts` and `src/app/api/cancellation-reasons/route.ts`. Reuse the built-in fallback. Resolve `findOpenShiftOfCashier` before the order lock. Snapshot the current accepted `restaurant_order_items.unit_price` at withdrawal, including any authorized previous price change. Calculate immutable withdrawal values using `mulMoney`.
+- [ ] T056 [US3] After T049, replace duplicated recalculation, kitchen-status propagation and destructive deletion in `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts`. Use one removal operation for DELETE and quantity-zero PUT. Audit authorized submitted-line price changes through `logActivityTx` in `src/lib/utils/activity-log.ts` inside the order transaction. Populate `activity_logs.tenant_id`, `activity_logs.user_id`, `activity_logs.action`, `activity_logs.entity_type`, `activity_logs.entity_id`, `activity_logs.metadata` and `activity_logs.created_at`. Store the order ID and exact old and new prices in metadata. Roll back on audit failure. Return confirmed identities, terminate empty bills without payment, release only matching ownership and publish committed changes. Verify T049.
 - [ ] T057 [US3] Restrict header deletion in `src/app/api/restaurant-orders/[id]/route.ts` to eligible previously empty open records without retained history. Exclude zero-quantity history from `getMenuPerformance` in `src/lib/reports/business-specific.ts` and from billable and ingredient projections.
 - [ ] T058 [US3] Create `src/app/api/kitchen-orders/retractions/route.ts` and `src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts` with tenant-qualified ancestry, branch authorization, confirmation-time ordering, independent notice visibility and one-time acknowledgement.
 - [ ] T059 [US3] Connect confirmed corrections in `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/CartPanel.tsx`, `src/components/pos/ModifierPickerModal.tsx`, `src/components/pos/PerformerPicker.tsx`, `src/components/restaurant/OrderDetailDrawer.tsx` and `src/app/c/[slug]/restaurant/waitstaff/page.tsx`. Convert touched controls to ui-sdk. Preserve original and replacement identities.
 - [ ] T060 [US3] Add a listed-reason-only withdrawal mode to `src/components/modals/CancellationReasonModal.tsx` while preserving existing callers. Display independent persistent notices and checked acknowledgement actions in `src/app/c/[slug]/restaurant/kitchen/page.tsx`.
 - [ ] T061 [P] [US3] Add matching correction, price-change, reason, quantity, acknowledgement and failure messages in `messages/ar/restaurant.json`, `messages/en/restaurant.json`, `messages/ar/pos.json`, `messages/en/pos.json`, `messages/ar/sales.json` and `messages/en/sales.json`.
 
-**Checkpoint**: Corrected bills and allocations agree immediately. Submitted price changes and withdrawals are audited. Notices remain visible until acknowledged.
+**Checkpoint**: Corrected bills and allocations agree immediately. Submitted price changes and withdrawals are audited. Subsequent withdrawals retain the changed accepted price. Notices remain visible until acknowledged.
 
 ### Phase 6: US4 — Clear kitchen work when a bill ends (P1)
 
@@ -168,7 +169,7 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 
 #### Tests first
 
-- [ ] T062 [P] [US4] Create new test file `src/app/api/__tests__/order-to-kitchen-settlement.pglite.test.ts`. Reproduce B4 for unpaid close, cancellation with previous withdrawals, both financial writers, every Q1 service and batch combination, occupied-table retention during interrupted completion, conditional release, abandoned selection, final service and repeated bump.
+- [ ] T062 [P] [US4] Create new test file `src/app/api/__tests__/order-to-kitchen-settlement.pglite.test.ts`. Reproduce B4 for unpaid close, cancellation with previous withdrawals, both financial writers, every Q1 service and batch combination, occupied-table retention during interrupted completion, conditional release, abandoned selection, final service and repeated bump. Apply the reserved and available release cases from T040 to completion and cancellation.
 - [ ] T063 [P] [US4] Create new test file `src/app/api/__tests__/order-to-kitchen-settlement-rollback.pglite.test.ts`. Inject failures after header insertion, after an allocation and after automatic submission during financial writing. Run ten failed automatic submissions across both writers. Assert zero additional kitchen, sale, tender, cash, customer, loyalty, gift-card, inventory, recipe, GL, successful reservation or publication effects. Preserve the original bill, version and ownership.
 - [ ] T064 [P] [US4] Create new test file `src/app/api/__tests__/order-to-kitchen-ring-prices.pglite.test.ts`. Ring a KWD 2.750 burger with KWD 0.250 Extra cheese, change both catalogue prices, disable the modifier and settle through each writer. Assert KWD 3.000, accepted instructions, validated new additions, note-only corrections and performer shares.
 - [ ] T065 [P] [US4] Create new test file `src/app/api/__tests__/order-to-kitchen-settlement-validation.pglite.test.ts` for duplicate, omitted and substituted lines, swapped instructions, changed performers, matching grand totals with different contents, one-fils discrepancies, stale payment, missing tables, invalid shifts, tender rules and permission separation. Exercise the corrected B3 cash KWD 2.000 and card KWD 2.500 settlement.
@@ -180,17 +181,18 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 - [ ] T071 [P] [US4] Create new test file `src/lib/pos/__tests__/restaurant-command-intent.test.ts` for exact method, endpoint, body and key retention, operation-specific success validation, malformed 2xx responses, empty sends and per-bill serialization.
 - [ ] T111 [US4] Extend `src/app/api/__tests__/sale-idempotency.pglite.test.ts` and `src/app/api/__tests__/restaurant-order-sale-link.pglite.test.ts` after T067 with failing pre-deployment checkout cases. Verify original fingerprints, accepted authorized replay before new requirements, refused uncommitted detached attempts, original-sale completion, implicit POST and revoked access.
 - [ ] T147 [P] [US7] Create new test file `src/app/api/__tests__/order-to-kitchen-snapshots.pglite.test.ts`. Reproduce missing B6 persistence. Cover both settlement writers, accepted service and line snapshots, distinct same-item instructions, menu changes, reused tables, renamed servers, historical sales, foreign references and immutable repeated completion.
-- [ ] Verify the settlement cases introduced by T167 fail on the pre-integration financial paths before implementing T072–T076.
+
+Verify the settlement cases introduced by T167 fail on the pre-integration financial paths before implementing T072–T076.
 
 #### Implementation
 
 - [ ] T072 [US4] Extend `src/lib/validation/schemas/sales.ts` and `src/lib/validation/schemas/restaurant.ts` with restaurant association, confirmed version, stable line identity, exact decimal restaurant monetary inputs, accepted instructions, adjustment evidence, completion, cancellation, bump and distinct delivery validation. Preserve unrelated sale and return parsing and original fingerprints.
 - [ ] T114 [US4] Preserve legacy sale normalization and authorized replay in `src/app/api/sales/route.ts` and `src/lib/pos/checkout-intent.ts`. Recover recorded sale responses before applying new-write requirements. Read missing method metadata as POST. Refuse incompatible uncommitted attempts without silently minting another key. Verify T111 before shipping either changed writer.
-- [ ] T073 [US4] Extend `src/lib/pos/restaurant-bill.ts` and `src/lib/pos/profile-rules.ts` to compare complete locked accepted bills, normalized performers and exact amounts. Derive server sale lines, largest-remainder header-discount shares and half-up tax from discounted lines. Preserve accepted prices and current financial authority. Ignore client-calculated values as persistence inputs.
+- [ ] T073 [US4] Extend `src/lib/pos/restaurant-bill.ts` and `src/lib/pos/profile-rules.ts` to compare complete locked accepted bills, normalized performers and exact amounts. Derive server sale lines through the T023 calculation. Reuse the shared `allocateDiscount` helper and existing tax helpers for discounted line tax. Preserve accepted prices and current financial authority. Ignore client-calculated values as persistence inputs.
 - [ ] T074 [US4] Implement shared settlement submission, verified paid state, Q1 departure, conditional bump and cancellation withdrawals in `src/lib/pos/restaurant-kitchen.ts`. Apply `restaurant_orders.sale_id`, `sales.tenant_id`, `sales.restaurant_order_id`, `kitchen_orders.left_screen_at`, `kitchen_orders.updated_at` and `kitchen_order_items.legacy_baseline_quantity`. Freeze applicable running legacy allocations and apply Q1 to settlement after migration.
 - [ ] T075 [US4] Integrate shared submission and exact restaurant financial projection into `src/app/api/sales/route.ts` after locked validation and before financial writes. Enforce restaurant association even if type is omitted or a generic held-sale ID is supplied. Persist server-derived `sale_items.quantity`, `sale_items.unit_price`, `sale_items.discount`, `sale_items.tax_amount`, `sale_items.tax_rate`, `sale_items.tax_template_id`, `sale_items.tax_breakdown` and `sale_items.total`. Capture T017 snapshots. Preserve `sale.create` replay, existing financial effects and deferred broadcasts.
 - [ ] T076 [US4] Integrate the same submission and exact calculation into the merged B9 completion writer in `src/app/api/restaurant-orders/[id]/route.ts`. Require a closed unpaid bill for new drawer settlement. Preserve its tender contract. Persist the same server-derived line amounts, discounts, taxes and T017 snapshots. Apply Q1 visibility and roll back the entire operation on failure. Verify T063–T065, T147 and T167 through both writers.
-- [ ] T077 [US4] Implement unpaid close, cancellation, verified linked completion from open or closed orders, paid and terminal guards, positive-only recipe consumption and matching-pointer table release in `src/app/api/restaurant-orders/[id]/route.ts`. Retain table ownership until completion. Restore reservation-aware status. Reuse original sale effects without another payment, submission or collection-opening prerequisite.
+- [ ] T077 [US4] Implement unpaid close, cancellation, verified linked completion from open or closed orders, paid and terminal guards, positive-only recipe consumption and matching-pointer table release in `src/app/api/restaurant-orders/[id]/route.ts`. Retain table ownership until completion. Use the T043 reservation-aware release operation. Reuse original sale effects without another payment, submission or collection-opening prerequisite.
 - [ ] T078 [US4] Implement the separate delivery progression operation in `src/app/api/restaurant-orders/[id]/route.ts` and checked ui-sdk actions in `src/app/c/[slug]/restaurant/deliveries/page.tsx`. Apply [data-model.md](data-model.md) rules for `restaurant_orders.delivery_status`, `restaurant_orders.driver_name`, `restaurant_orders.driver_phone`, `restaurant_orders.estimated_delivery_time` and `restaurant_orders.actual_delivery_time`. Preserve no further transition after `failed` or `delivered`.
 - [ ] T079 [US4] Update `src/app/api/kitchen-orders/route.ts` and `src/app/api/kitchen-orders/[id]/route.ts` with scoped remaining-work projections, verified paid markers, pre-migration terminal exclusion, retained subsequently settled legacy work, authorized departed reads and idempotent bump. Remove blind child-status overwrites. Exclude empty, served, withdrawn and departed work.
 - [ ] T080 [US4] Extend `src/lib/pos/checkout-intent.ts` for restaurant command identity, method preservation, exact recovery, validated operation outcomes and per-bill serialization. Preserve sale and return prefixes, existing fingerprints and old records with implicit POST.
@@ -204,9 +206,9 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 
 - [ ] T084 Extend and run `e2e/tests/ui-workflows/order-to-kitchen.spec.ts` for PR 1 surfaces. Verify Arabic RTL and English LTR at 390, 820, 1024 and 1440 px. Check 44 × 44 px targets below 1024 px, no page overflow, every phone table column, smaller phone table font, internal scrolling, no card conversion, keyboard operation, focus restoration, Latin digits, Gregorian dates and tenant display formatting.
 - [ ] T085 Run `specs/002-order-to-kitchen-integrity/quickstart.md` Setup, Fixture, Automated regression baseline, sections 1–7, 9–12, 14–15, 19, applicable section 22 and Migration and lifecycle rehearsal. Exclude section 3 steps 4–6, section 4 step 3 and delivery reload, section 7 step 5 and cross-device performer restoration, section 8, section 9 steps 4–6, section 10 step 3, section 14 steps 5 and 7, cross-device picker recovery in section 15, final receipt rendering, report displays and PR 2 reconciliation. Verify the attached-bill alternatives, exact money, Q1, Q7, Q10, legacy replay, event authorization and stored snapshots.
-- [ ] T086 Run focused PR 1 suites in `specs/002-order-to-kitchen-integrity/quickstart.md`, including T167, T099, T111 and T147. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci` from the root containing `package.json`. Require zero lint errors. Record full results and isolated reruns.
-- [ ] T087 Apply `clean-code-guard` and `test-guard` to the PR 1 diff against `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Check transaction boundaries, exact restaurant money, privileged deletion justification, tenant predicates, event permission loss, migration discipline, preserved assertions and ui-sdk conversion.
-- [ ] T088 Complete independent Codex sol read-only review followed by M4 debate under `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Resolve findings, repeat affected tests and all gates and observe the three-round local limit. The lead commits and opens the PR with the B9 base, **Data change** scope, legacy baseline, rollback and acceptance evidence. The PM requests GitHub Codex review and merges after findings and CI are resolved. Ops performs the prescribed read-only checks.
+- [ ] T086 Run focused PR 1 suites in `specs/002-order-to-kitchen-integrity/quickstart.md`, including T040, T049, T099, T111, T147, T167 and `src/lib/money/__tests__/allocate-discount.test.ts` from T171. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci` from the root containing `package.json`. Require zero lint errors. Record full results and isolated reruns.
+- [ ] T087 Apply `clean-code-guard` and `test-guard` to the PR 1 diff against `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Check transaction boundaries, shared discount allocation, existing tax-helper use, exact restaurant money, privileged deletion justification, tenant predicates, event permission loss, migration discipline, preserved assertions and ui-sdk conversion.
+- [ ] T088 Complete independent Codex sol read-only review followed by a debate by a model outside the implementer's family (never M4 when MiniMax implemented) under `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Resolve findings, repeat affected tests and all gates and observe the three-round local limit. The lead commits and opens the PR with the B9 base, **Data change** scope, legacy baseline, rollback and acceptance evidence. The PM requests GitHub Codex review and merges after findings and CI are resolved. Ops performs the prescribed read-only checks.
 
 **Delivery checkpoint**: PR 1 is independently safe for all supported service types. Automatic submission, exact restaurant calculation, replay compatibility, event authorization and snapshot persistence cannot be deferred.
 
@@ -283,7 +285,7 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 - [ ] T119 Run `specs/002-order-to-kitchen-integrity/quickstart.md` sections 3–4, 7–10, 13–15, 17 and applicable section 22, plus B14 with an established WebSocket. Exclude section 14 step 5 and PR 3 kitchen bulk-action assertions. Record 20 handovers, 20 interrupted or repeated sends, ten repeated settlements, 20 conflicts, both payment-writer winners and delayed commits across pagination. Use separate disposable PostgreSQL 18 connections for blocking behaviour.
 - [ ] T120 Repeat `src/app/api/__tests__/order-to-kitchen-parity.pglite.test.ts` and applicable focused suites. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci`. Require zero lint errors. Record complete results and isolated reruns.
 - [ ] T121 Apply `clean-code-guard` and `test-guard` to the PR 2 diff against `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Verify hydration, deliberate switching, conflict recovery, exact retries, payment ownership, scoped delivery and preserved financial assertions.
-- [ ] T122 Complete independent Codex sol read-only review followed by M4 debate under `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Resolve findings, rerun the four gates and observe the three-round local limit. The lead commits and opens the PR with parity, B4, B7, B14, recovery, pagination and responsive evidence. The PM requests GitHub Codex review and merges after findings and CI are resolved. Ops performs the prescribed read-only checks.
+- [ ] T122 Complete independent Codex sol read-only review followed by a debate by a model outside the implementer's family (never M4 when MiniMax implemented) under `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Resolve findings, rerun the four gates and observe the three-round local limit. The lead commits and opens the PR with parity, B4, B7, B14, recovery, pagination and responsive evidence. The PM requests GitHub Codex review and merges after findings and CI are resolved. Ops performs the prescribed read-only checks.
 
 **Delivery checkpoint**: PR 2 restores authorized running bills across devices and preserves exactly-once settlement through interruptions, conflicts and handovers.
 
@@ -327,7 +329,7 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 
 #### Tests first
 
-- [ ] T135 [P] [US3] Create new test file `src/lib/pos/__tests__/restaurant-void-summary.pglite.test.ts`. Count one affected order line per correction. Distinguish equal display names by user ID. Count multi-line cancellation separately. Exclude held removals, replays and acknowledgements. Verify three withdrawals totaling KWD 4.250, modifier-inclusive pre-discount and pre-tax valuation and the accepted changed-price case.
+- [ ] T135 [P] [US3] Create new test file `src/lib/pos/__tests__/restaurant-void-summary.pglite.test.ts`. Count one affected order line per correction. Distinguish equal display names by user ID. Count multi-line cancellation separately. Exclude held removals, price-change activity alone, replays and acknowledgements. Verify three withdrawals totaling KWD 4.250, modifier-inclusive pre-discount and pre-tax valuation and the KWD 3.250 changed-price withdrawal from T049.
 - [ ] T136 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-shift-voids.pglite.test.ts` for two actors with independent personal openings and one authorized actor without an opening. Verify one qualifying shift group per cashier, daily-only null attribution, historical cutoff, cancellation and reclose, empty results, aggregate failure and unchanged expected cash.
 - [ ] T137 [P] [US3] Create new test file `src/app/api/__tests__/order-to-kitchen-daily-voids.pglite.test.ts` for immediately before, at and after server-local `dayStart` and `dayEnd`, millisecond precision, overnight openings, different tenant display zones, all three SC-013 actors, cancelled bills, repeated closings and preserved trade populations.
 - [ ] T138 [P] [US3] Extend `src/app/api/__tests__/qa-shift-close-serialize.pglite.test.ts` with failing withdrawal-versus-close cases. Verify opening-first lock ordering and refusal to stamp later withdrawals against a closed opening.
@@ -336,7 +338,7 @@ Both settlement integrations, exact restaurant money, Q1 visibility, cancellatio
 
 #### Implementation
 
-- [ ] T141 [US3] Create `src/lib/pos/restaurant-void-summary.ts` to query withdrawal facts directly, qualify actor and branch scope, group by correction, original line and actor, and return `sentItemVoidsByUser`, `sentItemVoidCount` and `sentItemVoidValue`. Apply [data-model.md](data-model.md) rules for `restaurant_order_item_voids.correction_id`, `restaurant_order_item_voids.restaurant_order_item_id`, `restaurant_order_item_voids.voided_by`, `restaurant_order_item_voids.quantity`, `restaurant_order_item_voids.unit_price`, `restaurant_order_item_voids.value`, `restaurant_order_item_voids.pos_opening_entry_id` and `restaurant_order_item_voids.voided_at`.
+- [ ] T141 [US3] Create `src/lib/pos/restaurant-void-summary.ts` to query withdrawal facts directly, qualify actor and branch scope, group by correction, original line and actor, and return `sentItemVoidsByUser`, `sentItemVoidCount` and `sentItemVoidValue`. Apply [data-model.md](data-model.md) rules for `restaurant_order_item_voids.correction_id`, `restaurant_order_item_voids.restaurant_order_item_id`, `restaurant_order_item_voids.voided_by`, `restaurant_order_item_voids.quantity`, `restaurant_order_item_voids.unit_price`, `restaurant_order_item_voids.value`, `restaurant_order_item_voids.pos_opening_entry_id` and `restaurant_order_item_voids.voided_at`. Preserve the withdrawal-time price snapshot.
 - [ ] T142 [US3] Integrate the opening aggregate into `src/app/api/pos-opening-entries/[id]/route.ts`. Preserve the existing cash-detail audience, reconciliation children and applicable active closing cutoff.
 - [ ] T143 [US3] Calculate final withdrawal totals under the opening lock in `src/app/api/pos-opening-entries/[id]/close/route.ts`. Preserve ownership, register, branch, permission, accounting and reconciliation checks. Return the aggregate under `summary` without accepting client-supplied withdrawal totals.
 - [ ] T144 [US3] Integrate daily aggregation into `src/app/api/pos-daily-summary/route.ts` using the same inclusive server-time `dayStart` and `dayEnd` and `resolveBranchFilter` from `src/lib/branches/report-filter.ts`. Include qualifying withdrawals without an opening. Preserve existing trade and closing-time calculations.
@@ -379,9 +381,9 @@ The snapshot schema, both writers and T147 persistence coverage belong to PR 1.
 - [ ] T161 Reconcile every settled dinner bill against its final cart, order, sale and receipt in `specs/002-order-to-kitchen-integrity/quickstart.md`. Require KWD 0.000 difference, correct exact allocation and tax, zero voided quantities, correct original and reprinted service details and no duplicate financial or preparation effects.
 - [ ] T162 Verify remaining acceptance samples in `specs/002-order-to-kitchen-integrity/quickstart.md`. Run 20 completed or cancelled multi-batch orders, 20 abandoned selections, 20 handovers, 20 interrupted or repeated sends, ten repeated settlements, 20 conflicting actions and ten failed automatic submissions. Require Q1 departure and paid retention within 2 seconds. Verify table release within 2 seconds of completion or cancellation, retained ownership during interrupted completion and separate active-reservation release cases.
 - [ ] T163 Run `specs/002-order-to-kitchen-integrity/quickstart.md` section 22 against all changed routes, calculations, reports, receipts, replays, WebSocket and SSE paths. Repeat the privileged two-tenant deletion test. Confirm zero unauthorized reads, changes, calculation inputs, submissions, acknowledgements, settlement effects or live delivery.
-- [ ] T164 Run every focused suite in `specs/002-order-to-kitchen-integrity/quickstart.md`. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci` from the repository root. Require zero lint errors. Record actual counts, full-suite results and isolated rerun evidence.
-- [ ] T165 Apply `clean-code-guard` and `test-guard` against `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Verify B1–B7 regressions, price activity, reservation-aware release, exact server money, per-user reporting, tenant isolation, documented deletion deviation, financial ownership, translation parity, responsive evidence and SC-001–014.
-- [ ] T166 Complete independent Codex sol read-only review followed by M4 debate under `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Resolve findings, repeat affected suites and all gates and observe the three-round local limit. The lead commits and opens the PR with station acceptance evidence. The PM requests GitHub Codex review and merges after findings and CI are resolved. Ops performs the prescribed read-only checks.
+- [ ] T164 Run every focused suite in `specs/002-order-to-kitchen-integrity/quickstart.md` and the shared allocation suite in `src/lib/money/__tests__/allocate-discount.test.ts`. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci` from the root containing `package.json`. Require zero lint errors. Record actual counts, full-suite results and isolated rerun evidence.
+- [ ] T165 Apply `clean-code-guard` and `test-guard` against `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Verify B1–B7 regressions, price activity, reservation-aware release, shared discount allocation, exact server money, per-user reporting, tenant isolation, documented deletion deviation, financial ownership, translation parity, responsive evidence and SC-001–014.
+- [ ] T166 Complete independent Codex sol read-only review followed by a debate by a model outside the implementer's family (never M4 when MiniMax implemented) under `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Resolve findings, repeat affected suites and all gates and observe the three-round local limit. The lead commits and opens the PR with station acceptance evidence. The PM requests GitHub Codex review and merges after findings and CI are resolved. Ops performs the prescribed read-only checks.
 
 **Delivery checkpoint**: All seven stories and SC-001–014 have recorded implementation evidence. The full restaurant pilot G3 rehearsal remains separate.
 
@@ -393,7 +395,7 @@ The snapshot schema, both writers and T147 persistence coverage belong to PR 1.
 
 | Delivery | Required predecessor | Completion condition |
 |---|---|---|
-| PR 1 | Station 1.10 and actual merged B9 integration base | B1–B3, applicable B4, migration, exact restaurant arithmetic, corrections, both atomic settlement writers, Q1 rollback, Q10 protection, legacy replay, event authorization and snapshot persistence verified |
+| PR 1 | Station 1.10 and actual merged B9 integration base | B1–B3, applicable B4, migration, shared discount helper, exact restaurant arithmetic, price audit, reservation-aware release, corrections, both atomic settlement writers, Q1 rollback, Q10 protection, legacy replay, event authorization and snapshot persistence verified |
 | PR 2 | Merged PR 1, B9, payments-owned drawer parity fix and passing comparison | B4 and B7 recovery, handover, financial parity and connected reconciliation verified |
 | PR 3 | Merged PR 2 | B5 and B6, reporting, receipts, complete responsive matrix and SC-001–014 verified |
 
@@ -427,11 +429,19 @@ The snapshot schema, both writers and T147 persistence coverage belong to PR 1.
 6. Resolve failures before accepting the story.
 7. Preserve shared-file ordering across stories and PRs.
 
+The following implementation sequences are mandatory.
+
+- T171 → T168 → T023. Failing allocation unit tests, shared money helper, restaurant caller.
+- T167 → T073 → T075–T076. Failing restaurant financial regressions, locked financial comparison, both settlement writers.
+- T040 → T043 → T056 and T077. Failing release cases, shared ownership rules, removal and completion integration.
+- T049 → T055–T056. Failing price-change and withdrawal evidence, withdrawal valuation and transactional activity implementation.
+- T111 → T114 → T075–T076. Legacy replay evidence before changed financial writers ship.
+
 ### Parallel execution examples
 
 | Story | Independent work that can run together | Integration boundary |
 |---|---|---|
-| Foundation | T007–T013 and T167 after the replay helper is ready | Join before schema and money implementation |
+| Foundation | T007–T013, T167 and T171 after their fixture prerequisites | T171 must fail before T168. Verify T168 before T023. |
 | US1 | T026–T029 and T099 | Join before publishing kitchen changes |
 | US2 | T039–T041 and T169 | Join before T042–T045 and T170 |
 | US3 | T047–T052 | Join at T053 |
@@ -439,7 +449,7 @@ The snapshot schema, both writers and T147 persistence coverage belong to PR 1.
 | US5 | T092–T098 | Join at T100 after parity verification |
 | US4 recovery | T112–T113 | Join at T115 |
 | US6 | T123–T127 | Join at T128 |
-| US3 reporting | T135–T140 | Join at T141 |
+| US3 reporting | T135–T140 | Join at T141 before aggregate implementation |
 | US7 | T148–T149 after shared kitchen test-file work | Join at T150 |
 
 T019–T022 can run concurrently after T018.
@@ -452,11 +462,12 @@ Serialize edits to shared routes, `src/lib/pos/restaurant-kitchen.ts`, `src/lib/
 
 ### MVP first
 
-1. Complete setup and foundation, including T167–T168.
-2. Complete US1 T026–T038 and the moved event authorization task T099.
-3. Demonstrate the four-unit first batch, empty-send no-op and independent second batch.
-4. Continue through US2, US3 and US4 before proposing the first merge.
-5. Verify the moved legacy compatibility and snapshot tasks T111, T114 and T147 in PR 1.
+1. Complete setup and foundation, including T167, T171 and T168.
+2. Verify the shared helper before integrating its restaurant caller in T023.
+3. Complete US1 T026–T038 and the moved event authorization task T099.
+4. Demonstrate the four-unit first batch, empty-send no-op and independent second batch.
+5. Continue through US2, US3 and US4 before proposing the first merge.
+6. Verify the moved legacy compatibility and snapshot tasks T111, T114 and T147 in PR 1.
 
 US1 is the smallest independently demonstrable increment.
 
@@ -464,7 +475,7 @@ PR 1 is the smallest independently shippable increment because held work require
 
 ### Incremental delivery
 
-1. **PR 1** establishes authoritative restaurant bills, exact restaurant money, explicit submission, corrections, tenant-safe persistence, protected event delivery, compatibility and atomic settlement.
+1. **PR 1** establishes authoritative restaurant bills, the shared discount helper, exact restaurant money, explicit submission, audited corrections, reservation-aware release, tenant-safe persistence, protected event delivery, compatibility and atomic settlement.
 2. **PR 2** adds cross-device handover, recovery and bounded reconciliation after financial parity is established.
 3. **PR 3** completes preparation commands, receipts, void reports and station acceptance.
 
@@ -476,7 +487,7 @@ Preserve the payments-owned generic retail path and existing company-only table 
 
 | Scope | Tasks | Count |
 |---|---|---:|
-| Setup and foundation | T001–T025, T167–T168 | 27 |
+| Setup and foundation | T001–T025, T167–T168, T171 | 28 |
 | US1 | T026–T038, T099 | 14 |
 | US2 | T039–T046, T169–T170 | 10 |
 | US3 | T047–T061, T135–T146 | 27 |
@@ -485,14 +496,14 @@ Preserve the payments-owned generic retail path and existing company-only table 
 | US6 | T123–T134 | 12 |
 | US7 | T147–T154 | 8 |
 | Parity and PR delivery phases | T084–T091, T118–T122, T155–T166 | 25 |
-| **Total** | **T001–T170** | **170** |
+| **Total** | **T001–T171** | **171** |
 
 | Delivery | Numbered tasks |
 |---|---:|
-| PR 1 | 96 |
+| PR 1 | 97 |
 | PR 2 | 31 |
 | PR 3 | 43 |
-| **Total** | **170** |
+| **Total** | **171** |
 
 ## Coverage
 
@@ -536,7 +547,7 @@ The revised specification contains 67 functional requirements and 14 measurable 
 | FR-033 | T062, T077, T082 |
 | FR-034 | T049–T050, T062, T074, T077, T082 |
 | FR-035 | T040, T043, T062, T067, T077, T112–T116, T162 |
-| FR-035a | T040, T043, T056, T077, T113, T116, T162 |
+| FR-035a | T040, T043, T056, T062, T077, T113, T116, T162 |
 | FR-036 | T017, T063, T067, T073–T077, T090, T111–T115 |
 | FR-037 | T067, T070, T074–T077, T081–T082, T111–T115 |
 | FR-038 | T067–T068, T077–T078 |
@@ -554,11 +565,11 @@ The revised specification contains 67 functional requirements and 14 measurable 
 | FR-049 | T017, T067, T075–T076, T147–T149, T152–T153 |
 | FR-050 | T064–T065, T149, T153, T161, T167 |
 | FR-050a | T011, T023, T048, T054, T064, T073, T075–T076, T093, T103 |
-| FR-050b | T049, T053, T055–T056, T059, T135, T159 |
-| FR-051 | T011, T023, T031, T053–T056, T065, T073, T167–T170 |
-| FR-052 | T011, T023, T049, T055, T072–T076, T135, T141, T167–T168 |
-| FR-053 | T047–T049, T052, T055–T057, T065, T073–T076, T149, T161, T167–T170 |
-| FR-054 | T065, T072–T076, T167–T168 |
+| FR-050b | T049, T053, T055–T056, T059, T135, T141, T159 |
+| FR-051 | T011, T023, T031, T053–T056, T065, T073, T167–T171 |
+| FR-052 | T011, T023, T049, T055, T072–T076, T135, T141, T167–T168, T171 |
+| FR-053 | T047–T049, T052, T055–T057, T065, T073–T076, T149, T161, T167–T171 |
+| FR-054 | T065, T072–T076, T167–T168, T171 |
 | FR-055 | T001, T065–T067, T072–T077, T089–T091, T120 |
 | FR-056 | T007–T010, T013–T022, T024, T163 |
 | FR-057 | T010, T012–T013, T020–T024, T035, T049–T050, T066–T069, T097–T099, T139, T147, T163, T169 |
@@ -570,7 +581,7 @@ The revised specification contains 67 functional requirements and 14 measurable 
 | SC-001 | T026–T027, T035, T097–T098, T107–T109, T158, T160 |
 | SC-002 | T026–T027, T035, T097–T099, T107–T109, T158, T160 |
 | SC-003 | T047–T051, T054–T060, T097–T098, T107–T109, T160 |
-| SC-004 | T047, T064–T065, T073–T076, T149, T153, T161, T167–T168 |
+| SC-004 | T047, T064–T065, T073–T076, T149, T153, T161, T167–T168, T171 |
 | SC-005 | T040, T043, T062, T069, T074–T079, T112–T116, T162 |
 | SC-006 | T123–T133, T158 |
 | SC-007 | T092–T095, T100–T106, T119, T162 |

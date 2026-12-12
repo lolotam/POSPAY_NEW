@@ -29,7 +29,7 @@ The [dated clarifications](spec.md#clarifications) govern these decisions. This 
 | Target Platform | Existing online POS, Orders drawer, kitchen display, delivery operations, shift close and daily summary |
 | Project Type | Existing Next.js application and custom `server.ts` |
 | Performance Goals | Confirmed sends and corrections visible within 2 seconds of POS confirmation on the same connected local network. Recover a lost live notification within 20 seconds. Reconcile every 15 seconds while connected and immediately on reconnect. |
-| Constraints | GCC currencies, KWD default, exact decimal text, bigint fils, deterministic discount allocation and half-up tax per discounted line. Preserve payment authority, shift controls and financial accounting rules. |
+| Constraints | GCC currencies, KWD default, exact decimal text, bigint minor units, deterministic discount allocation and half-up tax per discounted line. Preserve payment authority, shift controls and financial accounting rules. |
 | Scale/Scope | 60-order dinner service, at least 100 successful sends, 30 corrections, 20 handovers, 20 conflicting operations and all SC-001–014 acceptance runs. Three heavy PRs. |
 
 ## Constitution Check
@@ -39,7 +39,7 @@ Checked before research and again against the completed design. These results co
 | Principle | Before research | After design |
 |---|---|---|
 | I. Tenant isolation | PASS for application operations. Identify the existing privileged tenant-deletion operation separately. | PASS for tenant operations. Use tenant context, explicit tenant predicates, validated references, branch scope and current delivery authorization. Qualify tax, modifier, opening and child reads. Require two-tenant PGlite coverage. The existing privileged `cascadeDeleteTenant` operation has one justified deviation recorded below. |
-| II. Money correctness | PASS. Require server-derived amounts, exact arithmetic, existing shift controls and a failing B3 money regression. | PASS. Both restaurant settlement writers calculate from locked accepted lines. Use `allocateDiscount` over the existing `allocate`, bigint fils and half-up tax per discounted line. Reject a one-fils mismatch. Never persist client-calculated restaurant line discounts or taxes. Preserve existing financial permissions and posting ownership. |
+| II. Money correctness | PASS. Require server-derived amounts, exact arithmetic, existing shift controls and a failing B3 money regression. | PASS. Both restaurant settlement writers calculate from locked accepted lines. Use the shared `allocateDiscount(lineTotals, discount, currency)` over the existing `allocate`. Use bigint minor units and the existing tax helpers for half-up tax per discounted line. Reject a one-fils mismatch. Never persist client-calculated restaurant line discounts or taxes. Preserve existing financial permissions and posting ownership. |
 | III. Test-backed delivery | PASS. Require B1–B7 regressions before fixes and real database tests. | PASS. The [quickstart](quickstart.md) and [tasks](tasks.md) require failing tests first, two tenants, rollback, concurrency, financial comparisons, browser evidence and all four mandatory gates. |
 | IV. Migration discipline | PASS. The PM assigns migration numbers in merge order. | PASS. One coordinated migration, next free number, assigned by the PM. Journal it with a later `when`. Test transactional replay, bounded linkage changes and complete rollback. No historical visibility writes or production cleanup. |
 | V. Arabic-first, responsive UI | PASS. Require ui-sdk, paired translations and tenant display settings. | PASS. Preserve existing props and exports. Test 390, 820, 1024 and 1440 px in both directions. Keep all phone table columns, use a smaller font and scroll inside the table container. Never replace tables with cards. Require 44 × 44 px targets below 1024 px. |
@@ -72,10 +72,12 @@ specs/002-order-to-kitchen-integrity/
 | Migration and lifecycle | `src/lib/db/test-support/replay-migrations.ts`, `src/lib/db/__tests__/`, `src/lib/billing/delete-tenant.ts`, `src/lib/billing/__tests__/`. Add test-only cutoff and transactional replay. Clear dependent references in the protected deletion operation. |
 | Tenant and branch access | `src/lib/db/{tenant-context,with-auth-tenant}.ts`, `src/lib/branches/{scope,operations,inserts,staff,report-filter,scope-coverage}.ts`. Reuse existing access rules and register new handlers and tables. |
 | Validation | `src/lib/validation/helpers.ts`, `src/lib/validation/schemas/{restaurant,sales}.ts`. Validate exact restaurant monetary inputs, stable line identity, versions, instruction changes, performer shares, reasons, settlement and kitchen commands. |
-| Exact money | `src/lib/money/money.ts` and the existing `@/lib/money` exports. Add one shared `allocateDiscount` helper built on `allocate`. |
-| Bill calculation | New `src/lib/pos/restaurant-bill.ts`. Consolidate restaurant recalculation and produce the accepted financial projection for both settlement writers. Reuse `src/lib/pos/{cart-money,profile-rules}.ts` and `src/lib/utils/{money-values,tax-template,tax-recalculate,tax-template-resolver}.ts`. |
+| Exact money | `src/lib/money/money.ts` and `src/lib/money/index.ts`. Add one shared `allocateDiscount(lineTotals, discount, currency)` helper built on `allocate`. Export it from `@/lib/money`. It returns exact discount shares in input order. It contains no tax or restaurant logic. |
+| Money tests | New `src/lib/money/__tests__/allocate-discount.test.ts`. Write the failing unit tests before the helper. Cover largest remainders, zero discount, full discount, all-zero lines, KWD at three decimals and AED at two decimals. |
+| Bill calculation | New `src/lib/pos/restaurant-bill.ts`. Consolidate restaurant recalculation and produce the accepted financial projection for both settlement writers. Order eligible lines by stable identity, call `allocateDiscount`, then pass discounted line amounts to the existing tax helpers. Reuse `src/lib/pos/{cart-money,profile-rules}.ts` and `src/lib/utils/{money-values,tax-template,tax-recalculate,tax-template-resolver}.ts`. |
 | Pricing and tax isolation | Pass tenant identity through shared tax resolvers and affected callers, including `src/app/api/work-orders/[id]/{parts,services}/route.ts`. Qualify modifier groups and associations. Preserve unrelated calculation policies. |
-| Price audit | `src/lib/utils/activity-log.ts`. Use `logActivityTx` for an authorized price change on a submitted line. |
+| Price audit | `src/lib/utils/activity-log.ts`. Use `logActivityTx` for an authorized price change on a submitted line. Store the actor, old price, new price and confirmation time in the existing `activity_logs` record. |
+| Table ownership | `src/lib/pos/restaurant-bill.ts` and the restaurant order routes. Claim available or reserved tables on the first saved item. Use existing `reservations` records to restore the correct status on release. |
 | Performer shares | `src/lib/sales/performers.ts`, `src/lib/branches/staff.ts`, `src/components/pos/{types.ts,PerformerPicker.tsx}`. Store validated existing shares on restaurant lines. |
 | Submission and correction | New `src/lib/pos/restaurant-kitchen.ts`. Transaction-bound submission, withdrawal allocation, acknowledgement, preparation transitions, progress and departure. |
 | Restaurant APIs | `src/app/api/restaurant-orders/route.ts`, `[id]/route.ts`, `[id]/items/route.ts`, `[id]/items/[itemId]/route.ts`. New `[id]/send/route.ts`. Extend list and detail for running bills. |
@@ -91,19 +93,22 @@ specs/002-order-to-kitchen-integrity/
 
 **Structure Decision**: Keep the existing application and both financial writers. Reuse kitchen tables as submissions. Share the accepted-bill calculation, exact discount allocation, transaction-bound kitchen operations and void aggregate. The one new table supports withdrawal allocation, kitchen notices, acknowledgement and reporting.
 
+The existing transactional activity log provides the required submitted-price audit. A price change does not create a withdrawal record.
+
 ## Integration sequence
 
 1. **Establish the integration base.** Inspect the payments lead's actual merged B9 writer, tender contract, transaction boundaries, opening locks and financial effects. Coordinate shared files with B8 and B10/B11.
 2. **Prove the failures.** Capture B1–B7 before replacing shared behaviour. Reproduce KWD 4.750 instead of 4.500. Reproduce the restaurant discount, tax and line-substitution failures.
 3. **Prepare persistence and isolation.** Add the migration, tenant-qualified constraints and legacy baseline rules. Update lifecycle ordering, tax resolution, modifier joins and opening detail.
-4. **Make the order authoritative.** Save the first item and order together. Persist confirmed header and line changes. Preserve accepted prices, instructions, shares and applicable adjustments.
-5. **Separate submission from editing.** Insert batches only for outstanding quantities. Allocate reductions and instruction replacements deterministically. Record price-change evidence and withdrawal evidence transactionally.
-6. **Secure delivery and retries before shipment.** Authorize new kitchen events on both transports. Preserve pre-deployment sale fingerprints and accepted replay. Validate command-specific outcomes.
-7. **Protect both settlement writers in PR 1.** Calculate exact accepted amounts under lock. Submit held work inside the payment transaction. Save receipt snapshots. Apply Q1 visibility, paid guards, cancellation withdrawals, conditional table release and original-sale recovery.
-8. **Restore running bills.** Add the all-type picker, occupied-table reopening, complete hydration, explicit switching, conflict recovery and paid-completion recovery.
-9. **Complete kitchen and receipt presentation.** Implement checked preparation commands, quantity progress, instructions, original receipts and reprints.
-10. **Report voids.** Group by actual actor and applicable opening. Use the current daily-summary interval. Preserve existing reporting permissions.
-11. **Verify delivery.** Run the applicable [quickstart](quickstart.md) scenarios, gates and heavy review for each PR.
+4. **Implement exact discount allocation.** Write and run the failing shared money unit tests. Implement `allocateDiscount` using `allocate`. Integrate the restaurant bill caller after the helper passes. Keep tax calculation in the existing tax helpers.
+5. **Make the order authoritative.** Save the first item and order together. Persist confirmed header and line changes. Preserve accepted prices, instructions, shares and applicable adjustments.
+6. **Separate submission from editing.** Insert batches only for outstanding quantities. Allocate reductions and instruction replacements deterministically. Record price-change evidence and withdrawal evidence transactionally.
+7. **Secure delivery and retries before shipment.** Authorize new kitchen events on both transports. Preserve pre-deployment sale fingerprints and accepted replay. Validate command-specific outcomes.
+8. **Protect both settlement writers in PR 1.** Calculate exact accepted amounts under lock. Submit held work inside the payment transaction. Save receipt snapshots. Apply Q1 visibility, paid guards, cancellation withdrawals, conditional table release and original-sale recovery.
+9. **Restore running bills.** Add the all-type picker, occupied-table reopening, complete hydration, explicit switching, conflict recovery and paid-completion recovery.
+10. **Complete kitchen and receipt presentation.** Implement checked preparation commands, quantity progress, instructions, original receipts and reprints.
+11. **Report voids.** Group by actual actor and applicable opening. Use the current daily-summary interval. Preserve existing reporting permissions.
+12. **Verify delivery.** Run the applicable [quickstart](quickstart.md) scenarios, gates and heavy review for each PR.
 
 ### PR slicing
 
@@ -111,7 +116,7 @@ All three PRs are heavy.
 
 | PR | Scope | Required evidence |
 |---|---|---|
-| 1 — B1–B3, submission and settlement integrity | Schema and migration. First-item persistence for every service type. Pre-table entry, table claim and reservation-aware release. Header edits. Exact server calculation and shared discount allocation. Accepted prices, price audit and performer shares. Explicit send. Corrections, retractions and acknowledgement. Cancellation. Atomic submission in both settlement writers. Q1 visibility and bump. Paid guards and original-sale recovery. Q10 protection. Receipt snapshot schema and both writers. Legacy checkout replay and event authorization. | Red B1–B3 and applicable B4 tests. Two-tenant migration and lifecycle tests. B3 money test. Exact allocation, tax and substitution tests. Mixed-line replacement. Zero-versus-DELETE equivalence. Concurrent send. Both settlement rollback paths. Snapshot persistence. Legacy settlement visibility and replay. Authorization loss. Delivery progression and table-release races. |
+| 1 — B1–B3, submission and settlement integrity | Schema and migration. First-item persistence for every service type. Pre-table entry, table claim and reservation-aware release. Header edits. Exact server calculation and shared discount allocation. Accepted prices, price audit and performer shares. Explicit send. Corrections, retractions and acknowledgement. Cancellation. Atomic submission in both settlement writers. Q1 visibility and bump. Paid guards and original-sale recovery. Q10 protection. Receipt snapshot schema and both writers. Legacy checkout replay and event authorization. | Red B1–B3 and applicable B4 tests. Two-tenant migration and lifecycle tests. B3 money test. Shared allocation unit tests in three- and two-decimal currencies. Exact restaurant allocation, tax and substitution tests. Submitted-price audit and changed-price withdrawal. Reserved and available release cases. Mixed-line replacement. Zero-versus-DELETE equivalence. Concurrent send. Both settlement rollback paths. Snapshot persistence. Legacy settlement visibility and replay. Authorization loss. Delivery progression and table-release races. |
 | 2 — B4 and B7, handover and recovery | All-type running-bills picker. Occupied-table reopening. Complete hydration, switching, stale-action recovery and linked-sale recovery UI. Independent pending attempts. Connected reconciliation. Table-map convergence. | Red B7 and remaining B4 scenarios. Pre-table reload. Two-device and two-bill recovery. B14 with WebSockets. Reconciliation pagination, overlap and delayed commits. Both financial writers winning settlement races. Passing parity matrix. |
 | 3 — B5 and B6, kitchen controls, receipts and void reports | Checked individual and bulk preparation commands. Quantity progress. Kitchen instructions and service details. Original receipt and reprint from PR 1 snapshots. Shift-close and daily void reporting. Final responsive and realtime integration. | Red B5 and B6 tests. Stale quantity conflict. Partial bulk outcomes. Escaping and reprint tests. Exact void counts and values. Independent openings and daily-only voids. Q9 boundaries. All eight responsive combinations and SC-001–014. |
 
@@ -131,7 +136,7 @@ No release flag or temporary settlement mechanism is required.
 | B9 | Payments lead. The inspected drawer writer still hard-codes cash. Its merged replacement is an external prerequisite for settlement integration. |
 | Drawer stock and GL parity | Payments lead. Require the merged fix and passing POS-versus-drawer comparison before PR 2. |
 | Linked-sale tip recovery | Payments lead. Preserve accepted inputs and existing recovery ownership. Add no competing tip reconstruction formula. Exercise inclusive-tax and loyalty cases before and after integration. |
-| Generic retail discount allocation and sale-schema coercion | Payments lead. Restaurant settlement uses exact decimal inputs, server-derived lines and the shared `allocateDiscount` helper in PR 1. The retail POS adopts that helper under its separate ticket. |
+| Generic retail discount allocation and sale-schema coercion | Payments lead. Station 5.0 supplies the shared `allocateDiscount(lineTotals, discount, currency)` helper and its restaurant caller. The retail POS adopts the same helper under its separate payments ticket. |
 | Delivery fee arithmetic | Payments lead. Preserve the existing storage and exclusion from calculations under Q6. |
 | B8 | Payments lead. Open-bill shift-close policy remains independent of void reporting. |
 | B10 and B11 | UI lead. Coordinate changes to shared cart controls. Every touched screen still meets the responsive requirements. |
@@ -147,7 +152,7 @@ Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and Constitution VII.
 - Implementers never commit or push.
 - Follow current pipeline routing for implementation and independent test authorship. The reviewer must be outside the implementer's model family.
 - Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .` with zero errors, `npm run validate:migrations` and `npx jest --ci`.
-- Review each heavy PR with Codex sol in read-only mode, followed by M4 debate. A fourth local review round requires owner approval.
+- Review each heavy PR with Codex sol in read-only mode, followed by a debate by a model outside the implementer's family. If MiniMax implements, M4 never reviews or debates that code (PM rule, 2026-12-12). At most three local rounds; a fourth requires owner approval.
 - The PM assigns migration numbers, requests GitHub Codex review and merges after findings and CI are resolved.
 - Ops performs the read-only container, migration, log, `/api/health` and `/login` checks after merge.
 
@@ -191,7 +196,7 @@ Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and Constitution VII.
 | FR-033 | Unpaid close preserves kitchen work and creates no payment. |
 | FR-034 | Cancellation retracts remaining submitted quantities in the same transaction. |
 | FR-035 | Completion releases only the matching tenant, table and current order pointer. Interrupted completion retains ownership. |
-| FR-035a | `restaurant-bill.ts` checks the current business date's pending or confirmed reservation before restoring table status. |
+| FR-035a | `restaurant-bill.ts` checks tenant, table, `reservations.reservation_date` and `reservations.status` on release. A current pending or confirmed reservation restores `reserved`. Otherwise restore `available`. |
 | FR-036 | Sale association, uniqueness, reservation, order lock and completion guards preserve one financial effect. |
 | FR-037 | `runPostSaleSteps`, scoped order detail and linked completion recover an immutable paid bill. |
 | FR-038 | Terminal and paid guards reject bill mutations. A separate validated delivery progression preserves operational updates. |
@@ -209,9 +214,9 @@ Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and Constitution VII.
 | FR-049 | Both settlement writers capture immutable sale and line snapshots. Sale detail and reprint read those snapshots. |
 | FR-050 | Receipt rendering preserves existing tenders, tax, discount, total and change. |
 | FR-050a | Add and applicable edit validate prices. Both settlement paths use stored accepted prices. |
-| FR-050b | Item PUT calls `logActivityTx` with actor, old price, new price and time for a submitted-line price change. |
+| FR-050b | Item PUT calls `logActivityTx` with the actual actor, old price, new price and time for an authorized submitted-line price change. A later withdrawal uses the changed stored price. |
 | FR-051 | `restaurant-bill.ts` recalculates accepted lines, customer tax treatment, adjustments and totals after confirmed changes. |
-| FR-052 | `allocateDiscount`, exact tax components and bigint fils establish server-derived monetary values. |
+| FR-052 | `restaurant-bill.ts` calls the shared `allocateDiscount(lineTotals, discount, currency)` before the existing tax helpers. Bigint minor units and half-up tax per discounted line establish the exact server amounts. |
 | FR-053 | One confirmed bill projection feeds cart, order, settlement, recipe quantities and receipt. |
 | FR-054 | Locked settlement compares complete line identities and monetary values, including equal-grand-total substitutions. |
 | FR-055 | Existing payment, profile, open-shift, tender and merged B9 checks remain authoritative. |
@@ -231,7 +236,8 @@ Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and Constitution VII.
 | Generic Hold or Recall detaches a restaurant bill | Hide Hold, guard handlers, replace restaurant Recall and reject unassociated settlement server-side. |
 | Current catalogue data changes an accepted bill | Store accepted prices. Revalidate only additions and applicable edits. Test menu changes and modifier deactivation. |
 | Equal totals conceal different lines or taxes | Compare stable line identities. Recompute every financial component under lock. |
-| Discount allocation loses a fils | Share one largest-remainder helper. Test sum preservation and deterministic ties. |
+| Discount allocation loses a fils | Share one largest-remainder helper. Test sum preservation, deterministic ties, full discounts, zero lines and both supported currency scales. |
+| A price change obscures a subsequent withdrawal | Commit the price-change activity with the update. Snapshot the accepted price again when withdrawing the quantity. |
 | Financial writers produce different stock or GL effects | Require the payments-owned parity fix and comparison before PR 2. |
 | Legacy rows manufacture submission history | Keep submitted quantities nullable. Label operational baselines explicitly. Reject ambiguous associations. |
 | Legacy paid work disappears incorrectly | Distinguish pre-migration terminal work from work settled after migration. Apply Q1 to subsequent settlement. |
@@ -250,14 +256,14 @@ Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and Constitution VII.
 
 The following decisions were settled on 2026-12-12 and recorded in [spec.md](spec.md#clarifications).
 
-1. **Void count and value.** Count one affected order line per correction. Multiply withdrawn submitted quantity by the modifier-inclusive unit price before header discount and tax. Use exact three-decimal money.
+1. **Void count and value.** Count one affected order line per correction. Multiply withdrawn submitted quantity by the modifier-inclusive unit price before header discount and tax. Use exact three-decimal KWD money.
 2. **Shift and day.** Store the voiding user's open shift at confirmation on the retraction only. The reference is nullable. Shift close groups withdrawals recorded against that shift. Daily summary includes every qualifying withdrawal using its existing server-time boundary. Station 2.7 moves both daily sections to tenant time together.
 3. **Delivery fee.** Preserve today's storage and arithmetic. Payments owns the separate correction.
 4. **Accepted prices.** Keep prices accepted at ring time or the last authorized change. Settlement never re-prices accepted lines.
 5. **Financial ownership.** Payments owns B9, drawer stock and GL parity, linked-sale tip recovery and the generic retail money defects. PR 2 requires the parity fix and comparison test.
 6. **Restaurant Hold and Recall.** Hide Hold while attached. Recover saved orders through the scoped all-type picker. Reject applicable restaurant POS sales without their restaurant order.
-7. **Exact restaurant sale calculation.** Both writers derive line amounts, discount allocations and tax from the persisted order. Use one shared `allocateDiscount` helper and half-up tax per discounted line.
-8. **Price changes and withdrawals.** Audit authorized changes to submitted-line prices. Value a subsequent withdrawal at the accepted price in force when it occurs.
+7. **Exact restaurant sale calculation.** Both writers derive line amounts, discount allocations and tax from the persisted order. Use one shared `allocateDiscount(lineTotals, discount, currency)` helper. The restaurant bill module calls the existing tax helpers afterwards for half-up tax per discounted line. Retail integration belongs to payments.
+8. **Price changes and withdrawals.** Audit authorized changes to submitted-line prices through `logActivityTx`. Value a subsequent withdrawal at the accepted price in force when it occurs.
 9. **Table release.** Retain ownership while payment awaits restaurant completion. Release at completion, cancellation or final-item removal.
 10. **Legacy visibility.** Apply Q1 to tickets settled after migration. Exclude already terminal legacy work through the active query.
 11. **Zero quantity.** Normalize absolute quantity zero to removal with the same permission, reason, audit and termination rules.

@@ -112,6 +112,8 @@ Use the existing `reservations` table to determine the release status.
 
 Check `reservations.tenant_id`, `reservations.table_id`, `reservations.reservation_date` and `reservations.status`.
 
+Evaluate the active reservation when releasing the table. A table's status before claim cannot establish whether a reservation still exists.
+
 Use the current business date in the tenant's configured time zone. Reservation release does not change the distinct Q9 daily-summary boundary.
 
 Keep reservation records unchanged.
@@ -165,29 +167,41 @@ A preparation edit cannot overwrite an earlier ticket's instructions.
 
 ### Submitted-line price audit
 
-Reuse `activity_logs` through `logActivityTx`.
+Reuse `activity_logs` through `logActivityTx` in `src/lib/utils/activity-log.ts`.
+
+The existing activity mechanism carries the required actor, entity, time and metadata. It supports writes through the existing order transaction.
+
+A price change creates no withdrawn quantity. Keep its evidence separate from withdrawal records and kitchen notices.
 
 | Existing field | Value |
 |---|---|
-| `tenant_id` | Tenant of the locked bill. |
-| `user_id` | Authenticated user making the authorized change. |
-| `action` | `update`. |
-| `entity_type` | Restaurant order item. |
-| `entity_id` | Stable restaurant line UUID. |
-| `metadata` | Restaurant order ID, old unit price and new unit price as exact decimal text. |
-| `created_at` | Server confirmation time. |
+| `activity_logs.tenant_id` | Tenant of the locked bill. |
+| `activity_logs.user_id` | Authenticated user making the authorized change. |
+| `activity_logs.action` | `update`. |
+| `activity_logs.entity_type` | `restaurant_order_item`. |
+| `activity_logs.entity_id` | Stable restaurant line UUID. |
+| `activity_logs.metadata` | `restaurantOrderId`, `oldUnitPrice` and `newUnitPrice`. Store both prices as exact decimal text. |
+| `activity_logs.created_at` | Server confirmation time. |
+
+Write the activity entry for an actual authorized price change on a line with submission history.
 
 The activity entry and price update commit together. Never suppress an audit failure.
 
 A replay produces the original accepted price and no second price-change entry.
 
-A later withdrawal retains the changed price even if a subsequent edit changes the surviving quantity's price again.
+A price change alone creates no withdrawal record or report count.
+
+A subsequent withdrawal uses the changed price. Its stored value remains immutable even if a later edit changes the surviving line's price again.
 
 ## Exact restaurant financial projection
 
 Use this calculation after each confirmed financial mutation and under the settlement lock.
 
-All amounts use the tenant's supported GCC currency. KWD uses three decimal places. Keep decimal text at API and database boundaries and bigint minor units for arithmetic.
+All amounts use the tenant's supported GCC currency.
+
+KWD, BHD and OMR use three decimal places. AED, SAR and QAR use two.
+
+Keep decimal text at API and database boundaries. Use bigint minor units for arithmetic.
 
 ### Line and header calculation
 
@@ -205,27 +219,45 @@ Derive the header discount from the authorized stored input.
 - Reject negative discounts and discounts exceeding the eligible subtotal.
 - A zero subtotal permits only zero discount.
 
-Use one shared `allocateDiscount` function in `src/lib/money/money.ts`, exported from `@/lib/money`.
+Use one shared `allocateDiscount(lineTotals, discount, currency)` function in `src/lib/money/money.ts`, exported from `@/lib/money`.
 
-Sort eligible lines by `restaurant_order_items.id` before allocation.
+The helper accepts line amounts and an already calculated monetary discount. It returns one exact discount share per input line.
 
-Pass the exact discount and eligible line amounts to the existing `allocate` implementation.
+Build it on the existing `allocate(discount, lineTotals, currency)` implementation.
 
-The largest remainder receives the next unallocated fils. Equal remainders follow the stable input order.
+The helper contains no restaurant, tax, exemption or payment logic.
+
+The restaurant bill module determines eligible lines and sorts them by `restaurant_order_items.id` before calling the helper.
+
+The largest remainder receives the next unallocated minor unit. Equal remainders follow input order.
 
 Required invariants:
 
 ```text
+discountShares.length = lineTotals.length
 sum(discountShares) = headerDiscount
 0 <= discountShare(line) <= lineAmount(line)
 discountedAmount(line) = lineAmount(line) - discountShare(line)
 ```
 
+| Input | Required output |
+|---|---|
+| Zero discount | A correctly scaled zero share for every line. |
+| Discount equal to total | Each line receives its entire amount. |
+| All-zero lines and zero discount | Zero shares in input order. |
+| All-zero lines and positive discount | Reject. |
+| Discount exceeding total | Reject. |
+| Zero-valued line among positive lines | Zero share for the zero-valued line. |
+
 For example, a KWD 0.001 discount over three equal KWD 1.000 lines assigns KWD 0.001 to the first stable line and zero to the other two.
 
-The same accepted bill must produce the same shares regardless of client array ordering.
+A corresponding AED 0.01 discount over three AED 1.00 lines assigns AED 0.01 to the first stable line and zero to the other two.
+
+The same accepted restaurant bill must produce the same shares regardless of client array ordering.
 
 ### Tax and payable amount
+
+After discount allocation, pass each discounted line amount to the existing tax helpers.
 
 Resolve the applicable item and default tax templates inside tenant context. Validate all template children, accounts and exemption references.
 
@@ -442,7 +474,7 @@ count              = 1
 value              = withdrawn quantity × accepted unit price at withdrawal
 ```
 
-Use `mulMoney` and the shared exact money helpers. Apply three-decimal storage and half-up rounding per line.
+Use `mulMoney` and the shared exact money helpers. Apply the currency's minor-unit precision and half-up rounding per line.
 
 A line spanning several batches retains one logical count. Its allocation values must sum to its logical value.
 

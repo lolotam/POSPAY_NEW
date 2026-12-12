@@ -41,20 +41,50 @@ Use decimal text at input and persistence boundaries. Do not pass authoritative 
 4. Calculate subtotal with `sumMoney`.
 5. Calculate the authorized header discount exactly.
 6. Sort eligible lines by stable order-line UUID.
-7. Call the shared `allocateDiscount` from `@/lib/money`.
-8. Allocate the discount by largest remainder in fils.
+7. Call the shared `allocateDiscount(lineTotals, discount, currency)` from `@/lib/money`.
+8. Subtract each returned share from its corresponding line amount.
 9. Resolve tenant-qualified tax templates and customer exemption.
-10. Compute inclusive and exclusive taxes half-up per discounted line.
+10. Call the existing tax helpers to calculate inclusive and exclusive taxes half-up per discounted line.
 11. Sum the exact tax components.
 12. Apply existing tip, loyalty and payment rules using exact accepted inputs.
 
-Use the existing `allocate` implementation inside `allocateDiscount`.
+### Shared allocation contract
 
-The allocated shares must sum exactly to the accepted header discount. Equal remainders use the stable line order.
+Implement `allocateDiscount(lineTotals, discount, currency)` once in `src/lib/money/money.ts`.
 
-Calculate tax from the discounted basis for each line. Preserve inclusive component treatment and add only exclusive tax to the payable amount.
+Export it through `@/lib/money`.
+
+| Input | Meaning |
+|---|---|
+| `lineTotals` | Ordered nonnegative monetary amounts eligible for the header discount. |
+| `discount` | Exact validated monetary discount already calculated by the caller. |
+| `currency` | Supported GCC currency determining the minor-unit scale. |
+
+Return one decimal-text discount share per input line in the original input order.
+
+Use the existing `allocate(discount, lineTotals, currency)` implementation for largest-remainder distribution in minor units.
+
+A zero discount returns zero shares. A full discount returns each line's amount. All-zero lines accept only zero discount.
+
+Reject negative values and discounts greater than the sum of eligible lines.
+
+The shares must sum exactly to the accepted discount. Equal remainders follow the caller's stable line order.
+
+The helper contains no tax, restaurant or payment logic.
+
+The restaurant bill module owns eligibility, stable line ordering and the subsequent tax calls.
+
+The generic retail POS will reuse the same helper under its separate payments ticket.
+
+### Tax calculation
+
+Calculate tax from each discounted line using the existing tax helpers.
+
+Preserve inclusive component treatment and add only exclusive tax to the payable amount.
 
 An exempt customer produces zero applicable tax.
+
+Use exact decimal-text amounts and bigint minor units throughout the restaurant calculation.
 
 ### Persistence
 
@@ -72,10 +102,17 @@ Reject a one-fils difference. Reject a different set of items, quantities, price
 
 ### Required PR 1 regressions
 
+Run the shared allocation unit tests before implementing the helper. Run the restaurant integration regressions before changing the applicable settlement behaviour.
+
 | Fixture | Required result |
 |---|---|
-| One-fils discrepancy | Reject settlement without any financial or kitchen effect. |
+| Unequal remainder shares | Distribute remaining minor units in descending remainder order. |
 | KWD 0.001 discount across three equal lines | Allocate exactly one fils using stable identity order. |
+| AED 0.01 discount across three equal lines | Allocate exactly one hundredth using stable identity order. |
+| Zero discount | Return a correctly scaled zero share per line. |
+| Discount equal to subtotal | Return each line's full amount. |
+| All-zero lines | Accept zero discount and reject a positive discount. |
+| One-fils total discrepancy | Reject settlement without any financial or kitchen effect. |
 | Reordered submitted array | Produce the same accepted allocation. |
 | Mixed inclusive and exclusive tax | Calculate each discounted line independently. Add only exclusive tax to payable. |
 | Exempt customer | Persist zero applicable tax and the correct exact payable amount. |
@@ -253,7 +290,7 @@ Race both settlement entry points on the same closed unpaid order. Exercise each
 
 The existing linked-sale tip reconstruction remains payments-owned. Preserve accepted inputs and avoid a second reconstruction formula.
 
-Generic retail discount allocation and numeric schema coercion remain payments-owned. The restaurant path must use exact server calculation in PR 1.
+Generic retail discount allocation and numeric schema coercion remain payments-owned. The restaurant path must use the shared exact allocation helper and server calculation in PR 1.
 
 ## Linked-sale recovery
 
@@ -290,7 +327,7 @@ Preserve the linked completion exception from `open`. Preserve completion of a c
 - Use positive billable quantities for recipe consumption.
 - Finish any applicable legacy baseline and Q1 visibility work.
 - Release only the table still owned by the bill.
-- Restore the appropriate reservation-aware table status.
+- Restore `reserved` when the same tenant and table have a pending or confirmed reservation for the current business date. Otherwise restore `available`.
 
 **Response.** 200 with the completed order and original sale ID.
 
@@ -381,7 +418,9 @@ Group allocation rows by correction, original restaurant line and actor. Sum wit
 
 Use the modifier-inclusive accepted price at the time of withdrawal, before header discount and tax.
 
-When an authorized price change occurred earlier, use its resulting stored price.
+When an authorized price change occurred earlier, use its resulting stored price. Read the immutable `restaurant_order_item_voids.unit_price` and `restaurant_order_item_voids.value` snapshots for reporting.
+
+A price-change activity entry alone contributes no withdrawal count or value.
 
 Then group by user. Keep distinct identities when display names coincide.
 
