@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, ReactNode } from 'react'
+import type { AppLocale } from '@/i18n/config'
 import type { TerminologyMap } from '@/lib/terminology'
 
 export interface CompanyContext {
@@ -14,6 +15,10 @@ export interface CompanyContext {
   currency: string
   dateFormat: string
   timeFormat: string
+  /** The business zone of the tenant (station 2.7). */
+  timezone?: string
+  /** The language of the screen (station 2.7b). */
+  locale?: AppLocale
   /** Business-type words already in the user's language (salon only today). */
   terms?: TerminologyMap
 }

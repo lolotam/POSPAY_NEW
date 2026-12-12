@@ -3,8 +3,8 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { absMoney, moneyInputStep, subMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
 import { Upload, FileText, Plus, Trash2, Loader2, AlertTriangle } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -430,7 +430,7 @@ function OpeningBalancesPageInner() {
                 <AlertTriangle size={14} className="shrink-0" />
                 <span>
                   {t('openingBalances.differenceWarning', {
-                    amount: displayMoney(Math.abs(totalDebit - totalCredit), currency, { symbol: true }),
+                    amount: displayMoney(absMoney(subMoney(amountTextOf(totalDebit), amountTextOf(totalCredit), currency), currency), currency, { symbol: true }),
                   })}
                 </span>
               </div>

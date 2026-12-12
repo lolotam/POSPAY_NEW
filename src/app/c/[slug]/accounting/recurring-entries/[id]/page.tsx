@@ -3,8 +3,8 @@
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -919,10 +919,10 @@ function RecurringEntryDetailPageInner() {
                     {t('common.totals')}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                    {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0), currency, { symbol: true })}
+                    {displayMoney(sumMoney(editLines.map((line) => amountTextOf(line.debit)), currency), currency, { symbol: true })}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                    {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0), currency, { symbol: true })}
+                    {displayMoney(sumMoney(editLines.map((line) => amountTextOf(line.credit)), currency), currency, { symbol: true })}
                   </td>
                   <td colSpan={5} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     {(() => {

@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -18,6 +18,16 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+
+/**
+ * The divisor of the preview with waste: one unit less the share of the waste.
+ *
+ * The share is a percentage of the ingredient, not an amount, so it is read
+ * here; the amount of the preview itself is computed by the money module.
+ */
+function wasteDivisorOf(wastePercent: string): number {
+  return 1 - (parseFloat(wastePercent) || 0) / 100
+}
 
 // ============================================
 // TYPES
@@ -871,15 +881,16 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             <div className="bg-pp-surface-2 rounded-md p-3 text-sm">
               <div className="flex justify-between text-pp-fg-soft">
                 <span>Base cost:</span>
-                <span className="tabular-nums"><bdi>{displayMoney(parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit), currency, { symbol: true })}</bdi></span>
+                <span className="tabular-nums"><bdi>{displayMoney(mulMoney(amountTextOf(ingredientForm.quantity), amountTextOf(ingredientForm.costPerUnit), currency), currency, { symbol: true })}</bdi></span>
               </div>
               {parseFloat(ingredientForm.wastePercent) > 0 && (
                 <div className="flex justify-between text-pp-fg-soft mt-1">
                   <span>With waste ({ingredientForm.wastePercent}%):</span>
                   <span className="font-medium text-pp-fg tabular-nums">
-                    <bdi>{displayMoney((parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit)) /
-                      (1 - parseFloat(ingredientForm.wastePercent) / 100),
-                      currency, { symbol: true })}</bdi>
+                    <bdi>{displayMoney(mulDivMoney(amountTextOf(ingredientForm.costPerUnit),
+                      amountTextOf(ingredientForm.quantity),
+                      amountTextOf(wasteDivisorOf(ingredientForm.wastePercent)),
+                      currency), currency, { symbol: true })}</bdi>
                   </span>
                 </div>
               )}

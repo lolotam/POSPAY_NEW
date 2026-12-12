@@ -28,6 +28,109 @@ export function toAmountText(value: number | string): string {
   return String(Number(value.toFixed(6)))
 }
 
+/** The exponent form the runtime writes for a wide or a small number ('1e+21', '1e-7'). */
+const EXPONENT_FORM = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
+
+/**
+ * The plain decimal text the shortest round-trip text of a number stands for.
+ *
+ * `String(value)` writes the shortest text that reads back as the same number,
+ * which is the exact decimal the number means; the runtime writes a wide or a
+ * small number in exponent form, and the money module reads plain decimals, so
+ * the form is expanded here. Nothing is rounded: every digit is kept.
+ */
+function expandExponentForm(text: string): string {
+  const match = EXPONENT_FORM.exec(text)
+  if (!match) return text
+
+  const sign = match[1] === '-' ? '-' : ''
+  const whole = match[2]
+  const fraction = match[3] ?? ''
+  const exponent = Number(match[4])
+  const digits = whole + fraction
+  const point = whole.length + exponent
+
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`
+  if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}`
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`
+}
+
+/** The decimals below which a float carries the noise of its own representation. */
+const NOISE_DECIMALS = 12
+
+/** The zeros a fixed-decimal text ends with, and the point it is left with. */
+function stripTrailingZeros(text: string): string {
+  if (!text.includes('.')) return text
+  return text.replace(/0+$/, '').replace(/\.$/, '')
+}
+
+/**
+ * The amount a screen shows, as the money module reads it — and nothing else.
+ *
+ * A decimal text is handed over as it is, so the presentation rounds it once,
+ * at the decimals of the currency. A number is handed over as the decimal it
+ * stands for once the noise of its own representation is dropped: a product of
+ * floats is not the amount it means below the twelfth decimal (`10.09 * 15 /
+ * 100` is `1.5134999999999998`), and the presentation must not read that
+ * noise as a real digit, or it rounds the amount down to `1.513` while the
+ * server posts `1.514` (review round 4, finding P1-1).
+ *
+ * A wide or a small number is written in exponent form by the runtime and is
+ * expanded digit for digit, because `toFixed` cannot write it: nothing of a
+ * wide amount is ever shortened. `9999999999999.998` keeps its third decimal
+ * and `Number.MAX_SAFE_INTEGER` keeps its sixteen digits.
+ *
+ * The amount is still rounded once, by the presentation: this only removes
+ * what no amount carries. `Number(value.toPrecision(15))` (review round 2,
+ * finding 1) rounded the amount before the presentation did, which is a second
+ * rounding; `1.2344999` stays `1.2344999` here and the presentation rounds
+ * it to `1.234`.
+ *
+ * {@link toAmountText} rounds at the sixth decimal instead, which is a second
+ * rounding in front of the currency's own one: `1.2344999` becomes `1.2345`
+ * there and `1.235` on the screen, while the amount rounded once is `1.234`.
+ * The display paths read their amount here, so the only rounding of an amount
+ * is the one of the presentation. The calculation, the storage and the parsing
+ * keep {@link toAmountText}.
+ *
+ * A number that is not finite is handed over as it is, so the money module
+ * refuses it the way it always did.
+ */
+export function displayAmount(value: MoneyInput): MoneyInput {
+  if (typeof value === 'string') return value
+  if (!Number.isFinite(value)) return value
+
+  const text = String(value)
+  // The runtime writes a wide or a small number in exponent form; it is
+  // expanded exactly, because nothing of it may be lost.
+  if (EXPONENT_FORM.test(text)) return expandExponentForm(text)
+
+  return stripTrailingZeros(value.toFixed(NOISE_DECIMALS))
+}
+
+/** The plain decimal text of a number or of the text of a form field. */
+const DECIMAL_TEXT = /^[+-]?\d+(?:\.\d+)?$/
+
+/**
+ * The amount a screen holds — a float of a row, or the text of a form field —
+ * as the decimal text the money module computes with.
+ *
+ * A screen that multiplies or divides an amount asks the money module for the
+ * result instead of multiplying floats itself, so the screen and the server
+ * post the same amount. The inputs are read the way a float computation read
+ * them: a text that is already a decimal keeps every digit, and a value that
+ * is not a number is read as zero.
+ */
+export function amountTextOf(value: MoneyInput | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '0'
+  if (typeof value === 'number') return Number.isFinite(value) ? toAmountText(value) : '0'
+
+  const trimmed = value.trim()
+  if (DECIMAL_TEXT.test(trimmed)) return trimmed
+  const parsed = Number(trimmed)
+  return Number.isFinite(parsed) && parsed !== 0 ? toAmountText(parsed) : '0'
+}
+
 /**
  * The money value as decimal text at the currency's decimals.
  */
@@ -57,19 +160,27 @@ export function moneyNumber(value: MoneyInput, currency: string): number {
  * `symbol` picks the prefix: nothing at all by default, so the text can stand next
  * to a currency the screen already shows; the currency symbol when it is true, and
  * the currency code when it is `'code'`.
+ *
+ * `locale` picks the grouping and the digits of the text; the money module writes
+ * the amount the way the language writes it (station 2.7b). The amount itself is
+ * never changed by the presentation.
+ *
+ * The amount is rounded once, at the decimals of the currency: the display reads
+ * it with {@link displayAmount}, so nothing rounds it before the presentation
+ * does (review round 1, finding 1).
  */
 export function displayMoney(
   value: MoneyInput | null | undefined,
   currency: string,
-  options?: { symbol?: boolean | 'code' },
+  options?: { symbol?: boolean | 'code'; locale?: string },
 ): string {
   const amount =
-    value === null || value === undefined || value === '' ? '0' : toAmountText(value)
+    value === null || value === undefined || value === '' ? '0' : displayAmount(value)
 
   const prefix =
     options?.symbol === true ? true : options?.symbol === 'code' ? undefined : false
 
-  return formatMoney(amount, currency, { symbol: prefix })
+  return formatMoney(amount, currency, { symbol: prefix, locale: options?.locale })
 }
 
 /**

@@ -3,8 +3,8 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, use, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, percentOf, subMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -467,8 +467,8 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
               <input type="range" min="0" max="100" value={forfeitData.refundPercentage} onChange={(e) => setForfeitData(prev => ({ ...prev, refundPercentage: parseInt(e.target.value) }))} className="flex-1" />
               <span className="w-16 text-end font-medium text-pp-fg">{forfeitData.refundPercentage}%</span>
             </div>
-            <div className="flex justify-between text-sm mt-2"><span className="text-pp-fg-muted">{t('layawayDetail.refundAmount')}</span><span className="font-medium text-pp-success">{currencyCode} {displayMoney((paidAmount * forfeitData.refundPercentage / 100), currencyCode)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.forfeitedAmount')}</span><span className="font-medium text-pp-warning">{currencyCode} {displayMoney((paidAmount * (100 - forfeitData.refundPercentage) / 100), currencyCode)}</span></div>
+            <div className="flex justify-between text-sm mt-2"><span className="text-pp-fg-muted">{t('layawayDetail.refundAmount')}</span><span className="font-medium text-pp-success">{currencyCode} {displayMoney(percentOf(amountTextOf(paidAmount), forfeitData.refundPercentage, currencyCode), currencyCode)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.forfeitedAmount')}</span><span className="font-medium text-pp-warning">{currencyCode} {displayMoney(subMoney(amountTextOf(paidAmount), percentOf(amountTextOf(paidAmount), forfeitData.refundPercentage, currencyCode), currencyCode), currencyCode)}</span></div>
           </div>
           <div className="flex items-center gap-2">
             <input type="checkbox" id="refundToCredit" checked={forfeitData.refundToCredit} onChange={(e) => setForfeitData(prev => ({ ...prev, refundToCredit: e.target.checked }))} className="rounded-pp-sm border-pp-border" />

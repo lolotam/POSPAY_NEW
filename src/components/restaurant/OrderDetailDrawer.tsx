@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney } from '@/lib/utils/money-values'
+import { moneyInputStep, mulMoney } from '@/lib/money'
+import { amountTextOf, displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -541,7 +541,7 @@ export function OrderDetailDrawer({
                           </span>
                         )}
                         <span className="font-medium text-pp-fg ms-4 w-20 text-end tabular-nums">
-                          <bdi>{displayMoney((parseFloat(item.unitPrice) * item.quantity), currency)}</bdi>
+                          <bdi>{displayMoney(mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currency), currency)}</bdi>
                         </span>
                       </div>
                     </div>

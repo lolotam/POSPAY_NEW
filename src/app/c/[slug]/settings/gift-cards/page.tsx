@@ -2,8 +2,8 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { addMoney, moneyInputStep } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { CreditCard, Eye, Play, Ban, Trash2, RefreshCw, X, Loader2, DollarSign } from 'lucide-react'
 import { usePaginatedData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
@@ -911,7 +911,7 @@ function GiftCardsPageInner() {
               <div className="bg-pp-success-soft rounded p-3 text-sm tabular-nums">
                 <span className="text-pp-success">{t('giftCards.newBalance')}</span>
                 <span className="font-semibold text-pp-success">
-                  <bdi>{displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true })}</bdi>
+                  <bdi>{displayMoney(addMoney(amountTextOf(selectedCard.currentBalance), amountTextOf(reloadAmount), currency), currency, { symbol: true })}</bdi>
                 </span>
               </div>
             )}

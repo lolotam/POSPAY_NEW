@@ -1,0 +1,662 @@
+# Station 2.7 — the execution log
+
+**Phase**: Phase 1 (setup and execution baseline) and Phase 2 (2.7a, the foundation)
+**Branch**: `feat/i18n-2-7-formatting`
+**Implementation base**: `0efbe97bf46677e557e557ba0ce43348fdca51d2`
+**Worktree**: `F:\Dev\Worktrees\POSPAY_NEW\i18n-2-7`
+**Date**: 2026-12-12
+
+The planning set of the station stays three files: `spec.md`, `plan.md` and `tasks.md`.
+This log, the call-site register and the inventory script are execution evidence and
+live outside the station directory.
+
+## T001 — the planning verification
+
+| Artifact | Checked | Result |
+|---|---|---|
+| `docs/pospay/specs/i18n-2-7-formatting/spec.md` | D1–D6, PM1–PM6, the success criteria SC-001…SC-011 | PASS |
+| `docs/pospay/specs/i18n-2-7-formatting/plan.md` | The Phase 1 data model, the formatter contracts, the channel contracts, the Quickstart and the Complexity Tracking | PASS |
+| `docs/pospay/specs/i18n-2-7-formatting/tasks.md` | The 117 tasks, the phase order, the dependency graph | PASS |
+| `.specify/feature.json` | `feature_directory` is `docs/pospay/specs/i18n-2-7-formatting` — the pre-constitution exception of PM1 | PASS |
+| `.specify/memory/constitution.md` | Principles I–VII, version 1.0.0, ratified 2026-12-12 | PASS |
+| `docs/pospay/PIPELINE.md` | The delivery stages, the model routing and the review tiers | PASS |
+
+The decision register of the specification is complete: every decision of D1–D6 and PM1–PM6
+carries its answer and its authority. The branch and the head are recorded above.
+
+### The decision register as it is applied
+
+| Decision | Where it lands in the foundation |
+|---|---|
+| D1 (Latin digits, `ar-KW-u-nu-latn`) | `src/i18n/config.ts` keeps the two tags; the factory uses `intlLocaleOf` |
+| D2 (printouts, receipts, SMS, email) | The channel of the context; the print and the notification channels arrive with 2.7h and 2.7i |
+| D3 (Gregorian only) | Every formatter of the factory asks for `calendar: 'gregory'` |
+| D4 (tenant date pattern and clock, language fallback) | `resolveDateFormat` and `resolveTimeFormat` |
+| D5 (grouped receipts) | 2.7h |
+| D6 (business timezone) | `resolveTimeZone` with the precedence of PM5 |
+| PM1 (pre-constitution location) | The station directory is unchanged |
+| PM2 (K1, no currency change) | The foundation touches no money calculation; the K1 matrix is recorded under T004 |
+| PM3 (non-GCC dealership imports) | `src/lib/dealership/import-currencies.ts` is a read-only exclusion |
+| PM4 (interim routing) | Recorded under T002 and under T008 |
+| PM5 (timezone precedence) | `resolveTimeZone` |
+| PM6 (44 px targets below 1280 px) | No screen is touched by the foundation |
+
+### The seven principles (the planning result, kept apart from the review rounds)
+
+| Principle | Planning result | Note |
+|---|---|---|
+| I. Tenant Isolation | PASS | The foundation adds no query of its own; the branch zone is read inside the authorized context |
+| II. Money Correctness | PASS | No money operation in the foundation; the K1 matrix is unchanged |
+| III. Test-Backed Delivery | PASS | The foundation tests were written first and failed before the implementation |
+| IV. Migration Discipline | PASS | No schema change, no migration |
+| V. Arabic-First, Responsive UI | PASS | Latin digits, Gregorian dates, the tenant settings; no screen is touched |
+| VI. Production and Secret Safety | PASS | PGlite only, no `.env*`, no `graphify-out/`, no push |
+| VII. Spec-Driven Delivery | DEVIATION — recorded, pending K3 | The interim routing of PM4 |
+
+This is the planning assessment of `plan.md` — Constitution Check. It is not a review
+round: the rounds of T112 and T117 record their own result against their own candidate.
+
+## T002 — the implementation brief (PM2, PM3, PM4)
+
+- **K1 (owner item)**: the storage of money stays at scale 3 and the rounding of every
+  currency keeps its own minor unit. The foundation changes no money behaviour, and the
+  characterization below is the contract the later parts must preserve.
+- **PM2**: the six GCC currencies keep their current storage, calculation, display and
+  serialization behaviour. A payments ticket opens only if the owner rejects K1.
+- **PM3**: `src/lib/dealership/import-currencies.ts` and every caller of it are read-only
+  for this station. The call-site register marks them as an exclusion; nothing in the
+  foundation imports or changes them. The constitutional-exception backlog ticket stays
+  with the PM.
+- **PM4**: the implementation and the fixes belong to MiniMax M3.1 Flash
+  (`minimax/MiniMax-M3.1-Flash`, high effort) under the pipeline default; the independent
+  tests belong to Gemini hydrogen 4; the heavy review belongs to Codex sol
+  (`gpt-6.2-sol`, read-only) followed by the independent carbon debate
+  (`gemini-4-carbon-high`). The previous assignment of Codex sol to the implementation is
+  withdrawn. The deviation of Principle VII is recorded and stays pending K3.
+
+## T003 — the call-site inventory, refreshed
+
+The inventory of the plan was taken with the installed TypeScript parser. The same parser
+and the same method run against the implementation base of this log:
+
+```sh
+node scripts/inventory-call-sites.js docs/pospay/STATION_2_7_CALL_SITES.md
+```
+
+| Expression | The plan | The base | Note |
+|---|---:|---:|---|
+| `toLocaleString` | 182 | 182 | — |
+| `toLocaleDateString` | 161 | 161 | — |
+| `toLocaleTimeString` | 34 | 34 | — |
+| `Intl.NumberFormat` | 6 | 7 | the new factory of the foundation |
+| `Intl.DateTimeFormat` | 11 | 9 | the base moved between the planning inventory and this head |
+| `formatDate` | 129 | 129 | — |
+| `useDateFormat` | 9 | 9 | — |
+| `formatDistanceToNow` | 3 | 3 | — |
+| Named helper calls | 141 | 141 | — |
+| Direct native calls | 394 | 395 | the new factory of the foundation |
+
+The register itself holds 2,051 occurrences (1,966 outside the tests) with the file, the
+line, the expression, the consumer, the semantic type, the channel and the disposition of
+every occurrence. The PM3 exclusion is marked in the register. The three original
+`formatDistanceToNow` calls are still in `src/components/ui/timeline.tsx` (two) and
+`src/components/ui/document-comments.tsx` (one); they belong to 2.7c.
+
+## T004 — the implementation base against the data model
+
+| Field | Source | Verified |
+|---|---|---|
+| `tenants.dateFormat` | `src/lib/db/schema.ts:322` | `varchar(20)`, not null, default `DD/MM/YYYY` |
+| `tenants.timeFormat` | `src/lib/db/schema.ts:323` | `varchar(10)`, not null, default `12h` |
+| `tenants.timezone` | `src/lib/db/schema.ts:324` | `varchar(50)`, not null, default `Asia/Kuwait` |
+| `branches.timezone` | `src/lib/db/schema.ts:894` | nullable `text` |
+| `sales.total` | `src/lib/db/schema.ts:2554` | `numeric(14,3)` |
+
+- `src/lib/branches/timezone.ts` — `isValidTimeZone` refuses an empty value, a numeric
+  offset and a zone the runtime does not know. The factory uses it for every candidate.
+- `src/lib/branches/report-filter.ts` — `parseBranchParam` and `resolveBranchFilter` keep
+  the authorized scope; the station does not change them.
+- `src/hooks/useSelectedBranch.ts` — keeps the per-tenant selection; `null` means the
+  aggregate. The selected-branch load belongs to T116.
+- `src/app/api/pos-daily-summary/route.ts` — keeps `authWithCompany`, `managePOS`,
+  `withTenant`, `scopeOf(session)` and `resolveBranchFilter`; the branch zone read belongs
+  to T116.
+- `src/lib/money/currencies.ts` — six GCC currencies; KWD, BHD and OMR with three minor
+  digits, SAR, AED and QAR with two.
+- `src/lib/money/money.ts` — `MONEY_STORAGE_SCALE` is 3; `toDbAmount` takes the capacity
+  of the column (`integerDigits: 11` for `numeric(14,3)`).
+- `src/lib/dealership/import-currencies.ts` — the PM3 exclusion, read-only.
+
+### The K1 contract, measured on the base
+
+```text
+currency | toDbAmount('1234.567', { integerDigits: 11 }) | subMoney('1234.567', '0.001')
+KWD     | 1234.567 | 1234.566
+BHD     | 1234.567 | 1234.566
+OMR     | 1234.567 | 1234.566
+SAR     | 1234.570 | 1234.57
+AED     | 1234.570 | 1234.57
+QAR     | 1234.570 | 1234.57
+```
+
+This matches `docs/pospay/specs/money-3dp/spec.md` and the matrix of the plan. The
+foundation changes none of it.
+
+## T005 — the ui-sdk component inventory
+
+The inventory of the plan is the baseline of the station. Every component that a UI task
+of the station touches gets its own row before the batch that touches it. The foundation
+touches three components:
+
+| Component | File | SDK equivalent or `none, reason` | Public contract kept |
+|---|---|---|---|
+| `AppIntlProvider` | `src/components/i18n/AppIntlProvider.tsx` | none, the provider carries the locale and the messages of next-intl and is not a visual primitive | The named async provider export, `children`, the locale resolution and the message delivery |
+| `CompanyContextProvider` | `src/components/providers/CompanyContextProvider.tsx` | none, the provider carries the authorized company context and is not a visual primitive | The named provider export, `children`, the `value` fields, `useCompany` and `useCompanyOptional`; `timezone` is added as an optional field |
+| `FormattingClockProvider` | `src/components/i18n/FormattingClockProvider.tsx` | none, the provider carries the reference clock of the screen and is not a visual primitive | The named provider export, `referenceTime`, `children` and the `useFormattingClock` hook |
+
+No new visual component is built by the foundation, so no SDK primitive is needed. The
+components of the later batches keep the rows of the plan and get their own rows before
+they are touched.
+
+## T006 — the ownership of the shared files
+
+| File | Owner |
+|---|---|
+| `src/i18n/formatting.ts` | the foundation (2.7a) |
+| `src/i18n/formatting-server.ts` | the foundation (2.7a) |
+| `src/hooks/useFormatting.ts` | the foundation (2.7a) |
+| `src/components/i18n/FormattingClockProvider.tsx` | the foundation (2.7a) |
+| `src/components/providers/CompanyContextProvider.tsx` | the foundation (2.7a) |
+| `src/app/c/[slug]/layout.tsx` | the foundation (2.7a) for the settings of the tenant |
+| `src/app/c/[slug]/pos/page.tsx` | 2.7d |
+| `src/app/c/[slug]/pos/daily-summary/page.tsx` | 2.7d with T116 |
+| `src/app/api/pos-daily-summary/route.ts` | 2.7d with T116 |
+| the print entry points (`src/components/print/`, `src/hooks/usePrint.ts`, `src/lib/print/`) | 2.7h |
+| the notification paths (`src/lib/notifications/`, `src/app/api/send-notification/`) | 2.7i |
+
+The machine values, the identifiers and the serialized money stay untouched by every part.
+
+## T007 — the validation environment
+
+- **PGlite**: `@electric-sql/pglite` 0.5.16 with `src/lib/db/test-support/replay-migrations.ts`
+  (`createMigratedPglite`, `pgliteAsPool`). The pool of the application is mocked, so the
+  tests run in-process and never touch a shared database. `db:migrate`, `db:push`,
+  `db:seed*` and `drizzle-kit` were never run.
+- **Jest**: `jest.config.js` excludes `e2e/`; the unit suites run with
+  `npx jest --ci --maxWorkers=4 --testTimeout=60000`.
+- **Browser**: `playwright.config.ts` carries the `ui-workflows` project. The scenarios of
+  the station run separately from Jest, as the Quickstart of the plan says.
+- **Gates**: `npx tsc --noEmit --incremental false -p .`, `npx eslint` on the changed files,
+  `npm run validate:migrations`, `npx jest --ci`.
+
+## T008 — the analysis gate
+
+The traceability of the specification, the plan and the tasks was checked: every task of
+Phase 2 maps to FR-001…FR-007, FR-014, FR-018 and SC-001, SC-002, SC-003, SC-010; the
+data model of the plan and the contracts of the plan are complete; Principles I–VI pass
+and Principle VII carries the recorded deviation of PM4.
+
+The independent money-plan critique and the `/speckit-analyze` run belong to the lead
+session (the constitution: the lead session runs the commands of the Spec Kit). They are
+marked **orchestrator** and are not executed by the implementer.
+
+## Phase 2 — the foundation (2.7a)
+
+### The evidence before the fix
+
+The suites of the foundation were written first and ran against the base without the
+implementation:
+
+```text
+FAIL src/i18n/__tests__/formatting.test.ts            Cannot find module '../formatting'
+FAIL src/i18n/__tests__/formatting-performance.test.ts Cannot find module '../formatting'
+FAIL src/hooks/__tests__/useFormatting.test.tsx        Cannot find module '@/components/i18n/FormattingClockProvider'
+FAIL src/components/i18n/__tests__/AppIntlProvider.test.tsx  Cannot find module '../FormattingClockProvider'
+FAIL src/i18n/__tests__/formatting-context.pglite.test.ts    Cannot find module '../formatting'
+PASS src/i18n/__tests__/request-locale.test.ts        (the extension of the existing suite passes before and after)
+```
+
+### What the foundation contains
+
+- `src/i18n/formatting.ts` — the pure factory: the context, the validated zone
+  precedence of PM5, the ordinary numbers, the Gregorian civil dates, the wall times,
+  the instants and the relative times. Every formatter belongs to its context; there is
+  no global state.
+- `src/i18n/formatting-server.ts` — the request adapter: `getLocale()` of next-intl, the
+  settings of the caller, the formatters of the request through the cache of React.
+- `src/hooks/useFormatting.ts` — the client adapter: the language of the screen, the
+  authorized settings of the company, the clock of the screen, the same formatters while
+  the context does not change.
+- `src/components/i18n/FormattingClockProvider.tsx` — the clock of the screen, read once
+  by the server and hydrated by the client with the same value.
+- `src/components/providers/CompanyContextProvider.tsx` and
+  `src/app/c/[slug]/layout.tsx` — the authorized zone of the tenant reaches the screen.
+
+The money operations belong to 2.7b: the context carries the currency, the factory does
+not format money yet.
+
+### The foundation checkpoint
+
+```sh
+npx jest --ci --runInBand --runTestsByPath src/i18n/__tests__/formatting.test.ts src/hooks/__tests__/useFormatting.test.tsx src/i18n/__tests__/request-locale.test.ts src/components/i18n/__tests__/AppIntlProvider.test.tsx src/i18n/__tests__/formatting-context.pglite.test.ts src/i18n/__tests__/formatting-performance.test.ts
+```
+
+```text
+Test Suites: 6 passed, 6 total
+Tests:       84 passed, 84 total
+```
+
+The measured counts of the performance suite: the settings reads of one row and of a
+hundred rows are equal, the formatter constructions of one row and of a hundred rows are
+equal, and a warm operation builds no new formatter. The PGlite suite reads the settings
+of two tenants through the production wrapper with explicit tenant predicates; the branch
+of the other tenant stays invisible.
+
+## Phase 2 — the review round (2.7a, round 1)
+
+The review of the head `5e68efb2` (read-only) found nine issues: seven of priority P2 and
+two of priority P3. The round closes with the fix of all of them, with an assertion of its
+own for every defect and the full Jest gate on the result.
+
+### The findings and their fixes
+
+| # | The finding | The fix | The evidence |
+|---|---|---|---|
+| P2-1 | The request had more than one clock: the provider and the server adapter each built their own, so at the minute boundary one part of a screen read `now` and another `1 minute ago`. | `src/i18n/formatting-clock.ts` holds one epoch per request (the cache of React scopes it to the request). `AppIntlProvider` renews it when the rendering starts and hands it to the screen; `getServerFormatting` reads that epoch instead of building a `new Date()` of its own. | `AppIntlProvider.test.tsx`: the epoch of the adapter is the epoch of the provider, and two groups of settings are measured from it. The clock of the request does not move while the request runs: the test moves the clock of the runtime five minutes forward and the epoch stays. |
+| P2-2 | The parsing of a timestamp changed with the device, and accepted a day the calendar does not know (`2023-02-29` became the first of March). | One strict parser, `parseInstant` in `src/i18n/formatting.ts`: the text carries `Z` or an offset, every component of the date and of the time is checked before the moment is built, and the instants and the relative times share it. | `formatting.test.ts`: `2023-02-29T12:30:00Z` is refused, an instant without a zone is refused, an offset is read. `formatting-hydration.test.tsx`: the same screen under `UTC` and under `Asia/Kuwait`, a real hydration without a difference, and the same answer in two processes with two zones of the host. |
+| P2-3 | The settings of the layout were not bound to the tenant of the session, and the isolation test did not run the production path. | `src/lib/company/screen-context.ts` is the production loader: the tenant is read with `id = session.user.tenantId` and `slug = slug` inside the tenant transaction, and the membership with `users.tenantId = session.user.tenantId`. The layout keeps its guards of the slug and of the membership. | `formatting-context.pglite.test.ts` runs the production loader with two tenants: the tenant of another slug is null, the membership of another tenant is null. `layout-tenant-binding.test.tsx`: the layout calls the loader with the tenant of the session. |
+| P2-4 | An empty date setting took the language fallback away: the layout passed `DD/MM/YYYY` as if it were a choice. | The layout hands the setting over as it is stored, and `resolveDateFormat` and `resolveTimeFormat` let the language decide (D4). | `layout-tenant-binding.test.tsx`: the context of the screen carries the stored value, and the language decides. `useFormatting.test.tsx`: the same from the client adapter. |
+| P2-5 | Equivalent numeric inputs gave different results: `1.2345` with two digits was `1.2345` as a text and `1.23` as a number, a blank was a zero, and `+9007199254740993` lost a digit. | The numeric input is checked before it is converted, a signed whole text is read with `BigInt`, the precision of the quantity is applied to the texts and to the numbers alike, and the value keeps its own precision when no precision is asked for. | `formatting.test.ts`: the blank is `-`, the signed whole text keeps every digit, and the precision of the text and of the number is the same. |
+| P2-6 | The performance test measured the factory and not the adapter, and the zone of the screen was validated for every row. | The validation of a zone is kept (`KNOWN_ZONES` in `src/i18n/formatting.ts`), and the client adapter resolves the zone once for the screen. The measurement runs through the production path. | `formatting-performance.test.tsx`: one row and a hundred rows build the same formatters, and a hundred rows validate the zone once (100 before the fix). `formatting-context.pglite.test.ts`: the statements of the database are the same for one row and for a hundred rows. |
+| P2-7 | The evidence of the regressions was a missing module, and the full Jest gate was not recorded. | Every defect has an assertion of its own, and the full suite is recorded below. | The fail-before run below: 21 assertions fail, one for every defect, and no missing module. |
+| P3-8 | The register of the call sites sent the later parts to change the excluded call sites. | The call sites of `formatImportMoney` carry the exclusion of PM3, and the register is refreshed from the head. | `station-call-sites.test.ts`: every row of `formatImportMoney` carries `PM3 exclusion`. The register: `docs/pospay/STATION_2_7_CALL_SITES.md`. |
+| P3-9 | The years from `0001` to `0099` were shown with two digits, and the long form showed the twentieth century. | The year is written with four digits, and the long form builds its date with `setUTCFullYear`. | `formatting.test.ts`: `0099-01-02` is `02/01/0099`, and the long form never says `1999`. |
+
+### The fail-before evidence
+
+The sources of the round were put back to the reviewed head `5e68efb2`, the new tests
+stayed, and the eight suites of the station ran:
+
+```sh
+npx jest --ci --runInBand --no-color --runTestsByPath \
+  src/i18n/__tests__/formatting.test.ts \
+  src/i18n/__tests__/formatting-hydration.test.tsx \
+  src/i18n/__tests__/formatting-performance.test.tsx \
+  src/i18n/__tests__/formatting-context.pglite.test.ts \
+  src/i18n/__tests__/station-call-sites.test.ts \
+  src/hooks/__tests__/useFormatting.test.tsx \
+  src/components/i18n/__tests__/AppIntlProvider.test.tsx \
+  "src/app/c/[slug]/__tests__/layout-tenant-binding.test.tsx"
+```
+
+```text
+Test Suites: 7 failed, 1 passed, 8 total
+Tests:       21 failed, 98 passed, 119 total
+```
+
+The 21 failures are assertions of behaviour, and not a missing module:
+
+```text
+● the call-site register of the station › marks every call of the PM3 exclusion as untouched
+● Station 2.7: the screen context of a company (PGlite) › never shows the tenant of another slug
+● Station 2.7: the screen context of a company (PGlite) › never shows the membership of another tenant
+● the hydration of the formatting layer › refuses a moment without a zone in every zone of the host
+● the hydration of the formatting layer › reads the same values in two processes with two zones of the host
+● the formatting performance through the client adapter › validates the zone of the screen once and not once per row
+● the company layout and the identity of the tenant › reads the tenant of the session and not the slug alone
+● the company layout and the identity of the tenant › reads the membership inside the tenant of the session
+● the company layout and the identity of the tenant › hands the date and the clock over as they are stored
+● the company layout and the identity of the tenant › lets the language decide when the stored setting is not a choice
+● the Gregorian civil date › writes the years before 1000 with their four digits
+● the Gregorian civil date › writes the long form of a year before 1000 without the twentieth century
+● the strict instant › refuses a day the calendar does not know
+● the strict instant › measures a relative time only from an instant
+● integer grouping › keeps every digit of a signed whole text
+● integer grouping › never writes a blank as a zero
+● quantity precision › applies the precision to a text and to a number alike
+● quantity precision › keeps the precision of the value when no precision is asked for
+● relative time › refuses a moment that carries no zone
+● AppIntlProvider: the locale and the clock of the request › shares its clock with the server adapter of the same request
+● AppIntlProvider: the locale and the clock of the request › measures two groups of settings from the same instant
+```
+
+The values that were wrong before the fix:
+
+```text
+Expected: "02/01/0099"             Received: "02/01/99"
+Expected: "-"                      Received: "01/03/2023 3:30 PM"
+Expected: "9,007,199,254,740,993" Received: "9,007,199,254,740,992"
+Expected: "-"                      Received: "0"
+Expected: "1.23"                   Received: "1.2345"
+Expected: 1 (the validations)      Received: 100
+```
+
+The layout of the defect of the tenant is the same in the two tenants of the PGlite suite:
+the row of the tenant of the other slug came back, and the membership of the other tenant
+came back as well.
+
+### What the round touched besides the findings
+
+| File | Why |
+|---|---|
+| `src/lib/branches/scope-coverage.ts` | The new production loader runs a tenant transaction for the system, so it is registered in `SYSTEM_PATH_ALLOWLIST`. The ratchet of station 1.9a (`src/__tests__/branch-scope-ratchet.test.ts`) asks for it. |
+| `src/i18n/__fixtures__/hydration-probe.ts` | The probe of the hydration test: it prints what the production module reads, so the test can run it in two processes with two zones of the host. |
+| `docs/pospay/STATION_2_7_CALL_SITES.md` | The register of the call sites, refreshed from the head of the round. |
+
+The zone of the branch is still read by the suite of PGlite and not by the production
+loader: the loading of the zone of the selected branch belongs to T116, as the plan says.
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the changed files and `scripts/inventory-call-sites.js` | PASS, 0 problems |
+| Migrations | `npm run validate:migrations` | PASS, 159 files, 0000 to 0158, no duplicate |
+| The eight suites of the station | `npx jest --ci --runInBand` on the suites of the station | PASS, 8 suites, 119 tests |
+| The full suite of the repository | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, 614 suites of 618 (4 skipped), 7,465 tests of 7,475 (8 skipped, 2 todo), 1,241 s |
+
+```text
+Test Suites: 4 skipped, 614 passed, 614 of 618 total
+Tests:       8 skipped, 2 todo, 7465 passed, 7475 total
+Snapshots:   0 total
+Time:        1241.87 s
+Ran all test suites.
+```
+
+No schema file and no journal file changed by this round either: `src/lib/db/schema.ts` and
+`drizzle/meta/_journal.json` carry no diff of it.
+
+## The gates
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint <the changed files> scripts/inventory-call-sites.js` | PASS, 0 problems |
+| Migrations | `npm run validate:migrations` | PASS, 159 files, 0000 to 0158, no duplicate |
+| Unit tests | `npx jest --ci --maxWorkers=4 --testTimeout=60000` (the new and the affected suites) | PASS, 35 suites, 260 tests |
+| Foundation checkpoint | the six suites of the plan | PASS, 6 suites, 90 tests |
+| Review round checkpoint | the eight suites of the station (2.7a, round 1) | PASS, 8 suites, 119 tests |
+| Full suite of the round | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, 614 suites (4 skipped), 7,465 tests (8 skipped, 2 todo) |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and
+`drizzle/meta/_journal.json` carry no diff of this station.
+
+## The deviations from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 1 | **T008 is the orchestrator**: the independent money-plan critique and the `/speckit-analyze` run are not executed by the implementer. | The constitution gives the Spec Kit commands to the lead session. The traceability, the principles and the deviations were checked and recorded here. |
+| 2 | The relative time uses `Intl.RelativeTimeFormat` and not the translation keys of the account namespace. | The factory is framework independent and has no dictionary. The cutoffs of the account header are kept (a minute, an hour, a day, seven days) and the absolute fallback is the effective civil date. The wording of the account namespace is checked at its consumer in 2.7c. |
+| 3 | The language convention of the date pattern is `DD/MM/YYYY` for Arabic and `MM/DD/YYYY` for English; the clock follows the convention of the locale, which is the twelve-hour clock in both languages. | D4 asks for the convention of the language when the tenant has no valid setting. The convention of `Intl` is the one of the locale. |
+| 4 | The factory formats no money yet; the context carries the currency. | The money operations belong to 2.7b and to K1. The foundation touches no money calculation. |
+| 5 | `scripts/inventory-call-sites.js` was added. | T003 asks for a refresh of the inventory with the TypeScript parser; the script keeps the register reproducible for the reconciliation of 2.7j. It reads only. |
+| 6 | The execution log and the call-site register live in `docs/pospay/`. | The station directory holds exactly its three planning files. |
+| 7 | The T005 inventory of the foundation holds three components. | The plan's table is the baseline of the station; every component of a later batch gets its own row before that batch touches it. |
+| 8 | The foundation adds no new persisted settings read. | The layout already loads the tenant row of the company; the zone of the tenant comes from that row. The PGlite suite therefore covers the reads through the production wrapper and the real schema, and proves that the branch of another tenant stays invisible. |
+| 9 | The fail-before evidence of the server adapter was taken by moving the module out of the tree for one run. | The module did not exist at the implementation base; the run records the same failure as the rest of the foundation. |
+
+---
+
+## Phase 3 — US1: exact currency presentation (2.7b)
+
+**Base**: `ab5a2e7a5914a6c39a96d6ecb41dcef3aee3ba88` (the head of 2.7a, review round 1)
+**Date**: 2026-12-12
+**Story**: US1 (P1) — a cashier reads the correct monetary amount in either language.
+
+### The evidence before the fix
+
+The suites of the currency story were written first and ran against the base,
+without the implementation of 2.7b:
+
+```text
+FAIL src/lib/money/__tests__/format.test.ts
+  ● the low-level Arabic-Indic compatibility of the money formatter › writes the whole fraction in the numbering system it is asked for
+    expect(received).toBe(expected) // Object.is equality
+    Expected: "١٬٢٣٤٫٥٠٠"
+    Received: "١٬٢٣٤٫500"
+
+FAIL src/i18n/__tests__/money-formatting.test.ts
+  ● Station 2.7: the money of the formatting layer › writes the exact amount of the matrix of the station
+    expect(received).toBe(expected) // Object.is equality
+    Expected: "function"
+    Received: "undefined"
+  ● Station 2.7: the money of the formatting layer › writes the wide amount with every digit a double cannot carry
+  ● Station 2.7: the money of the formatting layer › writes the same amount in Arabic and in English
+  ● Station 2.7: the money of the formatting layer › writes the prefix of the currency
+  ● Station 2.7: the money of the formatting layer › uses the currency of the context and the display scale of that currency
+  ● Station 2.7: the money of the formatting layer › rounds at the display scale of the currency, half away from zero
+  ● Station 2.7: the money of the formatting layer › writes a zero without a sign
+  ● Station 2.7: the money of the formatting layer › writes the authoritative total and the exact balance of a document
+  ● Station 2.7: the money of the formatting layer › does not change the amount it is given
+  ● Station 2.7: the money of the formatting layer › reads a value it cannot use as the placeholder of the layer
+  ● Station 2.7: the measured cost of the money of the formatting layer › builds no new formatter for an amount that is already warm
+  ● Station 2.7: the measured cost of the money of the formatting layer › builds the same number of formatters for one amount and for a hundred
+
+FAIL src/i18n/__tests__/formatting-performance.test.tsx
+  ● the formatting performance of one and a hundred rows › reads the settings once and builds the same formatters for one and a hundred rows
+  ● the formatting performance of one and a hundred rows › builds no new formatter for an operation that is already warm
+
+PASS src/hooks/__tests__/useCurrency.test.tsx
+PASS src/lib/utils/__tests__/money-values.test.ts
+PASS src/lib/money/__tests__/calculation-precision.test.ts
+PASS src/lib/money/__tests__/storage-precision.pglite.test.ts
+
+Test Suites: 3 failed, 3 passed, 6 total
+Tests:       15 failed, 104 passed, 119 total
+```
+
+Two defects are visible in that run.
+
+1. **The mixed digits of the low-level Arabic-Indic fixture.** The money formatter grouped
+   the whole part of the amount in the numbering system it was asked for
+   (`١٬٢٣٤`) and appended the fraction as it was written (`500`), so the
+   amount mixed two numbering systems. The mandatory fixture of the
+   specification asks for `١٬٢٣٤٫٥٠٠`.
+2. **The missing money operation of the shared formatting layer.** The factory of the
+   foundation formats counts, quantities, percentages, dates, wall times,
+   instants and relative times, and no money. The exact amount of a document
+   had no presentation of its own in the shared layer, so a screen had to
+   reach for a second path.
+
+The three characterization suites pass before the implementation and keep
+passing after it: the display policy of the six currencies, the K1 calculation
+matrix and the K1 storage matrix are already correct in the base. Station 2.7
+asserts no financial behaviour change (owner item K1), so a characterization
+that failed here would have been a defect of the test, not of the base.
+
+### What 2.7b contains
+
+- `src/lib/money/format.ts` — the presentation of a money amount. The module now
+  holds the resources of a locale (`createMoneyLocale` for a context that owns its
+  resources, `moneyLocaleOf` for the callers that share them): the grouping of the
+  whole part as a bigint, the decimal separator of the language and the ten digits
+  of its numbering system. The fraction is written digit by digit in the same
+  numbering system as the whole part, which is what removes the mixed digits of the
+  low-level fixture. `formatMoneyPlain`, the parsing of an input, the step of an
+  input and every rule of the money module are untouched.
+- `src/i18n/formatting.ts` — the money operation of the shared layer
+  (`formatMoney`): the currency of the context unless the caller states the
+  currency of its own document, the prefix of the currency (the symbol, the code or
+  nothing), an explicit precision for the callers that ask for one, and the
+  placeholder of the layer for a value that cannot be read. The resources of the
+  locale belong to the context and are built when the first amount is shown, so a
+  hundred rows share one set of them.
+- `src/lib/utils/money-values.ts` — `displayMoney` takes the locale of the
+  presentation and hands the exact decimal to the money module. The canonical value
+  handling and the exports of the module are untouched.
+- `src/hooks/useCurrency.ts` — the hook presents through the shared money module
+  and no longer groups by itself. `fCurrency`, `currency` and `currencySymbol`
+  keep their signatures, the explicit precision of a caller keeps working, and the
+  amount of a KWD keeps its three decimals.
+- `src/components/providers/CompanyContextProvider.tsx` and
+  `src/app/c/[slug]/layout.tsx` — the language of the screen travels with the
+  shared context, so the hook presents the amount in the language of the person.
+  The layout reads it with `getLocale()` of next-intl, the same answer the
+  translation provider of the request uses.
+
+### The currency checkpoint
+
+```sh
+npx jest --ci --runInBand --runTestsByPath src/lib/money/__tests__/format.test.ts src/hooks/__tests__/useCurrency.test.tsx src/lib/utils/__tests__/money-values.test.ts src/lib/money/__tests__/calculation-precision.test.ts src/lib/money/__tests__/storage-precision.pglite.test.ts src/i18n/__tests__/money-formatting.test.ts
+```
+
+```text
+Test Suites: 6 passed, 6 total
+Tests:       119 passed, 119 total
+```
+
+The performance fixture of the foundation runs with the money enabled
+(`src/i18n/__tests__/formatting-performance.test.tsx`): the settings reads, the
+settings requests and the formatter constructions of one row and of a hundred rows
+stay equal, and a warm amount builds no new formatter.
+
+### The results of the six currencies, recorded separately
+
+The storage and the computation are the K1 matrix of the specification; the display
+is the independent input `1234.566` of the display policy.
+
+| Currency | Storage (`toDbAmount`, scale 3) | Computation (`subMoney`) | Display of `1234.566` |
+|---|---|---|---|
+| KWD | `1234.567` | `1234.566` | `1,234.566` |
+| BHD | `1234.567` | `1234.566` | `1,234.566` |
+| OMR | `1234.567` | `1234.566` | `1,234.566` |
+| SAR | `1234.570` | `1234.57` | `1,234.57` |
+| AED | `1234.570` | `1234.57` | `1,234.57` |
+| QAR | `1234.570` | `1234.57` | `1,234.57` |
+
+The storage column is measured against the real column of the schema through PGlite
+(`numeric(14,3)` of `suppliers.balance`), with two tenants and an explicit tenant
+predicate on every read: the row of the other tenant stays invisible. The
+computation column is measured against an independent bigint expectation that never
+calls the money module. No financial calculation and no serialization changed, and
+no payments ticket opens: the owner has not rejected K1.
+
+### The low-level compatibility fixture
+
+```ts
+formatMoney('1234.500', 'KWD', { locale: 'ar-KW-u-nu-arab', symbol: false })
+// '١٬٢٣٤٫٥٠٠'
+```
+
+The whole part, the decimal separator, the fraction and the trailing zeros are in
+the numbering system that was asked for. The production Arabic
+(`ar-KW-u-nu-latn`) and the production English write `1,234.500` for the same
+amount, and no production switch was added.
+
+### T025 — the PM3 boundary
+
+| Item | Evidence |
+|---|---|
+| `src/lib/dealership/import-currencies.ts` | unchanged, no line of the scoped diff touches it |
+| The callers of the non-GCC import currencies (`src/lib/validation/schemas/vehicles.ts`, `src/lib/dealership/vehicle-imports-server.ts`, `src/lib/dealership/import-tax-calculator.ts`, `src/app/c/[slug]/dealership/imports/new/page.tsx`, `src/app/c/[slug]/dealership/imports/[id]/page.tsx`, `src/app/api/vehicle-imports/[id]/calculate-tax/route.ts`) | unchanged, `git diff --name-only` holds no file of the dealership |
+| The calculation, the formatter, the scale and the serialization of those paths | untouched; the station neither approves nor changes them |
+| The existing data | untouched; no migration and no schema change of the station |
+
+**The backlog ticket**: `STATION-2.7-PM3-EXCEPTION-01` — the non-GCC dealership
+import currency paths are outside Station 2.7 under PM3, and the constitutional
+exception that would bring them into a formatting station has to be requested from
+the owner through the decision process of the PM. The reference is recorded here and
+in T073 and T098; it is a request, not an approval and not a granted exception.
+
+### The gates of 2.7b
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint <the 14 changed files>` | PASS, 0 problems |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| Currency checkpoint | the six suites of the plan | PASS, 6 suites, 119 tests |
+| Affected suites | the money, the i18n, the hooks, the utils, the layout and the PGlite storage suites | PASS, 14 suites, 258 tests |
+| Full suite | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, 640 suites (4 skipped), 7,726 tests (8 skipped, 2 todo) |
+
+### The call-site inventory after 2.7b
+
+The register of T003 is regenerated with
+`node scripts/inventory-call-sites.js docs/pospay/STATION_2_7_CALL_SITES.md` at the
+end of the station (T098). The refresh against the tree of 2.7b moves the totals
+like this:
+
+| Expression | The base of T003 | After 2.7b | Why |
+|---|---:|---:|---|
+| `Intl.NumberFormat` | 7 | 7 | the hook loses its own grouping formatter (-1) and the money module holds the resources of a locale instead (+1) |
+| `formatMoney` | 44 | 95 | the new suites of the currency story call the formatter of the money module |
+| `fCurrency` | 7 | 22 | the new assertions of the hook |
+| `displayMoney` | 659 | 669 | the new assertions of the screen helper |
+
+No call site of a screen changed, and the PM3 exclusion keeps its own count.
+
+### The deviations of 2.7b from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 10 | The money operation of the formatting layer is looked up at runtime in the new suites. | The suites are written before the implementation, and the lookup turns a missing operation into a real assertion failure instead of a compile error. The suites read the operation of the context exactly as a caller does. |
+| 11 | The shared company context carries the language of the screen, and the tenant layout reads it with `getLocale()`. | The hook presents the amount in the language of the person. The hook may not read next-intl directly: more than a hundred components call it, and many of their unit tests render the component without the translation provider. The context is the place the foundation already put the zone of the tenant. |
+| 12 | `src/app/c/[slug]/__tests__/layout-tenant-binding.test.tsx` mocks `next-intl/server`. | The layout reads the language of the request for the shared context. The existing assertions of the suite are kept. |
+| 13 | The characterization suites of the display policy, the K1 calculation matrix and the K1 storage matrix pass before the implementation. | The plan allows a characterization of an already-correct contract to pass at first (plan — Quickstart, 2. Establish failing regression evidence). They are kept as the guard of the K1 contract for the rest of the station. |
+| 14 | No production caller suppresses the digits of a KWD amount today, so no caller was migrated for that reason. | The hook presents the currency's own decimals (three for KWD), and no caller of `fCurrency` or `displayMoney` asks for another precision: `fCurrency` is called without a second argument everywhere outside its own test. The explicit precision of a caller is a legitimate compatibility contract and is kept. |
+
+## Phase 3 — the review round (2.7b, round 1)
+
+The review of `173037e7` (parent `ab5a2e7a`, tree `d7a60cfb`) returned NOT READY
+with four findings. The red suite of the round was committed first (`39497264`,
+`src/i18n/__tests__/review-2-7b-red.test.tsx`); it fails on `173037e7` and passes
+after the fixes below, without a change to its assertions.
+
+### The fail-before evidence
+
+`npx jest --ci --maxWorkers=4 --testTimeout=60000 src/i18n/__tests__/review-2-7b-red.test.tsx`
+on `173037e7` — 1 suite, 4 tests, **4 failed**, all of them assertion failures:
+
+| # | Assertion | Expected | Received |
+|---|---|---|---|
+| 1 | `displayMoney(1.2344999, 'KWD')` | `"1.234"` | `"1.235"` |
+| 1 | `fCurrency(1.2344999)` | contains `"1.234"` | `"د.ك 1.235"` |
+| 3 | `createFormatting(CONTEXT).formatMoney('')` | `"-"` | `"KWD 0.000"` |
+| 2 | one row against a hundred rows through `useFormatting` | `3` | `300` |
+
+The double rounding is on the parent `ab5a2e7a` as well: `displayMoney` and
+`fCurrency` both hand a number to `toAmountText`, whose `toFixed(6)` writes
+`1.2344999` as `1.2345` before the currency rounds at its own decimals. The
+assertion of the red suite therefore fails on the parent because of the displayed
+digits, and not because an operation is missing.
+
+The two assertions of finding 4 were checked against the wiring itself: with the
+`locale` of the layout context removed, the layout suite fails with
+`Expected: "ar" / Received: undefined`; with `locale: tag` removed from the call of
+`fCurrency`, the hook suite fails with
+`Expected: "1234.500", "KWD", ObjectContaining {"locale": "ar-KW-u-nu-latn"}` against
+`Received: "1234.500", "KWD", {"decimals": undefined, "symbol": true}`. Both files were
+restored after the check.
+
+### The findings and their fixes
+
+| # | Finding | Change | Files |
+|---|---|---|---|
+| 1 | A float amount is rounded twice (`toFixed(6)`, then the currency), so `1.2344999` KWD shows `1.235`. | A new `displayAmount()` reads the amount without rounding it: a decimal text is handed over as it is, and a number loses only the noise below the fifteenth significant digit — the width the money module still reads exactly. `displayMoney` and `fCurrency` read their amount with it, so the only rounding of an amount is the one of the presentation. `toAmountText` is untouched, and with it the calculation, the storage, the parsing and the serialization. | `src/lib/utils/money-values.ts`, `src/hooks/useCurrency.ts` |
+| 2 | The number formatters grow with the rows: one row built 3 `Intl.NumberFormat` and a hundred rows built 300, because every row builds its own context and its own money resources. | `createFormatting` reads the resources of its language from the bounded locale cache of the money module (`moneyLocaleOf`) instead of building a set of its own. The red suite measures one row against a hundred through the real `useFormatting` hook. | `src/i18n/formatting.ts` |
+| 3 | `formatMoney('')` of the factory showed `0.000` KWD, while `formatMoney(null)` showed `-`. | The factory treats an empty string as a value that is not there, like `null` and `undefined`. The legacy helpers of the money module keep reading an empty value as zero (`formatMoney('', 'KWD')` is still `KWD 0.000`). | `src/i18n/formatting.ts` |
+| 4 | The suites could pass with the locale wiring removed: the layout suite returned `ar` from the mock without reading the value that reached the context, and the hook suite compared the same text in Arabic and in English. | The layout suite reads the language of the request (`ar`, then `en`) all the way to the value of `CompanyContextProvider`. The hook suite asserts the locale tag handed to the money module after the language switches on the same hook instance (`ar-KW-u-nu-latn`, then `en-US`). | `src/app/c/[slug]/__tests__/layout-tenant-binding.test.tsx`, `src/hooks/__tests__/useCurrency.test.tsx` |
+
+### What the round changed in the suites that were already there
+
+Finding 2 moves the money resources from the context to the process, so two
+baselines of the measured cost no longer describe the layer:
+
+| Suite | Before | Now |
+|---|---|---|
+| `money-formatting.test.ts` — "builds no new formatter for an amount that is already warm" | `expect(warm).toBeGreaterThan(0)`: every context built resources of its own. | The assertion of the hundred further amounts is kept. The `> 0` baseline is dropped, because a language the process already presented builds nothing, and a new test asserts the invariant of the finding: a second context of the same language builds `0` formatters. |
+| `formatting-performance.test.tsx` — "reads the settings once and builds the same formatters for one and a hundred rows" | 11 constructions against 8 once the resources are shared, because the first context paid for them. | The suite warms the money resources before the two measurements, so both sides measure the same state and the equality is the same assertion as before. |
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 7 changed files | PASS, 0 problems |
+| Affected suites | `npx jest --ci --maxWorkers=4 --testTimeout=60000 src/i18n src/lib/money src/hooks src/lib/utils src/app/c` | PASS, 106 suites, 958 tests |
+
+No schema, migration or journal file is touched by the round, and no call site of
+a screen changed.
+
+
