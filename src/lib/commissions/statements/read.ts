@@ -81,12 +81,12 @@ const HEADER_COLUMNS = sql`
   period_start::text AS period_start, period_end::text AS period_end,
   edition, status, commissions_count, total_amount::text AS total_amount,
   disposition, approved_by,
-  to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at,
+  to_char(approved_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at,
   paid_by,
-  to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at,
+  to_char(paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at,
   payment_method, payment_reference, settled_amount::text AS settled_amount,
   auto_posted, posting_note, created_by,
-  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+  to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
 `
 
 interface TotalsRow {
@@ -294,89 +294,39 @@ export interface SalonStatementDetail {
 }
 
 /**
- * One statement of the company, with its exact totals, its paginated event
- * evidence, its carried sources and its deterministic review digest. Null when
- * the statement is not one of this company.
+ * The snapshot of one statement: everything the answer of the screen needs,
+ * read by ONE statement. The page of the evidence and the inputs of the
+ * review digest therefore describe the same membership, whatever a concurrent
+ * request of the company writes while the screen is read (P1-5 of the review
+ * of the station).
  */
-export async function readSalonStatement(
-  db: TenantDb,
-  tenantId: string,
-  id: string,
-  pagination: { page: number; pageSize: number },
-): Promise<SalonStatementDetail | null> {
-  const [header] = await rowsOf<HeaderRow>(
-    db,
-    sql`
-      SELECT ${HEADER_COLUMNS}
-        FROM commission_payouts
-       WHERE tenant_id = ${tenantId} AND origin = 'salon' AND id = ${id}
-       LIMIT 1
-    `,
-  )
-  if (!header) return null
-
-  const [aggregates] = await rowsOf<{
-    gross: string
-    deductions: string
-    net: string
-    events: number
-  }>(
-    db,
-    sql`
-      SELECT COALESCE(SUM(CASE WHEN e.kind = 'earn' THEN e.commission_amount END), 0)::text AS gross,
-             COALESCE(SUM(CASE WHEN e.kind <> 'earn' THEN e.commission_amount END), 0)::text AS deductions,
-             COALESCE(SUM(e.commission_amount), 0)::text AS net,
-             count(*)::int AS events
-        FROM salon_statement_lines l
-        JOIN salon_commission_entries e
-          ON e.tenant_id = l.tenant_id AND e.id = l.event_id
-       WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
-    `,
-  )
-
-  const carrySources = await rowsOf<{
+interface StatementSnapshot {
+  header: HeaderRow
+  gross: string
+  deductions: string
+  net: string
+  eventCount: number
+  /** The whole membership, in the order of the page. */
+  digestEvents: Array<{ id: string; amount: string; postingZone: string }>
+  carrySources: Array<{
     id: string
     number: string
     period_start: string
     edition: number
     amount: string
     claimed: boolean
-  }>(
-    db,
-    sql`
-      SELECT l.carry_from_id AS id, p.payout_no AS number, p.period_start::text AS period_start,
-             p.edition, p.total_amount::text AS amount, l.claimed
-        FROM salon_statement_lines l
-        JOIN commission_payouts p
-          ON p.tenant_id = l.tenant_id AND p.id = l.carry_from_id
-       WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
-       ORDER BY p.period_start, p.edition, p.id
-    `,
-  )
-
-  // Only an approved destination consumed the carry; a draft preview consumes
-  // nothing and is never named here.
-  const carryDestinations = await rowsOf<{
+  }>
+  carryDestinations: Array<{
     id: string
     number: string
     period_start: string
     edition: number
-  }>(
-    db,
-    sql`
-      SELECT l.payout_id AS id, p.payout_no AS number, p.period_start::text AS period_start, p.edition
-        FROM salon_statement_lines l
-        JOIN commission_payouts p
-          ON p.tenant_id = l.tenant_id AND p.id = l.payout_id
-       WHERE l.tenant_id = ${tenantId} AND l.carry_from_id = ${id} AND l.claimed
-       ORDER BY p.period_start, p.edition, p.id
-    `,
-  )
-
-  const events = await rowsOf<{
+  }>
+  /** The page of the evidence the screen shows. */
+  page: Array<{
     id: string
     kind: string
-    commission_amount: string
+    amount: string
     posted_at: string
     business_date: string
     posting_zone: string
@@ -388,39 +338,102 @@ export async function readSalonStatement(
     share_bps: number
     parent_id: string | null
     original_earning_date: string | null
-  }>(
-    db,
-    sql`
-      SELECT l.event_id AS id, e.kind, e.commission_amount::text AS commission_amount,
-             to_char(e.posted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS posted_at,
-             e.business_date::text AS business_date,
-             e.posting_zone, e.earning_branch_id, e.branch_id AS event_branch_id,
-             e.source_sale_id, e.source_line_id, e.item_id, e.share_bps, e.parent_id,
-             p.business_date::text AS original_earning_date
-        FROM salon_statement_lines l
-        JOIN salon_commission_entries e
-          ON e.tenant_id = l.tenant_id AND e.id = l.event_id
-        LEFT JOIN salon_commission_entries p
-          ON p.tenant_id = e.tenant_id AND p.id = e.parent_id
-       WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
-       ORDER BY e.posted_at, e.id
-       LIMIT ${pagination.pageSize} OFFSET ${(pagination.page - 1) * pagination.pageSize}
-    `,
-  )
+  }>
+}
 
-  // The whole membership feeds the digest: the page of the answer is a view of
-  // the evidence, the digest covers all of it.
-  const reviewed = await rowsOf<{ id: string; amount: string; posting_zone: string }>(
+/**
+ * One statement of the company, with its exact totals, its paginated event
+ * evidence, its carried sources and its deterministic review digest. Null when
+ * the statement is not one of this company.
+ */
+export async function readSalonStatement(
+  db: TenantDb,
+  tenantId: string,
+  id: string,
+  pagination: { page: number; pageSize: number },
+): Promise<SalonStatementDetail | null> {
+  // ONE snapshot for the whole answer: the header, the page of the evidence,
+  // the totals and the inputs of the review digest are read by ONE statement,
+  // so a draft that is refreshed while the screen is read can never make the
+  // page describe one membership while the digest covers another one (P1-5 of
+  // the review of the station).
+  const [row] = await rowsOf<{ snapshot: StatementSnapshot | null }>(
     db,
     sql`
-      SELECT e.id, e.commission_amount::text AS amount, e.posting_zone
-        FROM salon_statement_lines l
-        JOIN salon_commission_entries e
-          ON e.tenant_id = l.tenant_id AND e.id = l.event_id
-       WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
-       ORDER BY e.posted_at, e.id
+      WITH membership AS (
+        SELECT e.id AS id, e.kind AS kind, e.commission_amount::text AS amount,
+               e.posted_at AS posted_at_sort,
+               to_char(e.posted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS posted_at,
+               e.business_date::text AS business_date, e.posting_zone AS posting_zone,
+               e.earning_branch_id AS earning_branch_id, e.branch_id AS event_branch_id,
+               e.source_sale_id AS source_sale_id, e.source_line_id AS source_line_id,
+               e.item_id AS item_id, e.share_bps AS share_bps, e.parent_id AS parent_id,
+               p.business_date::text AS original_earning_date
+          FROM salon_statement_lines l
+          JOIN salon_commission_entries e
+            ON e.tenant_id = l.tenant_id AND e.id = l.event_id
+          LEFT JOIN salon_commission_entries p
+            ON p.tenant_id = e.tenant_id AND p.id = e.parent_id
+         WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
+      ),
+      carry AS (
+        SELECT l.carry_from_id AS id, p.payout_no AS number, p.period_start::text AS period_start,
+               p.edition AS edition, p.total_amount::text AS amount, l.claimed AS claimed
+          FROM salon_statement_lines l
+          JOIN commission_payouts p
+            ON p.tenant_id = l.tenant_id AND p.id = l.carry_from_id
+         WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
+      ),
+      destinations AS (
+        SELECT l.payout_id AS id, p.payout_no AS number, p.period_start::text AS period_start,
+               p.edition AS edition
+          FROM salon_statement_lines l
+          JOIN commission_payouts p
+            ON p.tenant_id = l.tenant_id AND p.id = l.payout_id
+         WHERE l.tenant_id = ${tenantId} AND l.carry_from_id = ${id} AND l.claimed
+      )
+      SELECT json_build_object(
+        'header', (SELECT to_jsonb(h) FROM (
+            SELECT ${HEADER_COLUMNS}
+              FROM commission_payouts
+             WHERE tenant_id = ${tenantId} AND origin = 'salon' AND id = ${id}
+             LIMIT 1) h),
+        'gross', (SELECT COALESCE(SUM(CASE WHEN kind = 'earn' THEN amount::numeric END), 0)::text FROM membership),
+        'deductions', (SELECT COALESCE(SUM(CASE WHEN kind <> 'earn' THEN amount::numeric END), 0)::text FROM membership),
+        'net', (SELECT COALESCE(SUM(amount::numeric), 0)::text FROM membership),
+        'eventCount', (SELECT count(*)::int FROM membership),
+        'digestEvents', (SELECT COALESCE(json_agg(json_build_object('id', id, 'amount', amount, 'postingZone', posting_zone) ORDER BY posted_at_sort, id), '[]'::json) FROM membership),
+        'carrySources', (SELECT COALESCE(json_agg(to_jsonb(c) ORDER BY c.period_start, c.edition, c.id), '[]'::json) FROM carry c),
+        'carryDestinations', (SELECT COALESCE(json_agg(to_jsonb(d) ORDER BY d.period_start, d.edition, d.id), '[]'::json) FROM destinations d),
+        'page', (SELECT COALESCE(json_agg(to_jsonb(m) ORDER BY m.posted_at_sort, m.id), '[]'::json)
+                   FROM (SELECT * FROM membership
+                          ORDER BY posted_at_sort, id
+                          LIMIT ${pagination.pageSize} OFFSET ${(pagination.page - 1) * pagination.pageSize}) m)
+      ) AS snapshot
     `,
   )
+  const snapshot = row?.snapshot ?? null
+  if (!snapshot || !snapshot.header) return null
+
+  const header: HeaderRow = snapshot.header
+  const aggregates = {
+    gross: snapshot.gross,
+    deductions: snapshot.deductions,
+    net: snapshot.net,
+    events: snapshot.eventCount,
+  }
+
+  const carrySources = snapshot.carrySources
+
+  // Only an approved destination consumed the carry; a draft preview consumes
+  // nothing and is never named here.
+  const carryDestinations = snapshot.carryDestinations
+
+  // The page of the evidence, and the whole membership that feeds the digest:
+  // the page of the answer is a view of the evidence, the digest covers all
+  // of it.
+  const events = snapshot.page
+  const reviewed = snapshot.digestEvents
 
   const state = stateOf(header.status)
 
@@ -432,7 +445,7 @@ export async function readSalonStatement(
     const cutoff = await salonStatementMonthCutoff(
       db,
       header.period_start,
-      recordedZonesOf(reviewed.map((event) => ({ postingZone: event.posting_zone }))),
+      recordedZonesOf(reviewed.map((event) => ({ postingZone: event.postingZone }))),
       await sampleOperationClock(db),
     )
     earliestApprovalAt = cutoff.closed ? null : cutoff.earliestApprovalAt
@@ -466,7 +479,7 @@ export async function readSalonStatement(
     events: reviewed.map((event) => ({
       id: event.id,
       amount: event.amount,
-      postingZone: event.posting_zone,
+      postingZone: event.postingZone,
     })),
     carrySources: carrySources.map((source) => ({ id: source.id, amount: source.amount })),
     totals: { gross, deductions, net, carryIn, due },
@@ -510,7 +523,7 @@ export async function readSalonStatement(
         sourceLineId: event.source_line_id,
         itemId: event.item_id,
         shareBps: event.share_bps,
-        commissionAmount: event.commission_amount,
+        commissionAmount: event.amount,
         parentId: event.parent_id,
         originalEarningDate: event.original_earning_date,
       })),
@@ -679,7 +692,7 @@ export async function listPayableSalonStatements(
     sql`
       SELECT id, payout_no, user_id, employee_name, period_start::text AS period_start,
              edition, currency, total_amount::text AS total_amount, approved_by,
-             to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
+             to_char(approved_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
         FROM commission_payouts
        WHERE ${where}
        ORDER BY period_start, edition, id

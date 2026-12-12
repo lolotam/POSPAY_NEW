@@ -38,7 +38,7 @@ export function SalonStatementDeniedPanel({ surface }: { surface: SalonStatement
       <p className="m-0 text-pp-sm text-pp-fg-muted">{description}</p>
       <Button
         data-variant="secondary"
-        className="inline-flex h-auto min-h-[44px] items-center justify-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-border-strong bg-pp-surface px-4 py-2 text-pp-sm font-medium text-pp-fg transition-colors hover:bg-pp-surface-2"
+        className="inline-flex h-auto min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-border-strong bg-pp-surface px-4 py-2 text-pp-sm font-medium text-pp-fg transition-colors hover:bg-pp-surface-2"
         render={<Link href={backHref} />}
       >
         {backLabel}

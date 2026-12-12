@@ -174,7 +174,21 @@ function isSkippedSpace(char: string): boolean {
     code === 11 ||
     code === 12 ||
     code === 13 ||
-    code === 160
+    code === 160 ||
+    // The Unicode space separators are spaces too: a spreadsheet skips them
+    // before it reads the first effective character, so a formula that
+    // follows one is a formula (P2-4 of the review of the station).
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    // The zero width space and the byte order mark are invisible, and a
+    // spreadsheet skips them as well.
+    code === 0x200b ||
+    code === 0xfeff
   )
 }
 

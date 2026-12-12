@@ -454,6 +454,77 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
     expect(mineBody.data.map((row) => row.id)).not.toContain(salonId)
   })
 
+  it('answers the self-service payout list with the legacy columns alone', async () => {
+    const payoutId = await fixture.seedLegacyPayout({
+      id: '0000d003-1111-4111-8111-111111114603',
+      tenantId: ids.tenantA,
+      payoutNo: 'PAY-000920',
+      userId: ids.stylistA,
+      totalAmount: '25.000',
+      commissionsCount: 3,
+      status: 'approved',
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+      createdBy: ids.managerA,
+      approvedBy: ids.managerA,
+      approvedAt: '2026-11-01T08:00:00.000Z',
+      paidBy: ids.payerA,
+      paidAt: '2026-11-02T08:00:00.000Z',
+      paymentMethod: 'bank_transfer',
+      paymentReference: 'LEGACY-7',
+      notes: 'legacy payout',
+      createdAt: '2026-11-01T07:00:00.000Z',
+    })
+
+    await actAs(ids.stylistA, ids.tenantA)
+    const mine = await listMyCommissions('?view=payouts&page=1&pageSize=25')
+    expect(mine.status).toBe(200)
+    const mineBody = (await mine.json()) as {
+      data: Array<Record<string, unknown>>
+      pagination: { total: number }
+    }
+    expect(mineBody.pagination.total).toBe(1)
+    expect(mineBody.data).toHaveLength(1)
+
+    const row = mineBody.data[0]
+    // The legacy columns carry the payout of the employee.
+    expect(row.id).toBe(payoutId)
+    expect(row.payoutNo).toBe('PAY-000920')
+    expect(row.userId).toBe(ids.stylistA)
+    expect(row.totalAmount).toBe('25.000')
+    expect(row.commissionsCount).toBe(3)
+    expect(row.status).toBe('approved')
+    expect(row.paymentMethod).toBe('bank_transfer')
+    expect(row.paymentReference).toBe('LEGACY-7')
+    for (const column of [
+      'periodStart',
+      'periodEnd',
+      'paidAt',
+      'paidBy',
+      'approvedBy',
+      'approvedAt',
+      'createdBy',
+      'createdAt',
+    ]) {
+      expect(Object.keys(row)).toContain(column)
+    }
+
+    // No column of the salon statement leaks into the answer: a strict client
+    // of the legacy API refuses a field it does not know.
+    for (const column of [
+      'origin',
+      'employeeName',
+      'currency',
+      'edition',
+      'disposition',
+      'settledAmount',
+      'autoPosted',
+      'postingNote',
+    ]) {
+      expect(Object.keys(row)).not.toContain(column)
+    }
+  })
+
   it('keeps one numbering series for the legacy payouts and the salon statements', async () => {
     await seedCommission({ userId: ids.stylistA, amount: '100.000', commissionAmount: '10.000' })
     await actAs(ids.managerA, ids.tenantA)

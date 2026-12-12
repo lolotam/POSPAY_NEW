@@ -659,4 +659,103 @@ describe('station 4.6 US2: the persistence of a carried result (PGlite)', () => 
     expect(await claimedDestinationsOf(october.id)).toBe(1)
     expect(await claimedLinesOf(december.id)).toBe(0)
   })
+
+  // ---------------------------------------------------------------------
+  // Station 4.6, review finding P1-6: the sources of a carry are ordered by
+  // (period_start, edition), so the supplement of a month imports the
+  // balance an EARLIER EDITION OF THE SAME MONTH carried forward
+  // (data-model.md section 3.1, the guard of the membership table of
+  // drizzle/0160_salon_commission_statements.sql).
+  // ---------------------------------------------------------------------
+
+  /** The negative result of a month: an earning reversed in the next one. */
+  async function negativeNovember(): Promise<{ saleId: string; lineId: string }> {
+    fixture.setOperationInstant('2026-10-10T09:00:00.000Z')
+    const sale = await earn(ids.stylistA, '125.000')
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await returnInFull(sale)
+    return sale
+  }
+
+  it('imports the carried balance of an earlier edition of the same month into its supplement', async () => {
+    await negativeNovember()
+
+    const november = await prepare({ userId: ids.stylistA, month: '2026-11' })
+    expect(november).toMatchObject({
+      edition: 1,
+      eventCount: 1,
+      gross: '0.000',
+      deductions: '12.500',
+      net: '-12.500',
+      carryIn: '0.000',
+      due: '-12.500',
+    })
+
+    // The first edition of November is approved as a carried balance.
+    fixture.setOperationInstant('2026-12-05T09:00:00.000Z')
+    expect(
+      (await approve({ statementId: november.id, reviewDigest: november.reviewDigest })).kind,
+    ).toBe('approved')
+    expect(await headerOf(november.id)).toMatchObject({
+      status: 'approved',
+      disposition: 'carry_forward',
+      total_amount: '-12.500',
+    })
+
+    // A late earning of the same month opens the supplement of November.
+    fixture.setOperationInstant('2026-11-20T09:00:00.000Z')
+    await earn(ids.stylistA, '100.000')
+
+    const supplement = await prepare({ userId: ids.stylistA, month: '2026-11' })
+    expect(supplement).toMatchObject({
+      edition: 2,
+      eventCount: 1,
+      net: '10.000',
+      carryIn: '-12.500',
+      due: '-2.500',
+    })
+    // The earlier edition of the SAME month is the source of the carry.
+    expect(
+      (await linesOf(supplement.id))
+        .filter((line) => line.carry_from_id !== null)
+        .map((line) => line.carry_from_id),
+    ).toEqual([november.id])
+  })
+
+  it('nets the carried balance of an earlier edition of the same month when it approves the supplement', async () => {
+    await negativeNovember()
+
+    const november = await prepare({ userId: ids.stylistA, month: '2026-11' })
+    fixture.setOperationInstant('2026-12-05T09:00:00.000Z')
+    expect(
+      (await approve({ statementId: november.id, reviewDigest: november.reviewDigest })).kind,
+    ).toBe('approved')
+
+    // A late earning of the same month opens the supplement of November.
+    fixture.setOperationInstant('2026-11-20T09:00:00.000Z')
+    await earn(ids.stylistA, '100.000')
+
+    const supplement = await prepare({ userId: ids.stylistA, month: '2026-11' })
+    expect(supplement).toMatchObject({ edition: 2, carryIn: '-12.500', due: '-2.500' })
+
+    fixture.setOperationInstant('2026-12-06T09:00:00.000Z')
+    const result = await approve({
+      statementId: supplement.id,
+      reviewDigest: supplement.reviewDigest,
+    })
+    expect(result.kind).toBe('approved')
+    expect(await headerOf(supplement.id)).toMatchObject({
+      status: 'approved',
+      disposition: 'carry_forward',
+      total_amount: '-2.500',
+      commissions_count: 1,
+    })
+
+    // The earlier edition of the same month was consumed exactly once.
+    expect(await claimedDestinationsOf(november.id)).toBe(1)
+    // The supplement claims its own event and the carried balance it
+    // consumed: both lines of its membership are claimed by the approval.
+    expect(await claimedLinesOf(supplement.id)).toBe(2)
+    expect(await voucherRows()).toBe(0)
+  })
 })

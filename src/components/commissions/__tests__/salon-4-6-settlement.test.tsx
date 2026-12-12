@@ -66,7 +66,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ComponentType } from 'react'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 
 jest.mock('next/navigation', () => ({
@@ -521,5 +521,304 @@ describe('station 4.6 US3: the payer interaction of the salon commission stateme
     // FR-045: the amounts keep Latin digits in both languages.
     expect(screen.getByText('10.01')).toBeInTheDocument()
     expect(screen.getByText('10.005')).toBeInTheDocument()
+  })
+})
+
+/**
+ * Station 4.6, P1-2 and P2-7: the settlement queue of the accounting payer
+ * (contracts/api.md section 8).
+ *
+ * The queue of the payable statements reuses ONE settlement component for the
+ * statement the accountant opens, and it answers ONE page of the queue. The
+ * suite pins the two consequences of that reuse:
+ *
+ *   P1-2: the reference the payer typed and the key of the confirmed action
+ *   belong to ONE statement. Opening the next statement starts again with an
+ *   empty reference and a key of its own, and the confirmation names the
+ *   statement it is about.
+ *
+ *   P2-7: the queue is paginated. The screen reads the page, the size and the
+ *   total of the answer, so the statements of the next pages are reachable and
+ *   can be opened like the ones of the first page.
+ */
+
+describe('station 4.6 P1-2 and P2-7: the settlement queue of the accounting payer', () => {
+  const originalFetch = global.fetch
+  let queueCalls: RecordedCall[]
+
+  const SCREEN_MODULE = '@/components/commissions/CommissionSettlementsScreen'
+
+  interface QueueItem {
+    id: string
+    number: string
+    employeeId: string
+    employeeName: string
+    month: string
+    edition: number
+    currency: string
+    amountDue: string
+    payableAmount: string | null
+    approval: { actorId: string; at: string } | null
+    settlementEligible: boolean
+    unavailableReason: string | null
+  }
+
+  /** The screen of the queue, resolved at run time like the component above. */
+  async function loadScreen(): Promise<ComponentType> {
+    const loaded = (await import(SCREEN_MODULE)) as Record<string, unknown>
+    const component = loaded.CommissionSettlementsScreen
+    if (typeof component !== 'function') {
+      throw new Error(SCREEN_MODULE + ' exports no CommissionSettlementsScreen component')
+    }
+    return component as ComponentType
+  }
+
+  /** One payable statement of the queue. */
+  function queueItem(index: number): QueueItem {
+    const number = 'PAY-' + String(index).padStart(6, '0')
+    return {
+      id: 'statement-' + index,
+      number,
+      employeeId: 'employee-' + index,
+      employeeName: 'Stylist ' + index,
+      month: '2026-11',
+      edition: 1,
+      currency: 'KWD',
+      amountDue: index + '.000',
+      payableAmount: index + '.000',
+      // The payer reads who approved the statement, so every statement of the
+      // queue is told apart by its approver.
+      approval: { actorId: 'approver-' + number, at: '2026-12-01T07:00:00.000Z' },
+      settlementEligible: true,
+      unavailableReason: null,
+    }
+  }
+
+  /**
+   * The API of the station: the queue answers the page it is asked for, and
+   * every statement answers its payment with the outcome the test needs.
+   */
+  function mockQueue(
+    items: QueueItem[],
+    payments: Record<string, { status: number; body: unknown }> = {},
+  ): void {
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      let body: unknown = null
+      if (typeof init?.body === 'string') {
+        try {
+          body = JSON.parse(init.body)
+        } catch {
+          body = init.body
+        }
+      }
+      queueCalls.push({ url, method, headers: headersOf(init), body })
+
+      if (method === 'POST') {
+        const match = /\/api\/salon-statements\/([^/?]+)\/pay/.exec(url)
+        const answer = payments[match ? match[1] : ''] ?? { status: 200, body: {} }
+        return {
+          ok: answer.status < 400,
+          status: answer.status,
+          json: async () => answer.body,
+        } as Response
+      }
+
+      const parsed = new URL(url, 'http://localhost')
+      const page = Number(parsed.searchParams.get('page') ?? '1')
+      const pageSize = Number(parsed.searchParams.get('pageSize') ?? '25')
+      const first = (page - 1) * pageSize
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: items.slice(first, first + pageSize),
+          page,
+          pageSize,
+          total: items.length,
+        }),
+      } as Response
+    }) as unknown as typeof fetch
+  }
+
+  function labelOf(key: string): string {
+    return message('en', 'salonStatements.' + key)
+  }
+
+  function payCalls(): RecordedCall[] {
+    return queueCalls.filter((call) => call.method === 'POST')
+  }
+
+  /** The page of the queue a request asked for. */
+  function pageOf(url: string): number {
+    return Number(new URL(url, 'http://localhost').searchParams.get('page') ?? '1')
+  }
+
+  /** The numbers of the statements the queue shows. */
+  function listedNumbers(): string[] {
+    const rows = screen.getAllByRole('row') as HTMLTableRowElement[]
+    return rows.slice(1).map((row) => row.cells[0]?.textContent?.trim() ?? '')
+  }
+
+  /**
+   * The control that moves the queue to the next page. The pager of the
+   * application is the reference, and the suite accepts any control a reader
+   * would call the next page.
+   */
+  function nextPageControl(): HTMLElement {
+    const navigation = screen.queryAllByRole('navigation')[0]
+    if (navigation) {
+      const inside = within(navigation)
+        .queryAllByRole('button')
+        .find((button) => isNextName(button))
+      if (inside) return inside
+    }
+    const everywhere = screen.queryAllByRole('button').find((button) => isNextName(button))
+    if (everywhere) return everywhere
+    const numbered = screen.queryAllByRole('button').find((button) => {
+      const text = button.textContent?.trim() ?? ''
+      return /^\d+$/.test(text) && Number(text) > 1
+    })
+    if (numbered) return numbered
+    throw new Error(
+      'the settlement queue offers no control that moves it to the next page',
+    )
+  }
+
+  function isNextName(element: HTMLElement): boolean {
+    const name = element.getAttribute('aria-label') ?? element.textContent ?? ''
+    return /next|التالي|الصفحة التالية/i.test(name)
+  }
+
+  /**
+   * The box of the confirmation: the field of the reference and the control
+   * that confirms it.
+   */
+  function confirmationBox(): HTMLElement {
+    const input = screen.getByRole('textbox')
+    const confirm = screen.getByRole('button', { name: labelOf('settlement.confirm') })
+    let box: HTMLElement | null = input.parentElement
+    while (box && !box.contains(confirm)) box = box.parentElement
+    if (!box) {
+      throw new Error(
+        'the reference field and the confirmation control are not in the same box',
+      )
+    }
+    return box
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    queueCalls = []
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('never carries the reference or the key of a statement into the next one', async () => {
+    const first = queueItem(1)
+    const second = queueItem(26)
+    mockQueue([first, second], {
+      // The payment of the first statement is refused, so its key is kept
+      // for the retry and can be compared with the key of the next one.
+      [first.id]: {
+        status: 409,
+        body: { code: 'CURRENCY_MISMATCH', error: 'The company currency cannot settle KWD.' },
+      },
+    })
+    const Screen = await loadScreen()
+    renderWithIntl(<Screen />)
+
+    // The accountant opens the first statement and types its reference.
+    const open = await screen.findAllByRole('button', { name: labelOf('actions.open') })
+    fireEvent.click(open[0])
+    fireEvent.click(await screen.findByRole('button', { name: labelOf('settlement.pay') }))
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'BANK-20261201-001' },
+    })
+
+    // The payment of the first statement is refused: the key is kept.
+    fireEvent.click(screen.getByRole('button', { name: labelOf('settlement.confirm') }))
+    await waitFor(() => expect(payCalls()).toHaveLength(1))
+    const firstKey = payCalls()[0].headers['idempotency-key']
+    expect(payCalls()[0].url).toBe('/api/salon-statements/' + first.id + '/pay')
+    expect(payCalls()[0].body).toEqual({
+      paymentMethod: 'bank_transfer',
+      paymentReference: 'BANK-20261201-001',
+    })
+
+    // The accountant opens the next statement before confirming.
+    fireEvent.click(screen.getAllByRole('button', { name: labelOf('actions.open') })[1])
+
+    // The confirmation of the first statement is not the confirmation of the
+    // next one: the next statement starts with an empty reference.
+    const pay = screen.queryByRole('button', { name: labelOf('settlement.pay') })
+    if (pay) fireEvent.click(pay)
+    const reference = (await screen.findByRole('textbox')) as HTMLInputElement
+    expect(reference.value).toBe('')
+
+    // And with a key of its own.
+    fireEvent.change(reference, { target: { value: 'BANK-20261201-026' } })
+    fireEvent.click(screen.getByRole('button', { name: labelOf('settlement.confirm') }))
+    await waitFor(() => expect(payCalls()).toHaveLength(2))
+    expect(payCalls()[1].url).toBe('/api/salon-statements/' + second.id + '/pay')
+    expect(payCalls()[1].body).toEqual({
+      paymentMethod: 'bank_transfer',
+      paymentReference: 'BANK-20261201-026',
+    })
+    expect(payCalls()[1].headers['idempotency-key']).not.toBe(firstKey)
+  })
+
+  it('names the statement inside the confirmation', async () => {
+    const first = queueItem(1)
+    const second = queueItem(26)
+    mockQueue([first, second])
+    const Screen = await loadScreen()
+    renderWithIntl(<Screen />)
+
+    const open = await screen.findAllByRole('button', { name: labelOf('actions.open') })
+    fireEvent.click(open[0])
+    fireEvent.click(await screen.findByRole('button', { name: labelOf('settlement.pay') }))
+
+    // The payer reads which statement the confirmation is about.
+    expect(confirmationBox().textContent).toContain(first.number)
+
+    // And the confirmation of the next statement names the next statement.
+    fireEvent.click(screen.getAllByRole('button', { name: labelOf('actions.open') })[1])
+    const pay = screen.queryByRole('button', { name: labelOf('settlement.pay') })
+    if (pay) fireEvent.click(pay)
+    await screen.findByRole('textbox')
+    expect(confirmationBox().textContent).toContain(second.number)
+    expect(confirmationBox().textContent).not.toContain(first.number)
+  })
+
+  it('offers the pages of the queue and opens a statement of the next page', async () => {
+    const items = Array.from({ length: 120 }, (_, index) => queueItem(index + 1))
+    mockQueue(items)
+    const Screen = await loadScreen()
+    renderWithIntl(<Screen />)
+
+    // The first page is the page the API answered.
+    expect(await screen.findByText(items[0].number)).toBeInTheDocument()
+    const firstPage = listedNumbers()
+    expect(firstPage.length).toBeGreaterThan(0)
+    expect(firstPage).not.toContain(items[items.length - 1].number)
+
+    // The screen reads the pagination of the answer and moves to the next page.
+    fireEvent.click(nextPageControl())
+    await waitFor(() =>
+      expect(queueCalls.some((call) => pageOf(call.url) === 2)).toBe(true),
+    )
+    await waitFor(() => {
+      const numbers = listedNumbers()
+      expect(numbers.some((number) => !firstPage.includes(number))).toBe(true)
+    })
+
+    // A statement of the next page opens like a statement of the first one.
+    const opened = listedNumbers()[0]
+    fireEvent.click(screen.getAllByRole('button', { name: labelOf('actions.open') })[0])
+    expect(await screen.findByText('approver-' + opened)).toBeInTheDocument()
   })
 })

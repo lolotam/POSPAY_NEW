@@ -212,7 +212,10 @@ describe('station 4.6 US4: the export interaction of the salon commission statem
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
       if (url === EXPORT_URL) return answer(url)
-      if (url === DETAIL_URL) return detailResponse(detail)
+      // The detail screen asks for the page of the evidence it shows, so the
+      // answer of the mock reads the path of the request and ignores its
+      // query.
+      if (url.split('?')[0] === DETAIL_URL) return detailResponse(detail)
       return { ok: false, status: 404, json: async () => ({}) } as unknown as Response
     }) as unknown as typeof fetch
   }

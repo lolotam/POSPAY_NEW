@@ -3388,6 +3388,79 @@ export const commissionPayouts = pgTable('commission_payouts', {
   uniqueIndex('salon_payout_active_draft_uq')
     .on(table.tenantId, table.userId, table.currency, table.periodStart)
     .where(sql`${table.origin} = 'salon' AND ${table.status} = 'draft'::payout_status`),
+  // The lifecycle and the state combinations of a salon statement
+  // (data-model.md section 2). The very same definition lives in
+  // drizzle/0160_salon_commission_statements.sql: the database enforces it,
+  // and the schema of the repository declares it, so the definition of the
+  // constraint does not live in one of them only (P2-2 of the review of the
+  // station).
+  //
+  // The check is total: a NULL never passes it, so a statement without a
+  // currency, without a disposition or without the note of a skipped posting
+  // is refused and not stored.
+  check(
+    'salon_payout_statement_ck',
+    sql`${table.origin} IN ('legacy', 'salon')
+      AND (
+        ${table.origin} = 'legacy'
+        OR (
+          ${table.employeeName} IS NOT NULL AND length(btrim(${table.employeeName})) > 0
+          AND ${table.currency} IS NOT NULL
+          AND ${table.currency} IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
+          AND ${table.periodStart} IS NOT NULL AND ${table.periodEnd} IS NOT NULL
+          AND extract(day FROM ${table.periodStart}) = 1
+          AND ${table.periodEnd} = (date_trunc('month', ${table.periodStart}::timestamp) + interval '1 month' - interval '1 day')::date
+          AND ${table.edition} IS NOT NULL AND ${table.edition} >= 1
+          AND ${table.commissionsCount} >= 1
+          AND ${table.createdBy} IS NOT NULL
+          AND ${table.salarySlipId} IS NULL
+          AND ${table.status} IN ('draft', 'approved', 'paid')
+          AND (
+            (
+              ${table.status} = 'draft'
+              AND ${table.approvedBy} IS NULL AND ${table.approvedAt} IS NULL
+              AND ${table.disposition} IS NULL
+              AND ${table.paidBy} IS NULL AND ${table.paidAt} IS NULL
+              AND ${table.paymentMethod} IS NULL AND ${table.paymentReference} IS NULL
+              AND ${table.settledAmount} IS NULL
+              AND ${table.autoPosted} IS NULL AND ${table.postingNote} IS NULL
+            )
+            OR (
+              ${table.status} = 'approved'
+              AND ${table.approvedBy} IS NOT NULL AND ${table.approvedAt} IS NOT NULL
+              AND ${table.disposition} IS NOT NULL
+              AND ${table.disposition} IN ('payable', 'closed_zero', 'carry_forward')
+              AND ${table.paidBy} IS NULL AND ${table.paidAt} IS NULL
+              AND ${table.paymentMethod} IS NULL AND ${table.paymentReference} IS NULL
+              AND ${table.settledAmount} IS NULL
+              AND ${table.autoPosted} IS NULL AND ${table.postingNote} IS NULL
+            )
+            OR (
+              -- A paid statement settles an amount: it is PAYABLE and never
+              -- carried forward.
+              ${table.status} = 'paid'
+              AND ${table.approvedBy} IS NOT NULL AND ${table.approvedAt} IS NOT NULL
+              AND ${table.disposition} IS NOT NULL AND ${table.disposition} = 'payable'
+              AND ${table.paidBy} IS NOT NULL AND ${table.paidAt} IS NOT NULL
+              AND ${table.paymentMethod} IS NOT NULL
+              AND ${table.paymentMethod} = 'bank_transfer'
+              AND ${table.paymentReference} IS NOT NULL
+              AND ${table.paymentReference} = btrim(${table.paymentReference})
+              AND length(${table.paymentReference}) BETWEEN 1 AND 255
+              AND ${table.settledAmount} IS NOT NULL AND ${table.settledAmount} > 0
+              AND ${table.autoPosted} IS NOT NULL
+              AND (
+                (${table.autoPosted} AND ${table.postingNote} IS NULL)
+                OR (
+                  NOT ${table.autoPosted} AND ${table.postingNote} IS NOT NULL
+                  AND ${table.postingNote} = 'posting skipped: auto-post off'
+                )
+              )
+            )
+          )
+        )
+      )`,
+  ),
 ])
 
 // ==================== COMMISSION PLANS (station 4.4) ====================

@@ -9,6 +9,11 @@ import { Input } from '@ui-sdk/react/input'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
 
+// Below 1024 px every control of the station is a target of at least 44 px.
+// The root font size of the application is 14 px, so the Tailwind spacing
+// scale is too small (min-h-11 is 38.5 px): the target is a pixel value.
+const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
+
 type StatementState = 'DRAFT' | 'APPROVED' | 'PAID'
 
 interface StaffItem {
@@ -185,6 +190,7 @@ export function SalonStatementsScreen() {
         <Field>
           <FieldLabel>{t('salonStatements.filters.employee')}</FieldLabel>
           <FieldControl
+            className={TOUCH_TARGET}
             render={<select />}
             value={employeeId}
             onChange={(event) => setEmployeeId(event.target.value)}
@@ -201,6 +207,7 @@ export function SalonStatementsScreen() {
         <Field>
           <FieldLabel>{t('salonStatements.filters.month')}</FieldLabel>
           <Input
+            className={TOUCH_TARGET}
             type="month"
             value={month}
             onValueChange={setMonth}
@@ -211,6 +218,7 @@ export function SalonStatementsScreen() {
         <Field>
           <FieldLabel>{t('salonStatements.filters.currency')}</FieldLabel>
           <FieldControl
+            className={TOUCH_TARGET}
             render={<select />}
             value={currency}
             onChange={(event) => setCurrency(event.target.value)}
@@ -227,6 +235,7 @@ export function SalonStatementsScreen() {
         <Field>
           <FieldLabel>{t('salonStatements.filters.status')}</FieldLabel>
           <FieldControl
+            className={TOUCH_TARGET}
             render={<select />}
             value={status}
             onChange={(event) => setStatus(event.target.value)}
@@ -241,6 +250,7 @@ export function SalonStatementsScreen() {
 
       <div className="mt-4">
         <Button
+          className={TOUCH_TARGET}
           onClick={prepare}
           disabled={!canPrepare}
           pendingAnnouncement={t('salonStatements.actions.preparing')}
@@ -342,6 +352,7 @@ export function SalonStatementsScreen() {
                   <td className="px-3 py-2">{`${item.currency} ${item.due}`}</td>
                   <td className="px-3 py-2">
                     <Button
+                      className={TOUCH_TARGET}
                       render={
                         <a href={`/c/${slug}/settings/salon-statements/${item.id}`} />
                       }

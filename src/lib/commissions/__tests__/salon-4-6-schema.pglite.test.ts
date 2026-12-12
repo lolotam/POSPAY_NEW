@@ -25,6 +25,8 @@ import {
   salonStatementMigrationTag,
   type Salon46Fixture,
 } from './salon-4-6-fixture'
+import { commissionPayouts } from '@/lib/db/schema'
+import { getTableConfig } from 'drizzle-orm/pg-core'
 
 const ids = SALON_46_IDS
 
@@ -46,6 +48,29 @@ async function expectRefused(run: () => Promise<unknown>): Promise<void> {
   // never a malformed statement of the test itself.
   expect(message).toMatch(
     /violates|denied|duplicate key|not-null|immutable|forbidden|refus|not allowed|not permitted/i,
+  )
+}
+
+/**
+ * A write the database has to refuse, whatever the wording of its refusal:
+ * the station freezes its evidence with an exception of its own, and the
+ * wording of that exception is not part of the contract.
+ */
+async function expectRefusedWhateverTheWording(run: () => Promise<unknown>): Promise<void> {
+  let caught: unknown
+  try {
+    await run()
+  } catch (error) {
+    caught = error
+  }
+  if (caught === undefined) {
+    throw new Error('The database accepted a write the station forbids')
+  }
+  const message = caught instanceof Error ? caught.message : String(caught)
+  // A refusal of the database (a constraint, a privilege, a policy or a guard),
+  // never a malformed statement of the test itself.
+  expect(message).toMatch(
+    /violates|denied|duplicate key|not-null|immutable|forbidden|refus|not allowed|not permitted|frozen|cannot|may not/i,
   )
 }
 
@@ -76,8 +101,16 @@ interface SalonStatementInput {
   postingNote?: string | null
 }
 
-/** A salon statement, written with the columns of data-model.md section 2. */
-async function insertSalonStatement(input: SalonStatementInput): Promise<string> {
+/**
+ * A salon statement, written with the columns of data-model.md section 2.
+ *
+ * The target is the database of the caller: the suite owns more than one, and
+ * every write goes to the one the caller names.
+ */
+async function insertSalonStatement(
+  input: SalonStatementInput,
+  target: Salon46Fixture = fixture,
+): Promise<string> {
   const columns: string[] = []
   const values: unknown[] = []
   const push = (column: string, value: unknown) => {
@@ -112,7 +145,7 @@ async function insertSalonStatement(input: SalonStatementInput): Promise<string>
   if (input.postingNote !== undefined) push('posting_note', input.postingNote)
 
   const placeholders = values.map((_, index) => `$${index + 1}`).join(', ')
-  await fixture.query(
+  await target.query(
     `INSERT INTO public.commission_payouts (${columns.join(', ')}) VALUES (${placeholders})`,
     values,
   )
@@ -703,6 +736,232 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
         [ids.tenantA, statementId],
       )
       expect(after).toEqual([{ rows: 0 }])
+    })
+  })
+
+  describe('the settlement of a paid salon statement', () => {
+    // The whole journal is applied here, so the constraints of the station and
+    // of every migration that follows it are in force. The suite therefore
+    // describes the end state of the schema and never the number of a file.
+    let settlement: Salon46Fixture
+
+    beforeAll(async () => {
+      settlement = await createSalon46Fixture({ migrations: 'all' })
+    }, 900_000)
+
+    afterAll(async () => {
+      if (settlement) await settlement.close()
+    })
+
+    it('refuses a paid salon statement that is not payable', async () => {
+      // A paid statement settles an amount: it is payable and never carried.
+      await expectRefusedWhateverTheWording(() =>
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000801',
+            userId: ids.stylistA,
+            periodStart: '2026-08-01',
+            periodEnd: '2026-08-31',
+            status: 'paid',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-09-01T07:00:00.000Z',
+            disposition: 'carry_forward',
+            paidBy: ids.payerA,
+            paidAt: '2026-09-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260902-001',
+            settledAmount: '18.000',
+            autoPosted: true,
+          },
+          settlement,
+        ),
+      )
+
+      // The payable settlement of the same kind is accepted.
+      await expect(
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000802',
+            userId: ids.stylistA,
+            periodStart: '2026-07-01',
+            periodEnd: '2026-07-31',
+            status: 'paid',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-08-01T07:00:00.000Z',
+            disposition: 'payable',
+            paidBy: ids.payerA,
+            paidAt: '2026-08-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260802-001',
+            settledAmount: '18.000',
+            autoPosted: true,
+          },
+          settlement,
+        ),
+      ).resolves.toEqual(expect.any(String))
+    })
+
+    it('refuses a paid salon statement without a posting note when no voucher was posted', async () => {
+      // Auto-post was off: the settlement carries the reason of the skip, and
+      // a missing reason is not a posting outcome.
+      await expectRefusedWhateverTheWording(() =>
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000803',
+            userId: ids.stylistA,
+            periodStart: '2026-06-01',
+            periodEnd: '2026-06-30',
+            status: 'paid',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-07-01T07:00:00.000Z',
+            disposition: 'payable',
+            paidBy: ids.payerA,
+            paidAt: '2026-07-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260702-001',
+            settledAmount: '18.000',
+            autoPosted: false,
+            postingNote: null,
+          },
+          settlement,
+        ),
+      )
+
+      // The exact skip note is accepted.
+      await expect(
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000804',
+            userId: ids.stylistA,
+            periodStart: '2026-05-01',
+            periodEnd: '2026-05-31',
+            status: 'paid',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-06-01T07:00:00.000Z',
+            disposition: 'payable',
+            paidBy: ids.payerA,
+            paidAt: '2026-06-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260602-001',
+            settledAmount: '18.000',
+            autoPosted: false,
+            postingNote: 'posting skipped: auto-post off',
+          },
+          settlement,
+        ),
+      ).resolves.toEqual(expect.any(String))
+
+      // A posted voucher carries no note at all.
+      await expect(
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000805',
+            userId: ids.stylistA,
+            periodStart: '2026-04-01',
+            periodEnd: '2026-04-30',
+            status: 'paid',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-05-01T07:00:00.000Z',
+            disposition: 'payable',
+            paidBy: ids.payerA,
+            paidAt: '2026-05-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260502-001',
+            settledAmount: '18.000',
+            autoPosted: true,
+            postingNote: null,
+          },
+          settlement,
+        ),
+      ).resolves.toEqual(expect.any(String))
+    })
+
+    it('freezes the settlement of a paid salon statement', async () => {
+      const statementId = await insertSalonStatement(
+        {
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000806',
+          userId: ids.stylistA,
+          periodStart: '2026-03-01',
+          periodEnd: '2026-03-31',
+          status: 'approved',
+          approvedBy: ids.managerA,
+          approvedAt: '2026-04-01T07:00:00.000Z',
+          disposition: 'payable',
+        },
+        settlement,
+      )
+
+      // The settlement of an approved statement writes its evidence once.
+      await expect(
+        settlement.query(
+          'UPDATE public.commission_payouts SET status = $1, paid_by = $2, paid_at = $3,' +
+            ' payment_method = $4, payment_reference = $5, settled_amount = $6, auto_posted = $7' +
+            ' WHERE id = $8',
+          [
+            'paid',
+            ids.payerA,
+            '2026-04-02T07:00:00.000Z',
+            'bank_transfer',
+            'BANK-20260402-001',
+            '18.000',
+            true,
+            statementId,
+          ],
+        ),
+      ).resolves.toBeDefined()
+
+      // The settled amount of a paid statement is frozen.
+      await expectRefusedWhateverTheWording(() =>
+        settlement.query('UPDATE public.commission_payouts SET settled_amount = $1 WHERE id = $2', [
+          '19.000',
+          statementId,
+        ]),
+      )
+
+      // The payment reference of a paid statement is frozen.
+      await expectRefusedWhateverTheWording(() =>
+        settlement.query('UPDATE public.commission_payouts SET payment_reference = $1 WHERE id = $2', [
+          'BANK-OTHER',
+          statementId,
+        ]),
+      )
+
+      // The settlement still carries the evidence it was written with.
+      const [unchanged] = await settlement.query<{
+        status: string
+        settled_amount: string
+        payment_reference: string
+      }>(
+        'SELECT status, settled_amount, payment_reference FROM public.commission_payouts WHERE id = $1',
+        [statementId],
+      )
+      expect(unchanged).toEqual({
+        status: 'paid',
+        settled_amount: '18.000',
+        payment_reference: 'BANK-20260402-001',
+      })
+    })
+
+    it('declares the same check of the commission payout in the database and in the drizzle schema', async () => {
+      const inDatabase = await settlement.query<{ conname: string }>(
+        "SELECT conname FROM pg_constraint WHERE conrelid = 'public.commission_payouts'::regclass" +
+          " AND contype = 'c' ORDER BY conname",
+      )
+      const declared = getTableConfig(commissionPayouts).checks.map((check) => check.name).sort()
+
+      // The table carries the constraint of the salon statement...
+      expect(inDatabase.length).toBeGreaterThan(0)
+      // ... and src/lib/db/schema.ts declares the same one, so the definition
+      // of the constraint lives in the SQL, in the snapshot and in the schema
+      // of the repository instead of in one of them only.
+      expect(declared.length).toBeGreaterThan(0)
+      expect(inDatabase.map((row) => row.conname).sort()).toEqual(declared)
     })
   })
 

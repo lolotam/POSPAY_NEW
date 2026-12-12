@@ -1021,4 +1021,113 @@ describe('station 4.6 foundation: the access and replay boundaries of the salon 
       expect(text).not.toContain(ids.stylistA)
     }
   }, 300_000)
+
+  // ---------------------------------------------------------------------
+  // Station 4.6, review finding P1-1: the effective permission of the
+  // operation is read from the row of the person in the database, not from
+  // the role the session was signed with (the payments B8 approach of
+  // src/lib/auth/actor.ts). A person who lost manageAccounting while his
+  // membership and his company scope stay valid must not record a payment,
+  // and the answer of an earlier request must not be released to him.
+  // ---------------------------------------------------------------------
+
+  /** Moves a person of the company to another role. */
+  async function setRole(userId: string, role: string): Promise<void> {
+    await fixture.query('UPDATE public.users SET role = $1 WHERE id = $2', [role, userId])
+  }
+
+  it('refuses a new settlement when the role of the payer lost manageAccounting', async () => {
+    // Its own month and edition: one edition of a month per employee and
+    // currency is unique (salon_payout_edition_uq).
+    const statementId = await seedSalonStatement({
+      payoutNo: 'PAY-000821',
+      totalAmount: '18.000',
+      periodStart: '2026-06-01',
+      periodEnd: '2026-06-30',
+    })
+
+    // The session of the payer is signed with the role he still held.
+    await actAs(ids.payerA, ids.tenantA)
+    // The company moved him to a role without manageAccounting; his
+    // membership and his company scope stay valid.
+    await setRole(ids.payerA, 'cashier')
+    try {
+      const response = await callRoute(
+        PAY_ROUTE,
+        'POST',
+        postRequest('/api/salon-statements/' + statementId + '/pay', TRANSFER),
+        { id: statementId },
+      )
+
+      expect(response.status).toBe(403)
+      const body = (await response.json()) as Record<string, unknown>
+      expect(String(body.code ?? '')).toBe('FORBIDDEN')
+      // The refusal discloses nothing of the statement.
+      const text = JSON.stringify(body)
+      for (const forbidden of ['18.000', 'PAY-000821', 'BANK-20261201-018']) {
+        expect(text).not.toContain(forbidden)
+      }
+
+      // Nothing was settled.
+      const [header] = await fixture.query<{
+        status: string
+        paid_by: string | null
+        settled_amount: string | null
+      }>(
+        'SELECT status, paid_by, settled_amount::text AS settled_amount' +
+          ' FROM public.commission_payouts WHERE id = $1',
+        [statementId],
+      )
+      expect(header).toMatchObject({ status: 'approved', paid_by: null, settled_amount: null })
+    } finally {
+      await setRole(ids.payerA, 'accounts_manager')
+    }
+  }, 300_000)
+
+  it('refuses the replay of a settlement when the role of the payer lost manageAccounting', async () => {
+    // Its own month and edition: one edition of a month per employee and
+    // currency is unique (salon_payout_edition_uq).
+    const statementId = await seedSalonStatement({
+      payoutNo: 'PAY-000822',
+      totalAmount: '18.000',
+      periodStart: '2026-07-01',
+      periodEnd: '2026-07-31',
+    })
+    const key = randomUUID()
+
+    await actAs(ids.payerA, ids.tenantA)
+    const first = await callRoute(
+      PAY_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + statementId + '/pay', TRANSFER, {
+        'Idempotency-Key': key,
+      }),
+      { id: statementId },
+    )
+    expect(first.status).toBe(200)
+
+    await setRole(ids.payerA, 'cashier')
+    try {
+      const replay = await callRoute(
+        PAY_ROUTE,
+        'POST',
+        postRequest('/api/salon-statements/' + statementId + '/pay', TRANSFER, {
+          'Idempotency-Key': key,
+        }),
+        { id: statementId },
+      )
+
+      expect(replay.status).toBe(403)
+      const text = await replay.text()
+      const body = JSON.parse(text) as Record<string, unknown>
+      expect(String(body.code ?? '')).toBe('FORBIDDEN')
+      // The stored answer is never released to a person who lost the
+      // permission, so the body of the settlement stays hidden.
+      for (const forbidden of ['18.000', 'PAY-000822', 'BANK-20261201-018', 'PAID']) {
+        expect(text).not.toContain(forbidden)
+      }
+    } finally {
+      await setRole(ids.payerA, 'accounts_manager')
+    }
+  }, 300_000)
 })

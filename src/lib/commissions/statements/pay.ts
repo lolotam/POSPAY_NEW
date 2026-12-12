@@ -187,7 +187,7 @@ export async function paySalonStatement(
       UPDATE commission_payouts
          SET status = 'paid',
              paid_by = ${actorId},
-             paid_at = ${instant}::timestamptz,
+             paid_at = (${instant}::timestamptz AT TIME ZONE 'UTC'),
              payment_method = 'bank_transfer',
              payment_reference = ${reference},
              settled_amount = ${settledAmount}::numeric(14,3),
@@ -195,7 +195,7 @@ export async function paySalonStatement(
              posting_note = ${postingNote}::text
        WHERE tenant_id = ${tenantId} AND id = ${statementId} AND origin = 'salon'
          AND status = 'approved' AND disposition = 'payable'
-      RETURNING to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at
+      RETURNING to_char(paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at
     `,
   )
   if (!paid) return { kind: 'invalid_transition' }

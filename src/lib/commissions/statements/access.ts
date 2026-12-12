@@ -18,7 +18,8 @@
 
 import { NextResponse } from 'next/server'
 import type { CompanySession } from '@/lib/auth'
-import { requirePermission, type Permission } from '@/lib/auth/roles'
+import { actorPermissionRefusal, resolveActiveActor } from '@/lib/auth/actor'
+import type { Permission } from '@/lib/auth/roles'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import {
@@ -41,8 +42,12 @@ export function salonStatementPermission(surface: SalonStatementSurface): Permis
   return SALON_STATEMENT_PERMISSIONS[surface]
 }
 
-/** The handle the guards read through: the transaction of the route. */
-export type SalonStatementGuardDb = Pick<TenantDb, 'select'>
+/**
+ * The handle the guards read through: the transaction of the route. The
+ * effective permission of the actor is read from the row of the person in
+ * the company, so the handle is the whole tenant transaction.
+ */
+export type SalonStatementGuardDb = TenantDb
 
 /** The actor of an operation, as the replay store keys it. */
 export interface SalonStatementActor {
@@ -89,16 +94,33 @@ function membershipRefusal(): NextResponse {
 }
 
 /**
- * The refusal of the shared permission helper, with the code of the station.
- * A 401 of the helper stays what it is: there is no session at all.
+ * The refusal of a person who does not hold the effective permission of the
+ * surface, read from the row of the person in the company.
+ *
+ * The session carries the role the token was signed with, and that role can
+ * be older than the role of the person (QA-021): an accountant who moved to
+ * a role without manageAccounting keeps an open session and would
+ * otherwise keep the permission of the token. The row of the company is the
+ * truth, and it is read inside the transaction of the request, the way the
+ * guard of the users and of the custom roles of the repository reads it
+ * (the approach of the payments of station B8).
+ *
+ * A person who is not an active user of the company holds nothing at all.
  */
-function permissionErrorOf(
+async function effectivePermissionRefusal(
+  db: SalonStatementGuardDb,
   session: CompanySession,
   surface: SalonStatementSurface,
-): NextResponse | null {
-  const permissionError = requirePermission(session, salonStatementPermission(surface))
-  if (!permissionError) return null
-  return permissionError.status === 403 ? permissionRefusal(surface) : permissionError
+): Promise<NextResponse | null> {
+  const actor = await resolveActiveActor(db, session)
+  if (!actor) return permissionRefusal(surface)
+
+  const denied = actorPermissionRefusal(
+    actor,
+    session.user.tenantId,
+    salonStatementPermission(surface),
+  )
+  return denied ? permissionRefusal(surface) : null
 }
 
 /**
@@ -117,7 +139,9 @@ export async function authorizeSalonStatementOperation(
   surface: SalonStatementSurface,
   userId: string,
 ): Promise<SalonStatementAuthorization> {
-  const permissionError = permissionErrorOf(session, surface)
+  // The effective permission is read from the database, inside this
+  // transaction, before anything is read or written.
+  const permissionError = await effectivePermissionRefusal(db, session, surface)
   if (permissionError) return { refusal: permissionError, actor: null }
 
   const membership = await resolveMembership(db, session.user.accountId, session.user.tenantId)
@@ -170,7 +194,9 @@ export function salonStatementReplayGuard(
   surface: SalonStatementSurface,
 ): AuthorizeReplay {
   return async () => {
-    const permissionError = permissionErrorOf(session, surface)
+    // The effective permission is read again, from the database, before the
+    // stored answer is released to the person who asks for it now.
+    const permissionError = await effectivePermissionRefusal(db, session, surface)
     if (permissionError) return permissionError
 
     try {

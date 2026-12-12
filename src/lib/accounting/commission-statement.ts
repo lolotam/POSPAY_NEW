@@ -102,7 +102,12 @@ export async function readLockedSalonAccountingSnapshot(
 interface ResolvedAccount {
   id: string
   account_type: string
+  root_type: string
+  currency: string
 }
+
+/** The account types that may carry the cost of a commission. */
+const COMMISSION_COST_ACCOUNT_TYPES = ['expense_account', 'cost_of_goods_sold']
 
 /** One account of the company; a foreign, missing or unusable account is a configuration failure. */
 async function resolveAccount(
@@ -118,7 +123,7 @@ async function resolveAccount(
   const [account] = await rowsOf<ResolvedAccount>(
     db,
     sql`
-      SELECT id, account_type
+      SELECT id, account_type, root_type, currency
         FROM chart_of_accounts
        WHERE tenant_id = ${tenantId}::uuid AND id = ${accountId}::uuid
          AND is_active AND NOT is_group
@@ -133,8 +138,32 @@ async function resolveAccount(
 }
 
 /**
- * The bank account a bank transfer settles into: the configured default, else the
- * default bank account of the company, else the account of the transfer mode.
+ * An account that carries money of another currency may never carry the money
+ * of the settlement: the voucher of a settlement is in the currency of the
+ * statement.
+ */
+function assertAccountCurrency(account: ResolvedAccount, currency: string, role: string): void {
+  if (account.currency !== currency) {
+    throw new AccountingConfigurationError(
+      'The ' + role + ' account of a commission settlement is in ' + account.currency +
+        ', and the settlement is in ' + currency,
+    )
+  }
+}
+
+/**
+ * The bank account a bank transfer settles into.
+ *
+ * The priority follows plan.md section 5: the ENABLED mapping of the bank
+ * transfer wins over the configured bank default, because the mapping names
+ * the account the transfer leaves. A mapping that is DISABLED is refused
+ * instead of being bypassed: the company turned the method off, and a
+ * settlement may not settle through a method the company does not use.
+ *
+ * A mapping that names no account is no mapping at all: the configured
+ * default of the settings answers then, and the default bank account of the
+ * company is the last resort.
+ *
  * A mapping that resolves to anything but a bank account is refused: a bank
  * transfer may never settle into Cash (FR-027).
  */
@@ -142,8 +171,31 @@ async function resolveBankAccount(
   db: TenantDb,
   tenantId: string,
   configured: string | null,
+  currency: string,
 ): Promise<ResolvedAccount> {
-  let candidate = configured
+  const [mapping] = await rowsOf<{ default_account_id: string | null; is_enabled: boolean }>(
+    db,
+    sql`
+      SELECT default_account_id, is_enabled
+        FROM modes_of_payment
+       WHERE tenant_id = ${tenantId}::uuid AND method_key = 'bank_transfer'
+       ORDER BY created_at, id
+       LIMIT 1
+    `,
+  )
+
+  let candidate: string | null = null
+
+  if (mapping) {
+    if (!mapping.is_enabled) {
+      throw new AccountingConfigurationError(
+        'The bank transfer method of the company is disabled',
+      )
+    }
+    candidate = mapping.default_account_id
+  }
+
+  if (!candidate) candidate = configured
 
   if (!candidate) {
     const [bank] = await rowsOf<{ account_id: string | null }>(
@@ -159,26 +211,47 @@ async function resolveBankAccount(
     candidate = bank?.account_id ?? null
   }
 
-  if (!candidate) {
-    const [mode] = await rowsOf<{ default_account_id: string | null }>(
-      db,
-      sql`
-        SELECT default_account_id
-          FROM modes_of_payment
-         WHERE tenant_id = ${tenantId}::uuid AND method_key = 'bank_transfer' AND is_enabled
-         ORDER BY created_at, id
-         LIMIT 1
-      `,
-    )
-    candidate = mode?.default_account_id ?? null
-  }
-
   const account = await resolveAccount(db, tenantId, candidate, 'bank')
   if (account.account_type !== 'bank') {
     throw new AccountingConfigurationError(
       'A bank transfer may never settle into an account that is not a bank account',
     )
   }
+  assertAccountCurrency(account, currency, 'bank')
+  return account
+}
+
+/**
+ * The account that carries the cost of the commission.
+ *
+ * The configured commission cost account answers first: it is the account the
+ * company set aside for the cost of its commissions (the existing
+ * defaultCOGSAccountId convention). The general expense account and the
+ * salary expense account answer only when no commission cost account is
+ * configured.
+ *
+ * An account that cannot carry a cost is refused: a bank account may never
+ * carry the cost of a commission.
+ */
+async function resolveCommissionCostAccount(
+  db: TenantDb,
+  tenantId: string,
+  snapshot: SalonAccountingSnapshot,
+  currency: string,
+): Promise<ResolvedAccount> {
+  const configured =
+    snapshot.cogsAccountId ?? snapshot.expenseAccountId ?? snapshot.salaryExpenseAccountId
+
+  const account = await resolveAccount(db, tenantId, configured, 'commission cost')
+  if (
+    account.root_type !== 'expense' ||
+    !COMMISSION_COST_ACCOUNT_TYPES.includes(account.account_type)
+  ) {
+    throw new AccountingConfigurationError(
+      'The commission cost account of a commission settlement cannot carry a commission cost',
+    )
+  }
+  assertAccountCurrency(account, currency, 'commission cost')
   return account
 }
 
@@ -205,6 +278,7 @@ async function assertOpenPeriod(
       SELECT id, name, start_date::text AS start_date, end_date::text AS end_date, is_closed
         FROM fiscal_years
        WHERE tenant_id = ${tenantId}::uuid AND id = ${fiscalYearId}::uuid
+         FOR UPDATE
     `,
   )
   if (!period) {
@@ -248,13 +322,13 @@ export async function postSalonSettlementVoucher(
 ): Promise<SalonSettlementVoucher> {
   const { tenantId, statementId, currency, snapshot } = input
 
-  const expense = await resolveAccount(
-    db,
-    tenantId,
-    snapshot.expenseAccountId ?? snapshot.cogsAccountId ?? snapshot.salaryExpenseAccountId,
-    'commission expense',
-  )
-  const bank = await resolveBankAccount(db, tenantId, snapshot.bankAccountId)
+  const cost = await resolveCommissionCostAccount(db, tenantId, snapshot, currency)
+  const bank = await resolveBankAccount(db, tenantId, snapshot.bankAccountId, currency)
+  if (cost.id === bank.id) {
+    throw new AccountingConfigurationError(
+      'The commission cost account of a commission settlement may never be the bank account it pays from',
+    )
+  }
   const fiscalYearId = await assertOpenPeriod(db, tenantId, snapshot.fiscalYearId, input.postingDate)
 
   // The voucher carries the settled amount, never the exact approved amount.
@@ -270,7 +344,7 @@ export async function postSalonSettlementVoucher(
     voucherNumber: input.voucherNumber,
     fiscalYearId,
     entries: [
-      { accountId: expense.id, debit: amount, credit: zero, remarks },
+      { accountId: cost.id, debit: amount, credit: zero, remarks },
       { accountId: bank.id, debit: zero, credit: amount, remarks },
     ],
   })

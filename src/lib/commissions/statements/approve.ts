@@ -137,6 +137,27 @@ function sameIdentities(left: readonly string[], right: readonly string[]): bool
 }
 
 /**
+ * The conflict of the claim of a source: the unique index of data-model.md
+ * section 3.1 refuses a second claimed destination of the same source. It is
+ * the last line of defence of the lock of the stream, and it answers a stale
+ * review instead of a failure of the server.
+ */
+function isClaimConflict(error: unknown): boolean {
+  const candidate = error as { code?: string; constraint?: string; message?: string } | null
+  if (!candidate || typeof candidate !== 'object') return false
+  if (candidate.code !== '23505') return false
+
+  const constraint = candidate.constraint ?? ''
+  const message = candidate.message ?? ''
+  return (
+    constraint === 'salon_line_carry_claim_uq' ||
+    constraint === 'salon_line_event_claim_uq' ||
+    message.includes('salon_line_carry_claim_uq') ||
+    message.includes('salon_line_event_claim_uq')
+  )
+}
+
+/**
  * Approves one draft of the company, inside the tenant transaction of its
  * route.
  */
@@ -168,9 +189,11 @@ export async function approveSalonStatement(
   const employee = await findStatementEmployee(db, tenantId, header.user_id)
   if (!employee) return { kind: 'not_found' }
 
-  // One candidate snapshot, read under the locks of this transaction.
+  // One candidate snapshot, read under the locks of this transaction. The
+  // sources of a carry are ordered by (period_start, edition), so the
+  // edition of this statement decides which balances it may import.
   const events = await selectCandidateEvents(db, stream)
-  const carrySources = await selectOutstandingCarry(db, stream)
+  const carrySources = await selectOutstandingCarry(db, stream, header.edition)
   if (events.length === 0) return { kind: 'stale_review' }
 
   const totals = statementTotalsOf(
@@ -233,30 +256,50 @@ export async function approveSalonStatement(
 
   const result = classifyApprovalResult(totals.due, header.currency)
 
-  const [approved] = await rowsOf<{ approved_at: string }>(
-    db,
-    sql`
-      UPDATE commission_payouts
-         SET status = 'approved',
-             approved_by = ${actorId},
-             approved_at = ${instant}::timestamptz,
-             disposition = ${result.disposition},
-             total_amount = ${totals.due},
-             commissions_count = ${events.length}
-       WHERE tenant_id = ${tenantId} AND id = ${statementId} AND status = 'draft'
-       RETURNING to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
-    `,
-  )
-  if (!approved) return { kind: 'invalid_transition' }
+  // The header and the claim of the membership are ONE atomic unit, and the
+  // unit is written inside a savepoint: a second claimed destination of a
+  // source is refused by the partial unique index of data-model.md section
+  // 3.1, because another approval of another month of the same employee
+  // consumed the source between the digest and this write. The loser of that
+  // race answers STALE_REVIEW and writes nothing at all, and its transaction
+  // stays usable, so the answer of the request is a refusal and never a
+  // failure of the server (P2-1 of the review of the station).
+  await db.execute(sql`SAVEPOINT salon_statement_approval`)
+  let approvedAt: string
+  try {
+    const [approved] = await rowsOf<{ approved_at: string }>(
+      db,
+      sql`
+        UPDATE commission_payouts
+           SET status = 'approved',
+               approved_by = ${actorId},
+               approved_at = (${instant}::timestamptz AT TIME ZONE 'UTC'),
+               disposition = ${result.disposition},
+               total_amount = ${totals.due},
+               commissions_count = ${events.length}
+         WHERE tenant_id = ${tenantId} AND id = ${statementId} AND status = 'draft'
+         RETURNING to_char(approved_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
+      `,
+    )
+    if (!approved) {
+      await db.execute(sql`ROLLBACK TO SAVEPOINT salon_statement_approval`)
+      await db.execute(sql`RELEASE SAVEPOINT salon_statement_approval`)
+      return { kind: 'invalid_transition' }
+    }
+    approvedAt = approved.approved_at
 
-  // The claim of the membership is the same atomic unit as the header. A second
-  // claimed destination of a source is refused by the partial unique index of
-  // data-model.md section 3.1, and the whole transaction rolls back with it.
-  await db.execute(sql`
-    UPDATE salon_statement_lines
-       SET claimed = true
-     WHERE tenant_id = ${tenantId} AND payout_id = ${statementId} AND claimed = false
-  `)
+    await db.execute(sql`
+      UPDATE salon_statement_lines
+         SET claimed = true
+       WHERE tenant_id = ${tenantId} AND payout_id = ${statementId} AND claimed = false
+    `)
+    await db.execute(sql`RELEASE SAVEPOINT salon_statement_approval`)
+  } catch (error) {
+    if (!isClaimConflict(error)) throw error
+    await db.execute(sql`ROLLBACK TO SAVEPOINT salon_statement_approval`)
+    await db.execute(sql`RELEASE SAVEPOINT salon_statement_approval`)
+    return { kind: 'stale_review' }
+  }
 
   const [claimed] = await rowsOf<{ rows: number }>(
     db,
@@ -281,7 +324,7 @@ export async function approveSalonStatement(
       due: totals.due,
       currency: header.currency,
       approvedBy: actorId,
-      approvedAt: approved.approved_at,
+      approvedAt,
     },
   }
 }

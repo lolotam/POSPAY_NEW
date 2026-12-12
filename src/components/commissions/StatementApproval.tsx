@@ -39,6 +39,11 @@ export interface StatementApprovalProps {
   showIdentity?: boolean
 }
 
+// Below 1024 px every control of the station is a target of at least 44 px.
+// The root font size of the application is 14 px, so the Tailwind spacing
+// scale is too small (min-h-11 is 38.5 px): the target is a pixel value.
+const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
+
 type ApprovalOutcome =
   | { kind: 'approved'; disposition: string | null }
   | { kind: 'month_open'; earliestApprovalAt: string | null }
@@ -280,6 +285,7 @@ export function StatementApproval({
                   <tr key={source.id} className="border-b last:border-b-0">
                     <td className="px-3 py-2">
                       <Button
+                        className={TOUCH_TARGET}
                         render={
                           <a
                             href={`/c/${slug}/settings/salon-statements/${source.id}`}
@@ -328,7 +334,7 @@ export function StatementApproval({
             {t('salonStatements.approval.stale.description')}
           </p>
           <div className="mt-2">
-            <Button onClick={refresh}>
+            <Button className={TOUCH_TARGET} onClick={refresh}>
               {t('salonStatements.approval.refresh')}
             </Button>
           </div>
@@ -353,7 +359,7 @@ export function StatementApproval({
 
       {canApprove && !confirming && (
         <div className="mt-4">
-          <Button onClick={openConfirmation}>
+          <Button className={TOUCH_TARGET} onClick={openConfirmation}>
             {t('salonStatements.approval.approve')}
           </Button>
         </div>
@@ -362,12 +368,13 @@ export function StatementApproval({
       {canApprove && confirming && (
         <div className="mt-4 flex flex-wrap gap-2">
           <Button
+            className={TOUCH_TARGET}
             onClick={confirm}
             pendingAnnouncement={t('salonStatements.approval.pending')}
           >
             {t('salonStatements.approval.confirm')}
           </Button>
-          <Button onClick={cancelConfirmation}>
+          <Button className={TOUCH_TARGET} onClick={cancelConfirmation}>
             {t('salonStatements.approval.cancel')}
           </Button>
         </div>

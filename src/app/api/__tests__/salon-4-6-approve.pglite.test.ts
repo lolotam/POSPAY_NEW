@@ -43,6 +43,22 @@ let testPool: {
   query: (queryOrText: QueryConfig, values?: unknown[]) => Promise<unknown>
 }
 
+/**
+ * The observer of the session of the database: it is called after every
+ * statement of the request, with the text of the statement and the client
+ * that ran it. A test uses it to read the locks the request holds and to
+ * interleave a write between two statements of one request, the way a
+ * concurrent request of the company would.
+ */
+type StatementObserver = (
+  text: string,
+  client: {
+    query: (queryOrText: QueryConfig, values?: unknown[]) => Promise<unknown>
+  },
+) => Promise<void>
+
+let statementObserver: StatementObserver | null = null
+
 function getTestPool() {
   if (!testPool) throw new Error('PGlite testPool is not initialized yet')
   return testPool
@@ -84,6 +100,9 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
+import { salonStatementReviewDigest } from '@/lib/commissions/statements/review'
+import { lastDayOfMonth } from '@/lib/commissions/statements/prepare'
+import { sumThousandths } from '@/lib/commissions/statements/money'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -123,6 +142,10 @@ function postRequest(
   })
 }
 
+function getRequest(path: string, headers: Record<string, string> = {}): NextRequest {
+  return new NextRequest(`http://localhost${path}`, { method: 'GET', headers })
+}
+
 async function actAs(userId: string, tenantId: string): Promise<Salon46Session> {
   const session = await fixture.session(userId, tenantId)
   mockAuthWithCompany.mockResolvedValue(session)
@@ -131,6 +154,7 @@ async function actAs(userId: string, tenantId: string): Promise<Salon46Session> 
 }
 
 const LIST_ROUTE = '@/app/api/salon-statements/route'
+const DETAIL_ROUTE = '@/app/api/salon-statements/[id]/route'
 const APPROVE_ROUTE = '@/app/api/salon-statements/[id]/approve/route'
 
 async function jsonOf<T = Record<string, unknown>>(response: Response): Promise<T> {
@@ -317,7 +341,22 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     fixture = await createSalon46Fixture({ migrations: 'all' })
     const basePool = pgliteAsPool(fixture.pglite)
     testPool = {
-      connect: () => basePool.connect(),
+      connect: async () => {
+        const client = await basePool.connect()
+        return {
+          async query(queryOrText: QueryConfig, values?: unknown[]) {
+            const text =
+              typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            const result = await client.query(queryOrText, values)
+            // The suite observes the session of the database, so a test can
+            // read the locks a request holds and can interleave a write
+            // between two statements of one request.
+            if (statementObserver) await statementObserver(text, client)
+            return result
+          },
+          release: () => client.release(),
+        }
+      },
       async query(queryOrText: QueryConfig, values?: unknown[]) {
         const client = await basePool.connect()
         try {
@@ -690,5 +729,275 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
         [ids.tenantA],
       ),
     ).toBe(1)
+  })
+
+  // ---------------------------------------------------------------------
+  // Station 4.6, the findings of the review of the station.
+  // ---------------------------------------------------------------------
+
+  /** The answer of the screen of one statement, as the suite reads it. */
+  interface StatementDetailBody {
+    id: string
+    employee: { id: string; name: string }
+    month: string
+    edition: number
+    currency: string
+    totals: { gross: string; deductions: string; net: string; carryIn: string; due: string }
+    carrySources: Array<{ id: string; amount: string }>
+    events: { items: Array<{ id: string; commissionAmount: string; postingZone: string }> }
+    reviewDigest: string
+  }
+
+  /**
+   * Runs a request and reads the advisory locks it holds, from the session of
+   * the database that holds them: the lock of the stream of a statement is
+   * an advisory lock of the transaction, so it is visible while the request
+   * runs.
+   */
+  async function withAdvisoryLocks(
+    run: () => Promise<Response>,
+  ): Promise<{ response: Response; locks: string[] }> {
+    const locks = new Set<string>()
+    statementObserver = async (text, client) => {
+      if (!text.includes('pg_advisory')) return
+      const result = (await client.query(
+        'SELECT classid::text AS classid, objid::text AS objid, objsubid::int AS objsubid' +
+          ' FROM pg_locks WHERE locktype = $$advisory$$ AND pid = pg_backend_pid()',
+      )) as { rows: Array<{ classid: string; objid: string; objsubid: number }> }
+      for (const row of result.rows) locks.add(`${row.classid}:${row.objid}:${row.objsubid}`)
+    }
+    try {
+      const response = await run()
+      return { response, locks: [...locks] }
+    } finally {
+      statementObserver = null
+    }
+  }
+
+  /**
+   * Runs the read of one statement while the draft is refreshed between the
+   * page of the events and the data of the digest: the suite writes the
+   * refresh inside the transaction of the request, the way a concurrent
+   * request of the company would.
+   */
+  async function withDraftRefresh(
+    update: { statementId: string; eventId: string; eventCount: number; totalAmount: string },
+    run: () => Promise<Response>,
+  ): Promise<Response> {
+    let pending: typeof update | null = update
+    statementObserver = async (text, client) => {
+      if (pending === null) return
+      // The page of the events: the statement that names the earning of the
+      // parent of an event is the one of the screen.
+      if (!text.includes('original_earning_date')) return
+      pending = null
+      await client.query(
+        'UPDATE public.commission_payouts SET commissions_count = $1, total_amount = $2' +
+          " WHERE tenant_id = $3 AND id = $4 AND status = 'draft'",
+        [update.eventCount, update.totalAmount, ids.tenantA, update.statementId],
+      )
+      await client.query(
+        'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, claimed)' +
+          ' VALUES ($1, $2, $3, false)',
+        [ids.tenantA, update.statementId, update.eventId],
+      )
+    }
+    try {
+      return await run()
+    } finally {
+      statementObserver = null
+    }
+  }
+
+  it('reads the page and the review digest of one statement from ONE snapshot', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+
+    // The draft of November carries the earning of the month.
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    expect(draft.body).toMatchObject({ eventCount: 1, due: '12.500' })
+
+    // A late earning of the same month, with an amount of zero: the total
+    // does not move, the membership does.
+    fixture.setOperationInstant('2026-11-20T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchDubai, '0.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const events = await fixture.query<{ id: string; amount: string }>(
+      'SELECT id, commission_amount::text AS amount FROM public.salon_commission_entries' +
+        " WHERE tenant_id = $1 AND statement_month = '2026-11-01'::date ORDER BY posted_at, id",
+      [ids.tenantA],
+    )
+    expect(events).toHaveLength(2)
+    const late = events[events.length - 1]
+    expect(late.amount).toBe('0.000')
+    const total = sumThousandths(events.map((event) => event.amount))
+
+    // The screen of the statement is read while the draft is refreshed: the
+    // page of the events and the data of the digest must not describe two
+    // different memberships.
+    const response = await withDraftRefresh(
+      {
+        statementId: draft.id,
+        eventId: late.id,
+        eventCount: events.length,
+        totalAmount: total,
+      },
+      () =>
+        callRoute(
+          DETAIL_ROUTE,
+          'GET',
+          getRequest('/api/salon-statements/' + draft.id),
+          { id: draft.id },
+        ),
+    )
+    expect(response.status).toBe(200)
+    const body = await jsonOf<StatementDetailBody>(response)
+
+    // The digest describes the membership the page shows.
+    expect(body.reviewDigest).toBe(
+      salonStatementReviewDigest({
+        tenantId: ids.tenantA,
+        statementId: body.id,
+        employeeId: body.employee.id,
+        employeeName: body.employee.name,
+        currency: body.currency,
+        periodStart: `${body.month}-01`,
+        periodEnd: lastDayOfMonth(body.month),
+        edition: body.edition,
+        events: body.events.items.map((event) => ({
+          id: event.id,
+          amount: event.commissionAmount,
+          postingZone: event.postingZone,
+        })),
+        carrySources: body.carrySources.map((source) => ({
+          id: source.id,
+          amount: source.amount,
+        })),
+        totals: {
+          gross: body.totals.gross,
+          deductions: body.totals.deductions,
+          net: body.totals.net,
+          carryIn: body.totals.carryIn,
+          due: body.totals.due,
+        },
+      }),
+    )
+
+    // The approval accepts nothing the reviewer did not see.
+    const approval = await approve(draft.id, { reviewDigest: body.reviewDigest })
+    expect(approval.status).toBe(409)
+    expect(String((await jsonOf(approval)).code ?? '')).toBe('STALE_REVIEW')
+  })
+
+  it('answers the loser of a contested carried balance with STALE_REVIEW and locks every month of one employee on one lock', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+
+    // September earns and gives the whole back in October: October ends
+    // negative and is carried forward.
+    fixture.setOperationInstant('2026-09-10T09:00:00.000Z')
+    const sale = await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-10-10T09:00:00.000Z')
+    await fixture.postReturn({
+      tenantId: ids.tenantA,
+      originalSaleId: sale.saleId,
+      originalLineId: sale.lineId,
+      branchId: ids.branchKuwait,
+      quantity: '1.000',
+    })
+
+    const october = await prepareDraft({ userId: ids.stylistA, month: '2026-10' })
+    expect(october.body).toMatchObject({ net: '-12.500', carryIn: '0.000', due: '-12.500' })
+    fixture.setOperationInstant('2026-11-05T09:00:00.000Z')
+    expect((await approve(october.id, { reviewDigest: october.reviewDigest })).status).toBe(200)
+    expect(await headerOf(october.id)).toMatchObject({
+      status: 'approved',
+      disposition: 'carry_forward',
+      total_amount: '-12.500',
+    })
+
+    // November and December both preview the balance October carried
+    // forward.
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '100.000')
+    fixture.setOperationInstant('2026-12-05T09:00:00.000Z')
+    const november = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    expect(november.body).toMatchObject({ carryIn: '-12.500', due: '-2.500' })
+
+    fixture.setOperationInstant('2026-12-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '50.000')
+    fixture.setOperationInstant('2027-01-05T09:00:00.000Z')
+    const december = await prepareDraft({ userId: ids.stylistA, month: '2026-12' })
+    expect(december.body).toMatchObject({ carryIn: '-12.500', due: '-7.500' })
+
+    // The first approval consumes the balance.
+    const first = await withAdvisoryLocks(() =>
+      approve(november.id, { reviewDigest: november.reviewDigest }),
+    )
+    expect(first.response.status).toBe(200)
+
+    // The second one lost the balance: it is a stale review, never a
+    // failure of the server.
+    const second = await withAdvisoryLocks(() =>
+      approve(december.id, { reviewDigest: december.reviewDigest }),
+    )
+    expect(second.response.status).toBe(409)
+    expect(String((await jsonOf(second.response)).code ?? '')).toBe('STALE_REVIEW')
+
+    // Both months of the employee compete for the same balance, so they take
+    // the same lock: the key of the lock carries the company, the employee
+    // and the currency, never the month.
+    expect(first.locks.length).toBeGreaterThan(0)
+    expect(second.locks.length).toBeGreaterThan(0)
+    expect(first.locks.filter((lock) => second.locks.includes(lock))).not.toEqual([])
+  })
+
+  it('records the approval instant in UTC whatever the timezone of the database session is', async () => {
+    // The session of the database is not in UTC.
+    await fixture.exec("SET TIME ZONE 'Asia/Kuwait'")
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    // November closed in Kuwait at 2026-11-30T21:00:00.000Z.
+    fixture.setOperationInstant('2026-12-01T00:30:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const response = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(response.status).toBe(200)
+    const body = await jsonOf<Record<string, unknown>>(response)
+    // The instant is the one the server sampled, in UTC.
+    expect(String(body.approvedAt)).toBe('2026-12-01T00:30:00.000Z')
+
+    // The column keeps the UTC instant itself, whatever the timezone of the
+    // session that wrote it.
+    const [stored] = await fixture.query<{ approved_at: string }>(
+      'SELECT approved_at::text AS approved_at FROM public.commission_payouts WHERE id = $1',
+      [draft.id],
+    )
+    expect(stored.approved_at.startsWith('2026-12-01 00:30:00')).toBe(true)
+  })
+
+  it('refuses an approval when the role of the manager lost manageCommissions', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    // The company moved the manager to a role without manageCommissions; his
+    // session still carries the role he had, and his membership and his
+    // company scope stay valid.
+    await fixture.query("UPDATE public.users SET role = 'cashier' WHERE id = $1", [ids.managerA])
+
+    const response = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(response.status).toBe(403)
+    const body = await jsonOf<Record<string, unknown>>(response)
+    expect(String(body.code ?? '')).toBe('FORBIDDEN')
+
+    // Nothing was approved and no evidence was claimed.
+    expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
+    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
   })
 })

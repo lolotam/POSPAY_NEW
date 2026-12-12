@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
+import { Pagination } from '@/components/ui/pagination'
 import {
   StatementSettlement,
   type StatementSettlementStatement,
@@ -13,6 +14,14 @@ import { SalonStatementDeniedPanel } from '@/components/commissions/SalonStateme
 // accounting payer. The screen covers the whole company and carries no branch,
 // so it is mounted behind <CompanyScopeGuard> and the queue itself answers 403
 // to anyone without Manage Accounting.
+
+// Below 1024 px every control of the station is a target of at least 44 px.
+// The root font size of the application is 14 px, so the Tailwind spacing
+// scale is too small (min-h-11 is 38.5 px): the target is a pixel value.
+const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
+
+/** The size of a page of the queue, as the API reads it. */
+const PAGE_SIZE = 25
 
 interface PayableItem {
   id: string
@@ -59,22 +68,39 @@ export function CommissionSettlementsScreen() {
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [denied, setDenied] = useState(false)
+  // The pagination of the answer of the queue: the page it shows, the size of
+  // that page and the number of the statements that are payable.
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(PAGE_SIZE)
+  const [total, setTotal] = useState(0)
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch('/api/salon-statements/payable')
+      const response = await fetch(
+        `/api/salon-statements/payable?page=${page}&pageSize=${pageSize}`,
+      )
       if (!response.ok) {
         // A person who lost the permission while the screen was open reads the
         // refusal and not a failure of the queue (FR-047).
         const refused = response.status === 403
         setItems([])
         setSelected(null)
+        setTotal(0)
         setDenied(refused)
         setFailed(!refused)
         return
       }
-      const body = (await response.json()) as { items?: PayableItem[] }
+      const body = (await response.json()) as {
+        items?: PayableItem[]
+        page?: number
+        pageSize?: number
+        total?: number
+      }
       setItems(body.items ?? [])
+      // The answer is the authority on the pagination of the queue.
+      setPage(body.page ?? page)
+      setPageSize(body.pageSize ?? pageSize)
+      setTotal(body.total ?? body.items?.length ?? 0)
       setDenied(false)
       setFailed(false)
     } catch {
@@ -82,7 +108,7 @@ export function CommissionSettlementsScreen() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [page, pageSize])
 
   useEffect(() => {
     void load()
@@ -161,7 +187,7 @@ export function CommissionSettlementsScreen() {
                   <td className="px-3 py-2">{item.amountDue}</td>
                   <td className="px-3 py-2">{item.payableAmount}</td>
                   <td className="px-3 py-2">
-                    <Button onClick={() => setSelected(item.id)}>
+                    <Button className={TOUCH_TARGET} onClick={() => setSelected(item.id)}>
                       {t('salonStatements.actions.open')}
                     </Button>
                   </td>
@@ -172,8 +198,29 @@ export function CommissionSettlementsScreen() {
         </div>
       )}
 
+      {/* The queue of the payer is paginated: the statements of the next pages
+          are reachable. */}
+      {!denied && total > 0 && (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          totalPages={Math.max(1, Math.ceil(total / pageSize))}
+          onPageChange={(next) => {
+            setPage(next)
+            setSelected(null)
+          }}
+        />
+      )}
+
       {current && (
-        <StatementSettlement statement={statementOf(current)} onRefresh={load} />
+        // The settlement belongs to the statement it was opened for: another
+        // statement starts again with an empty reference and a key of its own.
+        <StatementSettlement
+          key={current.id}
+          statement={statementOf(current)}
+          onRefresh={load}
+        />
       )}
     </main>
   )

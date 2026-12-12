@@ -1184,4 +1184,38 @@ describe('station 4.6 US3: the settlement queue and the payment contract (PGlite
     ).toBe(1)
     expect(await vouchersOf()).toBe(0)
   })
+
+  // ---------------------------------------------------------------------
+  // Station 4.6, review finding P2-3: the instant of the settlement is a
+  // UTC instant, whatever the timezone of the session of the database that
+  // writes it. The column keeps the UTC wall time and the answer formats
+  // the stored value directly.
+  // ---------------------------------------------------------------------
+
+  it('records the settlement instant in UTC whatever the timezone of the database session is', async () => {
+    // The session of the database is not in UTC.
+    await fixture.exec("SET TIME ZONE 'Asia/Kuwait'")
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T00:30:00.000Z')
+    const id = await seedStatement({
+      payoutNo: 'PAY-000961',
+      totalAmount: '18.000',
+      status: 'approved',
+      disposition: 'payable',
+    })
+
+    const response = await pay(id, TRANSFER)
+    expect(response.status).toBe(200)
+    const body = await jsonOf<Record<string, unknown>>(response)
+    // The instant is the one the server sampled, in UTC.
+    expect(String(body.paidAt)).toBe('2026-12-01T00:30:00.000Z')
+
+    // The column keeps the UTC instant itself, whatever the timezone of the
+    // session that wrote it.
+    const [stored] = await fixture.query<{ paid_at: string }>(
+      'SELECT paid_at::text AS paid_at FROM public.commission_payouts WHERE id = $1',
+      [id],
+    )
+    expect(stored.paid_at.startsWith('2026-12-01 00:30:00')).toBe(true)
+  })
 })

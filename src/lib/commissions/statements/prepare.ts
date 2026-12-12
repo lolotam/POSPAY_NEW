@@ -91,7 +91,16 @@ export async function prepareSalonStatement(
   await lockStatementStream(db, stream)
 
   const events = await selectCandidateEvents(db, stream)
-  const carrySources = await selectOutstandingCarry(db, stream)
+
+  // The edition of the statement the evidence is imported into is decided
+  // BEFORE the carry is selected: the sources of a carry are ordered by
+  // (period_start, edition), so the supplement of a month imports the
+  // balance an earlier edition of the SAME month carried forward
+  // (data-model.md section 3.1).
+  const draft = await findActiveDraft(db, stream)
+  const edition = draft ? draft.edition : await nextEditionOf(db, stream)
+
+  const carrySources = await selectOutstandingCarry(db, stream, edition)
 
   if (events.length === 0) {
     // No event to report: no payout is created and no carry is claimed.
@@ -113,17 +122,13 @@ export async function prepareSalonStatement(
     carrySources.map((source) => source.amount),
   )
 
-  const draft = await findActiveDraft(db, stream)
-
   let statementId: string
   let number: string
-  let edition: number
   let created = false
 
   if (draft) {
     statementId = draft.id
     number = draft.number
-    edition = draft.edition
     await refreshDraftHeader(db, {
       stream,
       draftId: draft.id,
@@ -134,7 +139,6 @@ export async function prepareSalonStatement(
   } else {
     // A new edition of the month: the primary one, or a supplement when the
     // earlier editions are frozen.
-    edition = await nextEditionOf(db, stream)
     const inserted = await insertDraftHeader(db, {
       stream,
       employeeName: employee.name,

@@ -61,6 +61,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS salon_payout_active_draft_uq
 -- statement is never cancelled, carries its employee snapshot, one of the six GCC currencies, a
 -- whole calendar month, a positive edition and a positive event count, and each of its three
 -- states carries exactly the evidence of that state.
+-- The constraint is replaced when the file runs again: the definition of the
+-- statement below is the one of the schema of the repository, and a database
+-- that carries an older definition of it must carry the new one.
+ALTER TABLE public.commission_payouts
+  DROP CONSTRAINT IF EXISTS salon_payout_statement_ck;
+--> statement-breakpoint
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -74,6 +80,7 @@ BEGIN
           origin = 'legacy'
           OR (
             employee_name IS NOT NULL AND length(btrim(employee_name)) > 0
+            AND currency IS NOT NULL
             AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
             AND period_start IS NOT NULL AND period_end IS NOT NULL
             AND extract(day FROM period_start) = 1
@@ -94,17 +101,21 @@ BEGIN
               OR (
                 status = 'approved'
                 AND approved_by IS NOT NULL AND approved_at IS NOT NULL
+                AND disposition IS NOT NULL
                 AND disposition IN ('payable', 'closed_zero', 'carry_forward')
                 AND paid_by IS NULL AND paid_at IS NULL AND payment_method IS NULL
                 AND payment_reference IS NULL AND settled_amount IS NULL
                 AND auto_posted IS NULL AND posting_note IS NULL
               )
               OR (
+                -- A paid statement settles an amount: it is PAYABLE and never
+                -- carried forward. A statement that is carried forward or
+                -- closed at zero is never settled by a bank transfer.
                 status = 'paid'
                 AND approved_by IS NOT NULL AND approved_at IS NOT NULL
-                AND disposition IN ('payable', 'closed_zero', 'carry_forward')
+                AND disposition IS NOT NULL AND disposition = 'payable'
                 AND paid_by IS NOT NULL AND paid_at IS NOT NULL
-                AND payment_method = 'bank_transfer'
+                AND payment_method IS NOT NULL AND payment_method = 'bank_transfer'
                 AND payment_reference IS NOT NULL
                 AND payment_reference = btrim(payment_reference)
                 AND length(payment_reference) BETWEEN 1 AND 255
@@ -112,7 +123,10 @@ BEGIN
                 AND auto_posted IS NOT NULL
                 AND (
                   (auto_posted AND posting_note IS NULL)
-                  OR (NOT auto_posted AND posting_note = 'posting skipped: auto-post off')
+                  OR (
+                    NOT auto_posted AND posting_note IS NOT NULL
+                    AND posting_note = 'posting skipped: auto-post off'
+                  )
                 )
               )
             )
@@ -221,6 +235,19 @@ BEGIN
      OR NEW.created_at IS DISTINCT FROM OLD.created_at
   THEN
     RAISE EXCEPTION 'The approved evidence of a salon statement is immutable (statement %)', OLD.id
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF OLD.status = 'paid' AND (
+       NEW.settled_amount IS DISTINCT FROM OLD.settled_amount
+       OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference
+       OR NEW.payment_method IS DISTINCT FROM OLD.payment_method
+       OR NEW.paid_by IS DISTINCT FROM OLD.paid_by
+       OR NEW.paid_at IS DISTINCT FROM OLD.paid_at
+       OR NEW.auto_posted IS DISTINCT FROM OLD.auto_posted
+       OR NEW.posting_note IS DISTINCT FROM OLD.posting_note
+     ) THEN
+    RAISE EXCEPTION 'The settlement of a paid salon statement is frozen (statement %)', OLD.id
       USING ERRCODE = '42501';
   END IF;
 

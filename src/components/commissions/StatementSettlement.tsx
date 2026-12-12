@@ -48,6 +48,28 @@ export interface StatementSettlementProps {
 const PAID_MESSAGE = 'salonStatements.settlement.paid'
 const ERROR_MESSAGE = 'salonStatements.settlement.error.title'
 
+// Below 1024 px every control of the station is a target of at least 44 px.
+// The root font size of the application is 14 px, so the Tailwind spacing
+// scale is too small (min-h-11 is 38.5 px): the target is a pixel value.
+const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
+
+/**
+ * The confirmation of ONE statement: the key of the confirmed action, the
+ * reference the payer typed and the outcome of the attempt.
+ */
+interface SettlementConfirmation {
+  /** The statement the confirmation belongs to. */
+  id: string
+  /** The key of the confirmed action (contracts/api.md section 2). */
+  key: string
+  /** The reference the payer typed. */
+  reference: string
+  /** Whether the payer confirmed without a reference. */
+  referenceMissing: boolean
+  /** Whether the last attempt was refused. */
+  failed: boolean
+}
+
 // One key per confirmed action (contracts/api.md section 2). The layout of
 // RFC 4122 version 4 is written by hand, because jsdom may not expose
 // crypto.randomUUID.
@@ -80,16 +102,21 @@ export function StatementSettlement({
   const t = useTranslations('commissions')
   const referenceId = useId()
 
-  // The key of the confirmed action belongs to the confirmation that is open,
-  // so a failed payment retried from the same confirmation is the same request.
-  const [confirming, setConfirming] = useState(false)
-  const [key, setKey] = useState<string | null>(null)
-  const [reference, setReference] = useState('')
-  const [referenceMissing, setReferenceMissing] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [settled, setSettled] = useState<Record<string, unknown> | null>(null)
+  // The confirmation and the recorded payment belong to the statement they
+  // were made for: the reference and the key of another statement are never
+  // shown, and never sent.
+  const [confirmation, setConfirmation] = useState<SettlementConfirmation | null>(null)
+  const [settled, setSettled] = useState<{ id: string; body: Record<string, unknown> } | null>(
+    null,
+  )
 
-  const recorded = settled
+  const attempt = confirmation !== null && confirmation.id === statement.id ? confirmation : null
+  const confirming = attempt !== null
+  const reference = attempt?.reference ?? ''
+  const referenceMissing = attempt?.referenceMissing ?? false
+  const failed = attempt?.failed ?? false
+
+  const recorded = settled !== null && settled.id === statement.id ? settled.body : null
   const paid = recorded !== null || statement.status === 'PAID'
 
   const shownDue =
@@ -112,28 +139,44 @@ export function StatementSettlement({
   const canPay = !paid && statement.canPay && statement.settlementEligible
 
   const openConfirmation = useCallback(() => {
-    setKey(newIdempotencyKey())
-    setReferenceMissing(false)
-    setFailed(false)
-    setConfirming(true)
-  }, [])
+    // A confirmation is a new attempt: it starts with a key of its own and
+    // with no reference.
+    setConfirmation({
+      id: statement.id,
+      key: newIdempotencyKey(),
+      reference: '',
+      referenceMissing: false,
+      failed: false,
+    })
+  }, [statement.id])
 
   const cancelConfirmation = useCallback(() => {
-    setConfirming(false)
-    setKey(null)
-    setReferenceMissing(false)
+    setConfirmation(null)
   }, [])
+
+  const typeReference = useCallback(
+    (value: string) => {
+      setConfirmation((current) =>
+        current === null || current.id !== statement.id ? current : { ...current, reference: value },
+      )
+    },
+    [statement.id],
+  )
 
   const confirm = useCallback(async () => {
     const trimmed = reference.trim()
     // The transfer reference is required, and nothing is sent while it is blank.
     if (trimmed.length === 0) {
-      setReferenceMissing(true)
+      setConfirmation((current) =>
+        current === null ? current : { ...current, referenceMissing: true },
+      )
       return
     }
 
-    const requestKey = key ?? newIdempotencyKey()
-    setKey(requestKey)
+    const requestKey = attempt?.key ?? newIdempotencyKey()
+    setConfirmation((current) =>
+      current === null ? current : { ...current, key: requestKey },
+    )
 
     try {
       const response = await fetch(
@@ -157,10 +200,8 @@ export function StatementSettlement({
       }
 
       if (response.ok) {
-        setSettled((body ?? {}) as Record<string, unknown>)
-        setConfirming(false)
-        setFailed(false)
-        setReferenceMissing(false)
+        setSettled({ id: statement.id, body: (body ?? {}) as Record<string, unknown> })
+        setConfirmation(null)
         toast.success(t(PAID_MESSAGE))
         onPaid?.(body)
         onRefresh?.()
@@ -169,13 +210,17 @@ export function StatementSettlement({
 
       // The confirmation stays open: the payer keeps the reference and the key,
       // so the retry is the same confirmed action.
-      setFailed(true)
+      setConfirmation((current) =>
+        current === null ? current : { ...current, failed: true },
+      )
       toast.error(t(ERROR_MESSAGE))
     } catch {
-      setFailed(true)
+      setConfirmation((current) =>
+        current === null ? current : { ...current, failed: true },
+      )
       toast.error(t(ERROR_MESSAGE))
     }
-  }, [key, onPaid, onRefresh, reference, statement.id, t])
+  }, [attempt, onPaid, onRefresh, reference, statement.id, t])
 
   return (
     <section className="mt-6">
@@ -268,7 +313,7 @@ export function StatementSettlement({
 
       {canPay && !confirming && (
         <div className="mt-4">
-          <Button onClick={openConfirmation}>
+          <Button className={TOUCH_TARGET} onClick={openConfirmation}>
             {t('salonStatements.settlement.pay')}
           </Button>
         </div>
@@ -276,6 +321,10 @@ export function StatementSettlement({
 
       {canPay && confirming && (
         <div className="mt-4">
+          {/* The payer reads which statement the confirmation is about. */}
+          <p className="text-sm font-medium">
+            {t('salonStatements.detail.number')}: {statement.number}
+          </p>
           <div className="flex flex-col gap-1">
             <Label htmlFor={referenceId}>
               {t('salonStatements.settlement.reference')}
@@ -283,16 +332,16 @@ export function StatementSettlement({
             <Input
               id={referenceId}
               value={reference}
-              onValueChange={setReference}
-              onChange={(event) => setReference(event.currentTarget.value)}
-              className="min-h-11 w-full rounded-md border px-3 py-2 text-sm"
+              onValueChange={typeReference}
+              onChange={(event) => typeReference(event.currentTarget.value)}
+              className={`${TOUCH_TARGET} w-full rounded-md border px-3 py-2 text-sm`}
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button onClick={confirm}>
+            <Button className={TOUCH_TARGET} onClick={confirm}>
               {t('salonStatements.settlement.confirm')}
             </Button>
-            <Button onClick={cancelConfirmation}>
+            <Button className={TOUCH_TARGET} onClick={cancelConfirmation}>
               {t('salonStatements.settlement.cancel')}
             </Button>
           </div>

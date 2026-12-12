@@ -50,6 +50,13 @@ const CRLF = CR + LF
 const QUOTE = String.fromCharCode(34)
 const APOSTROPHE = String.fromCharCode(39)
 const CONTROL = String.fromCharCode(7)
+// The spaces a spreadsheet skips are not only the ASCII ones: the Unicode
+// space separators are spaces too.
+const NO_BREAK_SPACE = String.fromCharCode(0x00a0)
+const EM_SPACE = String.fromCharCode(0x2003)
+const THIN_SPACE = String.fromCharCode(0x2009)
+const NARROW_NO_BREAK_SPACE = String.fromCharCode(0x202f)
+const IDEOGRAPHIC_SPACE = String.fromCharCode(0x3000)
 
 /** The columns of contracts/csv.md section 2, in order. */
 const COLUMNS = [
@@ -577,6 +584,70 @@ describe('station 4.6 US4: the CSV serializer of the salon commission statement'
     // A text that starts with an ordinary character is never touched.
     const plain = recordsOf(await serialize(snapshotOf({ employeeName: 'Sara Al-Ali' })))
     expect(cell(rowsOfType(plain, 'STATEMENT')[0], 'employee_name')).toBe('Sara Al-Ali')
+  })
+
+  it('protects an untrusted text whose formula starter follows a Unicode space', async () => {
+    // The spaces a spreadsheet skips are not only the ASCII ones: an EM SPACE
+    // is a space, and a formula that follows one is a formula.
+    const names = [
+      EM_SPACE + '=1+1',
+      EM_SPACE + '@SUM(A1)',
+      THIN_SPACE + '+cmd|calc',
+      NARROW_NO_BREAK_SPACE + '-2+3',
+      IDEOGRAPHIC_SPACE + '=1+1',
+      NO_BREAK_SPACE + '=1+1',
+      CONTROL + '=1+1',
+    ]
+
+    for (const name of names) {
+      const records = recordsOf(await serialize(snapshotOf({ employeeName: name })))
+      expect(cell(rowsOfType(records, 'STATEMENT')[0], 'employee_name')).toBe(APOSTROPHE + name)
+    }
+
+    // The bank reference is untrusted text as well.
+    const reference = EM_SPACE + '=1+1'
+    const protectedReference = recordsOf(
+      await serialize(
+        snapshotOf({
+          status: 'PAID',
+          paidBy: '25ae5032-03ad-4588-81d8-3b5370aec6a6',
+          paidAt: '2026-12-01T08:00:00.000Z',
+          paymentMethod: 'bank_transfer',
+          paymentReference: reference,
+          autoPosted: false,
+          postingNote: 'posting skipped: auto-post off',
+        }),
+      ),
+    )
+    expect(valueOf(protectedReference, 'payment_reference')).toBe(APOSTROPHE + reference)
+
+    // The signed numeric fields are server-validated and stay as they are.
+    const numeric = recordsOf(
+      await serialize(
+        snapshotOf({
+          events: [eventOf({ commissionAmount: '-3.000' })],
+          carrySources: [carryOf({ amount: '-2.500' })],
+        }),
+      ),
+    )
+    expect(cell(rowsOfType(numeric, 'EVENT')[0], 'commission_amount')).toBe('-3.000')
+    expect(cell(rowsOfType(numeric, 'CARRY')[0], 'carry_amount')).toBe('-2.500')
+    expect(cell(rowsOfType(numeric, 'TOTAL')[0], 'exact_due')).toBe('-5.500')
+    for (const row of numeric.slice(1)) {
+      for (const column of [
+        'commission_amount',
+        'carry_amount',
+        'gross',
+        'deductions',
+        'net',
+        'carry_in',
+        'exact_due',
+        'rounding_difference',
+      ]) {
+        const value = cell(row, column)
+        if (value !== '') expect(value).not.toContain(APOSTROPHE)
+      }
+    }
   })
 
   it('never protects a server-validated signed numeric field', async () => {

@@ -389,6 +389,15 @@ export async function createExactGLEntries(
   for (const entry of entries) {
     const debit = exactUnitsOf(entry.debit)
     const credit = exactUnitsOf(entry.credit)
+    // A negative leg reverses the movement of the account: a debit of -1.000
+    // and a credit of -1.000 are balanced, and they describe the reverse of
+    // the movement that is meant. The writer refuses them whatever the caller
+    // is (P2-5 of the review of the station).
+    if (debit < EXACT_ZERO || credit < EXACT_ZERO) {
+      throw new Error(
+        'An exact GL entry of account ' + entry.accountId + ' carries a negative amount',
+      )
+    }
     if (debit > EXACT_ZERO && credit > EXACT_ZERO) {
       throw new Error('An exact GL entry of account ' + entry.accountId + ' carries both a debit and a credit')
     }
@@ -399,27 +408,12 @@ export async function createExactGLEntries(
     throw new Error('The exact voucher is not balanced: the debits and the credits differ')
   }
 
-  // Every account belongs to the company of the voucher, is active and is postable.
-  const identifiers = sql.join(
-    [...new Set(entries.map((entry) => entry.accountId))].map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )
-  const accounts = await exactRowsOf<{ id: string; is_active: boolean; is_group: boolean }>(
-    tx,
-    sql`
-      SELECT id, is_active, is_group
-        FROM chart_of_accounts
-       WHERE tenant_id = ${tenantId}::uuid AND id IN (${identifiers})
-    `,
-  )
-  for (const entry of entries) {
-    const account = accounts.find((candidate) => candidate.id === entry.accountId)
-    if (!account) throw new Error('The account ' + entry.accountId + ' is not one of this company')
-    if (!account.is_active) throw new Error('The account ' + entry.accountId + ' is not active')
-    if (account.is_group) throw new Error('The account ' + entry.accountId + ' is a group and cannot be posted to')
-  }
-
-  // The fiscal period belongs to the company of the voucher, is open and covers the date.
+  // The fiscal period belongs to the company of the voucher, is open and covers
+  // the date. The row is LOCKED until the commit of the transaction: an
+  // accountant who closes the year while the voucher is written must not
+  // leave a PAID statement with a voucher outside the closing (P1-4 of the
+  // review of the station). The closing path takes the same lock on the same
+  // row, so the two paths serialize on one lock.
   if (fiscalYearId) {
     const [period] = await exactRowsOf<{
       id: string
@@ -433,6 +427,7 @@ export async function createExactGLEntries(
         SELECT id, name, start_date::text AS start_date, end_date::text AS end_date, is_closed
           FROM fiscal_years
          WHERE tenant_id = ${tenantId}::uuid AND id = ${fiscalYearId}::uuid
+           FOR UPDATE
       `,
     )
     if (!period) throw new Error('The fiscal year of the voucher is not one of this company')
@@ -440,6 +435,31 @@ export async function createExactGLEntries(
     if (postingDate < period.start_date || postingDate > period.end_date) {
       throw new Error('The posting date ' + postingDate + ' is outside the fiscal year ' + period.name)
     }
+  }
+
+  // Every account belongs to the company of the voucher, is active and is
+  // postable. The rows are LOCKED until the commit of the transaction, for
+  // the same reason as the fiscal year: a closing that reads the balance of
+  // the account while the voucher moves it must not close a balance that is
+  // still being written.
+  const identifiers = sql.join(
+    [...new Set(entries.map((entry) => entry.accountId))].map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const accounts = await exactRowsOf<{ id: string; is_active: boolean; is_group: boolean }>(
+    tx,
+    sql`
+      SELECT id, is_active, is_group
+        FROM chart_of_accounts
+       WHERE tenant_id = ${tenantId}::uuid AND id IN (${identifiers})
+         FOR UPDATE
+    `,
+  )
+  for (const entry of entries) {
+    const account = accounts.find((candidate) => candidate.id === entry.accountId)
+    if (!account) throw new Error('The account ' + entry.accountId + ' is not one of this company')
+    if (!account.is_active) throw new Error('The account ' + entry.accountId + ' is not active')
+    if (account.is_group) throw new Error('The account ' + entry.accountId + ' is a group and cannot be posted to')
   }
 
   const insertedIds: string[] = []

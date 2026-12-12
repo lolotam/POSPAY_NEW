@@ -37,6 +37,15 @@
  *   - An unsuccessful posting answers 500 POSTING_FAILED and rolls the whole
  *     settlement back, notifications included (research.md R08: notifications
  *     after commit).
+ *   - The bank account of a transfer is the account the payment method
+ *     mapping names, and a disabled mapping is refused instead of being
+ *     re-routed to the default bank (plan.md section 5).
+ *   - The commission cost account is the configured commission cost account,
+ *     its type is validated, and it may not be the bank account (plan.md
+ *     section 5).
+ *   - The accounts of the voucher carry the currency of the settlement.
+ *   - The exact GL writer refuses a negative debit or credit, whatever the
+ *     caller (research.md R07, point 9).
  *
  * Every test owns its database: the fixture is created and closed inside the
  * test, so no row of one test can be observed by another one.
@@ -108,6 +117,7 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
+import { createExactGLEntries } from '@/lib/accounting/gl'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -175,6 +185,18 @@ async function pay(
     postRequest('/api/salon-statements/' + id + '/pay', body, headers),
     { id },
   )
+}
+
+/**
+ * The answer of a refused posting. The error table of contracts/api.md
+ * section 11 names no code for an unusable account configuration, so the
+ * suite accepts the two codes that describe a refused posting and asserts
+ * the effects instead.
+ */
+async function expectRefusedPosting(response: Response): Promise<void> {
+  expect([409, 500]).toContain(response.status)
+  const code = String((await jsonOf(response)).code ?? '')
+  expect(['ACCOUNTING_CONFIGURATION_REQUIRED', 'POSTING_FAILED']).toContain(code)
 }
 
 interface HeaderRow {
@@ -310,6 +332,14 @@ const ACCOUNTING = {
   bank: '77777777-1111-4111-8111-111111114603',
   cash: '77777777-1111-4111-8111-111111114604',
   foreignExpense: '77777777-1111-4111-8111-111111114605',
+  /** The second bank of the company: the default one of the settings. */
+  otherBank: '77777777-1111-4111-8111-111111114606',
+  /** The commission cost account of the company. */
+  commissionCost: '77777777-1111-4111-8111-111111114607',
+  /** The general expense account of the company. */
+  generalExpense: '77777777-1111-4111-8111-111111114608',
+  /** An account whose type cannot carry a commission cost. */
+  invalidCost: '77777777-1111-4111-8111-111111114609',
 }
 
 /** The three accounts a settlement may post into, all of them active. */
@@ -321,6 +351,32 @@ async function seedAccounts(currency = 'KWD'): Promise<void> {
       ` ($2, $4, 'Bank account', '1102', 'asset', 'bank', false, $5, '0.000', true),` +
       ` ($3, $4, 'Cash account', '1101', 'asset', 'cash', false, $5, '0.000', true)`,
     [ACCOUNTING.expense, ACCOUNTING.bank, ACCOUNTING.cash, ids.tenantA, currency],
+  )
+}
+
+/** One more account of the company, active and postable. */
+async function seedAccount(input: {
+  id: string
+  name: string
+  accountNumber: string
+  rootType: string
+  accountType: string
+  currency?: string
+  tenantId?: string
+}): Promise<void> {
+  await fixture.query(
+    'INSERT INTO public.chart_of_accounts (id, tenant_id, name, account_number, root_type, account_type,' +
+      ' is_group, currency, balance, is_active)' +
+      ' VALUES ($1, $2, $3, $4, $5, $6, false, $7, \'0.000\', true)',
+    [
+      input.id,
+      input.tenantId ?? ids.tenantA,
+      input.name,
+      input.accountNumber,
+      input.rootType,
+      input.accountType,
+      input.currency ?? 'KWD',
+    ],
   )
 }
 
@@ -341,19 +397,28 @@ async function seedFiscalYear(input: {
 async function seedSettings(input: {
   autoPost: boolean
   fiscalYearId?: string | null
+  /** The general expense account of the company. */
   expenseAccountId?: string | null
+  /** The commission cost account; the general expense account when it is omitted. */
+  cogsAccountId?: string | null
+  /** The salary expense account; the general expense account when it is omitted. */
+  salaryExpenseAccountId?: string | null
   bankAccountId?: string | null
   cashAccountId?: string | null
 }): Promise<void> {
   await fixture.query(
     'UPDATE public.accounting_settings SET auto_post_sales = $1, current_fiscal_year_id = $2,' +
-      ' default_expense_account_id = $3, default_cogs_account_id = $3,' +
-      ' default_salary_expense_account_id = $3, default_bank_account_id = $4,' +
-      ' default_cash_account_id = $5 WHERE tenant_id = $6',
+      ' default_expense_account_id = $3, default_cogs_account_id = $4,' +
+      ' default_salary_expense_account_id = $5, default_bank_account_id = $6,' +
+      ' default_cash_account_id = $7 WHERE tenant_id = $8',
     [
       input.autoPost,
       input.fiscalYearId ?? null,
       input.expenseAccountId ?? null,
+      input.cogsAccountId === undefined ? (input.expenseAccountId ?? null) : input.cogsAccountId,
+      input.salaryExpenseAccountId === undefined
+        ? (input.expenseAccountId ?? null)
+        : input.salaryExpenseAccountId,
       input.bankAccountId ?? null,
       input.cashAccountId ?? null,
       ids.tenantA,
@@ -361,11 +426,11 @@ async function seedSettings(input: {
   )
 }
 
-async function seedTransferMode(accountId: string): Promise<void> {
+async function seedTransferMode(accountId: string, enabled = true): Promise<void> {
   await fixture.query(
     'INSERT INTO public.modes_of_payment (id, tenant_id, name, type, method_key, default_account_id,' +
-      ' is_enabled) VALUES ($1, $2, $3, $4, $5, $6, true)',
-    [randomUUID(), ids.tenantA, 'Bank transfer', 'bank', 'bank_transfer', accountId],
+      ' is_enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [randomUUID(), ids.tenantA, 'Bank transfer', 'bank', 'bank_transfer', accountId, enabled],
   )
 }
 
@@ -842,5 +907,356 @@ describe('station 4.6 US3: the accounting persistence of the settlement (PGlite)
     expect(await jsonOf(offReplay)).toEqual(offBody)
     expect(await legsOf(offId)).toHaveLength(0)
     expect(await vouchersOf()).toBe(2)
+  })
+
+  it('posts the transfer into the account of the payment method mapping and not into the default bank', async () => {
+    // The company has two banks: the default one of the settings and the one
+    // the bank_transfer mapping of the payment method names.
+    await seedAccounts()
+    await seedAccount({
+      id: ACCOUNTING.otherBank,
+      name: 'Default bank',
+      accountNumber: '1103',
+      rootType: 'asset',
+      accountType: 'bank',
+    })
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.otherBank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedBankAccountRow(ACCOUNTING.otherBank)
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001020', totalAmount: '18.000' })
+
+    const response = await pay(id)
+    expect(response.status).toBe(200)
+
+    // The explicit mapping of the payment method wins over the default bank
+    // (plan.md section 5): the transfer leaves the bank it names.
+    const legs = await legsOf(id)
+    const creditLeg = legs.find((leg) => leg.credit !== '0.000')
+    expect(creditLeg?.account_id).toBe(ACCOUNTING.bank)
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('-18.000')
+    expect(await balanceOf(ACCOUNTING.otherBank)).toBe('0.000')
+  })
+
+  it('refuses a bank transfer whose payment method mapping is disabled', async () => {
+    await seedAccounts()
+    await seedAccount({
+      id: ACCOUNTING.otherBank,
+      name: 'Default bank',
+      accountNumber: '1103',
+      rootType: 'asset',
+      accountType: 'bank',
+    })
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.otherBank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedBankAccountRow(ACCOUNTING.otherBank)
+    // The mapping of the transfer exists, but it is disabled.
+    await seedTransferMode(ACCOUNTING.bank, false)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001021', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    // The payment is refused, not silently re-routed to the default bank.
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.otherBank)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses a settlement whose bank account is not in the currency of the settlement', async () => {
+    await seedAccounts()
+    // The bank account of the transfer is in another currency than the company.
+    await fixture.query('UPDATE public.chart_of_accounts SET currency = $2 WHERE id = $1', [
+      ACCOUNTING.bank,
+      'USD',
+    ])
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001022', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    // Nothing was posted into a currency the settlement does not carry.
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
+  })
+
+  it('refuses a settlement whose commission cost account is not in the currency of the settlement', async () => {
+    await seedAccounts()
+    // The commission cost account of the company is in another currency.
+    await fixture.query('UPDATE public.chart_of_accounts SET currency = $2 WHERE id = $1', [
+      ACCOUNTING.expense,
+      'USD',
+    ])
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001023', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('posts the commission cost into the configured commission cost account and not into the general expense account', async () => {
+    await seedAccounts()
+    await seedAccount({
+      id: ACCOUNTING.commissionCost,
+      name: 'Commission cost',
+      accountNumber: '5102',
+      rootType: 'expense',
+      accountType: 'cost_of_goods_sold',
+    })
+    await seedAccount({
+      id: ACCOUNTING.generalExpense,
+      name: 'General expense',
+      accountNumber: '5103',
+      rootType: 'expense',
+      accountType: 'expense_account',
+    })
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.generalExpense,
+      cogsAccountId: ACCOUNTING.commissionCost,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await seedBankAccountRow(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001024', totalAmount: '18.000' })
+
+    const response = await pay(id)
+    expect(response.status).toBe(200)
+
+    // The cost of the commission is the configured commission cost account
+    // (plan.md section 5), never the general expense account.
+    const legs = await legsOf(id)
+    const debitLeg = legs.find((leg) => leg.debit !== '0.000')
+    expect(debitLeg?.account_id).toBe(ACCOUNTING.commissionCost)
+    expect(debitLeg?.debit).toBe('18.000')
+    expect(await balanceOf(ACCOUNTING.commissionCost)).toBe('18.000')
+    expect(await balanceOf(ACCOUNTING.generalExpense)).toBe('0.000')
+  })
+
+  it('refuses a commission cost account whose type cannot carry a commission cost', async () => {
+    await seedAccounts()
+    // The commission cost account of the company is an account of the wrong
+    // type: a bank account can never carry a commission cost.
+    await seedAccount({
+      id: ACCOUNTING.invalidCost,
+      name: 'Account of an invalid type',
+      accountNumber: '5104',
+      rootType: 'asset',
+      accountType: 'bank',
+    })
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: null,
+      cogsAccountId: ACCOUNTING.invalidCost,
+      salaryExpenseAccountId: null,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001025', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.invalidCost)).toBe('0.000')
+  })
+
+  it('refuses a settlement whose commission cost account is the bank account', async () => {
+    await seedAccounts()
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    // The commission cost account of the company is the bank account itself.
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: null,
+      cogsAccountId: ACCOUNTING.bank,
+      salaryExpenseAccountId: null,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001026', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses an exact voucher whose debit and credit are both negative', async () => {
+    await seedAccounts()
+    await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+
+    // The salon payment path cannot reach this state, so the writer is called
+    // directly: a debit of -1.000 and a credit of -1.000 are balanced, and the
+    // account movement they describe is the reverse of the one that is meant.
+    await expect(
+      fixture.inTenantTransaction(ids.tenantA, '*', async (tx) =>
+        createExactGLEntries(tx, {
+          tenantId: ids.tenantA,
+          postingDate: '2026-12-01',
+          voucherType: 'commission_payout',
+          voucherId: randomUUID(),
+          voucherNumber: 'PAY-001027',
+          fiscalYearId: ACCOUNTING.fiscalYear,
+          entries: [
+            { accountId: ACCOUNTING.expense, debit: '-1.000', credit: '0.000' },
+            { accountId: ACCOUNTING.bank, debit: '0.000', credit: '-1.000' },
+          ],
+        }),
+      ),
+    ).rejects.toThrow()
+
+    // Nothing was written and no account moved the wrong way.
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses an exact voucher that carries a negative leg inside a balanced voucher', async () => {
+    await seedAccounts()
+    await seedAccount({
+      id: ACCOUNTING.generalExpense,
+      name: 'General expense',
+      accountNumber: '5103',
+      rootType: 'expense',
+      accountType: 'expense_account',
+    })
+    await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+
+    // The debits and the credits of the voucher balance, and one of the legs
+    // is negative: the balance check alone lets it through.
+    await expect(
+      fixture.inTenantTransaction(ids.tenantA, '*', async (tx) =>
+        createExactGLEntries(tx, {
+          tenantId: ids.tenantA,
+          postingDate: '2026-12-01',
+          voucherType: 'commission_payout',
+          voucherId: randomUUID(),
+          voucherNumber: 'PAY-001028',
+          fiscalYearId: ACCOUNTING.fiscalYear,
+          entries: [
+            { accountId: ACCOUNTING.expense, debit: '-1.000', credit: '0.000' },
+            { accountId: ACCOUNTING.generalExpense, debit: '2.000', credit: '0.000' },
+            { accountId: ACCOUNTING.bank, debit: '0.000', credit: '1.000' },
+          ],
+        }),
+      ),
+    ).rejects.toThrow()
+
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.generalExpense)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
   })
 })

@@ -1,15 +1,24 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
+import { Pagination } from '@/components/ui/pagination'
 import { useRealtimeData } from '@/hooks'
 import { StatementApproval } from '@/components/commissions/StatementApproval'
 import {
   StatementEvidence,
   type StatementEvidenceEvent,
 } from '@/components/commissions/StatementEvidence'
+
+// Below 1024 px every control of the station is a target of at least 44 px.
+// The root font size of the application is 14 px, so the Tailwind spacing
+// scale is too small (min-h-11 is 38.5 px): the target is a pixel value.
+const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
+
+/** The size of a page of the evidence, as the API reads it. */
+const PAGE_SIZE = 25
 
 interface StatementDetail {
   id: string
@@ -66,12 +75,18 @@ export function SalonStatementDetailScreen() {
   const [detail, setDetail] = useState<StatementDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [state, setState] = useState<ScreenState>('ready')
+  // The page of the evidence the screen shows. The evidence of a statement is
+  // paginated, so the reviewer reaches the last event of it before approving.
+  const [eventsPage, setEventsPage] = useState(1)
+  const [eventsPageSize, setEventsPageSize] = useState(PAGE_SIZE)
 
   const load = useCallback(async () => {
     if (!id) return
     setLoading(true)
     try {
-      const response = await fetch(`/api/salon-statements/${id}`)
+      const response = await fetch(
+        `/api/salon-statements/${id}?page=${eventsPage}&pageSize=${eventsPageSize}`,
+      )
       if (response.status === 403) {
         setState('denied')
         setDetail(null)
@@ -89,6 +104,9 @@ export function SalonStatementDetailScreen() {
       }
       const body = (await response.json()) as StatementDetail
       setDetail(body)
+      // The answer is the authority on the pagination of the evidence.
+      setEventsPage(body.events?.page ?? eventsPage)
+      setEventsPageSize(body.events?.pageSize ?? eventsPageSize)
       setState('ready')
     } catch {
       setState('failed')
@@ -96,9 +114,20 @@ export function SalonStatementDetailScreen() {
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [eventsPage, eventsPageSize, id])
 
   useRealtimeData(load, { entityType: 'commission-payout', enabled: id !== '' })
+
+  // The realtime hook reads the statement at the mount; the screen asks for
+  // the other pages of the evidence itself.
+  const firstRead = useRef(true)
+  useEffect(() => {
+    if (firstRead.current) {
+      firstRead.current = false
+      return
+    }
+    void load()
+  }, [load])
 
   const [exportState, setExportState] = useState<'idle' | 'downloading' | 'ready' | 'failed'>(
     'idle',
@@ -136,9 +165,12 @@ export function SalonStatementDetailScreen() {
     }
   }, [id])
 
+  const eventsTotal = detail?.events.total ?? 0
+  const eventsSize = Math.max(1, detail?.events.pageSize ?? eventsPageSize)
+
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6">
-      <Button render={<a href={`/c/${slug}/settings/salon-statements`} />}>
+      <Button className={TOUCH_TARGET} render={<a href={`/c/${slug}/settings/salon-statements`} />}>
         {t('salonStatements.actions.back')}
       </Button>
 
@@ -207,7 +239,9 @@ export function SalonStatementDetailScreen() {
             <h2 className="text-lg font-semibold">{t('salonStatements.summary.title')}</h2>
             <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
               <div className="flex gap-2">
-                <dt className="text-muted-foreground">{t('salonStatements.summary.gross')}</dt>
+                <dt className="text-muted-foreground">
+                  {t('salonStatements.summary.gross')}
+                </dt>
                 <dd>{detail.totals.gross}</dd>
               </div>
               <div className="flex gap-2">
@@ -217,15 +251,21 @@ export function SalonStatementDetailScreen() {
                 <dd>{detail.totals.deductions}</dd>
               </div>
               <div className="flex gap-2">
-                <dt className="text-muted-foreground">{t('salonStatements.summary.net')}</dt>
+                <dt className="text-muted-foreground">
+                  {t('salonStatements.summary.net')}
+                </dt>
                 <dd>{detail.totals.net}</dd>
               </div>
               <div className="flex gap-2">
-                <dt className="text-muted-foreground">{t('salonStatements.summary.carryIn')}</dt>
+                <dt className="text-muted-foreground">
+                  {t('salonStatements.summary.carryIn')}
+                </dt>
                 <dd>{detail.totals.carryIn}</dd>
               </div>
               <div className="flex gap-2">
-                <dt className="text-muted-foreground">{t('salonStatements.summary.due')}</dt>
+                <dt className="text-muted-foreground">
+                  {t('salonStatements.summary.due')}
+                </dt>
                 <dd>{`${detail.currency} ${detail.totals.due}`}</dd>
               </div>
             </dl>
@@ -242,6 +282,7 @@ export function SalonStatementDetailScreen() {
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button
+                className={TOUCH_TARGET}
                 disabled={exportState === 'downloading'}
                 onClick={() => {
                   void download()
@@ -261,7 +302,7 @@ export function SalonStatementDetailScreen() {
 
             {file && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button render={<a href={file.url} download={file.name} />}>
+                <Button className={TOUCH_TARGET} render={<a href={file.url} download={file.name} />}>
                   {t('salonStatements.export.save')}
                 </Button>
                 <span className="text-sm">{file.name}</span>
@@ -295,6 +336,18 @@ export function SalonStatementDetailScreen() {
           />
 
           <StatementEvidence events={detail.events} />
+
+          {/* The evidence of a statement is paginated: the last event of it is
+              reachable before the statement is approved. */}
+          {eventsTotal > 0 && (
+            <Pagination
+              page={detail.events.page}
+              pageSize={eventsSize}
+              total={eventsTotal}
+              totalPages={Math.max(1, Math.ceil(eventsTotal / eventsSize))}
+              onPageChange={(next) => setEventsPage(next)}
+            />
+          )}
         </>
       )}
     </main>

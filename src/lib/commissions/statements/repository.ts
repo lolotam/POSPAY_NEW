@@ -55,14 +55,19 @@ export async function findStatementEmployee(
 
 /**
  * The advisory lock of one stream, for the rest of the transaction: two
- * preparations of the same employee, currency and month wait for each other
- * instead of fighting over the one active draft.
+ * operations of the same employee and currency wait for each other instead
+ * of fighting over the one active draft or over the same carried balance.
+ *
+ * The key carries the company, the employee and the currency, never the
+ * month: the months of one employee compete for the same carried balance,
+ * so they have to wait for each other. The unique index of the claim
+ * (data-model.md section 3.1) stays the last line of defence.
  */
 export async function lockStatementStream(
   db: TenantDb,
   stream: SalonStatementStream,
 ): Promise<void> {
-  const key = `salon_statement_${stream.tenantId}_${stream.userId}_${stream.currency}_${stream.periodStart}`
+  const key = `salon_statement_${stream.tenantId}_${stream.userId}_${stream.currency}`
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`)
 }
 
@@ -119,12 +124,21 @@ export interface SalonStatementCarrySource {
 }
 
 /**
- * The outstanding carry of the stream: an approved statement of an earlier
- * month that was carried forward and that no approved statement consumed.
+ * The outstanding carry of the stream: an approved statement that was
+ * carried forward and that no approved statement consumed yet.
+ *
+ * The sources of a carry are ordered by (period_start, edition), exactly
+ * like the data model (data-model.md section 3.1) and like the guard of the
+ * membership table, which refuses a source that is not strictly earlier than
+ * its destination: the supplement of a month imports the balance an EARLIER
+ * EDITION OF THE SAME MONTH carried forward.
+ *
+ * @param destinationEdition - The edition of the statement the carry is imported into
  */
 export async function selectOutstandingCarry(
   db: TenantDb,
   stream: SalonStatementStream,
+  destinationEdition: number,
 ): Promise<SalonStatementCarrySource[]> {
   const rows = await rowsOf<{ id: string; total_amount: string }>(
     db,
@@ -137,7 +151,7 @@ export async function selectOutstandingCarry(
          AND p.currency = ${stream.currency}
          AND p.status = 'approved'
          AND p.disposition = 'carry_forward'
-         AND p.period_start < ${stream.periodStart}::date
+         AND (p.period_start, p.edition) < (${stream.periodStart}::date, ${destinationEdition}::int)
          AND NOT EXISTS (
                SELECT 1 FROM salon_statement_lines l
                 WHERE l.tenant_id = p.tenant_id AND l.carry_from_id = p.id AND l.claimed
@@ -256,6 +270,10 @@ export async function insertDraftHeader(
       currency: input.stream.currency,
       edition: input.edition,
       createdBy: input.actorId,
+      // The instant of the creation is written as UTC: the column is a
+      // timestamp without a timezone, and the answer of the screen reads it
+      // as the UTC instant it is (P2-3 of the review of the station).
+      createdAt: sql`CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`,
     })
     .returning({ id: commissionPayouts.id })
 

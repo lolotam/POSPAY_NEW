@@ -52,11 +52,16 @@ export async function POST(
       if (!voucher) throw new Error('NOT_FOUND')
       if (voucher.status !== 'draft') throw new Error('INVALID_STATUS')
 
-      // 2. Get the fiscal year to find date range
+      // 2. Get the fiscal year to find date range.
+      // The row is LOCKED until the commit of this transaction: a settlement
+      // that runs at the same time locks the same row, so the two paths
+      // serialize on one lock and no voucher is written outside the closing
+      // (station 4.6, P1-4 of the review of the station).
       const [fiscalYear] = await db
         .select()
         .from(fiscalYears)
         .where(eq(fiscalYears.id, voucher.fiscalYearId))
+        .for('update')
         .limit(1)
 
       if (!fiscalYear) throw new Error('FISCAL_YEAR_NOT_FOUND')
