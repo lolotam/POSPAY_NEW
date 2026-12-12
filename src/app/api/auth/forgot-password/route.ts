@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { SignJWT } from 'jose'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
@@ -8,19 +8,81 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { forgotPasswordSchema } from '@/lib/validation/schemas/auth'
 import { PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
+import { createForgotPasswordAttempts } from '@/lib/auth/forgot-password-attempts'
 import { flowLocaleOf, recipientLocaleOf, resolveRecipientLocale } from '@/lib/notifications/recipient-locale'
 
-// Rate limiting: max 3 requests per email per hour (in-memory)
-const forgotAttempts = new Map<string, { count: number; resetAt: number }>()
-const FORGOT_LIMIT = 3
-const FORGOT_WINDOW = 60 * 60 * 1000 // 1 hour
-let lastCleanup = Date.now()
-const CLEANUP_INTERVAL = 5 * 60 * 1000 // 5 minutes
+// Rate limiting: max 3 requests per email per hour (in-memory).
+// The allowance is counted before the answer is written, and the work it
+// allows happens after the answer, so the answer of the route never depends
+// on the account, on the signing or on the provider.
+const forgotAttempts = createForgotPasswordAttempts()
 
 // Always return success to prevent email enumeration
 const SUCCESS_RESPONSE = {
   success: true,
   message: 'If an account exists with that email, we\'ve sent password reset instructions.',
+}
+
+/**
+ * The recovery of one account.
+ *
+ * Everything that depends on the recipient lives here: the lookup of the
+ * account, the signing of the token, the language of the message and the
+ * message itself. The route calls it from the deferred work, so none of it
+ * delays the answer.
+ */
+async function deliverAccountRecovery(
+  normalizedEmail: string,
+  locale: unknown,
+): Promise<void> {
+  // Look up the account
+  const account = await db.query.accounts.findFirst({
+    where: eq(accounts.email, normalizedEmail),
+  })
+
+  // If no account found, nothing is sent (prevent email enumeration)
+  if (!account) return
+
+  // Generate a JWT token for password reset
+  const secret = process.env.NEXTAUTH_SECRET
+  if (!secret) {
+    throw new Error('NEXTAUTH_SECRET not configured')
+  }
+
+  const token = await new SignJWT({
+    accountId: account.id,
+    email: normalizedEmail,
+    purpose: 'password-reset',
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setAudience(PASSWORD_RESET_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime('1h')
+    .sign(new TextEncoder().encode(secret))
+
+  // Build the reset URL
+  const appUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+  const resetUrl = `${appUrl}/reset-password?token=${token}`
+
+  // The language of the message: the saved language of the account that
+  // owns this address, then the language of the recovery flow, then
+  // Arabic. The account is the recipient, so its own preference is the
+  // first source, and the row that was read above already carries it.
+  const recipientLocale = resolveRecipientLocale({
+    saved: recipientLocaleOf(account.language),
+    flow: flowLocaleOf(locale),
+  })
+
+  // Send password reset email. The message is composed in the language of
+  // the recipient, then handed to the system transport.
+  await sendSystemEmail({
+    to: normalizedEmail,
+    ...composeAccountResetEmail({
+      fullName: account.fullName || '',
+      resetUrl,
+      locale: recipientLocale,
+    }),
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -29,82 +91,31 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { email: normalizedEmail, locale } = parsed.data
 
-    const now = Date.now()
+    // The attempt is counted before the answer, synchronously, so that
+    // concurrent requests cannot pass the allowance between them.
+    const decision = forgotAttempts.reserve(normalizedEmail, Date.now())
 
-    // Periodically clean expired entries to prevent memory leaks
-    if (now - lastCleanup > CLEANUP_INTERVAL) {
-      lastCleanup = now
-      for (const [key, entry] of forgotAttempts) {
-        if (now > entry.resetAt) forgotAttempts.delete(key)
-      }
-    }
-
-    // Rate limit by email
-    const attempts = forgotAttempts.get(normalizedEmail)
-    if (attempts) {
-      if (now < attempts.resetAt) {
-        if (attempts.count >= FORGOT_LIMIT) {
-          // Still return success to prevent enumeration, but don't send email
-          return NextResponse.json(SUCCESS_RESPONSE)
+    try {
+      // Every valid request registers exactly one deferred task, the
+      // refused ones included: the sweep of the expired entries runs there,
+      // and nothing else happens for a refused request.
+      after(async () => {
+        try {
+          forgotAttempts.cleanup(Date.now())
+          if (!decision.allowed) return
+          await deliverAccountRecovery(normalizedEmail, locale)
+        } catch (error) {
+          // A failure of the recovery never changes the answer, and it never
+          // escapes the deferred work.
+          logError('api/auth/forgot-password', error)
         }
-        attempts.count++
-      } else {
-        forgotAttempts.set(normalizedEmail, { count: 1, resetAt: now + FORGOT_WINDOW })
-      }
-    } else {
-      forgotAttempts.set(normalizedEmail, { count: 1, resetAt: now + FORGOT_WINDOW })
+      })
+    } catch (error) {
+      // The registration of the deferred work can fail when the runtime has
+      // no request scope. The answer is still the same one, and the work is
+      // never run inside the request.
+      logError('api/auth/forgot-password', error)
     }
-
-    // Look up the account
-    const account = await db.query.accounts.findFirst({
-      where: eq(accounts.email, normalizedEmail),
-    })
-
-    // If no account found, return success anyway (prevent email enumeration)
-    if (!account) {
-      return NextResponse.json(SUCCESS_RESPONSE)
-    }
-
-    // Generate a JWT token for password reset
-    const secret = process.env.NEXTAUTH_SECRET
-    if (!secret) {
-      throw new Error('NEXTAUTH_SECRET not configured')
-    }
-
-    const token = await new SignJWT({
-      accountId: account.id,
-      email: normalizedEmail,
-      purpose: 'password-reset',
-    })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setAudience(PASSWORD_RESET_AUDIENCE)
-      .setIssuedAt()
-      .setExpirationTime('1h')
-      .sign(new TextEncoder().encode(secret))
-
-    // Build the reset URL
-    const appUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
-    const resetUrl = `${appUrl}/reset-password?token=${token}`
-
-    // The language of the message: the saved language of the account that
-    // owns this address, then the language of the recovery flow, then
-    // Arabic. The account is the recipient, so its own preference is the
-    // first source, and the row that was read above already carries it.
-    const recipientLocale = resolveRecipientLocale({
-      saved: recipientLocaleOf(account.language),
-      flow: flowLocaleOf(locale),
-    })
-
-    // Send password reset email. The message is composed in the language of
-    // the recipient, then handed to the system transport.
-    await sendSystemEmail({
-      to: normalizedEmail,
-      ...composeAccountResetEmail({
-        fullName: account.fullName || '',
-        resetUrl,
-        locale: recipientLocale,
-      }),
-    })
 
     return NextResponse.json(SUCCESS_RESPONSE)
   } catch (error) {
