@@ -48,6 +48,10 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
 jest.mock('@/components/i18n/AppIntlProvider', () => ({
   AppIntlProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
+// The layout reads the language of the request for the shared context.
+jest.mock('next-intl/server', () => ({
+  getLocale: async () => 'ar',
+}))
 jest.mock('next-auth/react', () => ({
   SessionProvider: ({ children }: { children: React.ReactNode }) => children,
 }))

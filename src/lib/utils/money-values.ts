@@ -57,11 +57,15 @@ export function moneyNumber(value: MoneyInput, currency: string): number {
  * `symbol` picks the prefix: nothing at all by default, so the text can stand next
  * to a currency the screen already shows; the currency symbol when it is true, and
  * the currency code when it is `'code'`.
+ *
+ * `locale` picks the grouping and the digits of the text; the money module writes
+ * the amount the way the language writes it (station 2.7b). The amount itself is
+ * never changed by the presentation.
  */
 export function displayMoney(
   value: MoneyInput | null | undefined,
   currency: string,
-  options?: { symbol?: boolean | 'code' },
+  options?: { symbol?: boolean | 'code'; locale?: string },
 ): string {
   const amount =
     value === null || value === undefined || value === '' ? '0' : toAmountText(value)
@@ -69,7 +73,7 @@ export function displayMoney(
   const prefix =
     options?.symbol === true ? true : options?.symbol === 'code' ? undefined : false
 
-  return formatMoney(amount, currency, { symbol: prefix })
+  return formatMoney(amount, currency, { symbol: prefix, locale: options?.locale })
 }
 
 /**

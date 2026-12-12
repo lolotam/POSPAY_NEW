@@ -66,6 +66,24 @@ interface Row {
   amount: number
   day: string
   instant: string
+  /** The canonical amount of the row, as the document stores it. */
+  money: string
+}
+
+/** The money operation of the formatting layer. */
+type MoneyOperation = (amount: string, options?: { symbol?: boolean }) => string
+
+/**
+ * The money of a context (station 2.7b).
+ *
+ * The operation is looked up at runtime, so a context without a money
+ * operation fails the assertion instead of the compilation of the suite.
+ */
+function moneyOf(formatting: Formatting, value: string): string {
+  const operation = (formatting as unknown as { formatMoney?: MoneyOperation }).formatMoney
+  expect(typeof operation).toBe('function')
+
+  return (operation as MoneyOperation).call(formatting, value, { symbol: false })
 }
 
 function rows(count: number): Row[] {
@@ -76,6 +94,7 @@ function rows(count: number): Row[] {
     amount: 12.5,
     day: '2026-01-02',
     instant: '2026-01-01T21:05:00Z',
+    money: '1234.500',
   }))
 }
 
@@ -149,6 +168,7 @@ describe('the formatting performance of one and a hundred rows', () => {
       one.formatCivilDate(row.day),
       one.formatDateTime(row.instant),
       one.formatRelativeTime(row.instant),
+      moneyOf(one, row.money),
     ])
     const oneConstructions = constructions()
     const oneReads = settingsReads
@@ -165,6 +185,7 @@ describe('the formatting performance of one and a hundred rows', () => {
       many.formatCivilDate(row.day),
       many.formatDateTime(row.instant),
       many.formatRelativeTime(row.instant),
+      moneyOf(many, row.money),
     ])
     const manyConstructions = constructions()
     const manyReads = settingsReads - oneReads
@@ -184,6 +205,7 @@ describe('the formatting performance of one and a hundred rows', () => {
     formatting.formatCivilDate('2026-01-02')
     formatting.formatDateTime('2026-01-01T21:05:00Z')
     formatting.formatRelativeTime('2026-01-01T21:05:00Z')
+    moneyOf(formatting, '1234.500')
 
     const warm = constructions()
 
@@ -194,6 +216,7 @@ describe('the formatting performance of one and a hundred rows', () => {
       formatting.formatCivilDate('2026-01-02')
       formatting.formatDateTime('2026-01-01T21:05:00Z')
       formatting.formatRelativeTime('2026-01-01T21:05:00Z')
+      moneyOf(formatting, '1234.500')
     }
 
     expect(constructions()).toBe(warm)

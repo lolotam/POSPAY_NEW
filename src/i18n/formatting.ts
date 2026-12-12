@@ -15,6 +15,8 @@
 
 import { intlLocaleOf, type AppLocale } from './config'
 import { isValidTimeZone } from '@/lib/branches/timezone'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { createMoneyLocale, formatMoneyWith, type MoneyLocale } from '@/lib/money/format'
 
 /** The surface a value is shown on. */
 export type FormattingChannel = 'screen' | 'print' | 'receipt' | 'sms' | 'email'
@@ -167,6 +169,23 @@ export interface PercentFormatOptions extends NumberFormatOptions {
   ratio?: boolean
 }
 
+/** How a monetary amount is presented. */
+export interface MoneyFormatOptions {
+  /** The currency of the amount; the currency of the context when it is not given. */
+  currency?: string | null
+  /**
+   * The prefix in front of the amount: the currency symbol (`true`), the currency
+   * code (the default) or nothing at all (`false`).
+   */
+  symbol?: boolean
+  /**
+   * The decimals of the presentation; the decimals of the currency when it is not
+   * given. An explicit count is the compatibility path of the callers that ask
+   * for a precision of their own.
+   */
+  decimals?: number
+}
+
 /** The presentation of a civil date. */
 export interface CivilDateOptions {
   /** 'numeric' writes the tenant pattern, 'long' writes the name of the month. */
@@ -218,6 +237,17 @@ export interface Formatting {
   formatRelativeTime(
     value: string | Date | null | undefined,
     now?: Date,
+  ): string
+  /**
+   * A monetary amount as the text a screen shows.
+   *
+   * The amount is an exact decimal at the edge (the canonical text of the
+   * document), and the text is built from it at the presentation boundary. The
+   * amount itself is never changed by the presentation.
+   */
+  formatMoney(
+    value: string | number | null | undefined,
+    options?: MoneyFormatOptions,
   ): string
 }
 
@@ -450,6 +480,18 @@ export function createFormatting(context: FormattingContext): Formatting {
     const formatter = new Intl.DateTimeFormat(intlLocale, options)
     formatters.set(key, formatter)
     return formatter
+  }
+
+  /**
+   * The resources of the money of the context.
+   *
+   * They are built when the first amount is shown and kept inside the context,
+   * so a hundred rows of a list share one set of grouping resources.
+   */
+  let moneyResources: MoneyLocale | null = null
+  const moneyLocale = (): MoneyLocale => {
+    if (!moneyResources) moneyResources = createMoneyLocale(intlLocale)
+    return moneyResources
   }
 
   const relativeFormatter = (numeric: 'auto' | 'always'): Intl.RelativeTimeFormat => {
@@ -823,6 +865,28 @@ export function createFormatting(context: FormattingContext): Formatting {
     return formatCivilDate(moment)
   }
 
+  const formatMoney = (
+    value: string | number | null | undefined,
+    options?: MoneyFormatOptions,
+  ): string => {
+    if (value === null || value === undefined) return placeholder
+
+    // The currency of the context is the currency of the amount, unless the
+    // caller states the currency of its own document.
+    const currency = options?.currency ?? context.currency ?? DEFAULT_CURRENCY_CODE
+
+    try {
+      return formatMoneyWith(value, currency, moneyLocale(), {
+        symbol: options?.symbol,
+        decimals: options?.decimals,
+      })
+    } catch {
+      // An amount that cannot be read is the placeholder of the layer, the
+      // way a number that cannot be read is.
+      return placeholder
+    }
+  }
+
   return {
     context,
     formatCount,
@@ -834,5 +898,6 @@ export function createFormatting(context: FormattingContext): Formatting {
     formatDateTime,
     formatInstant,
     formatRelativeTime,
+    formatMoney,
   }
 }

@@ -6,10 +6,15 @@
  *
  * The module is framework free on purpose: server routes, client components and tests
  * all import it, so it must not reach for React, Next.js, the database or the network.
+ *
+ * The presentation never touches the value: the amount is rounded once, at the
+ * minor unit of its currency, and the text a person reads is built from that
+ * exact decimal. No float, no `parseFloat`, no `toFixed` and no currency
+ * formatter of the runtime stands between an amount and its text.
  */
 
 import { currencyDecimals, getCurrencySymbol } from './currencies'
-import { MoneyInput, roundMoney } from './money'
+import { MoneyInput, roundDecimal, roundMoney } from './money'
 
 /** The locale used when none is given, so the server and the client render the same text. */
 const DEFAULT_LOCALE = 'en-US'
@@ -21,6 +26,99 @@ const ARABIC_INDIC_DIGITS = '٠١٢٣٤٥٦٧٨٩'
 const EASTERN_ARABIC_INDIC_DIGITS = '۰۱۲۳۴۵۶۷۸۹'
 const ARABIC_DECIMAL_SEPARATOR = '٫'
 
+/**
+ * The resources of a locale for the presentation of a money amount.
+ *
+ * The resources are built once per locale and hold the grouping of the whole
+ * part, the decimal separator and the digits of the numbering system of the
+ * locale, so an amount is written in one numbering system from end to end.
+ */
+export interface MoneyLocale {
+  /** The tag of the locale the resources belong to. */
+  readonly locale: string
+  /** Groups the whole part of an amount. */
+  groupWhole(whole: string): string
+  /** The separator between the whole part and the fraction. */
+  readonly decimalSeparator: string
+  /** Writes the fraction of an amount in the numbering system of the locale. */
+  fraction(text: string): string
+}
+
+/**
+ * The resources of a locale, built from the runtime.
+ *
+ * The grouping and the digits come from `Intl.NumberFormat`, so the runtime
+ * decides how the language writes an amount. The fraction is written digit by
+ * digit in the same numbering system, which is what keeps the whole part and
+ * the fraction of one amount in one system.
+ */
+export function createMoneyLocale(locale?: string): MoneyLocale {
+  const tag = locale && locale.trim() !== '' ? locale : DEFAULT_LOCALE
+
+  const grouping = new Intl.NumberFormat(tag, {
+    useGrouping: true,
+    maximumFractionDigits: 0,
+  })
+  const numerals = new Intl.NumberFormat(tag, {
+    useGrouping: false,
+    maximumFractionDigits: 0,
+  })
+
+  // The digits of the numbering system of the locale, from '0' to '9'.
+  const digits: string[] = []
+  for (let digit = 0; digit <= 9; digit += 1) digits.push(numerals.format(digit))
+
+  const decimalSeparator =
+    new Intl.NumberFormat(tag, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })
+      .formatToParts(1.1)
+      .find((part) => part.type === 'decimal')?.value ?? '.'
+
+  return {
+    locale: tag,
+    // The whole part is grouped as a bigint, so no value is turned into a float
+    // on the way to the screen.
+    groupWhole: (whole: string) => grouping.format(BigInt(whole || '0')),
+    decimalSeparator,
+    fraction: (text: string) =>
+      text
+        .split('')
+        .map((character) => {
+          const index = character.charCodeAt(0) - 48
+          return index >= 0 && index <= 9 ? digits[index] : character
+        })
+        .join(''),
+  }
+}
+
+/**
+ * The resources of the locales the process already built.
+ *
+ * The presentation of an amount asks for the resources of its locale on every
+ * call, and the answer only depends on the runtime, so it is kept. The map is
+ * emptied when it grows too large, so it cannot grow without end.
+ */
+const LOCALE_RESOURCES = new Map<string, MoneyLocale>()
+
+/** The size after which the map of the locales starts over. */
+const LOCALE_RESOURCES_LIMIT = 32
+
+/** The resources of a locale, reused when the runtime already answered for it. */
+export function moneyLocaleOf(locale?: string): MoneyLocale {
+  const tag = locale && locale.trim() !== '' ? locale : DEFAULT_LOCALE
+
+  const known = LOCALE_RESOURCES.get(tag)
+  if (known) return known
+
+  const built = createMoneyLocale(tag)
+  if (LOCALE_RESOURCES.size >= LOCALE_RESOURCES_LIMIT) LOCALE_RESOURCES.clear()
+  LOCALE_RESOURCES.set(tag, built)
+
+  return built
+}
+
 /** How a money value is presented. */
 export interface FormatMoneyOptions {
   /**
@@ -30,6 +128,12 @@ export interface FormatMoneyOptions {
   symbol?: boolean
   /** The locale of the grouping; the default is `en-US`. */
   locale?: string
+  /**
+   * The decimals of the presentation; the decimals of the currency when it is not
+   * given. An explicit count is the compatibility path of the callers that ask
+   * for a precision of their own.
+   */
+  decimals?: number
 }
 
 /** The result of reading a money value a user typed. */
@@ -60,32 +164,39 @@ function normalizeDigits(text: string): string {
   return normalized
 }
 
-/** Groups the whole part of a decimal string for a locale, without touching its value. */
-function groupDecimalString(text: string, locale?: string): string {
+/**
+ * The amount as an exact decimal text, at the decimals of the presentation.
+ *
+ * The rounding happens here, at the boundary of the presentation, and it is
+ * the rounding of the money module: half away from zero at the minor unit of
+ * the currency.
+ */
+function exactText(
+  value: MoneyInput | null | undefined,
+  currency: string,
+  decimals?: number,
+): string {
+  const source = value === null || value === undefined || value === '' ? '0' : value
+
+  if (decimals === undefined || decimals === currencyDecimals(currency)) {
+    return roundMoney(source, currency)
+  }
+
+  return roundDecimal(source, decimals)
+}
+
+/** Groups an exact decimal text for a locale, without touching its value. */
+function groupDecimal(text: string, resources: MoneyLocale): string {
   const negative = text.startsWith('-')
   const unsigned = negative ? text.slice(1) : text
   const pointIndex = unsigned.indexOf('.')
   const whole = pointIndex === -1 ? unsigned : unsigned.slice(0, pointIndex)
   const fraction = pointIndex === -1 ? '' : unsigned.slice(pointIndex + 1)
 
-  // The whole part is grouped as a bigint, so no value is turned into a float on the
-  // way to the screen.
-  const formatter = new Intl.NumberFormat(locale || DEFAULT_LOCALE, {
-    useGrouping: true,
-    maximumFractionDigits: 0,
-  })
-  const groupedWhole = formatter.format(BigInt(whole || '0'))
-
+  const groupedWhole = resources.groupWhole(whole)
   if (!fraction) return `${negative ? '-' : ''}${groupedWhole}`
 
-  const decimalSeparator = new Intl.NumberFormat(locale || DEFAULT_LOCALE, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })
-    .formatToParts(1.1)
-    .find((part) => part.type === 'decimal')?.value ?? '.'
-
-  return `${negative ? '-' : ''}${groupedWhole}${decimalSeparator}${fraction}`
+  return `${negative ? '-' : ''}${groupedWhole}${resources.decimalSeparator}${resources.fraction(fraction)}`
 }
 
 /** The prefix in front of a formatted amount. */
@@ -93,6 +204,26 @@ function prefixFor(currency: string, symbol?: boolean): string {
   if (symbol === false) return ''
   if (symbol === true) return getCurrencySymbol(currency)
   return currency
+}
+
+/**
+ * A money value as grouped text, with the resources of a locale.
+ *
+ * The value is rounded once, at the decimals of the presentation, and the text
+ * is built from that exact decimal: the whole part is grouped as a bigint and
+ * the fraction is written in the numbering system of the locale.
+ */
+export function formatMoneyWith(
+  value: MoneyInput | null | undefined,
+  currency: string,
+  resources: MoneyLocale,
+  options?: { symbol?: boolean; decimals?: number },
+): string {
+  const text = exactText(value, currency, options?.decimals)
+  const grouped = groupDecimal(text, resources)
+  const prefix = prefixFor(currency, options?.symbol)
+
+  return prefix ? `${prefix} ${grouped}` : grouped
 }
 
 /**
@@ -105,11 +236,10 @@ export function formatMoney(
   currency: string,
   opts?: FormatMoneyOptions,
 ): string {
-  const text = roundMoney(value === null || value === undefined || value === '' ? '0' : value, currency)
-  const grouped = groupDecimalString(text, opts?.locale)
-  const prefix = prefixFor(currency, opts?.symbol)
-
-  return prefix ? `${prefix} ${grouped}` : grouped
+  return formatMoneyWith(value, currency, moneyLocaleOf(opts?.locale), {
+    symbol: opts?.symbol,
+    decimals: opts?.decimals,
+  })
 }
 
 /**

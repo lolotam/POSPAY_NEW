@@ -22,6 +22,8 @@ import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
+import { getLocale } from 'next-intl/server'
+import { toAppLocale } from '@/i18n/config'
 import { getSalonTerms } from '@/lib/terminology-salon'
 import { loadCompanyMembership, loadCompanyTenant } from '@/lib/company/screen-context'
 
@@ -162,6 +164,10 @@ async function CompanyLayoutContent({
     dateFormat: tenant.dateFormat,
     timeFormat: tenant.timeFormat,
     timezone: tenant.timezone,
+    // The language of the screen travels with the context, so the money and
+    // the dates of the company are written in the language of the person
+    // (station 2.7b).
+    locale: toAppLocale(await getLocale()) ?? undefined,
     terms: tenant.businessType === 'salon' ? await getSalonTerms() : undefined,
   }
 
