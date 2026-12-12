@@ -139,6 +139,16 @@ interface AiMessage {
   timestamp: Date
 }
 
+/**
+ * Routes where the floating chat button would sit on top of a payment control (Pay Bill)
+ * and block the cashier: the register and the restaurant floor/order screens.
+ */
+const HUB_HIDDEN_ROUTE = /^\/c\/[^/]+\/(pos|restaurant\/(floor-plan|tables|orders))(\/|$)/
+
+export function isChatHubHiddenRoute(pathname: string | null | undefined): boolean {
+  return !!pathname && HUB_HIDDEN_ROUTE.test(pathname)
+}
+
 // ─── ChatHub Component ──────────────────────────────────────────────
 
 export function ChatHub() {
@@ -343,7 +353,7 @@ export function ChatHub() {
 
   // ─── Render ──────────────────────────────────────────────────────
 
-  if (isChatPage) return null
+  if (isChatPage || isChatHubHiddenRoute(pathname)) return null
 
   return (
     <>
