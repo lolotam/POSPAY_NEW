@@ -95,7 +95,7 @@ jest.mock('jose', () => {
   return { SignJWT: MockSignJWT, jwtVerify }
 })
 
-import { SignJWT } from 'jose'
+import { SignJWT, jwtVerify } from 'jose'
 import {
   EMAIL_VERIFICATION_AUDIENCE,
   PASSWORD_RESET_AUDIENCE,
@@ -124,6 +124,27 @@ function getTestDb() {
   }
   return testDb
 }
+
+type AfterTask = () => Promise<void> | void
+
+/**
+ * The deferred work of the recovery route.
+ *
+ * The route writes its answer before it looks for the member, so the
+ * message is only sent when the deferred work runs. `after` is captured
+ * here and run by the test, never by the route.
+ */
+const deferredTasks: AfterTask[] = []
+
+jest.mock('next/server', () => {
+  const actual = jest.requireActual<typeof import('next/server')>('next/server')
+  return {
+    ...actual,
+    after: jest.fn((task: AfterTask) => {
+      deferredTasks.push(task)
+    }),
+  }
+})
 
 jest.mock('@/lib/db', () => {
   const dbProxy = new Proxy(
@@ -178,7 +199,49 @@ const STAFF_USER_ID = '33333333-3333-4333-8333-222222222222'
 const LINKED_EMAIL = 'linked-admin@example.com'
 const STAFF_EMAIL = 'staff-cashier@example.com'
 const UNKNOWN_EMAIL = 'unknown-user@example.com'
+const TENANT_2_ID = '22222222-2222-4222-8222-222222222222'
+const TENANT_2_SLUG = 'second-company'
+const TENANT_2_USER_ID = '33333333-3333-4333-8333-333333333333'
+const SHARED_USER_ID = '33333333-3333-4333-8333-555555555555'
+const INACTIVE_USER_ID = '33333333-3333-4333-8333-444444444444'
+const SHARED_EMAIL = 'shared-staff@example.com'
+const INACTIVE_EMAIL = 'inactive-staff@example.com'
 const INITIAL_PASSWORD_CHANGED_AT = new Date('2025-01-01T00:00:00.000Z')
+
+/** Run the deferred work of the routes, the way the runtime runs it. */
+async function runDeferredWork(): Promise<void> {
+  const tasks = deferredTasks.splice(0, deferredTasks.length)
+  for (const task of tasks) {
+    await task()
+  }
+}
+
+function staffRecoveryRequest(email: string, tenantSlug: string): NextRequest {
+  return new NextRequest('http://localhost/api/auth/staff-forgot-password', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, tenantSlug }),
+  })
+}
+
+/**
+ * The token the message of the recovery carries.
+ *
+ * @param message The text of the message.
+ * @returns The token of the reset link.
+ */
+function tokenOf(message: string): string {
+  const match = /forgot-password\?token=([^\s"'<>]+)/.exec(message)
+  if (!match) {
+    throw new Error('the message carries no reset token')
+  }
+  return match[1]
+}
+
+/** The key the tokens of the recovery are signed with. */
+function signingKey(): Uint8Array {
+  return new TextEncoder().encode(process.env.NEXTAUTH_SECRET!)
+}
 
 async function signStaffResetToken(userId: string, email: string): Promise<string> {
   return new SignJWT({
@@ -278,6 +341,14 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         primaryOwnerId: OWNER_ACCOUNT_ID,
         status: 'active',
       },
+      {
+        id: TENANT_2_ID,
+        name: 'Second Company',
+        slug: TENANT_2_SLUG,
+        email: 't2@example.com',
+        primaryOwnerId: OWNER_ACCOUNT_ID,
+        status: 'active',
+      },
     ])
   }, 240_000)
 
@@ -289,6 +360,7 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    deferredTasks.length = 0
     await pglite.exec('DELETE FROM rate_limit_attempts')
     await testDb.delete(schema.users)
 
@@ -467,6 +539,8 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
       const response = await staffForgotPasswordPost(request)
       const json = await response.json()
 
+      await runDeferredWork()
+
       expect(response.status).toBe(200)
       expect(json).toEqual(expectedUniformBody)
 
@@ -497,6 +571,168 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
           `https://app.example.com/c/${TENANT_SLUG}/forgot-password?token=`
         )
       }
+    })
+  })
+
+  describe('POST /api/auth/staff-forgot-password with two companies', () => {
+    const expectedUniformBody = {
+      success: true,
+      message: "If a staff account exists with that email, we've sent password reset instructions.",
+    }
+
+    beforeEach(async () => {
+      // Every case starts with an active second company.
+      await testDb
+        .update(schema.tenants)
+        .set({ status: 'active' })
+        .where(eq(schema.tenants.id, TENANT_2_ID))
+    })
+
+    test('the same address in two companies receives the instructions of its own company only', async () => {
+      await testDb.insert(schema.users).values([
+        {
+          id: SHARED_USER_ID,
+          tenantId: TENANT_1_ID,
+          accountId: null,
+          email: SHARED_EMAIL,
+          passwordHash: initialStaffHash,
+          passwordChangedAt: INITIAL_PASSWORD_CHANGED_AT,
+          fullName: 'First Cashier',
+          role: 'cashier',
+          isActive: true,
+        },
+        {
+          id: TENANT_2_USER_ID,
+          tenantId: TENANT_2_ID,
+          accountId: null,
+          email: SHARED_EMAIL,
+          passwordHash: initialStaffHash,
+          passwordChangedAt: INITIAL_PASSWORD_CHANGED_AT,
+          fullName: 'Second Cashier',
+          role: 'cashier',
+          isActive: true,
+        },
+      ])
+
+      const first = await staffForgotPasswordPost(
+        staffRecoveryRequest(SHARED_EMAIL, TENANT_SLUG)
+      )
+      const second = await staffForgotPasswordPost(
+        staffRecoveryRequest(SHARED_EMAIL, TENANT_2_SLUG)
+      )
+
+      await runDeferredWork()
+
+      expect(first.status).toBe(200)
+      expect(second.status).toBe(200)
+      expect(await first.json()).toEqual(expectedUniformBody)
+      expect(await second.json()).toEqual(expectedUniformBody)
+
+      expect(mockSendSystemEmail).toHaveBeenCalledTimes(2)
+
+      const [firstPayload] = mockSendSystemEmail.mock.calls[0] as [
+        { to: string; text: string; html: string }
+      ]
+      const [secondPayload] = mockSendSystemEmail.mock.calls[1] as [
+        { to: string; text: string; html: string }
+      ]
+
+      expect(firstPayload.to).toBe(SHARED_EMAIL)
+      expect(secondPayload.to).toBe(SHARED_EMAIL)
+
+      expect(firstPayload.text).toContain(
+        `https://app.example.com/c/${TENANT_SLUG}/forgot-password?token=`
+      )
+      expect(firstPayload.text).not.toContain(`/c/${TENANT_2_SLUG}/`)
+
+      expect(secondPayload.text).toContain(
+        `https://app.example.com/c/${TENANT_2_SLUG}/forgot-password?token=`
+      )
+      expect(secondPayload.text).not.toContain(`/c/${TENANT_SLUG}/`)
+
+      // The token of each link names the member and the company of that
+      // company, and it is only good for the recovery of a staff member.
+      const firstClaims = await jwtVerify(tokenOf(firstPayload.text), signingKey(), {
+        audience: STAFF_PASSWORD_RESET_AUDIENCE,
+      })
+      const secondClaims = await jwtVerify(tokenOf(secondPayload.text), signingKey(), {
+        audience: STAFF_PASSWORD_RESET_AUDIENCE,
+      })
+
+      expect(firstClaims.payload.tenantId).toBe(TENANT_1_ID)
+      expect(firstClaims.payload.userId).toBe(SHARED_USER_ID)
+      expect(firstClaims.payload.aud).toBe(STAFF_PASSWORD_RESET_AUDIENCE)
+      expect(firstClaims.payload.tenantId).not.toBe(TENANT_2_ID)
+      expect(firstClaims.payload.userId).not.toBe(TENANT_2_USER_ID)
+
+      expect(secondClaims.payload.tenantId).toBe(TENANT_2_ID)
+      expect(secondClaims.payload.userId).toBe(TENANT_2_USER_ID)
+      expect(secondClaims.payload.aud).toBe(STAFF_PASSWORD_RESET_AUDIENCE)
+      expect(secondClaims.payload.tenantId).not.toBe(TENANT_1_ID)
+      expect(secondClaims.payload.userId).not.toBe(SHARED_USER_ID)
+
+      // The token of a company lives about one hour.
+      expect(Number(firstClaims.payload.exp) - Number(firstClaims.payload.iat)).toBeCloseTo(
+        3600,
+        0,
+      )
+      expect(Number(secondClaims.payload.exp) - Number(secondClaims.payload.iat)).toBeCloseTo(
+        3600,
+        0,
+      )
+    })
+
+    test('a member that is not active receives nothing', async () => {
+      await testDb.insert(schema.users).values({
+        id: INACTIVE_USER_ID,
+        tenantId: TENANT_2_ID,
+        accountId: null,
+        email: INACTIVE_EMAIL,
+        passwordHash: initialStaffHash,
+        passwordChangedAt: INITIAL_PASSWORD_CHANGED_AT,
+        fullName: 'Inactive Cashier',
+        role: 'cashier',
+        isActive: false,
+      })
+
+      const response = await staffForgotPasswordPost(
+        staffRecoveryRequest(INACTIVE_EMAIL, TENANT_2_SLUG)
+      )
+
+      await runDeferredWork()
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual(expectedUniformBody)
+      expect(mockSendSystemEmail).not.toHaveBeenCalled()
+    })
+
+    test('a company that is not active receives nothing', async () => {
+      await testDb.insert(schema.users).values({
+        id: TENANT_2_USER_ID,
+        tenantId: TENANT_2_ID,
+        accountId: null,
+        email: SHARED_EMAIL,
+        passwordHash: initialStaffHash,
+        passwordChangedAt: INITIAL_PASSWORD_CHANGED_AT,
+        fullName: 'Second Cashier',
+        role: 'cashier',
+        isActive: true,
+      })
+
+      await testDb
+        .update(schema.tenants)
+        .set({ status: 'suspended' })
+        .where(eq(schema.tenants.id, TENANT_2_ID))
+
+      const response = await staffForgotPasswordPost(
+        staffRecoveryRequest(SHARED_EMAIL, TENANT_2_SLUG)
+      )
+
+      await runDeferredWork()
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual(expectedUniformBody)
+      expect(mockSendSystemEmail).not.toHaveBeenCalled()
     })
   })
 })

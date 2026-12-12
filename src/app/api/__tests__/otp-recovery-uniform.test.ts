@@ -7,6 +7,27 @@
 
 let mockAccount: { id: string; email: string; fullName: string; language?: string } | null = null
 
+type AfterTask = () => Promise<void> | void
+
+/**
+ * The deferred work of the recovery route.
+ *
+ * The route writes its answer before it looks for the account, so the
+ * message is only sent when the deferred work runs. `after` is captured
+ * here and run by the test, never by the route.
+ */
+const deferredTasks: AfterTask[] = []
+
+jest.mock('next/server', () => {
+  const actual = jest.requireActual<typeof import('next/server')>('next/server')
+  return {
+    ...actual,
+    after: jest.fn((task: AfterTask) => {
+      deferredTasks.push(task)
+    }),
+  }
+})
+
 jest.mock('@/lib/db', () => ({
   db: {
     query: {
@@ -96,6 +117,14 @@ const mockSendSystemEmail = sendSystemEmail as jest.Mock
 process.env.NEXTAUTH_SECRET = 'test-only-nextauth-secret-for-jest'
 process.env.NEXTAUTH_URL = 'https://app.example.com'
 
+/** Run the deferred work of the routes, the way the runtime runs it. */
+async function runDeferredWork(): Promise<void> {
+  const tasks = deferredTasks.splice(0, deferredTasks.length)
+  for (const task of tasks) {
+    await task()
+  }
+}
+
 function post(url: string, body: unknown): NextRequest {
   return new NextRequest(url, {
     method: 'POST',
@@ -115,6 +144,7 @@ const UNIFORM_RECOVERY_BODY = {
 describe('the public routes of the registration and the recovery', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    deferredTasks.length = 0
     mockAccount = null
   })
 
@@ -141,22 +171,39 @@ describe('the public routes of the registration and the recovery', () => {
 
   describe('the recovery of a password', () => {
     test('the answer is the same for an existing account and a missing one', async () => {
+      // Each case runs with its own state: the account of the first case is
+      // still there when its deferred work runs.
       mockAccount = { id: 'acc-1', email: 'owner@example.com', fullName: 'Owner' }
       const existing = await forgotPasswordPost(post(RECOVERY_URL, { email: 'owner@example.com' }))
+
+      await runDeferredWork()
+
+      expect(existing.status).toBe(200)
+      expect(await existing.json()).toEqual(UNIFORM_RECOVERY_BODY)
+      // The account that owns the address receives the instructions.
+      expect(mockSendSystemEmail).toHaveBeenCalledTimes(1)
+      const [message] = mockSendSystemEmail.mock.calls[0] as [{ to: string }]
+      expect(message.to).toBe('owner@example.com')
+
+      mockSendSystemEmail.mockClear()
 
       mockAccount = null
       const missing = await forgotPasswordPost(post(RECOVERY_URL, { email: 'nobody@example.com' }))
 
-      expect(existing.status).toBe(200)
+      await runDeferredWork()
+
       expect(missing.status).toBe(200)
-      expect(await existing.json()).toEqual(UNIFORM_RECOVERY_BODY)
       expect(await missing.json()).toEqual(UNIFORM_RECOVERY_BODY)
+      // The address that owns nothing receives the same answer and no message.
+      expect(mockSendSystemEmail).not.toHaveBeenCalled()
     })
 
     test('a missing account gets no mail', async () => {
       mockAccount = null
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'nobody@example.com' }))
+
+      await runDeferredWork()
 
       expect(mockSendSystemEmail).not.toHaveBeenCalled()
     })
@@ -165,6 +212,8 @@ describe('the public routes of the registration and the recovery', () => {
       mockAccount = { id: 'acc-1', email: 'saved@example.com', fullName: 'Owner', language: 'en' }
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'saved@example.com', locale: 'ar' }))
+
+      await runDeferredWork()
 
       const [message] = mockSendSystemEmail.mock.calls[0] as [
         { to: string; html: string },
@@ -179,6 +228,8 @@ describe('the public routes of the registration and the recovery', () => {
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'flow@example.com', locale: 'ar' }))
 
+      await runDeferredWork()
+
       const [message] = mockSendSystemEmail.mock.calls[0] as [
         { to: string; html: string },
       ]
@@ -190,6 +241,8 @@ describe('the public routes of the registration and the recovery', () => {
       mockAccount = { id: 'acc-1', email: 'default@example.com', fullName: 'Owner' }
 
       await forgotPasswordPost(post(RECOVERY_URL, { email: 'default@example.com' }))
+
+      await runDeferredWork()
 
       const [message] = mockSendSystemEmail.mock.calls[0] as [
         { to: string; html: string },
