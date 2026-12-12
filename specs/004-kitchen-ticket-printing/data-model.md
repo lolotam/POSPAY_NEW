@@ -176,6 +176,7 @@ New table `print_attempts`. Drizzle export `printAttempts`.
 | `outcome` | text | Document attempt state or separately constrained drawer state. |
 | `queued_at` | timestamptz | Time the delivery request was accepted. |
 | `started_at` | timestamptz, nullable | Time the browser or device acquired output authority. |
+| `claimed_by` | uuid, nullable | Tenant user who claimed a browser attempt. Set atomically with `started_at` by the winning claim. Only this user, in the same tenant and branch, may report its browser result. |
 | `expires_at` | timestamptz, nullable | Current permitted delivery deadline. |
 | `finished_at` | timestamptz, nullable | Terminal attempt instant. |
 | `evidence` | text, nullable | Allowlisted output evidence. |
@@ -351,7 +352,7 @@ For staff views, use database time and refresh every two seconds while visible.
 
 A queued physical attempt without recent eligible device contact becomes visibly unavailable before ten seconds. Its undispatched state remains distinct from a sent attempt.
 
-Browser invocation becomes unconfirmed as soon as the dialog starts. A lost browser response after claim also becomes unconfirmed when its claim expires.
+Browser invocation becomes unconfirmed as soon as the dialog starts. A lost browser response after claim also becomes unconfirmed when its claim expires. A browser claim sets `expires_at = started_at + 60 seconds`, both from database time. The first staff read or job operation after `expires_at` moves an attempt still waiting for its browser result to `unconfirmed` under the job lock. A result reported at or after `expires_at` is refused with `409`.
 
 ### Physical progress — Q1 hold
 
@@ -511,7 +512,7 @@ Use a partial unique index on `(tenant_id, manual_request_id)` where present.
 
 The sale root has one automatic attempt with `trigger = 'automatic'`. Enforce uniqueness of that automatic attempt per drawer job.
 
-Each separately authorized manual request creates an attempt on the same root. Record the actor, current opening, destination, request time and outcome.
+Each separately authorized manual request creates an attempt on the same root. At most one manual attempt per sale may be dispatched or uncertain; a further manual request is refused unless every earlier manual attempt is confirmed as never dispatched (D2 rate limit). Record the actor, current opening, destination, request time and outcome.
 
 ### Drawer states
 

@@ -22,9 +22,9 @@ The [dated clarifications](spec.md#clarifications) govern behaviour. They supers
 
 **Transport hold — Q1.** The proposed print bridge and every associated implementation component are **not implemented until the owner confirms**. This includes device authentication, transport persistence, pairing, physical binding, delivery, acknowledgement, printer I/O and physical drawer commands.
 
-**Decision hold — D1–D3.** The drawer recommendations remain pending the PM's recorded answers. The proposed design appears in [Open questions](#open-questions) and the transport contract. It supplies no implementation authority.
+**D1–D3 decided.** The PM decided D1–D3 on 2026-12-12 (spec Clarifications). Drawer dispatch still ships only with the transport after Q1.
 
-This is a revised planning draft. Final planning approval and `/speckit-tasks` remain pending the recorded answers.
+Tasks cover PR 1 and PR 2. PR 3 tasks are written after the owner confirms Q1.
 
 ## Technical Context
 
@@ -116,8 +116,8 @@ Keep device support outside the application build graph. No new message broker, 
 
 ## Integration sequence
 
-1. Obtain the owner's Q1 response and the PM's D1–D3 responses. Record each decision with its date and authority in the specification.
-2. Revalidate the complete plan before `/speckit-tasks`.
+1. D1–D3 are recorded (PM, 2026-12-12). Q1 waits for the owner; PR 3 is blocked on it.
+2. Revalidate the planned 5.0 interfaces once 5.0 is merged.
 3. Complete `/speckit-analyze` and resolve implementation blockers.
 4. Verify the merged 5.0 implementation, actual migration number, source identities, locking order, accepted sale snapshots and recovery responses.
 5. Establish regression evidence for duplicate initiation, blocked browser output, lost confirmation, incorrect precision acceptance and unauthorized access.
@@ -288,7 +288,7 @@ Proposed operational boundary:
 - An explicit manual request requires an authorized cashier's current open shift in the same branch, an eligible cash register and an accepted warning.
 - Every manual request is separately attributable and expires under the same dispatch bound.
 
-The repository has no dedicated drawer permission. The PM accepted the mapping in [bridge.md](contracts/bridge.md): `createSales` plus the user's open shift in the sale branch (PM, 2026-12-12). Conditions: every manual open is audited with user, sale and time, and manual opens are rate-limited per sale, so the action cannot serve as a free open-drawer button. Both conditions ship with the blocked transport work.
+The repository has no dedicated drawer permission. The PM accepted the mapping in [bridge.md](contracts/bridge.md): `createSales` plus the user's open shift in the sale branch (PM, 2026-12-12). Conditions: every manual open is audited with user, sale and time, and manual opens are limited to one per sale (a manual attempt counts once dispatched or uncertain; only one confirmed as never dispatched may be repeated), so the action cannot serve as a free open-drawer button. Both conditions ship with the blocked transport work.
 
 ### D3 — Eligible sale writers
 
@@ -304,4 +304,4 @@ The [writer acceptance matrix](contracts/bridge.md#drawer-writer-acceptance-matr
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Constitution VII — Conditional planning before final decisions | The PM requested a complete transport design while owner confirmation remains pending. D1–D3 are decided. Only the transport waits for the owner. | Presenting these recommendations as approved would exceed the recorded authority. Final planning approval, task generation and affected implementation remain blocked until the decisions are recorded. |
+| Constitution VII — Conditional transport design before Q1 | The PM requested a complete transport design while owner confirmation remains pending. D1–D3 are decided. Only the transport (PR 3) waits for the owner. | Presenting the transport as approved would exceed the recorded authority. PR 3 tasks generation and affected implementation remain blocked until the decisions are recorded. |

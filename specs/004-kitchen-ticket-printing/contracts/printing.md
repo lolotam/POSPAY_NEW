@@ -236,6 +236,7 @@ An unbound definition supplies no physical delivery path.
 
 ```json
 {
+  "assignmentId": "uuid",
   "printerName": "Receipt counter",
   "paperWidthMm": 58,
   "expectedRevision": 2
@@ -244,7 +245,7 @@ An unbound definition supplies no physical delivery path.
 
 `role` is `kitchen` or `receipt`.
 
-Use `expectedRevision: 0` for initial creation. For an update, include the current assignment identity and revision.
+For initial creation, omit `assignmentId` and send `expectedRevision: 0`; creation fails with `409` if an assignment already exists for the role. For an update, send the current `assignmentId` and `expectedRevision`; a mismatch on either, including an assignment deleted and recreated since it was read, fails with `409`.
 
 Accept only 58 or 80 mm.
 
@@ -512,7 +513,7 @@ A replay contains metadata only. The caller must not open another dialog from th
 
 `POST /api/printing/jobs/{jobId}/attempts/{attemptId}/browser-result`
 
-**Permission.** Document and the original browser claimant.
+**Permission.** Document, and the caller must be the attempt's `claimed_by` user in the same tenant and branch. The claim lasts 60 seconds by database time; a result reported at or after `expires_at` is refused with `409` and the attempt becomes `unconfirmed`.
 
 **Request.** `branchId` and `result`.
 
@@ -528,7 +529,7 @@ A browser cannot report physical success through this endpoint.
 
 **Response.** `200` with accepted status and available actions.
 
-**Errors.** `409` for incompatible evidence or an obsolete attempt.
+**Errors.** `403` when the caller is not the claimant. `409` for incompatible evidence, an obsolete attempt or an expired claim.
 
 **Idempotency.** Matching repeated evidence returns the recorded outcome.
 
