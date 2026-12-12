@@ -1,58 +1,59 @@
 ---
-
 description: "Task list for Station 2.7 — Numbers, dates, relative times and currency in Arabic and English"
 ---
 
 # Tasks: Station 2.7 — Numbers, dates, relative times and currency in Arabic and English
 
-**Input**: Design documents from `/docs/pospay/specs/i18n-2-7-formatting/`
+**Input**: `docs/pospay/specs/i18n-2-7-formatting/`
 
-**Prerequisites**: `plan.md` and `spec.md` required. Complete `research.md`, `data-model.md`, `contracts/` and `quickstart.md` during planning closure.
+**Prerequisites**: [spec.md](./spec.md) and [plan.md](./plan.md). The specification contains the binding dated decision register. The plan contains the completed Phase 0 research, Phase 1 data model, formatter contracts, channel contracts and Quickstart and validation guide.
 
-**Tests**: Required by the station specification and constitution. Write failing regression tests before implementation. Database behavior uses real PGlite with two tenants.
+**Tests**: Required by the specification and constitution. Write failing regression tests before corresponding implementation fixes. Database behavior uses real PGlite with two tenants.
 
-**Organization**: Tasks are grouped by derived user stories to enable independent implementation and testing. The original specification defines parts 2.7a–2.7j without formal FR, SC or user-story identifiers.
+**Organization**: Tasks are grouped by user story. Parts 2.7a and 2.7j provide shared foundation and final integration.
 
-### Derived requirement mapping
+**Execution status**: Checkboxes remain open until execution evidence exists. The planning decisions and design content are already settled.
 
-These identifiers provide traceability to the existing specification. They introduce no additional product decisions.
+## Requirement mapping
 
-| ID | Source in `spec.md` | Requirement |
-|---|---|---|
-| FR-001 | Design — One formatting layer | Shared pure formatter factory, client hook, server adapter and compatible exports |
-| FR-002 | D1, D2, locale resolution | Latin digits across all channels, preserved application and recipient locale precedence |
-| FR-003 | Value contracts — Counts, quantities and percentages | Semantic ordinary-number formatting, correct precision, percentage scaling and ICU behavior |
-| FR-004 | Value contracts — Money, 2.7b | Exact currency presentation, KWD three decimals, signs, grouping, currency-specific compatibility and unchanged plain serialization |
-| FR-005 | D3, D4, absolute dates | Gregorian civil dates, five tenant patterns, wall times, clock preferences and language fallback |
-| FR-006 | D6, server and tenant context | Authorized timezone resolution, deterministic fallback, context isolation and stable hydration |
-| FR-007 | Relative time, 2.7c | Explicit reference clock, localized past and future wording, existing cutoffs and absolute fallback |
-| FR-008 | 2.7d | Sales, service, restaurant, POS, refunds, shifts and inline receipt presentation |
-| FR-009 | 2.7e | Inventory, purchasing, quantities, transfers, serials and displayed label prices |
-| FR-010 | 2.7f | Accounting, reports, audit, staff, commissions, advances and payroll |
-| FR-011 | 2.7g | Shared controls, workspace, settings, dealership, account, chat, appointments and remaining live screens |
-| FR-012 | D2, D5, 2.7h | Grouped receipts, seven shared templates and consistent captured print context |
-| FR-013 | D2, 2.7i | Recipient-specific SMS/email, preview parity, typed fixtures, unchanged tokens and historical content |
-| FR-014 | Messages and direction, out of scope | Preserve machine values, identifiers, APIs, operational semantics and existing language-selection rules |
-| FR-015 | UI compatibility, test plan 5 | Arabic-first responsive UI, ui-sdk compatibility, accessibility and direction isolation |
-| FR-016 | Messages and direction, test plan 6 | Bilingual domain translations, recursive key and ICU parity, unchanged `common` and `nav` |
-| FR-017 | 2.7j, risks and out of scope | Complete call-site reconciliation and no speculative schema or unrelated changes |
-| FR-018 | Test plan 6 and constitution I, IV, VI, VII | Tenant isolation, migration discipline, independent review and safe delivery |
+The identifiers below refer directly to the requirements and success criteria in `spec.md`.
 
-| ID | Source in `spec.md` | Measurable acceptance |
-|---|---|---|
-| SC-001 | Test plan 1 | Client and server agree in both languages. Locale switching and concurrent contexts remain isolated. |
-| SC-002 | Test plan 2 | Exact signed monetary fixtures, grouping, scales, count, quantity and percentage assertions pass without changing serialized values. |
-| SC-003 | Test plan 3 | All five patterns, both clocks, Gregorian fixtures and timezone boundaries pass without shifting civil dates or wall times. |
-| SC-004 | 2.7c, test plan 1 | All three `formatDistanceToNow` calls removed. Fixed-clock past, future, now and seven-day fallback tests pass. |
-| SC-005 | D5, test plan 4 | Screen, inline receipt, shared print and message values agree. Maximum grouped fixtures fit 58 mm and 80 mm. A4 and print snapshots pass. |
-| SC-006 | 2.7i, test plan 4 | Mixed recipients and preview fixtures render independently with unchanged OTPs, tokens, direct values and original machine data. |
-| SC-007 | Test plan 5 | Every changed screen passes eight viewport/language combinations, internal table scrolling, accessibility and touch-target checks. |
-| SC-008 | Test plan 6 | Recursive bilingual namespace and ICU parity pass, with zero diff in both `common` and `nav` files. |
-| SC-009 | 2.7j | Every inventoried call has a disposition and no unexplained user-visible host-default or fixed-English formatting remains. |
-| SC-010 | Constitution I, III, IV | Every changed tenant-data path has passing two-tenant PGlite coverage. All four mandatory gates pass. |
-| SC-011 | Constitution VI, VII | Required independent review, findings disposition, CI, PM merge and read-only post-merge checks are recorded. |
+| ID | Requirement |
+|---|---|
+| FR-001 | Shared pure formatter factory, adapters, compatible exports and measured formatter reuse |
+| FR-002 | Latin digits across production channels and preserved application and recipient locale precedence |
+| FR-003 | Semantic ordinary-number formatting, correct precision, percentage scaling and ICU behavior |
+| FR-004 | Exact monetary presentation, established currency scales, low-level compatibility and unchanged serialization |
+| FR-005 | Gregorian civil dates, five tenant patterns, wall times, clock preferences and language fallback |
+| FR-006 | Authorized timezone precedence, invalid-value inheritance, multi-branch tenant timezone, context isolation and stable hydration |
+| FR-007 | Explicit reference clock, localized past and future wording, existing cutoffs and absolute fallback |
+| FR-008 | Sales, service, restaurant, POS, refunds, shifts and inline receipts |
+| FR-009 | Inventory, purchasing, quantities, transfers, serials and displayed label prices |
+| FR-010 | Accounting, reports, audit, staff, commissions, advances and payroll |
+| FR-011 | Shared controls, workspace, settings, dealership, account, chat, appointments and remaining live screens |
+| FR-012 | Grouped receipts, seven shared templates and captured print context |
+| FR-013 | Recipient-specific SMS/email, preview parity, typed fixtures and unchanged historical content |
+| FR-014 | Machine values, identifiers, APIs, financial and operational semantics and existing language-selection rules |
+| FR-015 | Arabic-first responsive UI, ui-sdk compatibility, accessibility and direction isolation |
+| FR-016 | Bilingual domain translations, recursive key and ICU parity, unchanged `common` and `nav` |
+| FR-017 | Complete call-site reconciliation and no speculative schema or unrelated changes |
+| FR-018 | Tenant isolation, migration discipline, independent review and safe delivery |
 
-### Derived user stories
+| ID | Measurable acceptance |
+|---|---|
+| SC-001 | Client/server agreement, language switching, context isolation and constant settings-read and formatter-construction counts |
+| SC-002 | Exact signed monetary fixtures, scales, grouping, alternate-digit compatibility, quantities and percentage assertions with unchanged serialization |
+| SC-003 | Five patterns, two clocks, Gregorian fixtures, validated timezone precedence and multi-branch tenant-timezone tests |
+| SC-004 | All three original `formatDistanceToNow` calls removed. Fixed-clock past, future, now and seven-day fallback tests pass. |
+| SC-005 | Cross-channel values agree. Both grouped maximum fixtures fit 58 mm and 80 mm. A4 and print snapshots pass. |
+| SC-006 | Independent mixed-recipient rendering, unchanged OTPs and direct values, and passing isolation tests for all notification entry points |
+| SC-007 | Every changed screen passes eight viewport/language combinations, accessibility, touch-target checks and applicable Playwright scenarios |
+| SC-008 | Recursive bilingual namespace and ICU parity with zero diff in both `common` and `nav` files |
+| SC-009 | Every inventoried call has a disposition and no unexplained visible host-default or fixed-English formatting remains |
+| SC-010 | Every changed tenant-data path has passing two-tenant PGlite coverage. All four mandatory gates pass. |
+| SC-011 | Independent review, debate, findings disposition, exact-head CI, PM merge and read-only post-merge checks recorded |
+
+## User stories
 
 | Story | Priority | Station part | User outcome |
 |---|---|---|---|
@@ -63,394 +64,469 @@ These identifiers provide traceability to the existing specification. They intro
 | US5 | P2 | 2.7f | Accountants and staff can read reports, postings and payroll without changing business values. |
 | US6 | P2 | 2.7g | Users see consistent formatting throughout shared and remaining live screens. |
 | US7 | P2 | 2.7h | Customers receive documents matching the captured print context. |
-| US8 | P2 | 2.7i | Recipients receive correctly formatted SMS and email in their own applicable language. |
+| US8 | P2 | 2.7i | Recipients receive correctly formatted SMS and email in their applicable language. |
 
-Parts 2.7a and 2.7j are shared foundation and integration work. Priorities are proposed delivery ordering.
+## Task conventions
 
-## Format: `[ID] [P?] [Story] Description`
-
-- **[P]**: Can run in parallel after its prerequisites are complete, using separate files.
-- **[Story]**: Identifies the user story served by the task.
-- Every task includes repository-relative paths and requirement references.
+- `[P]` identifies work that can run in parallel after its prerequisites are satisfied and when file ownership is separate.
+- `[US1]` through `[US8]` identify the owning story.
+- Every task references applicable FR and SC identifiers.
 - Test and implementation tasks affecting the same behavior run in separate, ordered stages.
-- For every story, execute the applicable cross-cutting UI, isolation and delivery checks before its PR is reviewed.
+- Each story includes applicable UI, isolation, performance and delivery checks before review.
+- A task that extends an existing test file preserves its existing meaningful assertions.
+- Paths marked **new** describe proposed additions.
+- `plan.md` references use the canonical sections within the station plan. No separate design-document creation is required.
+- Additional live files discovered during inventory reconciliation must receive explicit batch ownership before modification.
 
-## Path Conventions
+## Path conventions
 
 - Application implementation lives under `src/`.
 - Tests are colocated under `__tests__/`.
 - Tenant routes use the literal directory `src/app/c/[slug]/`.
 - Translation files live under `messages/ar/` and `messages/en/`.
+- Browser workflows live under `e2e/tests/ui-workflows/`.
 - Station artifacts live under `docs/pospay/specs/i18n-2-7-formatting/`.
-- Paths marked **new** do not yet exist.
-- Additional live files discovered by the inventory must be assigned to an explicit implementation batch before modification.
 
-## Phase 1: Setup (Shared Infrastructure)
+## Phase 1 — Setup and execution baseline
 
-**Purpose**: Establish the approved specification, current inventory, ownership and validation baseline.
+**Purpose**: Establish the exact implementation baseline, execution ownership and validation environment using the completed specification and plan.
 
-- [ ] T001 Reconcile `docs/pospay/specs/i18n-2-7-formatting/spec.md`, `.specify/feature.json`, `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md`. Record the PM's station-location determination and retain the dated D1–D6 owner-card answers. FR-017, FR-018, SC-011.
-- [ ] T002 Resolve the existing display-scale interpretation, reviewer-family assignment and other outstanding product or technical questions in `docs/pospay/specs/i18n-2-7-formatting/spec.md`. Record the date and `owner (card)` or `PM` attribution for each answer. FR-004, FR-018, SC-002, SC-011.
-- [ ] T003 [P] Refresh the executable call-site inventory under `src/` and record file, line, expression, consumer, channel and disposition in `docs/pospay/specs/i18n-2-7-formatting/research.md` **(new)**. Include indirect helpers, JSX, date-fns, inline HTML and legacy imports. FR-017, SC-009.
-- [ ] T004 [P] Document existing settings, monetary field capacities, authorization boundaries and formatting-context constraints from `src/lib/db/schema.ts`, `src/lib/branches/timezone.ts`, `src/lib/money/currencies.ts` and `src/lib/dealership/import-currencies.ts` in `docs/pospay/specs/i18n-2-7-formatting/data-model.md` **(new)**. FR-004, FR-005, FR-006, FR-018, SC-010.
-- [ ] T005 [P] Inspect `.agents/skills/ui-sdk/SKILL.md`, `node_modules/@ui-sdk/react/docs/llms.txt`, `node_modules/@ui-sdk/react/docs/core.md` and `node_modules/@ui-sdk/react/docs/rendering.md`. Record touched component ownership and SDK compatibility requirements in `docs/pospay/specs/i18n-2-7-formatting/contracts/formatting.md` **(new)**. FR-015, SC-007.
-- [ ] T006 Complete formatter and channel contracts in `docs/pospay/specs/i18n-2-7-formatting/contracts/formatting.md` and `docs/pospay/specs/i18n-2-7-formatting/contracts/channels.md` **(new)**. Define legacy compatibility, explicit clock, invalid inputs, snapshots and machine-value invariants. FR-001, FR-004, FR-005, FR-006, FR-007, FR-012, FR-013, FR-014, SC-001, SC-005, SC-006.
-- [ ] T007 Create `docs/pospay/specs/i18n-2-7-formatting/quickstart.md` **(new)** with PGlite-only setup, fixtures, bilingual responsive scenarios, paper-width checks and the four gate commands from `package.json` and `docs/pospay/PIPELINE.md`. FR-015, FR-018, SC-007, SC-010.
-- [ ] T008 Complete the independent money-plan critique, constitution recheck and `/speckit-analyze` against `docs/pospay/specs/i18n-2-7-formatting/spec.md`, `plan.md` and `tasks.md`. Resolve findings and confirm compliant author, implementation, test and review assignments before `/speckit-implement`. FR-004, FR-018, SC-011.
+- [ ] T001 Verify `docs/pospay/specs/i18n-2-7-formatting/spec.md`, `plan.md`, `.specify/feature.json`, `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md` against D1–D6 and PM1–PM6. Confirm the configured pre-constitution station directory and record the implementation branch and exact head in the execution brief. FR-017, FR-018, SC-011.
+- [ ] T002 Apply PM2–PM4 to the implementation brief. Record unchanged three-decimal storage, existing currency-specific display and import contracts, the separate-ticket rule, M4 implementation, independent hydrogen tests, Codex sol review and carbon debate. Confirm model availability through the applicable pipeline routes. FR-004, FR-018, SC-002, SC-011.
+- [ ] T003 [P] Refresh the executable call-site inventory under `src/` against the actual implementation base using the method in `spec.md` and the baseline in `plan.md`. Record file, line, expression, consumer, semantic type, channel and disposition in the implementation evidence register. Include indirect helpers, JSX, date-fns, inline HTML and legacy imports. FR-017, SC-009.
+- [ ] T004 [P] Verify the implementation base against `plan.md` — Phase 1 data model, using `src/lib/db/schema.ts`, `src/lib/branches/timezone.ts`, `src/lib/money/currencies.ts`, `src/lib/money/money.ts` and `src/lib/dealership/import-currencies.ts`. Record actual settings sources, relevant capacities and authorization boundaries in the execution brief. FR-004, FR-005, FR-006, FR-018, SC-002, SC-003, SC-010.
+- [ ] T005 [P] Inspect `.agents/skills/ui-sdk/SKILL.md`, `node_modules/@ui-sdk/react/docs/llms.txt` and, for new components, the relevant `core.md` headings and `rendering.md`. Assign touched interactive components to their screen batches and record the public contracts that must survive migration. FR-015, SC-007.
+- [ ] T006 Assign ownership of the shared formatter, adapters, money helpers, `src/app/c/[slug]/pos/page.tsx`, print entry points and notification paths according to `plan.md` — Formatter contracts and Channel contracts. Record the existing public signatures, placeholders, clock and machine-value expectations in the implementation brief. FR-001, FR-004, FR-005, FR-006, FR-007, FR-012, FR-013, FR-014, SC-001, SC-005, SC-006.
+- [ ] T007 Verify the isolated PGlite and browser validation environment against `plan.md` — Quickstart and validation, `package.json`, `jest.config.js` and `playwright.config.ts`. Confirm controlled local fixtures, simulated transport, the `ui-workflows` project and the four mandatory gate commands. FR-015, FR-018, SC-007, SC-010.
+- [ ] T008 Record the independent money-plan critique and run `/speckit-analyze` against the updated `spec.md`, `plan.md` and `tasks.md` before `/speckit-implement`. Verify traceability, the completed planning gate and the PM4 assignments. Resolve any newly identified implementation-blocking findings without reopening settled decisions. FR-004, FR-017, FR-018, SC-009, SC-011.
 
----
-
-## Phase 2: Foundational (Blocking Prerequisites)
-
-**Purpose**: Implement part 2.7a and shared tests before any user-story implementation.
-
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete.
-
-- [ ] T009 [P] Write failing pure formatter tests in `src/i18n/__tests__/formatting.test.ts` **(new)** for the two approved tags, Gregorian calendar, integer grouping, quantity precision, percentage points versus ratios, compact notation and invalid inputs. FR-001, FR-002, FR-003, FR-005, SC-001, SC-002, SC-003.
-- [ ] T010 [P] Write failing context and hydration tests in `src/hooks/__tests__/useFormatting.test.tsx` **(new)** using `src/test-utils/intl.tsx`. Cover both languages, same-route switching, tenant settings, absent company context and shared initial clocks. FR-001, FR-002, FR-006, SC-001, SC-003.
-- [ ] T011 [P] Extend `src/i18n/__tests__/request-locale.test.ts` and `src/components/i18n/__tests__/AppIntlProvider.test.tsx` for cookie/account/default precedence, interleaved requests, unchanged provider locales and deterministic server/client values. FR-001, FR-002, FR-006, FR-014, SC-001.
-- [ ] T012 [P] Add `src/i18n/__tests__/formatting-context.pglite.test.ts` **(new)** with two tenants, distinct settings, permitted and forbidden branch IDs, null inheritance and unauthorized cross-tenant lookups. Use real PGlite queries and explicit tenant predicates. FR-006, FR-018, SC-003, SC-010.
-- [ ] T013 Implement `src/i18n/formatting.ts` **(new)** using `src/i18n/config.ts` and `src/lib/branches/timezone.ts`. Apply `data-model.md` definitions for `FormattingContext.locale`, `FormattingContext.channel`, `FormattingContext.dateFormat`, `FormattingContext.timeFormat`, `FormattingContext.timeZone`, `FormattingContext.currency` and `referenceTime`. Implement semantic ordinary-number and temporal formatting without mutable global state. FR-001, FR-002, FR-003, FR-005, FR-006, FR-007, SC-001, SC-002, SC-003, SC-004.
-- [ ] T014 Expose authorized tenant timezone in `src/app/c/[slug]/layout.tsx` and `src/components/providers/CompanyContextProvider.tsx` using `data-model.md` definitions for `tenants.dateFormat`, `tenants.timeFormat`, `tenants.timezone` and applicable `branches.timezone`. Preserve scope checks and add explicit tenant filters to affected tenant queries. FR-006, FR-018, SC-003, SC-010.
-- [ ] T015 [P] Implement `src/i18n/formatting-server.ts` **(new)** using `getLocale()` and existing request configuration in `src/i18n/request.ts`. Keep settings explicit, cache identity context-specific and request isolation intact. FR-001, FR-002, FR-006, FR-014, SC-001.
-- [ ] T016 [P] Implement `src/hooks/useFormatting.ts` **(new)** using the active locale and optional authorized company context. Rebuild formatters on effective settings changes and coordinate initial reference time with `src/components/i18n/AppIntlProvider.tsx`. FR-001, FR-002, FR-006, FR-007, SC-001, SC-004.
-- [ ] T017 Verify the foundation tests in `src/i18n/__tests__/formatting.test.ts`, `src/hooks/__tests__/useFormatting.test.tsx` and `src/i18n/__tests__/formatting-context.pglite.test.ts`. Confirm no schema diff in `src/lib/db/schema.ts` or `drizzle/meta/_journal.json`. FR-001, FR-006, FR-018, SC-001, SC-003, SC-010.
-
-**Checkpoint**: Formatting context, ordinary-number formatting, temporal semantics and adapters are independently tested. Authorized settings are available without new persisted preferences.
+**Checkpoint**: The exact implementation base, scope, ownership, independent critique, updated analysis and isolated validation environment are recorded. No planning artifact remains to be created.
 
 ---
 
-## Phase 3: User Story 1 - Exact currency presentation (Priority: P1) 🎯 MVP
+## Phase 2 — Foundational work (2.7a)
 
-**Goal**: A cashier reads the exact monetary amount in either language without losing a fil or changing machine values.
+**Purpose**: Implement the shared formatting context and adapters before user-story implementation.
 
-**Independent Test**: Render the monetary fixture matrix using the pure formatter, existing helpers and React hook. Compare signed strings, grouping, currency prefixes and unchanged canonical serialization.
+**Blocking dependency**: Complete this phase before starting US1 or US2 implementation.
 
-### Tests for User Story 1 ⚠️
+### Tests first
 
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+- [ ] T009 [P] Add `src/i18n/__tests__/formatting.test.ts` **(new)** for both approved formatting tags, Gregorian calendar, integer grouping, quantity precision, percentage points versus ratios, compact notation and invalid inputs. Exercise valid document/event precedence, invalid document/event fallback to branch, invalid branch fallback to tenant, invalid tenant fallback to `Asia/Kuwait`, null inheritance and all-invalid candidates independently. FR-001, FR-002, FR-003, FR-005, FR-006, SC-001, SC-002, SC-003.
+- [ ] T010 [P] Add `src/hooks/__tests__/useFormatting.test.tsx` **(new)** using `src/test-utils/intl.tsx`. Cover both languages, same-route switching, changed tenant settings, absent company context, shared initial clocks, stable formatter references for unchanged context and correct invalidation after relevant changes. FR-001, FR-002, FR-006, SC-001, SC-003.
+- [ ] T011 [P] Extend `src/i18n/__tests__/request-locale.test.ts` and `src/components/i18n/__tests__/AppIntlProvider.test.tsx` for cookie/account/default precedence, invalid preferences, interleaved requests, unchanged provider locales and deterministic server/client values. Add `src/i18n/__tests__/formatting-performance.test.ts` **(new)** to compare identical 1-row and 100-row workloads. Count settings-loader calls, settings requests and formatter constructions. Require equal counts, zero additional constructions for warmed operation/options combinations and correct output after a context change. FR-001, FR-002, FR-006, FR-014, SC-001.
+- [ ] T012 [P] Add `src/i18n/__tests__/formatting-context.pglite.test.ts` **(new)** with two tenants, distinct preferences, permitted and forbidden branch IDs, invalid document/event, branch and tenant timezone candidates, null inheritance and unauthorized foreign-tenant lookups. Instrument actual settings queries for equivalent 1-row and 100-row renders and assert equal counts with a loader-backed fixture. Use real PGlite queries, applicable wrappers and explicit tenant predicates. FR-001, FR-006, FR-018, SC-001, SC-003, SC-010.
 
-- [ ] T018 [P] [US1] Extend `src/lib/money/__tests__/format.test.ts` with `0.000`, `0.001`, `12.500`, `1234.500`, `-1234.500`, `99999999999.999` and `9999999999999.999`. Assert complete sign, fraction, grouping, symbol, code, amount-only and plain serialization. Cover existing lower-level alternate-digit compatibility without adding a production switch. FR-002, FR-004, FR-014, SC-002.
-- [ ] T019 [P] [US1] Extend `src/hooks/__tests__/useCurrency.test.tsx` and `src/lib/utils/__tests__/money-values.test.ts` for both locales, invalid-value compatibility, explicit precision callers, KWD three-place presentation and existing two-decimal GCC behavior. FR-001, FR-004, FR-014, SC-002.
-- [ ] T020 [P] [US1] Add `src/lib/dealership/__tests__/import-currencies-formatting.test.ts` **(new)** covering existing zero-, two- and three-decimal import formatting and unchanged import serialization. FR-004, FR-014, SC-002.
-- [ ] T021 [P] [US1] Add failing precision-regression cases in `src/i18n/__tests__/money-formatting.test.ts` **(new)** demonstrating the old floating-point loss and preserving authoritative totals, exact subtraction and signed zero behavior. FR-004, FR-014, SC-002.
+### Implementation
 
-### Implementation for User Story 1
+- [ ] T013 Implement `src/i18n/formatting.ts` **(new)** using `src/i18n/config.ts` and `src/lib/branches/timezone.ts`. Apply `plan.md` — Phase 1 data model definitions for `FormattingContext.locale`, `FormattingContext.channel`, `FormattingContext.dateFormat`, `FormattingContext.timeFormat`, `FormattingContext.timeZone`, `FormattingContext.currency` and `referenceTime`. Implement ordinary-number and temporal semantics, validated PM5 precedence, the aggregate tenant-timezone rule and context-local formatter reuse without mutable global state. FR-001, FR-002, FR-003, FR-005, FR-006, FR-007, SC-001, SC-002, SC-003, SC-004.
+- [ ] T014 Expose authorized tenant timezone in `src/app/c/[slug]/layout.tsx` and `src/components/providers/CompanyContextProvider.tsx` using `plan.md` — Phase 1 data model definitions for `tenants.dateFormat`, `tenants.timeFormat`, `tenants.timezone` and `branches.timezone`. Preserve scope checks and add explicit tenant predicates to affected queries. Resolve settings outside row loops. Reject unauthorized IDs independently of timezone fallback. FR-001, FR-006, FR-018, SC-001, SC-003, SC-010.
+- [ ] T015 [P] Implement `src/i18n/formatting-server.ts` **(new)** using `getLocale()` and existing configuration in `src/i18n/request.ts`. Reuse authorized settings and request-local formatters. Keep cache identity sensitive to applicable authorization and formatting inputs. Prevent per-row settings reads and cross-request state. FR-001, FR-002, FR-006, FR-014, SC-001.
+- [ ] T016 [P] Implement `src/hooks/useFormatting.ts` **(new)** using active locale and optional authorized company context. Reuse formatter instances while effective inputs remain stable. Rebuild on relevant preference changes and coordinate the initial reference with `src/components/i18n/AppIntlProvider.tsx`. FR-001, FR-002, FR-006, FR-007, SC-001, SC-004.
+- [ ] T017 Run every foundation suite assigned in T009–T012 using the foundation checkpoint command in `plan.md`. Require passing `formatting.test.ts`, `useFormatting.test.tsx`, `request-locale.test.ts`, `AppIntlProvider.test.tsx`, `formatting-context.pglite.test.ts` and `formatting-performance.test.ts`. Record the 1-row and 100-row settings-read, settings-request and formatter-construction counts. Confirm no schema or journal diff in `src/lib/db/schema.ts` or `drizzle/meta/_journal.json`. FR-001, FR-002, FR-003, FR-005, FR-006, FR-018, SC-001, SC-002, SC-003, SC-010.
 
-- [ ] T022 [US1] Consolidate exact grouping and locale presentation in `src/lib/money/format.ts`, preserving `formatMoneyPlain`, input parsing and existing rounding in `src/lib/money/money.ts`. Use `data-model.md` definitions for `FormattingContext.currency` and `sales.total`. FR-002, FR-004, FR-014, SC-002.
-- [ ] T023 [US1] Integrate money presentation into `src/i18n/formatting.ts` and `src/lib/utils/money-values.ts`. Preserve actual currency, prefix behavior, amount-only callers and exact decimal sources. FR-001, FR-004, FR-014, SC-002.
-- [ ] T024 [P] [US1] Adapt `src/hooks/useCurrency.ts` to the shared formatting context. Remove duplicate fixed-English grouping, retain compatible public signatures and migrate KWD display callers requesting insufficient precision. FR-001, FR-002, FR-004, SC-002.
-- [ ] T025 [P] [US1] Verify and adapt the existing display boundary in `src/lib/dealership/import-currencies.ts` under the approved currency interpretation. Preserve its independent existing scales and prevent non-GCC operating-currency expansion. FR-004, FR-014, SC-002.
-- [ ] T026 [US1] Run the currency regression suites in `src/lib/money/__tests__/format.test.ts`, `src/hooks/__tests__/useCurrency.test.tsx` and `src/lib/dealership/__tests__/import-currencies-formatting.test.ts`. Verify no financial calculation or serialization changes. FR-004, FR-014, SC-002.
-
-**Checkpoint**: Exact presentation works independently across existing monetary entry points. KWD retains all three fractional digits.
+**Checkpoint**: Formatting context, ordinary numbers, temporal semantics, timezone resolution, measured performance and adapters are independently tested. Authorized settings are available without new persisted preferences.
 
 ---
 
-## Phase 4: User Story 2 - Dates and activity (Priority: P1)
+## Phase 3 — US1: Exact currency presentation (P1, 2.7b)
+
+**Goal**: A cashier reads the correct monetary amount in either language without introducing precision loss or changing established currency behavior.
+
+**Independent test**: Render the monetary fixture matrix through the pure formatter, existing helpers and React hook. Compare complete signed strings, grouping, prefixes and unchanged serialization.
+
+### Tests first
+
+- [ ] T018 [P] [US1] Extend `src/lib/money/__tests__/format.test.ts` with `0.000`, `0.001`, `12.500`, `1234.500`, `-1234.500`, `99999999999.999` and `9999999999999.999`. Assert complete sign, fraction, grouping, symbol, code, amount-only and plain serialization. Require direct low-level compatibility `formatMoney('1234.500', 'KWD', { locale: 'ar-KW-u-nu-arab', symbol: false })` to equal `١٬٢٣٤٫٥٠٠`. Assert `1,234.500` for production Arabic and English amount-only output. Arabic-Indic coverage is low-level compatibility only. Add no production switch. FR-002, FR-004, FR-014, SC-002.
+- [ ] T019 [P] [US1] Extend `src/hooks/__tests__/useCurrency.test.tsx` and `src/lib/utils/__tests__/money-values.test.ts` for both locales, invalid-value compatibility, explicit-precision callers, KWD/BHD/OMR three-decimal presentation and existing SAR/AED/QAR two-decimal behavior. Compare canonical source strings and existing serialization independently. FR-001, FR-004, FR-014, SC-002.
+- [ ] T020 [P] [US1] Add `src/lib/dealership/__tests__/import-currencies-formatting.test.ts` **(new)** covering existing zero-, two- and three-decimal import formatting, including representative JPY, USD and JOD fixtures. Assert unchanged import serialization and continued exclusion of non-GCC import references from operating-currency acceptance. FR-004, FR-014, SC-002.
+- [ ] T021 [P] [US1] Add `src/i18n/__tests__/money-formatting.test.ts` **(new)** with failing precision regressions for old floating-point presentation paths. Assert exact `9,999,999,999,999.999` output from the synthetic decimal source, authoritative totals, exact subtraction, signed zero behavior and unchanged currency rounding. Extend the performance fixture to include repeated exact-money formatting and require constant construction counts. FR-001, FR-004, FR-014, SC-001, SC-002.
+
+### Implementation
+
+- [ ] T022 [US1] Consolidate exact grouping and locale presentation in `src/lib/money/format.ts`, preserving `formatMoneyPlain`, input parsing and existing rounding in `src/lib/money/money.ts`. Apply `plan.md` — Phase 1 data model definitions for `FormattingContext.currency` and `sales.total`. Support the mandatory low-level alternate-digit fixture without changing production policy. Reuse locale grouping resources within effective context. FR-001, FR-002, FR-004, FR-014, SC-001, SC-002.
+- [ ] T023 [US1] Integrate money presentation into `src/i18n/formatting.ts` and `src/lib/utils/money-values.ts`. Preserve actual currency, prefix behavior, amount-only callers and exact decimal sources. Keep arithmetic and serialization in their existing owners. FR-001, FR-004, FR-014, SC-001, SC-002.
+- [ ] T024 [P] [US1] Adapt `src/hooks/useCurrency.ts` to the shared formatting context. Remove duplicate fixed-English grouping, retain compatible public signatures and migrate presentation callers that suppress required KWD transaction digits. Preserve legitimate explicit-precision compatibility. FR-001, FR-002, FR-004, SC-001, SC-002.
+- [ ] T025 [P] [US1] Verify and adapt the display boundary in `src/lib/dealership/import-currencies.ts` according to PM3. Preserve the independent import scales, calculations and serialization. Prevent operating-currency expansion. FR-004, FR-014, SC-002.
+- [ ] T026 [US1] Run every currency suite from T018–T021 using the currency checkpoint command in `plan.md`. Require passing `src/lib/money/__tests__/format.test.ts`, `src/hooks/__tests__/useCurrency.test.tsx`, `src/lib/utils/__tests__/money-values.test.ts`, `src/lib/dealership/__tests__/import-currencies-formatting.test.ts` and `src/i18n/__tests__/money-formatting.test.ts`. Rerun `src/i18n/__tests__/formatting-performance.test.ts` with money enabled. Verify no financial calculation or serialization change. Record any confirmed pre-existing stored/displayed mismatch in a separate ticket under PM2. FR-001, FR-004, FR-014, SC-001, SC-002.
+
+**Checkpoint**: Existing monetary entry points preserve their currency contracts. KWD transaction amounts retain all three fractional digits. The precision-loss and low-level compatibility regressions pass.
+
+---
+
+## Phase 4 — US2: Dates and activity (P1, 2.7c)
 
 **Goal**: Users can read Gregorian business dates, appointment times and relative activity correctly in Arabic and English.
 
-**Independent Test**: Freeze `now` at `2026-01-02T09:00:00Z`. Render the date and relative-time matrix in Kuwait, UTC and a zone west of UTC.
+**Independent test**: Freeze `now` at `2026-01-02T09:00:00Z`. Render the temporal matrix in Kuwait, UTC and a timezone west of UTC.
 
-### Tests for User Story 2 ⚠️
+### Tests first
 
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
-
-- [ ] T027 [P] [US2] Add `src/lib/utils/__tests__/date-format.test.ts` **(new)** for five tenant patterns, both clocks, language fallback, leap days, invalid input, `2026-01-02`, `09:05` and `2026-01-01T21:05:00Z`. Preserve operational date helpers. FR-005, FR-006, FR-014, SC-003.
-- [ ] T028 [P] [US2] Add `src/hooks/__tests__/useDateFormat.test.tsx` **(new)** for `fDate`, `fDateTime`, public preference fields, localized month/day-period text and same-route settings changes. FR-001, FR-005, FR-006, SC-001, SC-003.
-- [ ] T029 [P] [US2] Extend `src/components/ui/__tests__/document-comments.test.tsx` and `src/components/ui/__tests__/timeline.test.tsx` for three minutes past, three minutes future, just now, invalid dates, fixed-reference consistency and both timeline render paths. FR-007, FR-015, SC-004.
+- [ ] T027 [P] [US2] Add `src/lib/utils/__tests__/date-format.test.ts` **(new)** for the five tenant patterns, both clocks, language fallback, leap days, invalid input, `2026-01-02`, `09:05` and `2026-01-01T21:05:00Z`. Verify valid document priority, invalid document fallback, invalid branch fallback and invalid tenant fallback separately. Preserve operational date helpers. FR-005, FR-006, FR-014, SC-003.
+- [ ] T028 [P] [US2] Add `src/hooks/__tests__/useDateFormat.test.tsx` **(new)** for `fDate`, `fDateTime`, public preference fields, localized month and day-period text, same-route setting changes and consistent client/server output. FR-001, FR-005, FR-006, SC-001, SC-003.
+- [ ] T029 [P] [US2] Extend `src/components/ui/__tests__/document-comments.test.tsx` and `src/components/ui/__tests__/timeline.test.tsx` for three minutes past, three minutes future, just now, invalid dates, fixed-reference consistency and both timeline render paths, including `ActivityList`. FR-007, FR-015, SC-004.
 - [ ] T030 [P] [US2] Add `src/components/account/__tests__/relative-time.test.tsx` **(new)** and extend `src/components/notifications/__tests__/NotificationLogTable.test.tsx` for existing unit policies, exact seven-day fallback, locale switching and one clock per list. FR-005, FR-007, SC-003, SC-004.
 
-### Implementation for User Story 2
+### Implementation
 
-- [ ] T031 [US2] Adapt presentation exports in `src/lib/utils/date-format.ts` and `src/hooks/useDateFormat.ts` to the shared formatter. Preserve `isToday`, `isPast`, `isFuture`, `startOfDay`, `endOfDay`, duration semantics and existing compatible signatures. FR-001, FR-005, FR-006, FR-014, SC-003.
-- [ ] T032 [P] [US2] Replace all three `formatDistanceToNow` calls in `src/components/ui/document-comments.tsx` and `src/components/ui/timeline.tsx`, including `ActivityList`. Share a reference per list and preserve machine-readable timestamps and SDK behavior. FR-007, FR-015, SC-004, SC-007.
-- [ ] T033 [P] [US2] Adapt `src/app/c/[slug]/activity-log/page.tsx` to share one reference per render and use the approved zone for absolute timestamps. FR-005, FR-006, FR-007, FR-015, SC-003, SC-004.
+- [ ] T031 [US2] Adapt presentation exports in `src/lib/utils/date-format.ts` and `src/hooks/useDateFormat.ts` to the shared formatter. Preserve `isToday`, `isPast`, `isFuture`, `startOfDay`, `endOfDay`, duration semantics and compatible signatures. Apply the shared validated timezone resolver for instant presentation. FR-001, FR-005, FR-006, FR-014, SC-003.
+- [ ] T032 [P] [US2] Replace all three original `formatDistanceToNow` calls in `src/components/ui/document-comments.tsx` and `src/components/ui/timeline.tsx`, including `ActivityList`. Share one reference per list and preserve machine-readable timestamps and SDK behavior. FR-007, FR-015, SC-004, SC-007.
+- [ ] T033 [P] [US2] Adapt `src/app/c/[slug]/activity-log/page.tsx` to share one reference per render and use the effective zone for absolute timestamps. FR-005, FR-006, FR-007, FR-015, SC-003, SC-004.
 - [ ] T034 [P] [US2] Adapt `src/components/account/relative-time.ts`, `src/components/account/MessageDropdown.tsx`, `src/components/account/NotificationDropdown.tsx` and `src/components/notifications/NotificationLogTable.tsx`. Preserve their existing cutoffs and localized absolute fallback. FR-005, FR-007, FR-015, SC-003, SC-004.
-- [ ] T035 [US2] Verify zero executable `formatDistanceToNow` occurrences in `src/components/ui/document-comments.tsx` and `src/components/ui/timeline.tsx`. Run the date, timeline, comments, notification log and account relative-time tests. FR-005, FR-007, FR-017, SC-003, SC-004, SC-009.
+- [ ] T035 [US2] Verify zero executable `formatDistanceToNow` occurrences in `src/components/ui/document-comments.tsx` and `src/components/ui/timeline.tsx`. Run all T027–T030 suites, including the date utility, date hook, comments, timeline, account relative-time and notification log tests. Recheck the shared invalid-timezone matrix. FR-005, FR-006, FR-007, FR-017, SC-003, SC-004, SC-009.
 
-**Checkpoint**: Civil dates and wall times remain stable, instants respect effective zones and activity wording is localized at every identified path.
+**Checkpoint**: Civil dates and wall times remain stable, instants respect valid effective zones and activity wording is localized at every identified path.
 
 ---
 
-## Phase 5: User Story 3 - Sales, service and POS (Priority: P1)
+## Phase 5 — US3: Sales, service and POS (P1, 2.7d)
 
 **Goal**: Cashiers can reconcile screen totals, sale details, refunds, shift values and inline receipts in either language.
 
-**Independent Test**: Use the same canonical sale fixture through the sales list, detail, POS checkout, refund, shift close and receipt reprint. Confirm identical exact totals and original machine values.
+**Independent test**: Use the same canonical sale through the sales list, detail, POS checkout, refund, shift close and receipt reprint. Confirm exact totals and unchanged machine values.
 
-### Tests for User Story 3 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+### Tests first
 
 - [ ] T036 [P] [US3] Extend `src/app/c/[slug]/sales/__tests__/sales-list-scoped-money.test.tsx` and `src/app/c/[slug]/layaways/__tests__/sales-i18n.test.tsx` with localized dates, exact amounts, refund signs and unchanged identifiers. FR-004, FR-005, FR-008, FR-014, SC-002, SC-003.
-- [ ] T037 [P] [US3] Extend `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` for captured locale, applicable settings, branch zone, grouped 58 mm and 80 mm amounts, asynchronous language switching, maximum sale and synthetic stress fixtures. Replace obsolete bare-locale expectations with approved D1–D6 assertions while retaining coverage. FR-002, FR-004, FR-006, FR-008, FR-012, SC-002, SC-005.
+- [ ] T037 [P] [US3] Extend `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` for captured locale, settings, applicable branch zone, grouped 58 mm and 80 mm amounts, asynchronous language switching, maximum sale and synthetic stress fixtures. Replace obsolete bare-locale expectations with D1–D6 assertions while retaining equivalent or stronger coverage. FR-002, FR-004, FR-006, FR-008, FR-012, SC-002, SC-005.
 - [ ] T038 [P] [US3] Extend `src/components/pos/__tests__/CartPanel.test.tsx`, `src/components/pos/__tests__/POSPaymentModal.test.tsx` and `src/components/pos/__tests__/ShiftCloseModal.test.tsx` for exact payment and refund displays and unchanged tender, open-shift and total behavior. FR-004, FR-008, FR-014, SC-002.
-- [ ] T039 [P] [US3] Add `src/app/c/[slug]/sales/__tests__/formatting.tenant.pglite.test.ts` **(new)** proving two-tenant separation, authorized sale and branch settings, actual `numeric(14,3)` capacity and unchanged stored values. FR-006, FR-008, FR-018, SC-002, SC-010.
+- [ ] T039 [P] [US3] Add `src/app/c/[slug]/sales/__tests__/formatting.tenant.pglite.test.ts` **(new)** proving two-tenant separation, authorized sale and branch settings, `sales.branchId` scope, actual `numeric(14,3)` capacity and unchanged stored values. Keep the larger synthetic fixture outside `sales.total`. FR-004, FR-006, FR-008, FR-018, SC-002, SC-010.
 
-### Implementation for User Story 3
+### Implementation
 
-- [ ] T040 [US3] Migrate `src/app/c/[slug]/sales/page.tsx`, `src/app/c/[slug]/sales/[id]/page.tsx`, `src/app/c/[slug]/sales-orders/page.tsx` and `src/app/c/[slug]/sales-orders/[id]/page.tsx`. Preserve filters, raw values, identifiers and API contracts. FR-004, FR-005, FR-008, FR-014, FR-015, SC-002, SC-003, SC-007.
-- [ ] T041 [P] [US3] Migrate service and estimate displays in `src/app/c/[slug]/work-orders/page.tsx`, `src/app/c/[slug]/work-orders/[id]/page.tsx`, `src/app/c/[slug]/insurance-estimates/page.tsx` and `src/app/c/[slug]/insurance-estimates/[id]/page.tsx`. Coordinate preview integration ownership with US7. FR-004, FR-005, FR-008, FR-015, SC-002, SC-003.
-- [ ] T042 [P] [US3] Migrate restaurant, layaway, customer and vehicle values through `src/app/c/[slug]/restaurant/orders/page.tsx`, `src/app/c/[slug]/layaways/page.tsx`, `src/app/c/[slug]/layaways/[id]/page.tsx`, `src/app/c/[slug]/customers/page.tsx` and `src/app/c/[slug]/vehicles/page.tsx`. Follow the inventory into their live shared consumers. FR-003, FR-004, FR-005, FR-008, FR-014, FR-015, SC-002, SC-003.
+- [ ] T040 [US3] Migrate `src/app/c/[slug]/sales/page.tsx`, `src/app/c/[slug]/sales/[id]/page.tsx`, `src/app/c/[slug]/sales-orders/page.tsx` and `src/app/c/[slug]/sales-orders/[id]/page.tsx`. Preserve filters, raw values, identifiers and API contracts. Apply `plan.md` — Phase 1 data model definitions for `sales.total` and `sales.branchId` where document context is needed. FR-004, FR-005, FR-006, FR-008, FR-014, FR-015, SC-002, SC-003, SC-007.
+- [ ] T041 [P] [US3] Migrate service and estimate displays in `src/app/c/[slug]/work-orders/page.tsx`, `src/app/c/[slug]/work-orders/[id]/page.tsx`, `src/app/c/[slug]/insurance-estimates/page.tsx` and `src/app/c/[slug]/insurance-estimates/[id]/page.tsx`. Release the shared preview entry points to US7 after the presentation changes are complete. FR-004, FR-005, FR-008, FR-015, SC-002, SC-003.
+- [ ] T042 [P] [US3] Migrate restaurant, layaway, customer and vehicle values through `src/app/c/[slug]/restaurant/orders/page.tsx`, `src/app/c/[slug]/layaways/page.tsx`, `src/app/c/[slug]/layaways/[id]/page.tsx`, `src/app/c/[slug]/customers/page.tsx` and `src/app/c/[slug]/vehicles/page.tsx`. Follow the inventory into live shared consumers. FR-003, FR-004, FR-005, FR-008, FR-014, FR-015, SC-002, SC-003.
 - [ ] T043 [P] [US3] Migrate register presentation in `src/components/pos/CartPanel.tsx`, `src/components/pos/ProductGrid.tsx`, `src/components/pos/POSPaymentModal.tsx`, `src/components/pos/ShiftCloseModal.tsx`, `src/components/pos/ReturnLookupModal.tsx` and `src/components/pos/SaleSuccessModal.tsx`. Preserve financial calculations and interaction contracts. FR-003, FR-004, FR-008, FR-014, FR-015, SC-002, SC-007.
-- [ ] T044 [US3] Assign one owner to `src/app/c/[slug]/pos/page.tsx`. Migrate register values and inline HTML together, capture the complete print context before asynchronous loading, preserve HTML escaping, isolate signed amounts and retain serial numbers, codes and payment semantics. Verify the authorized source in `src/app/api/sales/[id]/route.ts` without changing legacy response contracts. FR-002, FR-004, FR-006, FR-008, FR-012, FR-014, SC-002, SC-005, SC-010.
-- [ ] T045 [US3] Validate sale, return, shift close, daily summary and reprint journeys through `src/app/c/[slug]/pos/daily-summary/page.tsx`, `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` and `e2e/tests/ui-workflows/04-pos-sales.spec.ts`. Capture both thermal widths and bilingual responsive evidence. FR-008, FR-012, FR-015, SC-005, SC-007.
+- [ ] T044 [US3] Assign one owner to `src/app/c/[slug]/pos/page.tsx`. Migrate register values and inline HTML together. Capture complete print context before asynchronous loading, preserve escaping, isolate signed amounts and retain serial numbers, codes and payment semantics. Verify the authorized source in `src/app/api/sales/[id]/route.ts` without changing legacy response contracts. FR-002, FR-004, FR-006, FR-008, FR-012, FR-014, FR-018, SC-002, SC-005, SC-010.
+- [ ] T045 [US3] Run all T036–T039 suites. Validate sale, return, shift close, daily summary and reprint journeys through `src/app/c/[slug]/pos/daily-summary/page.tsx`, `e2e/tests/ui-workflows/04-pos-sales.spec.ts` and `e2e/tests/ui-workflows/05-work-orders.spec.ts` using the explicit Playwright project in `plan.md`. Capture both thermal widths and bilingual responsive evidence. FR-008, FR-012, FR-015, SC-002, SC-005, SC-007, SC-010.
 
-**Checkpoint**: The POS and sales workflow preserves canonical transaction amounts and produces readable grouped inline receipts.
+**Checkpoint**: The POS and sales workflows preserve canonical transaction amounts and produce readable grouped inline receipts.
 
 ---
 
-## Phase 6: User Story 4 - Inventory and purchasing (Priority: P2)
+## Phase 6 — US4: Inventory and purchasing (P2, 2.7e)
 
 **Goal**: Inventory and purchasing users read consistent business dates, fractional quantities and supplier amounts without changing stock or barcode data.
 
-**Independent Test**: Load the same transfer in list, detail and modal views across a midnight boundary. Compare fractional quantities, supplier prices, serials and encoded barcode values.
+**Independent test**: Load the same transfer in list, detail and modal views across a midnight boundary. Compare quantities, supplier prices, serials and encoded barcode values.
 
-### Tests for User Story 4 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+### Tests first
 
 - [ ] T046 [P] [US4] Add `src/app/c/[slug]/stock-transfers/__tests__/formatting.test.tsx` **(new)** for list, detail and modal parity, midnight transitions, civil transfer dates and fractional quantities. FR-003, FR-005, FR-006, FR-009, SC-002, SC-003.
 - [ ] T047 [P] [US4] Add `src/app/c/[slug]/purchases/__tests__/formatting.test.tsx` **(new)** for supplier prices, exact balances, purchase dates and unmodified document numbers. FR-004, FR-005, FR-009, FR-014, SC-002, SC-003.
 - [ ] T048 [P] [US4] Extend `src/app/c/[slug]/barcode/print/__tests__/page.test.tsx` and add `src/lib/labels/__tests__/label-formatting.test.ts` **(new)**. Assert localized visible prices and byte-for-byte unchanged barcode, price-code and serial payloads. FR-004, FR-009, FR-014, SC-002.
-- [ ] T049 [P] [US4] Add `src/app/c/[slug]/stock-transfers/__tests__/formatting.tenant.pglite.test.ts` **(new)** for two tenants and authorized source and destination branch zones. FR-006, FR-009, FR-018, SC-003, SC-010.
+- [ ] T049 [P] [US4] Add `src/app/c/[slug]/stock-transfers/__tests__/formatting.tenant.pglite.test.ts` **(new)** for two tenants, authorized source and destination branch zones, invalid-setting inheritance and refused foreign or out-of-scope references. FR-006, FR-009, FR-018, SC-003, SC-010.
 
-### Implementation for User Story 4
+### Implementation
 
 - [ ] T050 [US4] Migrate `src/app/c/[slug]/stock-transfers/page.tsx`, `src/app/c/[slug]/stock-transfers/[id]/page.tsx`, `src/components/modals/StockTransferDetailModal.tsx` and `src/app/c/[slug]/stock-movements/page.tsx`. Preserve operational stock dates and movement rules. FR-003, FR-005, FR-006, FR-009, FR-014, FR-015, SC-002, SC-003.
-- [ ] T051 [P] [US4] Migrate `src/app/c/[slug]/items/page.tsx`, `src/app/c/[slug]/items/serial-numbers/[itemId]/page.tsx`, `src/app/c/[slug]/serial-numbers/page.tsx`, `src/app/c/[slug]/stock-takes/page.tsx` and `src/app/c/[slug]/stock-takes/[id]/page.tsx`. Preserve serial and input values. FR-003, FR-004, FR-009, FR-014, FR-015, SC-002, SC-007.
-- [ ] T052 [P] [US4] Migrate supplier documents in separate workflow batches through `src/app/c/[slug]/suppliers/page.tsx`, `src/app/c/[slug]/supplier-quotations/page.tsx`, `src/app/c/[slug]/purchase-orders/page.tsx`, `src/app/c/[slug]/purchase-orders/[id]/page.tsx`, `src/app/c/[slug]/purchases/page.tsx` and `src/app/c/[slug]/purchases/[id]/page.tsx`. FR-003, FR-004, FR-005, FR-009, FR-015, SC-002, SC-003.
+- [ ] T051 [P] [US4] Migrate `src/app/c/[slug]/items/page.tsx`, `src/app/c/[slug]/items/serial-numbers/[itemId]/page.tsx`, `src/app/c/[slug]/serial-numbers/page.tsx`, `src/app/c/[slug]/stock-takes/page.tsx` and `src/app/c/[slug]/stock-takes/[id]/page.tsx`. Preserve serial and input values. FR-003, FR-004, FR-005, FR-009, FR-014, FR-015, SC-002, SC-003, SC-007.
+- [ ] T052 [P] [US4] Migrate supplier documents in separate workflow batches through `src/app/c/[slug]/suppliers/page.tsx`, `src/app/c/[slug]/supplier-quotations/page.tsx`, `src/app/c/[slug]/purchase-orders/page.tsx`, `src/app/c/[slug]/purchase-orders/[id]/page.tsx`, `src/app/c/[slug]/purchases/page.tsx` and `src/app/c/[slug]/purchases/[id]/page.tsx`. Preserve currency, price, quantity and document contracts. FR-003, FR-004, FR-005, FR-009, FR-015, SC-002, SC-003.
 - [ ] T053 [P] [US4] Separate visible price formatting from encoded values in `src/lib/labels/label-renderer.ts` and `src/app/c/[slug]/barcode/print/page.tsx`. Preserve the existing encoding behavior in `src/lib/labels/barcode-renderer.ts`. FR-004, FR-009, FR-014, SC-002.
-- [ ] T054 [US4] Validate the changed journeys through `e2e/tests/ui-workflows/03-purchasing.spec.ts` and `e2e/tests/ui-workflows/07-inventory.spec.ts`. Verify consistent fixtures, unchanged machine values and responsive tables. FR-009, FR-014, FR-015, SC-002, SC-003, SC-007.
+- [ ] T054 [US4] Run all T046–T049 suites and the affected `e2e/tests/ui-workflows/03-purchasing.spec.ts` and `e2e/tests/ui-workflows/07-inventory.spec.ts` through the `ui-workflows` Playwright project. Verify consistent fixtures, unchanged machine values, tenant isolation and responsive tables. FR-009, FR-014, FR-015, FR-018, SC-002, SC-003, SC-007, SC-010.
 
-**Checkpoint**: Inventory and purchasing values agree across related surfaces, with stock semantics and encoded identifiers unchanged.
+**Checkpoint**: Inventory and purchasing values agree across related surfaces. Stock semantics and encoded identifiers remain unchanged.
 
 ---
 
-## Phase 7: User Story 5 - Accounting, reports and staff (Priority: P2)
+## Phase 7 — US5: Accounting, reports and staff (P2, 2.7f)
 
 **Goal**: Accountants and staff can read postings, audit entries, reports and payslips without changing financial or reporting behavior.
 
-**Independent Test**: Render a posting day, negative balance, percentage, KWD payslip and audit timestamp. Compare raw filters, sorting, exported values and report totals before and after formatting.
+**Independent test**: Render a posting day, negative balance, percentage, KWD payslip and audit timestamp. Compare filters, sorting, exported values and report totals before and after formatting. Exercise a multi-branch report with conflicting branch zones.
 
-### Tests for User Story 5 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+### Tests first
 
 - [ ] T055 [P] [US5] Extend `src/app/c/[slug]/accounting/__tests__/accounting-i18n.test.tsx` and `src/app/c/[slug]/accounting/audit/__tests__/page.audit-i18n.test.tsx` for posting dates, negative amounts, timezone-aware audit text and stable legacy responses. FR-004, FR-005, FR-006, FR-010, FR-014, SC-002, SC-003.
-- [ ] T056 [P] [US5] Extend `src/components/reports/__tests__/report-i18n.test.tsx` and `src/app/c/[slug]/accounting/reports/__tests__/export-i18n.test.tsx` for percentage points, ratios, filters, sort order, report-period boundaries, exact totals and unchanged exported values. FR-003, FR-004, FR-010, FR-014, SC-002, SC-003.
+- [ ] T056 [P] [US5] Extend `src/components/reports/__tests__/report-i18n.test.tsx` and `src/app/c/[slug]/accounting/reports/__tests__/export-i18n.test.tsx` for percentage points, ratios, filters, sort order, report boundaries, exact totals and unchanged exports. Add a multi-branch report with tenant `UTC`, branches `Asia/Kuwait` and `America/New_York` and instant `2026-01-01T21:05:00Z`. Require January 1 at `21:05` in both rows under a 24-hour clock, unchanged after reversing branch order. Verify January 2 at `00:05` for a single Kuwait branch and for aggregate fallback when the tenant zone is invalid. Run in both languages. FR-003, FR-004, FR-005, FR-006, FR-010, FR-014, SC-002, SC-003.
 - [ ] T057 [P] [US5] Extend `src/app/c/[slug]/hr/__tests__/staff-i18n.test.tsx` for KWD payslips, commissions, advances and payroll dates in both languages. FR-004, FR-005, FR-010, SC-002, SC-003.
-- [ ] T058 [P] [US5] Add `src/app/c/[slug]/accounting/__tests__/formatting.tenant.pglite.test.ts` **(new)** covering two tenants, branch scope and unchanged stored posting days, balances and payroll values for affected data paths. FR-006, FR-010, FR-018, SC-003, SC-010.
+- [ ] T058 [P] [US5] Add `src/app/c/[slug]/accounting/__tests__/formatting.tenant.pglite.test.ts` **(new)** covering two tenants, authorized branch scope, conflicting branch zones, valid and invalid tenant zones and the PM5 multi-branch report rule. Verify tenant-timezone selection independently of row order and pagination. Assert unchanged stored posting days, balances, payroll values, report boundaries and exclusion of foreign or unauthorized branch data. FR-006, FR-010, FR-014, FR-018, SC-003, SC-010.
 
-### Implementation for User Story 5
+### Implementation
 
 - [ ] T059 [US5] Migrate `src/app/c/[slug]/accounting/general-ledger/page.tsx`, `src/app/c/[slug]/accounting/payment-requests/page.tsx` and `src/app/c/[slug]/accounting/audit/page.tsx`. Preserve posting dates, filters, payment behavior and legacy audit contracts. FR-004, FR-005, FR-006, FR-010, FR-014, FR-015, SC-002, SC-003.
-- [ ] T060 [P] [US5] Migrate financial report families separately, beginning with `src/app/c/[slug]/accounting/reports/balance-sheet/page.tsx`, `src/app/c/[slug]/accounting/reports/profit-and-loss/page.tsx`, `src/app/c/[slug]/accounting/reports/trial-balance/page.tsx` and `src/app/c/[slug]/accounting/reports/general-ledger/page.tsx`. FR-003, FR-004, FR-005, FR-010, FR-014, SC-002, SC-003.
-- [ ] T061 [P] [US5] Migrate sales, purchasing, inventory and operational report families through `src/app/c/[slug]/accounting/reports/sales-summary/page.tsx`, `src/app/c/[slug]/accounting/reports/purchase-summary/page.tsx`, `src/app/c/[slug]/accounting/reports/stock-balance/page.tsx`, `src/app/c/[slug]/accounting/reports/stock-movement/page.tsx` and the remaining assigned report inventory. FR-003, FR-004, FR-005, FR-010, FR-014, SC-002, SC-003, SC-009.
+- [ ] T060 [P] [US5] Migrate financial report families separately, beginning with `src/app/c/[slug]/accounting/reports/balance-sheet/page.tsx`, `src/app/c/[slug]/accounting/reports/profit-and-loss/page.tsx`, `src/app/c/[slug]/accounting/reports/trial-balance/page.tsx` and `src/app/c/[slug]/accounting/reports/general-ledger/page.tsx`. Resolve the tenant timezone once for every multi-branch report. Preserve the authorized single-branch and document precedence for ordinary output. Keep period selection, totals and export semantics unchanged. FR-003, FR-004, FR-005, FR-006, FR-010, FR-014, SC-002, SC-003.
+- [ ] T061 [P] [US5] Migrate sales, purchasing, inventory and operational report families through `src/app/c/[slug]/accounting/reports/sales-summary/page.tsx`, `src/app/c/[slug]/accounting/reports/purchase-summary/page.tsx`, `src/app/c/[slug]/accounting/reports/stock-balance/page.tsx`, `src/app/c/[slug]/accounting/reports/stock-movement/page.tsx` and the remaining assigned report inventory. Apply PM5's tenant-timezone rule across all multi-branch rows, independently of branch order, pagination and visible row selection. FR-003, FR-004, FR-005, FR-006, FR-010, FR-014, SC-002, SC-003, SC-009.
 - [ ] T062 [P] [US5] Migrate staff and payroll batches through `src/app/c/[slug]/hr/employees/page.tsx`, `src/app/c/[slug]/hr/payroll-runs/[id]/page.tsx`, `src/app/c/[slug]/hr/salary-slips/[id]/page.tsx`, `src/app/c/[slug]/my/commissions/page.tsx`, `src/app/c/[slug]/my/advances/page.tsx` and `src/app/c/[slug]/my/salary-slips/[id]/page.tsx`. FR-004, FR-005, FR-010, FR-015, SC-002, SC-003.
-- [ ] T063 [US5] Verify dense ledger and payroll displays, report-family coverage and legacy exports using `src/components/reports/__tests__/report-i18n.test.tsx`, `src/app/c/[slug]/accounting/reports/__tests__/export-i18n.test.tsx` and `e2e/tests/ui-workflows/06-accounting.spec.ts`. FR-010, FR-014, FR-015, SC-002, SC-003, SC-007, SC-009.
+- [ ] T063 [US5] Run all T055–T058 suites and `e2e/tests/ui-workflows/06-accounting.spec.ts` using the explicit Playwright project. Verify dense ledger and payroll displays, aggregate tenant-timezone output, reversed branch order, single-branch controls, report-family coverage and legacy exports. Record actual results and responsive evidence. FR-006, FR-010, FR-014, FR-015, FR-018, SC-002, SC-003, SC-007, SC-009, SC-010.
 
-**Checkpoint**: Accounting and staff displays are localized while their underlying business values and exported representations remain stable.
+**Checkpoint**: Accounting and staff displays preserve business values and exports. Every multi-branch report uses the tenant timezone consistently.
 
 ---
 
-## Phase 8: User Story 6 - Shared and remaining live screens (Priority: P2)
+## Phase 8 — US6: Shared and remaining live screens (P2, 2.7g)
 
 **Goal**: Users encounter consistent values in shared controls, charts, settings, appointments, personal screens and administrative screens.
 
-**Independent Test**: Render grouped pagination, fractional grid quantities, localized chart labels, appointment wall times, account messages and file timestamps. Compare machine values and legacy responses.
+**Independent test**: Render grouped pagination, fractional grid quantities, localized chart labels, appointment wall times, account messages and file timestamps. Compare machine values and legacy responses.
 
-### Tests for User Story 6 ⚠️
+### Tests first
 
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
-
-- [ ] T064 [P] [US6] Extend `src/components/ui/__tests__/pagination.test.tsx`, `src/components/ui/__tests__/editable-grid.cells.test.tsx` and `src/components/ui/__tests__/editable-grid.keyboard-and-callbacks.test.tsx` for grouped counts, quantity precision, exact currency, raw edits and preserved keyboard behavior. FR-003, FR-004, FR-011, FR-014, FR-015, SC-002, SC-007.
-- [ ] T065 [P] [US6] Extend `src/components/workspace/blocks/__tests__/NumberCardBlock.test.tsx` and `src/components/workspace/charts/__tests__/BarChart.test.tsx` for localized abbreviations, tooltips, labels and unchanged raw point ordering. FR-003, FR-004, FR-011, FR-014, SC-002.
-- [ ] T066 [P] [US6] Add `src/lib/workspace/__tests__/formatting.pglite.test.ts` **(new)** covering two tenants, different zones, localized weekday and month labels, immutable chart values and compatible responses. FR-006, FR-011, FR-014, FR-018, SC-001, SC-003, SC-010.
+- [ ] T064 [P] [US6] Extend `src/components/ui/__tests__/pagination.test.tsx`, `src/components/ui/__tests__/editable-grid.cells.test.tsx` and `src/components/ui/__tests__/editable-grid.keyboard-and-callbacks.test.tsx` for grouped counts, quantity precision, exact currency, raw edits and preserved keyboard behavior. Include a representative repeated-row rendering assertion for formatter reuse. FR-001, FR-003, FR-004, FR-011, FR-014, FR-015, SC-001, SC-002, SC-007.
+- [ ] T065 [P] [US6] Extend `src/components/workspace/blocks/__tests__/NumberCardBlock.test.tsx` and `src/components/workspace/charts/__tests__/BarChart.test.tsx` for localized abbreviations, tooltips, labels and unchanged raw point ordering. Verify that repeated labels with matching options reuse the initialized formatting resources. FR-001, FR-003, FR-004, FR-011, FR-014, SC-001, SC-002.
+- [ ] T066 [P] [US6] Add `src/lib/workspace/__tests__/formatting.pglite.test.ts` **(new)** covering two tenants, different zones, localized weekday and month labels, immutable chart values and compatible responses. Compare actual settings-query counts for equivalent 1-row and 100-row datasets and require no increase. FR-001, FR-006, FR-011, FR-014, FR-018, SC-001, SC-003, SC-010.
 - [ ] T067 [P] [US6] Add `src/components/chat/__tests__/formatting.test.tsx` **(new)** and `src/app/c/[slug]/appointments/__tests__/formatting.test.tsx` **(new)** for account/chat relative times, appointment civil dates, stored wall times and display-zone boundaries. FR-005, FR-006, FR-007, FR-011, SC-003, SC-004.
 - [ ] T068 [P] [US6] Add `src/components/files/__tests__/FileDetailPanel.formatting.test.tsx` **(new)** and extend `src/app/c/[slug]/settings/notifications/logs/__tests__/page.company-only.test.tsx` for file timestamps, quantities, notification logs and preserved scope restrictions. FR-003, FR-005, FR-006, FR-011, FR-014, SC-002, SC-003.
 
-### Implementation for User Story 6
+### Implementation
 
-- [ ] T069 [US6] Migrate `src/components/ui/pagination.tsx` and `src/components/ui/editable-grid.tsx`. Separate displayed counts, quantities, money and percentages from numeric indexes, canonical edits and calculation inputs. FR-003, FR-004, FR-011, FR-014, FR-015, SC-002, SC-007.
-- [ ] T070 [P] [US6] Migrate workspace presentation in `src/components/workspace/blocks/NumberCardBlock.tsx`, `src/components/workspace/blocks/ChartBlock.tsx`, `src/components/workspace/charts/BarChart.tsx`, `src/components/workspace/charts/LineChart.tsx`, `src/components/workspace/charts/PieChart.tsx` and `src/components/workspace/charts/DoughnutChart.tsx`. FR-003, FR-004, FR-011, FR-015, SC-002, SC-007.
-- [ ] T071 [P] [US6] Localize first-party chart label construction in `src/lib/workspace/metrics.ts` and `src/app/api/workspace/chart-data/route.ts`. Preserve raw data, order, authorized scope and legacy responses. Include the formatting context in applicable cache identity. FR-005, FR-006, FR-011, FR-014, FR-018, SC-001, SC-003, SC-010.
-- [ ] T072 [P] [US6] Migrate settings and file displays through `src/app/c/[slug]/settings/page.tsx`, `src/app/c/[slug]/settings/activities/page.tsx`, `src/app/c/[slug]/settings/notifications/logs/page.tsx`, `src/app/c/[slug]/files/page.tsx` and `src/components/files/FileDetailPanel.tsx`. Preserve filenames and historical payloads. FR-003, FR-005, FR-006, FR-011, FR-014, FR-015, SC-003, SC-007.
-- [ ] T073 [P] [US6] Migrate dealership screens in `src/app/c/[slug]/dealership/imports/page.tsx`, `src/app/c/[slug]/dealership/imports/[id]/page.tsx`, `src/app/c/[slug]/dealership/inventory/page.tsx` and `src/app/c/[slug]/dealership/reports/page.tsx`. Preserve approved import currency scales. FR-004, FR-005, FR-011, FR-014, SC-002, SC-003.
-- [ ] T074 [P] [US6] Migrate `src/app/account/messages/page.tsx`, `src/app/account/messages/[conversationId]/page.tsx`, `src/components/chat/ConversationList.tsx`, `src/components/chat/MessageList.tsx` and `src/app/sys-control/(protected)/messages/MessagesClient.tsx`. Preserve independent clocks and language fallback outside tenant context. FR-005, FR-006, FR-007, FR-011, FR-015, SC-003, SC-004.
+- [ ] T069 [US6] Migrate `src/components/ui/pagination.tsx` and `src/components/ui/editable-grid.tsx`. Separate displayed counts, quantities, money and percentages from numeric indexes, canonical edits and calculation inputs. Reuse the formatting context across rows. FR-001, FR-003, FR-004, FR-011, FR-014, FR-015, SC-001, SC-002, SC-007.
+- [ ] T070 [P] [US6] Migrate workspace presentation in `src/components/workspace/blocks/NumberCardBlock.tsx`, `src/components/workspace/blocks/ChartBlock.tsx`, `src/components/workspace/charts/BarChart.tsx`, `src/components/workspace/charts/LineChart.tsx`, `src/components/workspace/charts/PieChart.tsx` and `src/components/workspace/charts/DoughnutChart.tsx`. Reuse formatters for labels and tooltips. FR-001, FR-003, FR-004, FR-011, FR-015, SC-001, SC-002, SC-007.
+- [ ] T071 [P] [US6] Localize first-party chart label construction in `src/lib/workspace/metrics.ts` and `src/app/api/workspace/chart-data/route.ts`. Preserve raw data, ordering, authorized scope and legacy responses. Include the formatting context in applicable cache identity and resolve settings outside point loops. FR-001, FR-005, FR-006, FR-011, FR-014, FR-018, SC-001, SC-003, SC-010.
+- [ ] T072 [P] [US6] Migrate settings and file displays through `src/app/c/[slug]/settings/page.tsx`, `src/app/c/[slug]/settings/activities/page.tsx`, `src/app/c/[slug]/settings/notifications/logs/page.tsx`, `src/app/c/[slug]/files/page.tsx` and `src/components/files/FileDetailPanel.tsx`. Preserve filenames and historical payloads. FR-003, FR-005, FR-006, FR-011, FR-014, FR-015, SC-002, SC-003, SC-007.
+- [ ] T073 [P] [US6] Migrate dealership screens in `src/app/c/[slug]/dealership/imports/page.tsx`, `src/app/c/[slug]/dealership/imports/[id]/page.tsx`, `src/app/c/[slug]/dealership/inventory/page.tsx` and `src/app/c/[slug]/dealership/reports/page.tsx`. Preserve PM3 import-only currency scope and existing scales. Apply PM5 to any multi-branch reports. FR-004, FR-005, FR-006, FR-011, FR-014, SC-002, SC-003.
+- [ ] T074 [P] [US6] Migrate `src/app/account/messages/page.tsx`, `src/app/account/messages/[conversationId]/page.tsx`, `src/components/chat/ConversationList.tsx`, `src/components/chat/MessageList.tsx` and `src/app/sys-control/(protected)/messages/MessagesClient.tsx`. Share one reference per list and preserve language fallback outside tenant context. FR-005, FR-006, FR-007, FR-011, FR-015, SC-003, SC-004.
 - [ ] T075 [P] [US6] Migrate `src/app/c/[slug]/appointments/page.tsx` and `src/app/c/[slug]/appointments/[id]/page.tsx`. Preserve operational timezone calculations in `src/app/api/appointments/route.ts`. FR-005, FR-006, FR-011, FR-014, SC-003.
-- [ ] T076 [US6] Trace `src/app/(dashboard)/layout.tsx` and all inventory-listed remaining live consumers against `docs/pospay/specs/i18n-2-7-formatting/research.md`. Migrate confirmed live display paths in scoped batches and document redirect-only exclusions. FR-011, FR-014, FR-017, SC-009.
+- [ ] T076 [US6] Trace `src/app/(dashboard)/layout.tsx` and remaining inventory-listed consumers against the T003 execution register. Migrate confirmed live display paths in scoped batches and document redirect-only exclusions. Run every T064–T068 suite and verify workspace settings-read counts, formatter reuse and legacy responses. FR-001, FR-011, FR-014, FR-017, FR-018, SC-001, SC-002, SC-003, SC-004, SC-007, SC-009, SC-010.
 
-**Checkpoint**: Shared and remaining live screens use the approved formatter contracts without disturbing machine-facing behavior.
+**Checkpoint**: Shared and remaining live screens use the approved formatter contracts without disturbing machine-facing behavior. Representative repeated-row and chart workloads satisfy the measured performance requirements.
 
 ---
 
-## Phase 9: User Story 7 - Shared print documents (Priority: P2)
+## Phase 9 — US7: Shared print documents (P2, 2.7h)
 
 **Goal**: A customer receives a document whose language, dates and amounts match the context captured when printing began.
 
-**Independent Test**: Open a preview, switch language and settings, print the existing preview, then reopen. Verify original and refreshed contexts separately through preview, direct print, iframe and popup.
+**Independent test**: Open a preview, switch language and settings, print the existing preview, then reopen. Verify original and refreshed contexts separately through preview, direct print, iframe and popup.
 
-### Tests for User Story 7 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+### Tests first
 
 - [ ] T077 [P] [US7] Extend `src/components/print/__tests__/templates.test.tsx` for all seven templates, exact purchase balance, Gregorian dates, receipt grouping, maximum amounts and both languages. FR-004, FR-005, FR-012, SC-002, SC-003, SC-005.
 - [ ] T078 [P] [US7] Extend `src/components/print/__tests__/PrintPreview.test.tsx` for captured locale, title, date pattern, clock, effective zone, reference time, language switching and reopening. FR-002, FR-006, FR-012, SC-001, SC-005.
-- [ ] T079 [P] [US7] Extend `src/lib/print/__tests__/print-executor.test.ts` and add `src/hooks/__tests__/usePrint.test.tsx` **(new)** for direct printing, iframe and popup parity, context capture before asynchronous work and unchanged identifiers. FR-012, FR-014, SC-005.
-- [ ] T080 [P] [US7] Add `src/components/print/__tests__/receipt-widths.test.tsx` **(new)** covering 58 mm, 80 mm and A4 with grouped sale-column maximum, synthetic 16-digit precision maximum, negative refunds, trailing zeros and mixed-direction codes. FR-004, FR-012, FR-015, SC-005, SC-007.
+- [ ] T079 [P] [US7] Extend the existing `src/lib/print/__tests__/print-executor.test.ts` and `src/hooks/__tests__/usePrint.test.tsx`. Preserve existing assertions and add direct printing, iframe and popup parity, context capture before asynchronous work and unchanged identifier coverage. FR-012, FR-014, SC-005.
+- [ ] T080 [P] [US7] Add `src/components/print/__tests__/receipt-widths.test.tsx` **(new)** covering 58 mm, 80 mm and A4 with grouped sale-column maximum, synthetic `numeric(16,3)` presentation maximum, negative refunds, trailing zeros and mixed-direction codes. FR-004, FR-012, FR-015, SC-005, SC-007.
 
-### Implementation for User Story 7
+### Implementation
 
-- [ ] T081 [US7] Extend the print snapshot in `src/components/print/PrintPreview.tsx`, `src/hooks/usePrint.ts` and `src/components/print/templates/document-labels.ts` using the context contract in `docs/pospay/specs/i18n-2-7-formatting/contracts/channels.md`. Preserve existing public props and exports. FR-002, FR-005, FR-006, FR-012, FR-015, SC-005.
+- [ ] T081 [US7] Extend the print snapshot in `src/components/print/PrintPreview.tsx`, `src/hooks/usePrint.ts` and `src/components/print/templates/document-labels.ts` using `plan.md` — Channel contracts. Preserve existing public props, exports, locale, title and captured formatting settings. FR-002, FR-005, FR-006, FR-012, FR-015, SC-005.
 - [ ] T082 [US7] Ensure `src/lib/print/print-executor.ts` consumes already composed document content and the captured locale consistently across iframe and popup paths. Preserve escaping and print execution behavior. FR-012, FR-014, SC-005.
 - [ ] T083 [P] [US7] Migrate `src/components/print/templates/ReceiptTemplate.tsx` to the shared formatting context for thermal and full-page variants. Preserve grouping, exact comparisons, signed values and all KWD fractional digits. FR-004, FR-005, FR-012, SC-002, SC-005.
-- [ ] T084 [P] [US7] Migrate `src/components/print/templates/PurchaseInvoiceTemplate.tsx` and `src/components/print/templates/PurchaseOrderTemplate.tsx`. Replace floating-point balance subtraction with authoritative values or `subMoney` using unchanged operands. FR-003, FR-004, FR-005, FR-012, SC-002, SC-005.
+- [ ] T084 [P] [US7] Migrate `src/components/print/templates/PurchaseInvoiceTemplate.tsx` and `src/components/print/templates/PurchaseOrderTemplate.tsx`. Replace floating-point balance subtraction with authoritative values or `subMoney` using unchanged operands and business rules. FR-003, FR-004, FR-005, FR-012, SC-002, SC-005.
 - [ ] T085 [P] [US7] Migrate `src/components/print/templates/EstimateTemplate.tsx`, `src/components/print/templates/SalesOrderTemplate.tsx`, `src/components/print/templates/StockTransferTemplate.tsx` and `src/components/print/templates/WorkOrderTemplate.tsx`. Preserve document numbers, source values and semantic markup. FR-003, FR-004, FR-005, FR-012, FR-014, SC-005.
-- [ ] T086 [US7] Integrate the completed snapshot contract through `src/app/c/[slug]/work-orders/[id]/page.tsx` and `src/app/c/[slug]/insurance-estimates/[id]/page.tsx` after US3 ownership is released. Validate preview-switch-print, reopening and direct print on all required paper sizes. FR-012, FR-015, SC-005, SC-007.
+- [ ] T086 [US7] Integrate the completed snapshot contract through `src/app/c/[slug]/work-orders/[id]/page.tsx` and `src/app/c/[slug]/insurance-estimates/[id]/page.tsx` after T041 releases those files. Run every T077–T080 suite, including the existing `usePrint` suite. Validate preview-switch-print, reopening and direct print on every required paper size. FR-012, FR-015, SC-005, SC-007.
 
 **Checkpoint**: All seven templates and print execution paths retain the captured context and display complete exact values.
 
 ---
 
-## Phase 10: User Story 8 - SMS and email (Priority: P2)
+## Phase 10 — US8: SMS and email (P2, 2.7i)
 
 **Goal**: Recipients receive correctly formatted product-authored values in their applicable language without changing tenant-authored content or historical messages.
 
-**Independent Test**: Render a simulated mixed-language recipient batch under an opposite-language operator without request cookies. Compare preview variables, outgoing content, exact balances, appointment times, tokens and original machine data.
+**Independent test**: Render a simulated mixed-language recipient batch under an opposite-language operator without request cookies. Compare preview variables, outgoing content, exact balances, appointment times, tokens and original machine data. Exercise all three tenant-data entry points directly.
 
-### Tests for User Story 8 ⚠️
-
-> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+### Tests first
 
 - [ ] T087 [P] [US8] Extend `src/lib/notifications/templates/__tests__/preview-parity.test.ts` for typed sample values, civil appointment dates, wall times, exact sale balances, Gregorian current year, both clocks and both locales. FR-004, FR-005, FR-006, FR-013, SC-002, SC-003, SC-006.
 - [ ] T088 [P] [US8] Extend `src/lib/notifications/__tests__/recipient-locale.test.ts` for verified recipient precedence, opposite operator language, validated self-service fallback, manual addresses and cookie-free background rendering. FR-002, FR-013, FR-014, SC-006.
-- [ ] T089 [P] [US8] Extend `src/lib/notifications/templates/__tests__/renderer.tenant.pglite.test.ts` for real two-tenant data, unauthorized record IDs, branch scope, different settings, exact sale balances and authorized appointment values. FR-004, FR-006, FR-013, FR-018, SC-006, SC-010.
-- [ ] T090 [P] [US8] Extend `src/lib/notifications/__tests__/delivery.test.ts`, `src/lib/notifications/templates/__tests__/substitute.test.ts` and `src/lib/notifications/templates/__tests__/email-sanitize.test.ts` for simulated multi-recipient delivery, unchanged OTPs, caller text, token names, escaped HTML and historical content. Mock external transport only. FR-013, FR-014, SC-006.
+- [ ] T089 [P] [US8] Establish separate real two-tenant PGlite regression suites for all three affected entry points before T091, T092 and T094. Extend `src/lib/notifications/templates/__tests__/renderer.tenant.pglite.test.ts`. Add `src/lib/notifications/__tests__/auto-trigger.tenant.pglite.test.ts` **(new)** and `src/app/api/send-notification/__tests__/route.tenant.pglite.test.ts` **(new)**. Apply the entry-point-specific assertions below. FR-004, FR-006, FR-013, FR-014, FR-018, SC-002, SC-003, SC-006, SC-010.
 
-### Implementation for User Story 8
+  - **Renderer** — Invoke `renderTemplate` with authorized and foreign customer, vehicle, sale, appointment and applicable document references. Verify different tenant settings, authorized branch scope, exact sale balances, correct appointment values and absence of foreign data.
+  - **Automatic trigger** — Invoke `triggerNotification` using two tenants with distinguishable templates, saved recipient settings, contacts and logs. Verify authorized output, foreign record exclusion, tenant-local template selection, recipient resolution, deduplication and log writes. Preserve the authorized system-job scope.
+  - **Manual send route** — Invoke the actual `POST` handler with authorized company context, foreign template and recipient references, a restricted user and distinct tenant settings. Verify the company-screen restriction, recipient isolation, applicable failure responses, unchanged batch semantics and absence of cross-tenant writes or delivery.
+  - **All suites** — Use actual PGlite queries and persistence. Exercise approved tenant wrappers and explicit scope checks. Isolate authentication fixtures where necessary and mock external SMS/email transport. Do not substitute canned database behavior. Assert that no foreign tenant's content, settings, contact details or logs cross the boundary.
 
-- [ ] T091 [US8] Refactor affected tenant reads in `src/lib/notifications/templates/renderer.ts` and `src/lib/notifications/auto-trigger.ts` behind approved tenant wrappers with explicit tenant predicates and applicable branch validation. Preserve authorized system-job scope. FR-006, FR-013, FR-018, SC-006, SC-010.
-- [ ] T092 [US8] Update `src/lib/notifications/templates/renderer.ts` to use explicit recipient context and one composition reference. Format current date, time and year in the effective zone, preserve civil appointment dates and wall times, and replace float-based monetary presentation and balance subtraction. FR-002, FR-004, FR-005, FR-006, FR-013, FR-014, SC-002, SC-003, SC-006.
+- [ ] T090 [P] [US8] Extend `src/lib/notifications/__tests__/delivery.test.ts`, `src/lib/notifications/templates/__tests__/substitute.test.ts`, `src/lib/notifications/templates/__tests__/email-sanitize.test.ts` and `src/app/api/__tests__/send-notification-batch.test.ts` for simulated multi-recipient delivery, unchanged OTPs, caller text, token names, escaped HTML, historical content and partial batch behavior. Preserve `src/lib/notifications/__tests__/auto-trigger-recipient-country.test.ts` coverage. Mock external transport. FR-013, FR-014, SC-006.
+
+### Implementation
+
+- [ ] T091 [US8] After the T089 entry-point regressions are established, refactor affected tenant reads in `src/lib/notifications/templates/renderer.ts` and `src/lib/notifications/auto-trigger.ts` behind approved tenant wrappers with explicit tenant predicates and applicable scope validation. Preserve authorized system-job scope, tenant-local template selection and deduplication. FR-006, FR-013, FR-018, SC-006, SC-010.
+- [ ] T092 [US8] Update `src/lib/notifications/templates/renderer.ts` to use explicit recipient context and one composition reference. Format current date, time and year in the effective zone, preserve civil appointment dates and wall times, and replace float-based monetary presentation and balance subtraction with exact existing helpers. FR-002, FR-004, FR-005, FR-006, FR-013, FR-014, SC-002, SC-003, SC-006.
 - [ ] T093 [P] [US8] Update `src/lib/notifications/templates/preview.ts` using typed sample fixtures and the same presentation functions as delivery. Remove literal English sample dates and preserve explicit preview language. FR-002, FR-004, FR-005, FR-013, SC-006.
-- [ ] T094 [P] [US8] Integrate per-recipient context through `src/lib/notifications/auto-trigger.ts`, `src/app/api/send-notification/route.ts` and `src/lib/notifications/recipient-locale.ts`. Validate caller-supplied IDs against tenant and user scope. Preserve cookie-free background rendering and manual-address fallback. FR-002, FR-006, FR-013, FR-018, SC-006, SC-010.
+- [ ] T094 [US8] After T091 releases the shared automatic-trigger file, integrate per-recipient context through `src/lib/notifications/auto-trigger.ts`, `src/app/api/send-notification/route.ts` and `src/lib/notifications/recipient-locale.ts`. Validate caller-supplied IDs against the current tenant and applicable user scope. Preserve company-screen restrictions, authorized job behavior, cookie-independent rendering, manual-address fallback and tenant-local writes. FR-002, FR-006, FR-013, FR-014, FR-018, SC-006, SC-010.
 - [ ] T095 [P] [US8] Trace product-authored delivery values in `src/lib/i18n/delivery-messages.ts`, `src/lib/email/system-email.ts`, `src/app/api/register/send-otp/route.ts` and `src/app/api/auth/forgot-password/route.ts`. Migrate applicable display values while preserving OTPs, URLs, provider payloads and existing recipient rules. FR-002, FR-013, FR-014, SC-006, SC-009.
-- [ ] T096 [US8] Verify editor and delivery parity through `src/app/c/[slug]/settings/notifications/templates/page.tsx`, `src/lib/notifications/templates/__tests__/preview-parity.test.ts` and `src/lib/notifications/templates/__tests__/renderer.tenant.pglite.test.ts`. Confirm no actual SMS or email is sent. FR-013, FR-014, FR-015, FR-018, SC-006, SC-007, SC-010.
+- [ ] T096 [US8] Verify editor and delivery parity through `src/app/c/[slug]/settings/notifications/templates/page.tsx` and every T087–T090 suite. Run the explicit notification isolation checkpoint command in `plan.md` and record independent passing results for `renderer.tenant.pglite.test.ts`, `auto-trigger.tenant.pglite.test.ts` and `route.tenant.pglite.test.ts`. Confirm authorized output, refused foreign references, tenant-local logs, preserved batch behavior and zero external SMS or email deliveries. FR-013, FR-014, FR-015, FR-018, SC-006, SC-007, SC-010.
 
-**Checkpoint**: Preview and delivery share exact recipient-specific formatting with real tenant-isolation coverage and simulated transport.
+**Checkpoint**: Preview and delivery share exact recipient-specific formatting. Renderer, automatic trigger and manual route each have direct passing two-tenant persistence evidence.
 
 ---
 
-## Phase 11: Polish & Cross-Cutting Concerns
+## Phase 11 — Integration and delivery (2.7j)
 
-**Purpose**: Complete part 2.7j and enforce every applicable gate across all implementation batches.
+**Purpose**: Complete final cross-story verification. Apply the relevant checks to earlier implementation PRs as well.
 
-- [ ] T097 [P] Extend `src/i18n/__tests__/messages.test.ts` and `src/i18n/__tests__/plural-messages.test.ts` for recursive domain key parity, compatible ICU arguments, raw plural counts and formatted display values. FR-003, FR-016, SC-008.
-- [ ] T098 [P] Reconcile the final executable inventory under `src/` with `docs/pospay/specs/i18n-2-7-formatting/research.md`. Record every remaining location as formatter internal, machine contract, test fixture, unreachable route or outstanding visible display. Include indirect helpers and inline HTML. FR-014, FR-017, SC-009.
-- [ ] T099 Resolve all outstanding visible display findings from `docs/pospay/specs/i18n-2-7-formatting/research.md` through the owning story and its exact recorded files. Require failing regressions before fixes and repeat inventory reconciliation. FR-001, FR-017, SC-009.
-- [ ] T100 Update affected domain files in matching pairs, including `messages/ar/ui.json` and `messages/en/ui.json`, `messages/ar/workspace.json` and `messages/en/workspace.json`, `messages/ar/print.json` and `messages/en/print.json`, and `messages/ar/communications.json` and `messages/en/communications.json` where required. Verify zero diff in `messages/ar/common.json`, `messages/en/common.json`, `messages/ar/nav.json` and `messages/en/nav.json`. FR-016, SC-008.
-- [ ] T101 [P] Add `e2e/tests/ui-workflows/09-formatting-responsive.spec.ts` **(new)** using `playwright.config.ts` and isolated fixtures. Exercise every changed screen at 390, 820, 1024 and 1440 CSS px in Arabic RTL and English LTR. Assert page width, internal table scrolling, retained columns, smaller phone table text and 44 × 44 px targets below 1280 px. FR-015, SC-007.
-- [ ] T102 [P] Add `e2e/tests/ui-workflows/10-formatting-channels.spec.ts` **(new)** for the same canonical document across screen, inline receipt, shared preview and simulated notification. Verify complete signed grouped amounts at 58 mm, 80 mm and A4, plus snapshot reuse after language switching. FR-004, FR-008, FR-012, FR-013, SC-005, SC-006.
-- [ ] T103 Inspect every changed screen recorded in `docs/pospay/specs/i18n-2-7-formatting/quickstart.md`. Capture all eight bilingual viewport combinations, long mixed-direction rows, keyboard interaction, accessible names, focus return and final-column reachability. Record evidence by screen and implementation head. FR-015, SC-007.
-- [ ] T104 Verify ui-sdk compliance for changed wrappers beginning with `src/components/ui/document-comments.tsx`, `src/components/ui/timeline.tsx`, `src/components/ui/pagination.tsx` and `src/components/ui/editable-grid.tsx`. Complete any required component migrations within the owning batch while preserving exports, props, refs and callbacks. FR-015, SC-007.
-- [ ] T105 Audit changed tenant-data paths in `src/app/c/[slug]/layout.tsx`, `src/lib/notifications/templates/renderer.ts`, `src/lib/notifications/auto-trigger.ts`, `src/app/api/send-notification/route.ts` and `src/app/api/workspace/chart-data/route.ts`. Confirm approved wrappers, explicit tenant predicates, authorized foreign IDs and corresponding two-tenant `*.pglite.test.ts` coverage. FR-006, FR-018, SC-010.
-- [ ] T106 Confirm `src/lib/db/schema.ts`, `drizzle/` and `drizzle/meta/_journal.json` remain unchanged. If an unavoidable dependency exists, stop affected work and apply the migration contingency in `docs/pospay/specs/i18n-2-7-formatting/plan.md` before proceeding. FR-017, FR-018, SC-010.
+- [ ] T097 [P] Extend `src/i18n/__tests__/messages.test.ts` and `src/i18n/__tests__/plural-messages.test.ts` for recursive domain-key parity, compatible ICU arguments, raw plural counts and formatted display values. FR-003, FR-016, SC-008.
+- [ ] T098 [P] Reconcile the final executable inventory under `src/` against the T003 evidence register and the baseline in `plan.md`. Record every remaining location as formatter internal, machine contract, test fixture, unreachable route or outstanding visible display. Include indirect helpers, inline HTML and live legacy imports. FR-014, FR-017, SC-009.
+- [ ] T099 Resolve all outstanding visible display findings from T098 through the owning story and recorded files. Require failing regressions before fixes and repeat inventory reconciliation until no unexplained user-visible formatting remains. FR-001, FR-017, SC-009.
+- [ ] T100 Update affected domain files in matching pairs, including `messages/ar/ui.json` and `messages/en/ui.json`, `messages/ar/workspace.json` and `messages/en/workspace.json`, `messages/ar/print.json` and `messages/en/print.json`, and `messages/ar/communications.json` and `messages/en/communications.json` where required. Run T097 suites. Verify zero diff in `messages/ar/common.json`, `messages/en/common.json`, `messages/ar/nav.json` and `messages/en/nav.json`. FR-016, SC-008.
+- [ ] T101 [P] Add `e2e/tests/ui-workflows/09-formatting-responsive.spec.ts` **(new)** using `playwright.config.ts` and isolated fixtures. Exercise every changed screen at 390, 820, 1024 and 1440 CSS px in Arabic RTL and English LTR. Assert page width, internal table scrolling, retained columns, smaller phone table text, final-column reachability and 44 × 44 CSS px targets below 1280 px. Fail clearly when required fixture state is unavailable. FR-015, SC-007.
+- [ ] T102 [P] Add `e2e/tests/ui-workflows/10-formatting-channels.spec.ts` **(new)** for the same canonical document across screen, inline receipt, shared preview and simulated notification. Verify complete signed grouped amounts at 58 mm, 80 mm and A4, snapshot reuse after language switching, reopening and the original machine values. Execute mixed-recipient scenarios without external delivery. FR-004, FR-008, FR-012, FR-013, FR-014, SC-005, SC-006.
+- [ ] T103 Execute the explicit Playwright commands below against the isolated local fixture environment. Inspect every changed screen recorded in T003 and T098. Capture all eight bilingual viewport combinations, long mixed-direction rows, keyboard interaction, accessible names, focus return and final-column reachability. Record exact head, executed scenarios, passed/failed/skipped counts, report locations, screenshot evidence and paper-width results. Required scenarios must execute and pass. FR-012, FR-013, FR-015, SC-005, SC-006, SC-007.
+
+```sh
+npx playwright test --project=ui-workflows e2e/tests/ui-workflows/09-formatting-responsive.spec.ts e2e/tests/ui-workflows/10-formatting-channels.spec.ts
+npx playwright test --project=ui-workflows e2e/tests/ui-workflows/03-purchasing.spec.ts e2e/tests/ui-workflows/04-pos-sales.spec.ts e2e/tests/ui-workflows/05-work-orders.spec.ts e2e/tests/ui-workflows/06-accounting.spec.ts e2e/tests/ui-workflows/07-inventory.spec.ts
+```
+
+- [ ] T104 Verify ui-sdk compliance for changed wrappers beginning with `src/components/ui/document-comments.tsx`, `src/components/ui/timeline.tsx`, `src/components/ui/pagination.tsx` and `src/components/ui/editable-grid.tsx`. Complete required migrations within the owning batch while preserving exports, props, refs, callbacks, keyboard behavior and accessible names. Repeat affected browser checks after changes. FR-015, SC-007.
+- [ ] T105 Audit every changed tenant-data path beginning with `src/app/c/[slug]/layout.tsx`, sales, transfers, accounting, `src/lib/notifications/templates/renderer.ts`, `src/lib/notifications/auto-trigger.ts`, `src/app/api/send-notification/route.ts` and `src/app/api/workspace/chart-data/route.ts`. Confirm approved wrappers, explicit tenant predicates, authorized foreign IDs and corresponding two-tenant `*.pglite.test.ts` coverage. Require independent entry-point evidence from T089 and T096. Rerun the actual settings-query assertions from T012 and T066. FR-001, FR-006, FR-013, FR-018, SC-001, SC-006, SC-010.
+- [ ] T106 Confirm `src/lib/db/schema.ts`, `drizzle/` and `drizzle/meta/_journal.json` remain unchanged. If an unavoidable persisted dependency is discovered, stop affected schema work and apply `plan.md` — Migration contingency before proceeding. FR-017, FR-018, SC-010.
 - [ ] T107 Run `npx tsc --noEmit --incremental false -p .` against `tsconfig.json` for every implementation PR and fix round. Resolve all type errors before review. FR-018, SC-010.
 - [ ] T108 Run `npx eslint .` against `eslint.config.mjs` for every implementation PR and fix round. Require zero errors. FR-018, SC-010.
-- [ ] T109 Run `npm run validate:migrations` through `package.json` and `scripts/validate-migration-numbers.js` for every implementation PR and fix round. Require a successful result even when no migration is added. FR-018, SC-010.
-- [ ] T110 Run `npx jest --ci` using `jest.config.js` for every implementation PR and fix round. Require all suites to pass. Investigate load-sensitive failures, rerun affected suites independently and record both outcomes in the PR without weakening tests. FR-018, SC-010.
-- [ ] T111 Verify the completed implementation against `docs/pospay/specs/i18n-2-7-formatting/quickstart.md`, `spec.md`, `plan.md` and `tasks.md`. Record FR/SC coverage, responsive evidence, inventory dispositions and gate results for the exact delivery head. FR-017, FR-018, SC-001, SC-002, SC-003, SC-004, SC-005, SC-006, SC-007, SC-008, SC-009, SC-010.
-- [ ] T112 Execute the constitution-compliant read-only review and debate specified by `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md` for each scoped PR. Record findings, disposition and fixes, rerun T107–T110 after every fix round and respect the applicable round limit. FR-018, SC-011.
-- [ ] T113 Have the lead inspect the final diff, confirm no secrets, `.env*` or `graphify-out/`, commit the scoped station artifacts and code, and open the PR against the authorized `pospay` remote under `docs/pospay/PIPELINE.md`. Include actual gate results and any required `Data change` disclosure. FR-017, FR-018, SC-010, SC-011.
-- [ ] T114 Have the PM request `@codex review` for heavy PRs, verify CI and findings on the exact head, and merge only after the required checks in `.specify/memory/constitution.md` and `docs/pospay/PIPELINE.md` are green. FR-018, SC-011.
-- [ ] T115 Have the ops session record the required read-only post-merge checks of the container, migrations, logs, `/api/health` and `/login`, using `src/app/api/health/route.ts` and `src/app/(auth)/login/page.tsx` as application references. No production mutation is authorized by this task. FR-018, SC-011.
+- [ ] T109 Run `npm run validate:migrations` through `package.json` and `scripts/validate-migration-numbers.js` for every implementation PR and fix round. Require successful validation even when no migration is added. FR-018, SC-010.
+- [ ] T110 Run `npx jest --ci` using `jest.config.js` for every implementation PR and fix round. Require all suites to pass. Investigate load-sensitive failures, rerun affected suites independently and record both outcomes without weakening tests. Confirm the performance, precision-loss, aggregate-timezone and all three notification PGlite suites are included. Playwright evidence remains separate. FR-001, FR-004, FR-006, FR-013, FR-018, SC-001, SC-002, SC-003, SC-006, SC-010.
+- [ ] T111 Verify the complete implementation against `spec.md`, `plan.md` — Quickstart and validation, and `tasks.md`. Record FR/SC coverage, responsive evidence, inventory dispositions, separate notification isolation results, aggregate-timezone results, low-level compatibility output, 1-row and 100-row query and formatter counts, Playwright execution and mandatory gate results for the exact delivery head. FR-017, FR-018, SC-001, SC-002, SC-003, SC-004, SC-005, SC-006, SC-007, SC-008, SC-009, SC-010.
+- [ ] T112 Execute PM4's read-only heavy review through Codex sol followed by carbon debate for applicable implementation PRs. Verify that neither reviewer belongs to the M4 implementer's family. Record findings, disposition and fixes. Rerun T107–T110 and affected focused and Playwright checks after every fix round. Respect the three-round heavy limit and any stricter applicable UI limit. A fourth heavy round requires owner approval. FR-018, SC-011.
+- [ ] T113 Have the lead inspect the final diff, confirm no secrets, `.env*` or `graphify-out/`, commit the scoped station artifacts and code, and open the PR against the authorized `pospay` remote under `docs/pospay/PIPELINE.md`. Include actual gate, browser, performance and review results and any independently required `Data change` disclosure. Implementers never commit or push. FR-017, FR-018, SC-010, SC-011.
+- [ ] T114 Have the PM request `@codex review` for heavy PRs, verify CI, local review, debate, bot findings and dispositions on the exact head, and merge only after applicable checks are green. Preserve independent migration and deployment authority. FR-018, SC-011.
+- [ ] T115 Have ops record read-only post-merge checks of the container, migrations, logs, `/api/health` and `/login`, using `src/app/api/health/route.ts` and `src/app/(auth)/login/page.tsx` as application references. No production mutation is authorized by this task. FR-018, SC-011.
+
+**Checkpoint**: Every user story has execution evidence. Inventory, financial compatibility, tenant isolation, performance, responsive behavior, browser scenarios and delivery requirements are verified at the exact head.
 
 ---
 
-## Dependencies & Execution Order
+## Dependencies and execution order
 
-### Phase Dependencies
+### Phase dependencies
 
-- **Setup (Phase 1)**: Begins with the existing specification. T001–T008 must resolve all outstanding planning and governance decisions.
-- **Foundational (Phase 2)**: Depends on Phase 1 and blocks all user-story implementation.
-- **User Stories (Phases 3–10)**: Depend on the foundation. Money-consuming stories require the completed exact-money contract. Stories relying on existing date-hook compatibility require T031.
-- **Polish (Phase 11)**: Final integration depends on all eight stories. Applicable isolation, responsive, gate, review and delivery tasks repeat for every earlier implementation PR.
+- **Setup, Phase 1** — T001–T008 consume the completed planning artifacts. Establish the implementation baseline and perform the required pre-implementation checks.
+- **Foundation, Phase 2** — Depends on Phase 1. Blocks user-story implementation.
+- **US1 and US2, Phases 3–4** — Independent after the foundation checkpoint, subject to separate file ownership.
+- **US3–US7, Phases 5–9** — Require the completed US1 monetary contract and T031 temporal compatibility contract.
+- **US8, Phase 10** — Requires the completed US1 monetary contract and Phase 2 temporal contracts. It does not depend on completion of unrelated screen migrations.
+- **Integration, Phase 11** — Final cross-story integration depends on all eight stories. Applicable isolation, responsive, performance, gate, review and delivery tasks repeat for every earlier implementation PR.
 
-### User Story Dependencies
+### User-story dependencies
 
-| Story | Required predecessors | Integration dependency |
+| Story | Required predecessors | Additional integration dependency |
 |---|---|---|
 | US1 | Phase 2 | None |
 | US2 | Phase 2 | None |
-| US3 | US1, T031 | Owns inline POS receipt and service pages |
-| US4 | US1, T031 | Shared inventory print contracts verified in US7 |
-| US5 | US1, T031 | Shared reporting and control ownership coordinated with US6 |
-| US6 | US1, T031 | Relative-time consumers use the US2 contract |
-| US7 | US1, T031 | T086 follows US3 changes to shared service pages |
-| US8 | US1 and Phase 2 temporal contracts | Final same-document parity follows US3 and US7 |
+| US3 | US1 and T031 | Owns inline POS receipt and service-page presentation |
+| US4 | US1 and T031 | Shared inventory print contracts verified in US7 |
+| US5 | US1 and T031 | Coordinate shared reporting and control ownership with US6 |
+| US6 | US1 and T031 | Relative-time consumers use the shared US2 contract |
+| US7 | US1 and T031 | T086 follows T041's release of shared service pages |
+| US8 | US1 and Phase 2 temporal contracts | Final same-document parity requires US3 and US7 |
+| Final integration | US1–US8 | T102 requires completed US3, US7 and US8 channel paths |
 
-```text
-Phase 1
-  └── Phase 2
-      ├── US1
-      └── US2
-          └── Shared monetary and date contracts ready
-              ├── US3
-              ├── US4
-              ├── US5
-              ├── US6
-              ├── US7
-              └── US8
-                  └── Phase 11 integration and final coverage
+### Dependency graph
+
+```mermaid
+flowchart TD
+    Setup["Phase 1 — Execution baseline"]
+    Foundation["Phase 2 — Foundation"]
+    US1["US1 — Exact currency"]
+    US2["US2 — Dates and activity"]
+    T031["T031 — Temporal compatibility"]
+    Shared["Shared monetary and temporal contracts"]
+    US3["US3 — Sales and POS"]
+    US4["US4 — Inventory"]
+    US5["US5 — Accounting and reports"]
+    US6["US6 — Shared screens"]
+    US7["US7 — Shared print"]
+    US8["US8 — Notifications"]
+    T041["T041 — Service-page ownership released"]
+    T086["T086 — Print entry-point integration"]
+    Channels["T102 — Cross-channel verification"]
+    Integration["Phase 11 — Final integration and delivery"]
+
+    Setup --> Foundation
+    Foundation --> US1
+    Foundation --> T031
+    T031 --> US2
+
+    US1 --> Shared
+    T031 --> Shared
+
+    Shared --> US3
+    Shared --> US4
+    Shared --> US5
+    Shared --> US6
+    Shared --> US7
+
+    Foundation --> US8
+    US1 --> US8
+
+    US3 --> T041
+    T041 --> T086
+    US7 --> T086
+
+    US3 --> Channels
+    T086 --> Channels
+    US8 --> Channels
+
+    US1 --> Integration
+    US2 --> Integration
+    US3 --> Integration
+    US4 --> Integration
+    US5 --> Integration
+    US6 --> Integration
+    T086 --> Integration
+    US8 --> Integration
+    Channels --> Integration
 ```
 
-### Within Each User Story
+The shared contract milestone requires both US1 and T031. US1 and US2 can progress independently after Phase 2. US8 can start after its own prerequisites. Final integration joins every story.
 
-1. Assign an independent test author and write failing regression tests.
-2. Confirm the failures demonstrate the intended behavior.
-3. Complete applicable context and data-access changes before presentation integration.
-4. Implement shared formatting behavior before migrating consumers.
-5. Preserve machine contracts and actual tenant scope.
-6. Complete required ui-sdk work alongside the affected screens.
-7. Run focused tests and responsive QA.
-8. Complete all four mandatory gates before review.
-9. Disposition findings and repeat applicable checks.
-10. The lead commits logical groups. Implementers never commit.
+### Within each user story
 
-### Parallel Opportunities
+1. Assign an independent test author.
+2. Write the applicable failing regressions and contract characterization tests.
+3. Confirm that failures demonstrate the intended missing or incorrect behavior.
+4. Complete applicable context and data-access changes before presentation integration.
+5. Implement shared behavior before migrating its consumers.
+6. Preserve machine contracts, operational semantics and tenant scope.
+7. Complete required ui-sdk work alongside affected screens.
+8. Run every focused suite assigned to the story.
+9. Run applicable responsive, performance and Playwright checks.
+10. Complete all four mandatory gates before review.
+11. Record findings, disposition and repeated checks after fixes.
+12. The lead commits logical groups. Implementers never commit.
 
-- T003–T005 can proceed together after the specification decisions are settled.
-- T009–T012 can proceed together as independent test work.
-- T015 and T016 can proceed together after their shared dependencies.
-- US1 and US2 test design can proceed in parallel after the foundation.
-- Inventory, accounting, shared screens, print and notification work can proceed in separate batches once their shared dependencies are complete.
+### Shared-file sequencing
+
+| Shared resource | Ownership rule |
+|---|---|
+| `src/i18n/formatting.ts` | T013 before T023. Coordinate subsequent changes through the shared formatter owner. |
+| `src/i18n/__tests__/formatting-performance.test.ts` | Foundation establishes the measurement contract. US1 extends money coverage after the foundation checkpoint. |
+| `src/app/c/[slug]/pos/page.tsx` | T044 exclusively owns register and inline receipt integration. |
+| Work-order and insurance-estimate detail pages | T041 completes its changes before T086 begins. |
+| `src/lib/notifications/templates/renderer.ts` | T091 completes tenant-read changes before T092 updates presentation. |
+| `src/lib/notifications/auto-trigger.ts` | T091 completes tenant-read changes before T094 integrates recipient context. |
+| Translation files | A single owner coordinates each domain pair. T100 verifies the integrated result. |
+| Shared reporting and chart helpers | Coordinate US5 and US6 assignments before edits. |
+| Browser fixture state | Use isolated state and serialize workflows that share mutable fixture data. |
+
+## Parallel opportunities
+
+- T003–T005 can proceed together after the baseline and execution brief are established.
+- T009–T012 can proceed together as independent test work using separate files.
+- T015 and T016 can proceed together after T013 and applicable settings integration.
+- US1 and US2 can proceed independently after T017.
+- T018–T021 can proceed together after foundation completion.
+- T027–T030 can proceed together after foundation completion.
+- Inventory, accounting, shared screens and shared print can proceed in separate batches once the shared monetary and temporal prerequisites are met.
+- US8 can proceed once US1 and the foundation temporal contracts are ready.
+- T087–T090 can proceed together with separate test-file ownership.
+- The three PGlite suites in T089 can be authored separately.
 - T097 and T098 can proceed together.
-- T101 and T102 can proceed together after their respective fixture contracts are stable.
-- Parallel work must retain separate file ownership. Shared translation files, shared helpers, `src/app/c/[slug]/pos/page.tsx` and live preview entry points require explicit sequencing.
+- T101 and T102 can proceed together after their respective fixture and integration dependencies are ready.
+- Parallel work always retains separate file ownership and the same review, isolation and delivery requirements.
 
----
-
-## Parallel Example: User Story 1
+## Parallel example — US1
 
 ```text
 T018  src/lib/money/__tests__/format.test.ts
 T019  src/hooks/__tests__/useCurrency.test.tsx
+      src/lib/utils/__tests__/money-values.test.ts
 T020  src/lib/dealership/__tests__/import-currencies-formatting.test.ts
 T021  src/i18n/__tests__/money-formatting.test.ts
 ```
 
-## Parallel Example: User Story 2
+## Parallel example — US2
 
 ```text
 T027  src/lib/utils/__tests__/date-format.test.ts
 T028  src/hooks/__tests__/useDateFormat.test.tsx
-T029  src/components/ui/__tests__/timeline.test.tsx
+T029  src/components/ui/__tests__/document-comments.test.tsx
+      src/components/ui/__tests__/timeline.test.tsx
 T030  src/components/account/__tests__/relative-time.test.tsx
+      src/components/notifications/__tests__/NotificationLogTable.test.tsx
 ```
 
-## Parallel Example: User Story 3
+## Parallel example — US3
 
 ```text
 T036  src/app/c/[slug]/sales/__tests__/sales-list-scoped-money.test.tsx
@@ -459,7 +535,7 @@ T038  src/components/pos/__tests__/ShiftCloseModal.test.tsx
 T039  src/app/c/[slug]/sales/__tests__/formatting.tenant.pglite.test.ts
 ```
 
-## Parallel Example: User Story 4
+## Parallel example — US4
 
 ```text
 T046  src/app/c/[slug]/stock-transfers/__tests__/formatting.test.tsx
@@ -468,16 +544,17 @@ T048  src/lib/labels/__tests__/label-formatting.test.ts
 T049  src/app/c/[slug]/stock-transfers/__tests__/formatting.tenant.pglite.test.ts
 ```
 
-## Parallel Example: User Story 5
+## Parallel example — US5
 
 ```text
 T055  src/app/c/[slug]/accounting/__tests__/accounting-i18n.test.tsx
 T056  src/components/reports/__tests__/report-i18n.test.tsx
+      src/app/c/[slug]/accounting/reports/__tests__/export-i18n.test.tsx
 T057  src/app/c/[slug]/hr/__tests__/staff-i18n.test.tsx
 T058  src/app/c/[slug]/accounting/__tests__/formatting.tenant.pglite.test.ts
 ```
 
-## Parallel Example: User Story 6
+## Parallel example — US6
 
 ```text
 T064  src/components/ui/__tests__/pagination.test.tsx
@@ -487,70 +564,91 @@ T067  src/components/chat/__tests__/formatting.test.tsx
 T068  src/components/files/__tests__/FileDetailPanel.formatting.test.tsx
 ```
 
-## Parallel Example: User Story 7
+## Parallel example — US7
 
 ```text
 T077  src/components/print/__tests__/templates.test.tsx
 T078  src/components/print/__tests__/PrintPreview.test.tsx
 T079  src/lib/print/__tests__/print-executor.test.ts
+      src/hooks/__tests__/usePrint.test.tsx
 T080  src/components/print/__tests__/receipt-widths.test.tsx
 ```
 
-## Parallel Example: User Story 8
+## Parallel example — US8
 
 ```text
 T087  src/lib/notifications/templates/__tests__/preview-parity.test.ts
 T088  src/lib/notifications/__tests__/recipient-locale.test.ts
 T089  src/lib/notifications/templates/__tests__/renderer.tenant.pglite.test.ts
+      src/lib/notifications/__tests__/auto-trigger.tenant.pglite.test.ts
+      src/app/api/send-notification/__tests__/route.tenant.pglite.test.ts
 T090  src/lib/notifications/__tests__/delivery.test.ts
+      src/app/api/__tests__/send-notification-batch.test.ts
 ```
 
----
+## Implementation strategy
 
-## Implementation Strategy
-
-### MVP First (User Story 1 Only)
+### First independently deliverable increment
 
 1. Complete T001–T008.
 2. Complete T009–T017.
 3. Complete T018–T026.
-4. **STOP and VALIDATE** the exact monetary formatting matrix independently.
-5. Complete applicable responsive checks, gates and review for the scoped increment.
+4. Validate the full monetary matrix, precision regression, low-level digit compatibility and measured formatter reuse independently.
+5. Complete applicable responsive checks, mandatory gates and PM4 review for the scoped increment.
 6. Demonstrate the approved presentation behavior without production mutation.
 
-### Incremental Delivery
+### Incremental delivery
 
-1. Deliver 2.7a foundation with deterministic locale, timezone and context behavior.
-2. Deliver 2.7b exact currency and 2.7c temporal compatibility.
+1. Deliver 2.7a foundation with deterministic locale, timezone, context and performance behavior.
+2. Deliver 2.7b exact currency and 2.7c temporal compatibility independently after the foundation.
 3. Deliver 2.7d sales, service and POS in separate workflow batches.
 4. Deliver 2.7e inventory and purchasing in separate workflow batches.
-5. Deliver 2.7f accounting and staff one report family or workflow at a time.
+5. Deliver 2.7f accounting and staff one report family or workflow at a time, including tenant-timezone multi-branch evidence.
 6. Deliver 2.7g shared controls and remaining live screens in scoped batches.
-7. Deliver 2.7h print and 2.7i recipient-specific communications.
-8. Complete 2.7j final inventory reconciliation and cross-channel validation.
+7. Deliver 2.7h shared print and 2.7i recipient-specific communications according to their independent dependencies.
+8. Complete 2.7j inventory reconciliation and cross-channel validation after all eight stories.
 9. Apply the required PR, review, CI and post-merge process to each independently delivered part.
 
-### Parallel Team Strategy
+### Team responsibilities
 
-1. The lead owns sequencing, briefs, shared-file assignments and gates.
-2. Independent test authors establish regression coverage before implementation.
-3. After foundation completion, assign separate workstreams for precise money and temporal presentation.
-4. After shared contracts stabilize, assign independent route families to separate implementation batches.
-5. Reserve overlapping components, translation files and preview integration points for one owner at a time.
-6. Confirm review-family independence before dispatching each batch.
-7. The PM coordinates migration numbering if needed, bot review and merge order.
+1. The lead owns sequencing, briefs, shared-file assignments, gate execution, diff inspection, commits and PR creation.
+2. MiniMax M4 implements the station according to PM4.
+3. Gemini hydrogen 4 authors independent tests and establishes applicable pre-fix regression evidence.
+4. Codex sol performs read-only heavy review.
+5. Carbon debates the review findings independently.
+6. The lead records findings, dispositions and repeated verification.
+7. The PM coordinates any separately approved migration numbering, GitHub Codex bot review and merge order.
+8. Ops records read-only post-merge checks.
 
----
+## Execution evidence
+
+For each delivery, record:
+
+- Exact branch and commit head.
+- Scoped station part, workflows and file ownership.
+- Applicable FR and SC identifiers.
+- Pre-fix regression evidence and focused suite results.
+- Actual PGlite results by changed tenant-data entry point.
+- Timezone precedence and aggregate report evidence.
+- Canonical monetary fixtures and established currency compatibility.
+- Measured 1-row and 100-row settings-read, settings-request and formatter-construction counts.
+- Browser commands, executed scenarios, outcomes and screenshot locations.
+- Translation parity and protected namespace diff results.
+- Inventory dispositions and remaining exclusions.
+- Four mandatory gate results.
+- Independent review, debate, findings and dispositions.
+- Exact-head CI and applicable bot review.
+- PM merge and read-only post-merge verification when completed.
 
 ## Notes
 
-- Total task count is **115**.
+- Total task count is **115**, numbered T001–T115.
 - Setup contains 8 tasks and foundation contains 9 tasks.
 - US1 contains 9 tasks, US2 contains 9, US3 contains 10, US4 contains 9, US5 contains 9, US6 contains 13, US7 contains 10 and US8 contains 10.
 - Final integration and delivery contain 19 tasks.
 - `[P]` denotes independent work after prerequisites are satisfied.
-- Story labels map to the derived story table above.
-- Every task references applicable FR and SC identifiers.
-- Existing verified files and proposed new files are distinguished.
+- T089 contains three mandatory, separately executable tenant-isolation suites.
+- T079 extends the existing `usePrint.test.tsx` and preserves its current coverage.
+- Design content is complete within `plan.md`. Execution tasks verify and implement those contracts.
 - No task authorizes a new currency policy, schema migration, production write or real notification delivery.
-- All checkboxes remain open until execution evidence exists.
+- All checkboxes remain open until their corresponding execution evidence exists.

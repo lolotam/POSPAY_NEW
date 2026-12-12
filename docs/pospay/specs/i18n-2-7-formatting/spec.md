@@ -1,16 +1,61 @@
 # Station 2.7 — Numbers, dates, relative times and currency in Arabic and English
 
-**Implementation specification and plan · 2026-12-11 · Draft for owner decision**
+**Feature branch**: `feat/i18n-2-7-formatting`  
+**Created**: 2026-12-11  
+**Updated**: 2026-12-12  
+**Status**: Decisions settled. Specification ready for implementation planning and verification.  
+**Plan**: [plan.md](./plan.md)  
+**Tasks**: [tasks.md](./tasks.md)
 
 ## Goal
 
 A cashier, accountant or customer can read the same transaction on screen, on a receipt and in a notification in the appropriate language. An amount of `1234.500` KWD keeps all three decimal places. A posting date keeps its business day. A comment written three minutes ago reads naturally in Arabic or English.
 
-The station changes presentation. Currency, amounts, document identifiers, date values, report periods, API contracts and the language-selection rules established in 2.6 retain their existing meaning. Decisions D1–D6 below are open for this station.
+The station changes presentation. Currency behavior, stored amounts, document identifiers, date values, report periods, API contracts and the language-selection rules established in 2.6 retain their existing meaning.
+
+The dated decisions below are binding for this station.
+
+## Decision register
+
+This register is the authoritative record of the station's owner and PM decisions. The implementation plan and tasks apply these decisions by identifier.
+
+### Owner decisions
+
+The owner selected option 1 on all six decision cards.
+
+| ID | Decision | Binding answer | Authority |
+|---|---|---|---|
+| D1 | Digits in Arabic UI | Retain Latin digits using `ar-KW-u-nu-latn`. An amount-only KWD value reads `1,234.500`. Arabic month names, units and relative phrases remain Arabic. English uses `en-US`. | owner (card) 2026-12-11 |
+| D2 | Digits on printouts, receipts, SMS and email | Apply D1 to all four channels. English also retains Latin digits. OTPs, identifiers and caller-supplied literal text remain unchanged. | owner (card) 2026-12-11 |
+| D3 | Calendar | Display Gregorian dates in both languages and every channel. Preserve stored Gregorian business dates. | owner (card) 2026-12-11 |
+| D4 | Numeric date order and clock | Honor the tenant's existing date pattern and `12h` or `24h` setting wherever tenant context applies. Use language conventions when the corresponding setting is absent or invalid or no tenant context applies. | owner (card) 2026-12-11 |
+| D5 | Grouping on receipts | Group displayed amounts on all receipts, including 58 mm and 80 mm thermal receipts. Verify maximum supported amounts at both widths. | owner (card) 2026-12-11 |
+| D6 | Business timezone | Respect the applicable document, event or branch business timezone and the tenant timezone. Use `Asia/Kuwait` as the deterministic fallback. PM5 defines the exact precedence and aggregate-report rule. | owner (card) 2026-12-11 |
+
+### PM decisions
+
+| ID | Decision | Binding answer | Authority |
+|---|---|---|---|
+| PM1 | Pre-constitution specification location | Station 2.7 was specified on 2026-12-11. Retain `docs/pospay/specs/i18n-2-7-formatting/` as its approved pre-constitution exception. Keep `.specify/feature.json` pointing to this directory. The normal `specs/NNN-<station>/` convention continues to apply to new stations. | PM (owner-delegated) 2026-12-12 |
+| PM2 | Currency behavior and three-decimal storage | Change no currency behavior in 2.7. Preserve three-decimal storage, exact arithmetic, existing rounding, currency-specific display scales and plain serialization. KWD, BHD and OMR retain three display decimals. SAR, AED and QAR retain their existing two display decimals. A confirmed stored/displayed value mismatch requires a separate ticket with reproducing evidence. This station neither changes the scale policy nor corrects historical financial values. | PM (owner-delegated) 2026-12-12 |
+| PM3 | Dealership import currencies | Existing non-GCC import currencies remain confined to dealership import purchase references and their existing calculations. Preserve their existing scales and serialization. Operating currencies remain GCC-only. | PM (owner-delegated) 2026-12-12 |
+| PM4 | Implementation and independent heavy review | MiniMax M4 implements. Gemini hydrogen 4 writes independent tests. Heavy local review uses Codex sol followed by carbon debate. Both reviewers belong to model families different from the implementer. Preserve the review-round limit, GitHub Codex bot review and PM merge responsibilities. | PM (owner-delegated) 2026-12-12 |
+| PM5 | Timezone precedence | For ordinary timestamp presentation, use the first valid applicable zone in this order — document/event, authorized branch, tenant, `Asia/Kuwait`. Skip missing, empty or invalid zone values at each level. Multi-branch reports use the tenant timezone for the entire report, falling back directly to `Asia/Kuwait` when necessary. Civil dates and wall times are unaffected. | PM (owner-delegated) 2026-12-12 |
+| PM6 | Touch targets | Require interactive targets of at least 44 × 44 CSS px at viewport widths below 1280 CSS px. This includes the required 390, 820 and 1024 px checks. | PM (owner-delegated) 2026-12-12 |
+
+### Decision scope
+
+D1–D6 and PM1–PM6 are settled. No outstanding product, financial or technical decision prevents completion of this station's design.
+
+PM1 and PM4 are documented station-specific governance decisions. PM2 and PM3 preserve existing financial contracts within the presentation scope. These decisions do not amend the repository-wide constitution or authorize unrelated exceptions.
+
+A newly discovered requirement that changes product behavior, financial semantics or persisted data follows the normal decision process independently.
 
 ## Current state with evidence
 
-The inventory was taken from the `i18n-2-6` working tree at HEAD `091752d2bb60`, including local changes present during inspection. Refresh the counts against the implementation base. The brief names Next.js 15. This checkout declares `next: ^16.4.6` and `next-intl: ^4.16.3` and has versions `16.4.6` and `4.16.3` installed. The design uses the existing App Router and request provider and requires no framework upgrade. See `package.json:63`, `package.json:65`, `node_modules/next/package.json:3` and `node_modules/next-intl/package.json:3`.
+The original inventory was taken from the `i18n-2-6` working tree at HEAD `091752d2bb60`, including local changes present during inspection. The implementation plan records a subsequent inventory at `447413e25b20c12733af33403a39c0773dc7b8ba`. Refresh the executable inventory against the actual implementation base and reconcile it again at delivery.
+
+The original brief names Next.js 15. This checkout declares `next: ^16.4.6` and `next-intl: ^4.16.3`. The design uses the existing App Router and request provider without a framework upgrade.
 
 ### Scope inherited from earlier stations
 
@@ -19,12 +64,12 @@ The inventory was taken from the `i18n-2-6` working tree at HEAD `091752d2bb60`,
 | `docs/pospay/specs/i18n-2-3-sales-pos.md:51` and `:206` | Adopt formatters on sales and POS surfaces while retaining money and date contracts. Close A3, the English relative-time remnant in comments and activity. |
 | `docs/pospay/specs/i18n-2-4-inventory-purchases.md:3` and `:22` | Cover inventory and purchasing values, including shared document activity. |
 | `docs/pospay/specs/i18n-2-5-staff-accounting-reports.md:21` and `:45` | Format staff, accounting and report values, including inventory reports rendered by the accounting shell. |
-| `docs/pospay/specs/i18n-2-6-settings-registration-print.md:23` | Take ownership of digits, precision display, currency presentation and date strings. Preserve the confirmed screen, recipient and print locale rules in the same document. |
-| `docs/pospay/specs/i18n-foundation.md:254` | The foundation records Latin digits in Arabic. Station 2.7 must present the owner with the choice and its channel consequences before changing that policy. |
+| `docs/pospay/specs/i18n-2-6-settings-registration-print.md:23` | Take ownership of digits, precision display, currency presentation and date strings. Preserve the confirmed screen, recipient and print locale rules. |
+| `docs/pospay/specs/i18n-foundation.md:254` | Retain the Latin-digit policy confirmed by D1 and D2. |
 
-### Call-site inventory
+### Original call-site inventory
 
-Counts below are executable calls and constructor expressions under `src`, counted by occurrence with the installed TypeScript parser. Two calls on one line count twice. Imports, declarations, examples in comments and tests outside `src` are excluded. Tests under `src` have their own row. `formatDate` includes local functions of that name. A helper invocation and a native call inside its implementation are separate entries.
+Counts are executable calls and constructor expressions under `src`, counted by occurrence with the installed TypeScript parser. Two calls on one line count twice. Imports, declarations, examples in comments and tests outside `src` are excluded. Tests under `src` have their own row. `formatDate` includes local functions of that name. A helper invocation and a native call inside its implementation are separate entries.
 
 | Area | `toLocaleString` | `toLocaleDateString` | `toLocaleTimeString` | `Intl.NumberFormat` | `Intl.DateTimeFormat` | `formatDate` | `useDateFormat` | `formatDistanceToNow` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -33,16 +78,18 @@ Counts below are executable calls and constructor expressions under `src`, count
 | Account routes | 2 | 15 | 4 | 0 | 0 | 8 | 0 | 0 |
 | Sys-control routes | 6 | 20 | 5 | 0 | 0 | 5 | 0 | 0 |
 | API routes | 5 | 0 | 1 | 0 | 3 | 0 | 0 | 0 |
-| Shared components except print | 38 | 14 | 6 | 0 | 0 | 12 | 0 | 3 |
+| Shared components except print | 38 | 14 | 6 | 0 | 0 | 0 | 0 | 0 |
 | Print components | 15 | 5 | 0 | 0 | 0 | 6 | 0 | 0 |
 | Hooks | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `src/lib/notifications` | 0 | 2 | 2 | 0 | 0 | 5 | 0 | 0 |
 | `src/lib/ai` | 32 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Other `src/lib` | 2 | 3 | 2 | 3 | 3 | 2 | 0 | 0 |
 | Tests under `src` | 1 | 2 | 3 | 2 | 0 | 0 | 0 | 0 |
-| **Total** | **183** | **160** | **34** | **6** | **9** | **129** | **9** | **3** |
+| **Total from original inventory** | **183** | **160** | **34** | **6** | **9** | **129** | **9** | **3** |
 
-There are **392 direct native formatting calls** and **141 calls to the three named helpers**, across **203 distinct files** in the combined inventory. To recover the source locations, run the following read-only searches. The second search also finds helper declarations and comments, which the table excludes.
+The original inventory recorded 392 direct native formatting calls and 141 calls to the three named helpers across 203 distinct files. Shared components include the twelve original `formatDate` calls and three original `formatDistanceToNow` calls identified by the source inspection. The refreshed planning inventory in `plan.md` is the subsequent baseline for implementation.
+
+Use these searches for discovery. The second search also finds declarations and comments, which the executable inventory excludes.
 
 ```sh
 rg -n -U -o '\b(?:toLocaleString|toLocaleDateString|toLocaleTimeString|Intl\.NumberFormat|Intl\.DateTimeFormat)\s*\(' src
@@ -53,107 +100,421 @@ rg -n -U '\b(?:formatDate|useDateFormat|formatDistanceToNow)\s*\(' src
 
 | Area | Evidence and consequence |
 |---|---|
-| Locale resolution | `src/i18n/config.ts:17`, `:20`, `:26`, `:44` and `:52` define the Arabic default, `pp_locale`, `ar-KW-u-nu-latn`, `en-US` and cookie → linked account → default precedence. `src/i18n/request.ts:28` resolves the language. `src/components/i18n/AppIntlProvider.tsx:14` obtains it for the provider. `src/i18n/global.d.ts:6` types the application locale as `ar` or `en`. A bare provider locale does not convey the Arabic numbering-system override. |
-| Exact money | `src/lib/money/format.ts:15` defaults to `en-US`. At `:73` it groups the whole part as `BigInt`. At `:88` it appends the original ASCII fraction. Passing an Arabic-Indic locale alone would produce mixed digits. `formatMoney` at `:103` owns display, while `formatMoneyPlain` at `:119` serves inputs, CSV and provider-neutral text. `src/lib/utils/money-values.ts:72` drops the locale at the display boundary. `src/hooks/useCurrency.ts:18` has another `en-US` grouping path, including an explicit precision override at `:52`. |
-| Absolute dates | `src/lib/utils/date-format.ts:50` and `:72` use `en-US`. `formatTenantDate` at `:205` assembles five date patterns using host-local getters. `formatTenantDateTime` at `:244` uses English time formatting. `src/hooks/useDateFormat.ts:16` exposes `fDate`, `fDateTime`, `dateFormat` and `timeFormat`. `src/app/c/[slug]/layout.tsx:156` supplies tenant date and clock preferences. The stored tenant timezone is available at `src/lib/db/schema.ts:318`. |
-| Relative time | The three unlocalized `formatDistanceToNow` calls are `src/components/ui/document-comments.tsx:255`, `src/components/ui/timeline.tsx:107` and `src/components/ui/timeline.tsx:354`. The last one is the separate `ActivityList` path. `src/lib/utils/date-format.ts:119` also fixes relative wording to English. `src/app/c/[slug]/activity-log/page.tsx:423` already passes a reference time, but constructs it per entry. |
-| Work already done in 2.6 | `src/components/notifications/NotificationLogTable.tsx:109` now uses locale-aware `formatDistance` with an explicit clock. `src/components/account/relative-time.ts:22` accepts `now` and switches to an absolute date at seven days. Its minute, hour and day branches pass `String(count)` as display text. Preserve the cutoff and cover the selected digits. Account inbox, chat and sys-control still have independent implementations at `src/app/account/messages/page.tsx:71`, `src/components/chat/ConversationList.tsx:8` and `src/app/sys-control/(protected)/messages/MessagesClient.tsx:50`. |
-| Visible values beyond the native-call search | `src/app/c/[slug]/sales/page.tsx:132` uses the shared date hook. `src/app/c/[slug]/stock-transfers/[id]/page.tsx:160` formats locally. The ledger renders a posting date at `src/app/c/[slug]/accounting/general-ledger/page.tsx:273`. `src/app/c/[slug]/accounting/payment-requests/page.tsx:20` imports date-fns `format`. `src/app/c/[slug]/accounting/reports/balance-sheet/page.tsx:48` builds a percent string. `src/components/ui/pagination.tsx:117` formats three counts. `src/components/workspace/charts/BarChart.tsx:108` builds English `M` and `K` labels. Trace these display paths as well as raw calls. |
-| Print and receipts | The seven shared print templates contain 20 native calls. `src/components/print/PrintPreview.tsx:69` already snapshots locale and title. `src/hooks/usePrint.ts:72` and `:116` resolve direct-print locale. `src/components/print/templates/ReceiptTemplate.tsx:85` still fixes the date to English. `src/app/c/[slug]/pos/page.tsx:2744` and `:2789` build a separate receipt with amounts and a host-default timestamp. `src/components/print/templates/PurchaseInvoiceTemplate.tsx:97` computes a displayed balance by subtracting parsed floats. |
-| SMS and email | `src/lib/notifications/recipient-locale.ts:14` documents the recipient precedence. `src/lib/notifications/auto-trigger.ts:111` resolves it and `:123` passes it into rendering. `src/lib/notifications/templates/renderer.ts:74` formats current date and time, `:159` formats an appointment date and `:193`–`:202` parse stored decimal strings for sale amounts and balance due. `src/lib/notifications/templates/preview.ts:39`–`:52` mixes sample amounts, literal English dates and fixed English locales. Both preview and delivery need the same value formatter. |
-| Display versus operational use | `src/lib/workspace/metrics.ts:242` and `:382` construct English chart labels on the server. By contrast, `src/app/api/appointments/route.ts:28` derives a timezone offset, `src/lib/branches/timezone.ts:14` validates a zone, and `src/lib/payments/gateways/tenant-sale-payment.ts:619` produces a payment-side date. The legacy dashboard layout redirects at `src/app/(dashboard)/layout.tsx:35`. Check imports from live routes before classifying a legacy file as unreachable. |
+| Locale resolution | `src/i18n/config.ts`, `src/i18n/request.ts`, `src/components/i18n/AppIntlProvider.tsx` and `src/i18n/global.d.ts` define the Arabic default, `pp_locale`, formatting tags and application locale types. A bare provider locale does not convey the Arabic numbering-system override. |
+| Exact money | `src/lib/money/format.ts` groups the whole part as `BigInt` and appends the original ASCII fraction. Explicit Arabic-Indic formatting can consequently produce mixed digits. `src/lib/utils/money-values.ts` and `src/hooks/useCurrency.ts` contain separate presentation paths. Preserve the currency contracts in PM2. |
+| Currency precision | `src/lib/money/currencies.ts` defines three display decimals for KWD, BHD and OMR and two for SAR, AED and QAR. `src/lib/money/money.ts` defines three-decimal storage and currency-aware rounding. `src/lib/money/format.ts` uses that rounding for display and plain serialization. Storage precision alone does not establish equality with every rounded display value. |
+| Absolute dates | `src/lib/utils/date-format.ts` contains fixed-English output and host-local date access. `src/hooks/useDateFormat.ts` exposes existing date and clock contracts. `src/app/c/[slug]/layout.tsx` supplies date and clock settings. `src/lib/db/schema.ts` contains tenant and branch timezone settings. |
+| Relative time | The three original unlocalized `formatDistanceToNow` calls are in `src/components/ui/document-comments.tsx` and both rendering paths of `src/components/ui/timeline.tsx`, including `ActivityList`. `src/app/c/[slug]/activity-log/page.tsx` constructs reference times per entry. |
+| Work already done in 2.6 | `src/components/notifications/NotificationLogTable.tsx` uses locale-aware distance formatting with an explicit clock. `src/components/account/relative-time.ts` has a seven-day absolute fallback. Account inbox, chat and sys-control have independent consumers that require consistent treatment. |
+| Additional visible values | Sales date hooks, transfer details, ledger posting dates, payment-request date-fns calls, report percentages, pagination counts and workspace chart abbreviations require semantic classification beyond native-call searches. |
+| Print and receipts | The seven shared templates, `PrintPreview`, `usePrint`, the print executor and the separate POS inline receipt have distinct output paths. `PurchaseInvoiceTemplate.tsx` currently subtracts parsed floats for a displayed balance. |
+| SMS and email | `recipient-locale.ts`, `auto-trigger.ts`, `templates/renderer.ts`, `templates/preview.ts` and `src/app/api/send-notification/route.ts` participate in recipient and value resolution. The renderer parses sale decimal strings as floats. Preview and delivery must share formatting semantics. |
+| Operational boundaries | Workspace chart labels are user-visible. Appointment timezone-offset calculation, timezone validation and payment-side dates are operational uses. The legacy dashboard redirects, but live imports must be checked before excluding any file. |
+
+## User scenarios and testing
+
+### US1 — Exact currency presentation (P1)
+
+A cashier can read the correct amount, sign, grouping, currency and fractional digits in Arabic and English.
+
+**Independent test**: Render the complete monetary fixture matrix through the pure formatter, existing money helpers and React hook. Compare complete strings with the expected currency contract and separately assert the canonical inputs and serialized outputs.
+
+Acceptance scenarios:
+
+1. A sale of `1234.500` KWD displays `1,234.500` in an amount-only cell in either language.
+2. A refund of `-1234.500` KWD retains the sign, grouping and three fractional digits.
+3. One fil and zero display as `0.001` and `0.000`.
+4. Existing currency-specific scale, prefix, explicit-precision and plain serialization behavior is preserved under PM2.
+5. A precision-sensitive decimal reaches the presentation boundary without floating-point loss.
+
+### US2 — Dates and activity (P1)
+
+A user can interpret Gregorian business dates, appointment times and relative activity in the applicable language and timezone.
+
+**Independent test**: Freeze the reference time at `2026-01-02T09:00:00Z`. Exercise both languages, five tenant date patterns, two clock settings and the timezone precedence matrix.
+
+Acceptance scenarios:
+
+1. A posting date of `2026-01-02` stays January 2 in every timezone.
+2. A stored appointment wall time of `09:05` retains its local hour and minute.
+3. An instant of `2026-01-01T21:05:00Z` displays January 2 in Kuwait and January 1 in UTC.
+4. A comment from three minutes ago and a future event three minutes away use localized relative wording.
+5. The account's seven-day cutoff and absolute fallback remain intact.
+
+### US3 — Sales, service and POS (P1)
+
+Cashiers can reconcile sales, returns, shifts and inline receipts across the active language and captured print context.
+
+**Independent test**: Use the same canonical sale through the sales list, detail, POS checkout, refund, shift close, daily summary and receipt reprint.
+
+Acceptance requires matching exact amounts, unchanged tender and transaction semantics, readable grouped receipts at both thermal widths and preserved machine identifiers.
+
+### US4 — Inventory and purchasing (P2)
+
+Inventory and purchasing users see consistent dates, quantities, supplier prices and barcode-label prices.
+
+**Independent test**: Compare the same transfer in its list, detail and modal around a midnight boundary. Verify fractional quantities, exact supplier amounts and unchanged serial and barcode payloads.
+
+### US5 — Accounting, reports and staff (P2)
+
+Accountants and staff can interpret posting days, balances, report percentages, audit timestamps and payroll values without altering reporting or financial behavior.
+
+**Independent test**: Exercise posting dates, negative balances, percentage points, ratios, salary-slip amounts and audit instants. Compare filters, sort keys, report boundaries, totals and exports with the original data.
+
+A multi-branch report containing branches in different timezones must render all report instants using the tenant timezone. Changing branch order must not change the displayed results.
+
+### US6 — Shared and remaining live screens (P2)
+
+Users see consistent formatting across shared controls, workspace charts, settings, dealership screens, appointments, account messages, chat, files and sys-control.
+
+**Independent test**: Exercise grouped pagination, editable quantities, chart labels, tooltips, appointment times and file timestamps. Verify original edit values, chart values, ordering and compatible API responses.
+
+### US7 — Shared print documents (P2)
+
+A customer receives a document whose language, dates, amounts and settings match the context captured when printing began.
+
+**Independent test**: Open a preview, switch application language and settings, print the existing preview and reopen it. Compare the original and refreshed contexts across preview, direct printing, iframe and popup execution.
+
+### US8 — SMS and email (P2)
+
+Recipients receive correctly formatted product-authored values in their applicable language.
+
+**Independent test**: Compose a simulated mixed-language recipient batch under an opposite-language operator and without request cookies. Compare preview variables, outgoing content, exact balances, appointment times, tokens and machine data. Exercise the renderer, automatic trigger and manual send route independently with two tenants on PGlite.
+
+## Functional requirements
+
+| ID | Requirement |
+|---|---|
+| FR-001 | Provide one framework-independent formatting factory, a client hook, a server adapter and compatible existing public entry points. Reuse formatter instances and resolve applicable settings independently of row count. |
+| FR-002 | Apply D1 and D2 across production channels. Preserve the established application, print and recipient locale-resolution rules. |
+| FR-003 | Format counts, quantities, percentages and existing compact chart values according to their semantic meaning. Preserve raw ICU plural inputs and computational values. |
+| FR-004 | Preserve exact monetary sources, signs, grouping, existing currency scales, prefix contracts and plain serialization under PM2 and PM3. Display KWD amounts with three fractional digits. |
+| FR-005 | Apply Gregorian semantics, the five supported tenant date patterns, clock preferences and language fallbacks. Keep civil dates, wall times and instants distinct. |
+| FR-006 | Resolve authorized timezone context according to PM5, including invalid-zone inheritance and tenant-wide multi-branch report presentation. Isolate requests, renders, documents and recipients. |
+| FR-007 | Require an explicit reference instant for relative time. Preserve established unit policies, thresholds and absolute fallbacks. |
+| FR-008 | Migrate sales, service, restaurant, POS, refund, shift and inline receipt presentation without changing transaction behavior. |
+| FR-009 | Migrate inventory and purchasing displays while preserving stock semantics, exact quantities, serials and encoded labels. |
+| FR-010 | Migrate accounting, financial and operational reports, audit, staff, commissions, advances and payroll displays while preserving reporting and export contracts. |
+| FR-011 | Migrate shared controls, workspace, settings, dealership, account, chat, appointment and remaining live display paths. |
+| FR-012 | Capture a consistent print context for all seven shared templates and inline receipts. Group receipt amounts and verify every required paper width. |
+| FR-013 | Use recipient-specific formatting for SMS and email, typed preview fixtures and cookie-independent background composition. Preserve authored text, direct values, tokens and historical content. |
+| FR-014 | Preserve machine values, identifiers, financial calculations, APIs, operational dates, localization precedence and legacy compatibility. |
+| FR-015 | Provide Arabic RTL and English LTR responsive behavior, accessible interaction, direction isolation and the ui-sdk migration required for touched components. |
+| FR-016 | Maintain recursive bilingual translation-key and ICU argument parity. Keep `common` and `nav` unchanged. |
+| FR-017 | Reconcile the complete executable and indirect formatting inventory against the delivery head. Exclude speculative schema, framework and unrelated changes. |
+| FR-018 | Enforce tenant isolation, PGlite-only persistence testing, migration discipline, independent testing and review, required gates and safe delivery. |
 
 ## Design
 
 ### One formatting layer, explicit context
 
-Implement one framework-independent formatter factory under `src/i18n`, with a thin client hook and a server entry point. The factory accepts an `AppLocale`, output channel, applicable date and clock preferences, and an explicit display timezone. It derives formatting tags from `intlLocaleOf`. Keep the translation provider, dictionary lookup and `<html lang>` on `ar` or `en`.
+Implement one framework-independent formatter factory under `src/i18n`, with a thin client hook and a server entry point. The factory accepts an `AppLocale`, output channel, applicable date and clock preferences, effective display timezone and actual currency. A rendering operation supplies its explicit reference time.
+
+Derive formatting tags from `intlLocaleOf`. Keep the translation provider, dictionary lookup and `<html lang>` on `ar` or `en`.
 
 | Entry point | Locale and context | Required behavior |
 |---|---|---|
-| Client screen | The hook reads `useLocale()` from the active provider. Tenant screens read existing company settings. | Return formatters for counts, quantities, percentages, money, civil dates, times, timestamps and relative times. Rebuild when the language or relevant preference changes. Keep `useDateFormat` and `useCurrency` as compatible entry points. |
-| Server component or route producing human-readable output | Use the existing request resolver through `getLocale()`. Pass the authorized tenant or document settings already available to the caller. | Call the same factory. Where a route also serves integrations, format at the first-party display boundary or use an explicit compatible display representation. Keep raw fields, types and legacy responses stable. Locale-dependent cached results must include the formatting context in their cache key. |
-| Print or direct receipt | Capture the screen locale when preview opens or direct print starts. Capture the display settings needed to reproduce that document. | Compose values under the captured context before creating HTML. Preview, iframe and popup consume the same result. A new print action captures a new context. This applies to both the shared templates and inline POS HTML. |
-| Notification and sample preview | Delivery uses the verified recipient preference, then the validated self-service flow locale where applicable, then `ar`. Preview uses its explicit preview locale. | Pass locale, channel, timezone and a single reference time into variable construction. A queued job must work without request cookies. Resolve each recipient independently. Preserve tenant-authored template text, token names, explicit caller-supplied text and sent history. |
+| Client screen | `useLocale()` and existing authorized company settings | Return semantic formatters. Rebuild when relevant settings change. Preserve `useDateFormat` and `useCurrency` compatibility. |
+| Server component or human-readable route output | Existing request resolver through `getLocale()` and authorized tenant or document settings | Use the same factory. Preserve raw fields, types and legacy integrations. Include authorization and formatting context in applicable cache identity. |
+| Print or direct receipt | Capture the screen locale and effective settings when preview opens or direct printing starts | Compose values under the captured context. Preview, iframe and popup consume the same document content. A new action captures a fresh context. |
+| Notification and sample preview | Verified recipient preference, applicable validated self-service locale, then Arabic. Preview uses its explicit locale. | Resolve each recipient independently. Pass locale, channel, zone and one reference time to composition. Background work must operate without request cookies. |
 
-### Value contracts
+### Ordinary-number contracts
 
-- **Counts, quantities and percentages.** Give each display a semantic formatter. Counts are integers. Quantities keep their domain precision. Distinguish an existing percentage in points (`12.5`) from a ratio (`0.125`) so the display reads 12.5 percent exactly once. Use localized compact notation only where the chart already abbreviates. Pass raw counts into ICU plural selection and formatted text into display placeholders where required. Keep sort keys, chart points, pagination indexes and form values numeric or canonical.
-- **Money.** Pass canonical decimal strings and the actual currency into `src/lib/money`. Extend only its presentation options where required for digits or grouping. Preserve existing `symbol` behavior, including amount-only cells whose heading already supplies the currency. For Arabic-Indic output, render the whole and fraction with the same digit system, including trailing zeros. Keep rounding, sign and zero handling in the money module. Never pass an amount through `Number`, `parseFloat`, `toFixed`, or an `Intl` currency formatter to produce its display. Where a print or notification balance currently uses float subtraction, use the authoritative balance or existing `subMoney` with the same operands and business rule. A KWD amount always shows three decimals, including a negative refund and zero. Keep legacy helper signatures and explicit-precision compatibility for other callers. Migrate any KWD amount caller that requests fewer than three decimals.
-- **Civil dates, wall times and instants.** Accept these as distinct inputs. A posting date or appointment day such as `2026-01-02` must stay January 2 in every zone. Validate its components and format them as a calendar day. A stored appointment time such as `09:05` stays at that wall time. An instant with `Z` or an offset uses the applicable display zone. Preserve the supported tenant patterns `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`, `DD.MM.YYYY` and `YYYY/MM/DD` according to D4. Use localized parts for month names, digits and day periods. Missing or invalid values keep the caller’s established placeholder, such as `-` in a table or an empty notification variable.
-- **Relative time.** Require `relativeTime(value, now)` at the formatting boundary. The next-intl client form can use `format.relativeTime(value, { now, numberingSystem })`. Supply `unit` where a surface has an existing unit policy. Obtain one clock value per rendered list or document, share the initial reference between server render and hydration, and inject a fixed reference in tests. Keep established cutoffs such as the account header’s seven-day fallback. Preserve elapsed-duration and expiry calculations separately.
-- **Messages and direction.** `src/i18n/messages.ts:35` remains the namespace registry. Prefer existing messages and native locale data. If a sentence needs a changed placeholder, update the two owning domain files together and verify identical nested keys and compatible ICU arguments. Never edit the `common` or `nav` namespace in either language. Isolate mixed-direction amount/code runs in markup. Keep OTPs, barcodes, document numbers, phone numbers, URLs, and provider identifiers verbatim.
+- Counts are integers.
+- Quantities retain their domain precision.
+- A percentage expressed in points, such as `12.5`, and a ratio, such as `0.125`, must both produce the intended 12.5 percent exactly once.
+- Use localized compact notation only where an existing chart abbreviates its values.
+- Pass raw counts to ICU plural selection. Use formatted text in display placeholders where necessary.
+- Keep sort keys, chart points, pagination indexes, form values and calculation inputs numeric or canonical.
+
+### Money contracts
+
+Use canonical decimal strings and the actual currency at the presentation boundary. Route monetary presentation through `src/lib/money`.
+
+Preserve:
+
+- Three-decimal `numeric(14,3)` and `numeric(16,3)` storage.
+- Exact existing arithmetic and bigint fils where applicable.
+- Half-up per-line rounding and server-authoritative totals.
+- KWD, BHD and OMR three-decimal presentation.
+- SAR, AED and QAR two-decimal presentation.
+- Existing `symbol` behavior, currency-code prefixes and amount-only cells.
+- Existing explicit-precision helper compatibility.
+- Existing `formatMoneyPlain` output, parsing and machine-facing serialization.
+- Existing dealership import scales within PM3.
+
+Display ordinary KWD transaction amounts with all three decimals. Remove insufficient-precision overrides from presentation callers where they suppress required KWD amount digits. Preserve legitimate non-money and explicit-precision contracts.
+
+Never pass an exact monetary source through `Number`, `parseFloat`, `toFixed` or an `Intl` currency formatter to produce its display.
+
+Where a print or notification balance currently uses floating-point subtraction, use the authoritative balance or existing `subMoney` with the same operands, actual currency and business rule.
+
+Compare the canonical stored amount, the existing expected currency rounding and the resulting display independently. A presentation regression introduced by this station must be corrected within the station. A confirmed pre-existing discrepancy between stored financial value and the established currency behavior must be documented in a separate ticket under PM2. Preserve the original source and reproducing fixture. Do not silently change currency scales or historical values.
+
+#### Low-level Arabic-Indic compatibility
+
+Arabic-Indic coverage is restricted to direct low-level money formatter compatibility.
+
+The following amount-only fixture is mandatory:
+
+```ts
+formatMoney('1234.500', 'KWD', {
+  locale: 'ar-KW-u-nu-arab',
+  symbol: false,
+})
+```
+
+Expected output:
+
+```text
+١٬٢٣٤٫٥٠٠
+```
+
+The whole part, decimal separator, fraction and trailing zeros must use the requested low-level numbering system consistently.
+
+The production Arabic formatter uses `ar-KW-u-nu-latn` and produces `1,234.500` for the same amount-only fixture. English also produces `1,234.500`.
+
+This compatibility test introduces no production digit preference, alternate UI mode or Arabic-Indic channel matrix.
+
+### Civil dates, wall times and instants
+
+Accept these as distinct inputs.
+
+- A posting date or appointment day such as `2026-01-02` must stay January 2 in every timezone.
+- Validate Gregorian components before formatting civil dates.
+- A stored appointment time such as `09:05` retains its wall time.
+- An instant carrying `Z` or an explicit offset uses the effective display timezone.
+- Preserve `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`, `DD.MM.YYYY` and `YYYY/MM/DD`.
+- Use localized month names and day-period text.
+- Missing or invalid values keep the caller's established placeholder, such as `-` in a table or an empty notification variable.
+- Preserve operational date calculations, scheduling, expiry and report boundaries.
+
+### Timezone resolution
+
+Apply PM5 only after establishing authorization for the document, event and branch.
+
+| Context | Resolution |
+|---|---|
+| Ordinary document or event | First valid document/event zone, authorized branch zone, tenant zone, then `Asia/Kuwait` |
+| Single-branch presentation | Applicable document/event zone, authorized branch zone, tenant zone, then `Asia/Kuwait` |
+| Multi-branch report | Valid tenant zone, otherwise `Asia/Kuwait`, consistently across the report |
+| Personal or non-tenant surface without an applicable business zone | `Asia/Kuwait` |
+
+A missing, null, empty or invalid timezone value is skipped independently at its level. Reject unrecognized zone names and numeric offset strings as timezone settings using the existing validation rules.
+
+An unauthorized branch or foreign document ID must be refused according to its existing access contract. Invalid-setting fallback never grants access or substitutes a foreign tenant's settings.
+
+### Relative time
+
+Require `relativeTime(value, now)` at the formatting boundary.
+
+Obtain one reference instant per rendered list, document or message composition. Share the initial reference between server rendering and hydration. Inject fixed references in tests.
+
+Preserve existing cutoffs, including the account header's seven-day fallback. Preserve independently defined elapsed-duration and expiry calculations.
+
+### Performance and isolation
+
+Resolve formatting settings once per effective request, render, document or recipient context. Reuse formatter instances for identical operation options within that context.
+
+For an identical fixture and formatting configuration, increasing a representative render from 1 row to 100 rows must cause:
+
+- Zero additional tenant or branch settings reads.
+- Zero additional settings requests.
+- Zero additional formatter constructions for an already-used operation and options combination after initial construction.
+- No change to raw values, ordering, pagination or the selected reference time.
+
+A legitimate context change must produce the appropriate new output without leaking settings or cached text between contexts.
+
+### Messages and direction
+
+`src/i18n/messages.ts` remains the namespace registry.
+
+Prefer existing messages and native locale data. When a sentence needs a changed placeholder, update both owning domain files together and verify identical nested keys and compatible ICU arguments.
+
+Never edit the `common` or `nav` namespace in either language.
+
+Isolate mixed-direction amount and currency-code runs in markup. Preserve OTPs, barcodes, document numbers, phone numbers, URLs and provider identifiers verbatim.
 
 ### UI compatibility
 
-On each touched screen, migrate the handwritten interactive components it uses to the corresponding `ui-sdk` primitives. Preserve public exports, props, refs, callbacks, keyboard behavior, accessible names and focus return. Reuse existing wrappers so their callers keep working. Consult `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/llms.txt` before selecting primitives. Keep semantic tables and print markup suitable for their output medium.
+Migrate handwritten interactive components touched by each screen batch to corresponding ui-sdk primitives. Preserve public exports, props, refs, callbacks, keyboard behavior, accessible names and focus return.
 
-## Owner decisions
+Consult `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/llms.txt` before selecting primitives. For a new component, also consult the relevant headings in `core.md` and read `rendering.md`.
 
-Option 1 in each row is the recommendation. Record the owner’s selections before changing affected output expectations. D1 and D2 are separate choices.
-
-| Decision | Option 1 — recommended | Other options and consequences |
-|---|---|---|
-| **D1 · Digits in Arabic UI** | **Retain Latin digits** using `ar-KW-u-nu-latn`, e.g. `1,234.500`. This carries forward the foundation decision and makes amounts easy to compare with terminals. Arabic month names, units and relative phrases still use Arabic. | **Use Arabic-Indic digits**, e.g. `١٬٢٣٤٫٥٠٠`. Set the numbering system explicitly to `arab`. Whole amounts, fractions, percentages, dates and relative counts must all follow it. Update the current Latin-digit expectation at `src/i18n/__tests__/config.test.ts:25`. |
-| **D2 · Digits on printouts, receipts, SMS and email** | **Use D1 for all four Arabic channels.** A customer can compare the same amount across UI, receipt and message. English retains Latin digits. | **Use Latin digits on all four output channels**, which simplifies copying and terminal comparison if D1 selects Arabic-Indic. Or **specify exceptions per channel**, e.g. Latin for thermal receipts and SMS, D1 for full-page print and email. Record all four choices explicitly and test each exception. OTPs and identifiers stay literal under every option. |
-| **D3 · Calendar** | **Display Gregorian dates in both languages.** Accounting, stock and appointment dates remain directly comparable with their source records. | **Display Hijri in Arabic**, specifying the calendar variant and applicable channels, or **show Gregorian plus Hijri**. The latter consumes extra receipt and table space. Either choice needs conversion fixtures at month and year boundaries. All options keep stored business dates Gregorian. |
-| **D4 · Numeric date order and clock** | **Honor the tenant’s stored date pattern and `12h`/`24h` choice** wherever tenant context applies. Use the language’s date order and clock convention on surfaces without that context. This preserves configured document and register behavior. | **Use locale-native order and clock everywhere**, which changes how existing tenant settings affect these surfaces. Or **standardize operational documents on one named pattern**, with locale-native UI. Specify the exact pattern and documents for that exception. |
-| **D5 · Grouping on receipts** | **Group displayed amounts**, including 58 mm and 80 mm receipts. A grouped `1,234.500` reads like the corresponding screen total. Test the largest supported amount at both widths. | **Disable grouping on thermal receipts only**, giving `1234.500` in Latin digits and saving paper width. Or **disable grouping on all receipts** for uniform reconciliation copies. Each choice preserves the decimal separator and all three KWD fraction digits. |
-| **D6 · Zone for timestamps without an explicit document zone** | **Use the existing tenant timezone for tenant business output**, respecting an already-defined event or branch zone. Use `Asia/Kuwait` as a deterministic fallback where POSPAY has no applicable setting. Expose the effective zone through existing context when needed. | **Use a viewer-local zone on personal screens**, retaining the business zone on documents and deliveries. The same instant can then show different dates on screen and paper, and server rendering needs a known viewer zone or a deliberate client update. Civil dates and stored wall times are unaffected. |
-
-
-### Owner answers — 2026-12-11
-
-All six decisions: option 1 (recommended), confirmed by the owner via PM cards.
-
-- **D1:** Latin digits in the Arabic UI (`ar-KW-u-nu-latn`).
-- **D2:** printouts, receipts, SMS and email follow D1.
-- **D3:** Gregorian only, in both languages.
-- **D4:** tenant's stored date pattern and 12h/24h; fallback to the language convention.
-- **D5:** group amounts on all receipts, including 58 mm and 80 mm; test the largest amount at both widths.
-- **D6:** tenant/branch business timezone; fallback `Asia/Kuwait`.
+Keep semantic tables and suitable print markup. Use a custom component only when no suitable SDK primitive exists.
 
 ## Parts
 
-`T` below means `src/app/c/[slug]` and `C` means `src/components`. Paths name existing integration points. The formatter factory and hook are proposed additions. For broad route families, deliver one listed workflow or report family per review batch. Assign shared files once, particularly `T/pos/page.tsx`, which owns both the register and its inline receipt.
+`T` means `src/app/c/[slug]` and `C` means `src/components`. Paths identify existing integration points.
+
+Deliver broad route families one workflow or report family per review batch. Assign shared files to one owner at a time, particularly `T/pos/page.tsx`, which owns both register and inline receipt presentation.
 
 | Part | Files and delivery boundary | Tests and acceptance |
 |---|---|---|
-| **2.7a · Formatting foundation** | `src/i18n/config.ts`, `src/i18n/request.ts`, `C/i18n/AppIntlProvider.tsx`, `C/providers/CompanyContextProvider.tsx`, `T/layout.tsx` and `src/lib/utils/date-format.ts`. Add the pure factory and thin adapters. Wire approved locale, channel, date, clock and zone options. | Pure tests with explicit settings and clock, plus `renderWithIntl` against the same inputs. Client and server agree for each locale. Cookie/account precedence, request isolation, provider locale and legacy helper exports pass. |
-| **2.7b · Exact currency** | `src/lib/money/format.ts`, `src/lib/utils/money-values.ts` and `src/hooks/useCurrency.ts`. Route display formatting through the money module. Check the distinct import-currency formatter at `src/lib/dealership/import-currencies.ts:150` and retain its existing currency scale. | Extend `src/lib/money/__tests__/format.test.ts` and `src/hooks/__tests__/useCurrency.test.tsx`. Cover digits, grouping, signs, zero, one fil, maximum size, symbol/code/amount-only, an existing two-decimal currency and plain serialization. |
-| **2.7c · Dates and activity** | Adapt `src/hooks/useDateFormat.ts`. Migrate `C/ui/document-comments.tsx`, both render paths in `C/ui/timeline.tsx` and `T/activity-log/page.tsx`. Follow with `C/account/relative-time.ts`, `C/notifications/NotificationLogTable.tsx` and their live consumers. | Extend `C/ui/__tests__/document-comments.test.tsx` and `C/ui/__tests__/timeline.test.tsx`. Assert past/future wording in both languages, a single fixed reference, the seven-day cutoff and localized absolute fallback. All three `formatDistanceToNow` calls are removed. |
-| **2.7d · Sales, service and POS** | Separate batches for `T/sales`, `T/work-orders`, and `T/pos` with `C/pos`. The POS batch also owns the inline receipt in `T/pos/page.tsx`. Follow live callers into restaurant, layaways, estimates, customer and vehicle displays. | Exercise sale, refund, shift close and receipt reprint. Extend `T/pos/__tests__/receipt-i18n.test.tsx`. The same transaction shows the exact total on screen and receipt, with only approved channel differences. |
-| **2.7e · Inventory and purchasing** | Start with `T/stock-transfers`, `C/modals/StockTransferDetailModal.tsx` and `T/stock-movements`. Separate batches cover items and serials, counts and stock takes, supplier documents and purchases. Include displayed barcode-label prices while preserving encoded data. | Test a transfer across midnight, a fractional quantity, a supplier price and an unchanged serial/barcode. Check list, detail and modal values against the same fixture. |
-| **2.7f · Accounting, reports and staff** | Start with `T/accounting/general-ledger`, `T/accounting/payment-requests` and `T/accounting/audit`. Deliver report families under `T/accounting/reports` separately, then staff, commissions, advances and payroll displays. Include date-fns patterns, percent interpolation and `displayMoney` callers missed by the native-call search. | Extend `C/reports/__tests__/report-i18n.test.tsx`. Assert a posting day, negative balance, percent, KWD payslip amount and audit timestamp. Filters, sort order, report totals, exported values and legacy audit responses retain their contracts. |
-| **2.7g · Shared and remaining live screens** | Separate shared pagination and grids, workspace charts and cards, then settings, dealership, account and sys-control display batches. Entry points include `C/ui/pagination.tsx`, `C/workspace/blocks/NumberCardBlock.tsx`, `src/lib/workspace/metrics.ts`, `src/app/api/workspace/chart-data/route.ts`, `src/app/account/messages/page.tsx` and `C/chat/ConversationList.tsx`. Trace settings, file viewers, appointments and other live consumers from the inventory. | Test grouped pagination, chart labels and tooltips, account/chat relative times and timezone-aware appointments. Localize server-produced chart labels while retaining raw order, values and legacy response compatibility. Verify legacy dashboard redirects and any live imports from that tree. |
-| **2.7h · Shared print** | `C/print/PrintPreview.tsx`, `C/print/templates/document-labels.ts`, the seven templates in `C/print/templates`, `src/hooks/usePrint.ts` and `src/lib/print/print-executor.ts`. Exercise live previews from `T/work-orders/[id]/page.tsx` and `T/insurance-estimates/[id]/page.tsx`. | Extend `C/print/__tests__/templates.test.tsx`, `C/print/__tests__/PrintPreview.test.tsx` and `src/lib/print/__tests__/print-executor.test.ts`. Preview → language switch → print retains the open document’s formatting. Reopening captures the new language. Direct print, iframe and popup agree. |
-| **2.7i · SMS and email** | `src/lib/notifications/templates/renderer.ts`, `src/lib/notifications/templates/preview.ts`, `src/lib/notifications/auto-trigger.ts`, `src/app/api/send-notification/route.ts` and product-authored delivery paths. Use the verified recipient locale and format sample date literals from typed fixtures. | Extend `src/lib/notifications/templates/__tests__/preview-parity.test.ts` and `src/lib/notifications/__tests__/recipient-locale.test.ts`. Cover Arabic and English recipients under an opposite-language operator, manual-address fallback, appointment wall time, exact sale balance and unchanged OTP/token values. Use mocked transport. |
-| **2.7j · Coverage and integration** | Reconcile every inventory row against the delivery head. For each remaining raw call, record its location and actual use in the review brief: approved formatter internals, machine contract, test fixture, unreachable route, or display still requiring migration. Also follow `fDate`, `fDateTime`, `fCurrency`, `displayMoney`, JSX interpolation, date-fns and `toFixed` in touched journeys. | No unexplained user-visible host-default or fixed-English formatting remains. Both-language screenshots, output fixtures, namespace parity and all pipeline gates pass. |
+| **2.7a — Formatting foundation** | `src/i18n/config.ts`, `src/i18n/request.ts`, `C/i18n/AppIntlProvider.tsx`, `C/providers/CompanyContextProvider.tsx`, `T/layout.tsx` and `src/lib/utils/date-format.ts`. Add the pure factory and thin adapters. | Pure tests and `renderWithIntl` with identical inputs. Verify cookie/account precedence, request isolation, provider locale, existing exports, timezone inheritance, stable hydration and measurable formatter reuse. |
+| **2.7b — Exact currency** | `src/lib/money/format.ts`, `src/lib/utils/money-values.ts`, `src/hooks/useCurrency.ts` and the separate import formatter in `src/lib/dealership/import-currencies.ts`. | Exercise grouping, signs, zero, one fil, maximum sizes, prefixes, display scales, low-level Arabic-Indic compatibility and unchanged serialization. |
+| **2.7c — Dates and activity** | `src/hooks/useDateFormat.ts`, `C/ui/document-comments.tsx`, both paths in `C/ui/timeline.tsx`, `T/activity-log/page.tsx`, `C/account/relative-time.ts`, `C/notifications/NotificationLogTable.tsx` and their live consumers. | Verify Gregorian date handling, past and future wording, one fixed reference, seven-day cutoff and localized absolute fallback. Remove all three original `formatDistanceToNow` calls. |
+| **2.7d — Sales, service and POS** | Separate batches for `T/sales`, `T/work-orders`, `T/pos` and `C/pos`. Include the inline receipt and follow live callers into restaurant, layaways, estimates, customer and vehicle displays. | Exercise sale, refund, shift close and receipt reprint. Extend `T/pos/__tests__/receipt-i18n.test.tsx`. Preserve exact transaction values and authorized document context. |
+| **2.7e — Inventory and purchasing** | Start with `T/stock-transfers`, `C/modals/StockTransferDetailModal.tsx` and `T/stock-movements`. Cover items, serials, counts, stock takes, suppliers, purchases and visible barcode-label prices. | Verify a transfer across midnight, fractional quantities, supplier prices and unchanged serial and barcode payloads. |
+| **2.7f — Accounting, reports and staff** | Start with `T/accounting/general-ledger`, `T/accounting/payment-requests` and `T/accounting/audit`. Deliver report families separately, then staff, commissions, advances and payroll. | Verify posting days, negative balances, percentage scaling, payslips, audit timestamps and tenant-timezone multi-branch reports. Preserve filters, order, totals, exports and legacy audit responses. |
+| **2.7g — Shared and remaining live screens** | Shared pagination and grids, workspace charts and cards, settings, dealership, account, chat, files, appointments and sys-control. Include `src/lib/workspace/metrics.ts` and `src/app/api/workspace/chart-data/route.ts`. | Verify grouped pagination, localized chart labels and tooltips, account/chat relative times, appointment semantics, stable chart ordering and legacy compatibility. Classify legacy redirects and live imports. |
+| **2.7h — Shared print** | `C/print/PrintPreview.tsx`, `C/print/templates/document-labels.ts`, the seven shared templates, `src/hooks/usePrint.ts` and `src/lib/print/print-executor.ts`. Exercise work-order and insurance-estimate preview entry points. | Extend existing template, preview, executor and `usePrint` tests. Verify captured context through language switching, reopening, direct printing, iframe and popup execution. |
+| **2.7i — SMS and email** | `src/lib/notifications/templates/renderer.ts`, `templates/preview.ts`, `auto-trigger.ts`, `src/app/api/send-notification/route.ts` and product-authored delivery paths. | Verify recipient precedence, preview parity, cookie-independent jobs, manual-address fallback, exact balances, appointment values and unchanged tokens. Require separate two-tenant PGlite coverage of all three tenant-data entry points. |
+| **2.7j — Coverage and integration** | Reconcile every inventory entry against the delivery head. Include indirect helpers, JSX, date-fns, inline HTML and message placeholders. | No unexplained user-visible host-default or fixed-English formatting remains. Require bilingual evidence, channel fixtures, namespace parity, performance assertions and all delivery gates. |
 
 ## Test plan
 
-1. **Locale and clock.** Run Jest component tests with `renderWithIntl(ui, { locale: 'ar' })` and `{ locale: 'en' }` from `src/test-utils/intl.tsx:31`. It defaults to English and fixes `Asia/Kuwait`, so explicitly exercise another zone in formatter tests. Freeze `now` at `2026-01-02T09:00:00Z`. Test three minutes before, three minutes after, just now, the existing absolute fallback thresholds and invalid input. Switch the language on the same route and assert recomputation without changing the source data.
-2. **Money and ordinary numbers.** Use decimal strings `0.000`, `0.001`, `12.500`, `-1234.500` and `9999999999999.999` KWD. Verify the complete whole part, all three fractional digits, sign, separator, prefix and approved grouping. For an Arabic-Indic policy, assert `١٬٢٣٤٫٥٠٠` for grouped `1234.500` with no prefix. Exercise both digit policies directly in unit fixtures even though production selects one. Verify non-money zero, plural counts, fractional quantities and `12.5%`. Test canonical input, CSV and API values separately.
-3. **Dates and zones.** Use the civil date `2026-01-02`, wall time `09:05`, leap day `2024-02-29` and instant `2026-01-01T21:05:00Z`. The instant is January 2 in Kuwait and January 1 in UTC. The civil date stays January 2 in both zones and west of UTC. Cover the five tenant date patterns, both clock settings, localized month/day-period text, missing values and invalid dates.
-4. **Screen, print and delivery parity.** Use the same document data for a detail view, POS receipt, shared print preview and notification. Assert values per approved channel policy. Cover 58 mm and 80 mm thermal output and A4. Open a preview, change the UI language and print it. Send a simulated batch to two recipients with different language preferences. Assert the formatted text and original machine values independently.
-5. **Responsive and accessibility evidence.** Capture **390, 820, 1024 and 1440 CSS px in Arabic RTL and English LTR** for each changed screen family. Include a dense ledger, stock table, POS total and refund, activity list, settings log and print preview. Use a long amount, date and identifier in the same row. Assert `document.documentElement.scrollWidth <= document.documentElement.clientWidth`. On a wide table, scroll the table container to reach the last column while the page stays still. Check signs, decimal tails and currency codes visually. Verify keyboard controls, focus return, logical alignment and existing 44 × 44 px touch targets below 1280 px.
-6. **Integration gates.** Verify identical recursive Arabic and English key sets, ICU argument parity and zero diff in either language’s `common` or `nav` file. Follow `docs/pospay/PIPELINE.md`, including the money plan critique, independent tests, read-only review and findings debate. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci`. Run database-backed tests on PGlite only.
+### 1. Locale, clock and formatter reuse
+
+Run component tests with `renderWithIntl(ui, { locale: 'ar' })` and `renderWithIntl(ui, { locale: 'en' })` from `src/test-utils/intl.tsx`.
+
+The existing helper defaults to English and fixes `Asia/Kuwait`. Explicitly exercise another timezone through the formatting context.
+
+Freeze `now` at `2026-01-02T09:00:00Z`. Test three minutes before, three minutes after, just now, existing absolute fallback thresholds and invalid input.
+
+Switch language on the same route and assert recomputation without changing source data. Interleave conflicting request and tenant contexts.
+
+Instrument a representative 1-row and 100-row render with identical formatting options. Assert equal settings-read counts and equal formatter-construction counts. Verify stable formatter identity within a context and correct invalidation when relevant preferences change.
+
+### 2. Money and ordinary numbers
+
+Use canonical KWD decimal strings:
+
+| Input | Expected grouped amount-only output |
+|---|---|
+| `0.000` | `0.000` |
+| `0.001` | `0.001` |
+| `12.500` | `12.500` |
+| `1234.500` | `1,234.500` |
+| `-1234.500` | `-1,234.500` |
+| `99999999999.999` | `99,999,999,999.999` |
+| `9999999999999.999` | `9,999,999,999,999.999` |
+
+Use `99999999999.999` as the `numeric(14,3)` sale-column maximum. The larger `numeric(16,3)` fixture is a synthetic formatter and layout stress case. Never insert it into `sales.total`.
+
+Verify prefix, symbol, code, amount-only, zero handling, actual currency scale and unchanged plain serialization.
+
+Exercise the mandatory low-level Arabic-Indic compatibility fixture directly. The expected complete amount-only output for `1234.500` KWD with `ar-KW-u-nu-arab` is `١٬٢٣٤٫٥٠٠`. Production expectations remain Latin digits in every channel.
+
+Test ordinary-number zero, plural counts, fractional quantities, percentage points and ratios independently.
+
+### 3. Dates and timezones
+
+Use `2026-01-02`, `09:05`, `2024-02-29`, an invalid leap day and `2026-01-01T21:05:00Z`.
+
+Verify the five supported tenant patterns, both clock choices, localized month and day-period text and established missing-value placeholders.
+
+Test each valid precedence level and each invalid level independently.
+
+| Document/event | Branch | Tenant | Expected effective zone |
+|---|---|---|---|
+| `UTC` | `Asia/Dubai` | `Asia/Kuwait` | `UTC` |
+| Invalid | `Asia/Dubai` | `Asia/Kuwait` | `Asia/Dubai` |
+| Missing | Invalid | `UTC` | `UTC` |
+| Missing | Null | `Asia/Kuwait` | `Asia/Kuwait` |
+| Missing | Missing | Invalid | `Asia/Kuwait` |
+| Invalid | Invalid | Invalid | `Asia/Kuwait` |
+
+For a multi-branch report, use tenant `UTC`, branches `Asia/Kuwait` and `America/New_York` and instant `2026-01-01T21:05:00Z`.
+
+Every report row representing that instant must resolve to January 1 at `21:05` in the tenant timezone under a 24-hour clock, independently of branch and row order. A single-branch Kuwait presentation of the same instant must resolve to January 2 at `00:05`.
+
+Repeat the aggregate case with an invalid tenant timezone and require `Asia/Kuwait`.
+
+Verify unchanged report boundaries, source timestamps, civil dates and wall times.
+
+### 4. Screen, print and delivery parity
+
+Use the same document data for a detail view, POS receipt, shared print preview and notification.
+
+Cover 58 mm and 80 mm thermal output and A4. Open a preview, change the UI language and print it. Reopen the preview and verify the newly captured context.
+
+Compose a simulated batch for two recipients with different language preferences. Assert the formatted text and original machine values independently.
+
+Run separate real two-tenant PGlite tests for:
+
+1. `renderTemplate` in `src/lib/notifications/templates/renderer.ts`.
+2. `triggerNotification` in `src/lib/notifications/auto-trigger.ts`.
+3. `POST` in `src/app/api/send-notification/route.ts`.
+
+Each test must exercise authorized behavior, foreign-tenant records, applicable company or branch restrictions, distinct tenant settings and absence of cross-tenant content or writes. Mock external transport. Do not deliver a real SMS or email.
+
+### 5. Responsive and accessibility evidence
+
+Capture 390, 820, 1024 and 1440 CSS px in Arabic RTL and English LTR for every changed screen.
+
+Include a dense ledger, stock table, POS total and refund, activity list, settings log, account messages, chart and print preview.
+
+Use a long amount, date and identifier in the same row. Assert:
+
+```ts
+document.documentElement.scrollWidth <=
+  document.documentElement.clientWidth
+```
+
+Scroll wide tables inside their containers to reach the last column while the page stays still. Preserve every column, use smaller phone table text and retain semantic tables.
+
+Verify signs, decimal tails, currency codes, keyboard controls, accessible names, focus return and logical alignment. Require at least 44 × 44 CSS px touch targets below 1280 CSS px.
+
+Run the Playwright scenarios explicitly using the `ui-workflows` project. Record actual outcomes and screen evidence at the exact implementation head.
+
+### 6. Integration and delivery
+
+Verify identical recursive Arabic and English key sets, ICU argument parity and zero diff in both languages' `common` and `nav` files.
+
+Follow `docs/pospay/PIPELINE.md` with PM4's binding station assignment, independent money-plan critique, independent tests, read-only heavy review and carbon debate.
+
+Run the four mandatory gates:
+
+```sh
+npx tsc --noEmit --incremental false -p .
+npx eslint .
+npm run validate:migrations
+npx jest --ci
+```
+
+Run persistence tests on PGlite only. Run Playwright separately because `jest.config.js` excludes `e2e/`.
+
+## Success criteria
+
+| ID | Measurable outcome |
+|---|---|
+| SC-001 | Client and server produce matching values for identical inputs in both languages. Context-switch and request-isolation tests pass. Settings reads and formatter constructions remain constant between equivalent 1-row and 100-row renders. |
+| SC-002 | All signed money, grouping, scale, one-fil, maximum-size, low-level compatibility, ordinary-number, quantity and percentage assertions pass. Canonical inputs and existing serialization remain unchanged. |
+| SC-003 | Five date patterns, two clocks, Gregorian fixtures, all timezone precedence and invalid-value cases, and tenant-timezone multi-branch report tests pass without shifting civil dates or wall times. |
+| SC-004 | All three original executable `formatDistanceToNow` calls are removed. Past, future, now, shared-clock and seven-day fallback tests pass. |
+| SC-005 | Screen, inline receipt, shared print and notification values agree under their approved contexts. Both grouped maximum fixtures fit 58 mm and 80 mm. A4 and captured-context tests pass. |
+| SC-006 | Mixed recipients, preview and delivery render independently. OTPs, tokens, caller text and machine data remain unchanged. Renderer, automatic trigger and manual route isolation tests all pass. |
+| SC-007 | Every changed screen passes eight viewport/language combinations, internal table scrolling, accessibility and PM6 touch-target checks. Required Playwright scenarios pass with execution evidence. |
+| SC-008 | Recursive bilingual namespace and ICU parity pass with zero diff in both `common` and `nav` files. |
+| SC-009 | Every inventoried call has a disposition. No unexplained user-visible host-default or fixed-English formatting remains. |
+| SC-010 | Every changed tenant-data path has passing two-tenant PGlite coverage. The four mandatory gates pass. No unapproved schema or migration change exists. |
+| SC-011 | Independent heavy review, debate, findings disposition, exact-head CI, PM merge and read-only post-merge verification are recorded for each applicable delivery. |
 
 ## Risks
 
 | Risk | Control |
 |---|---|
-| A large amount loses one fil before the formatter receives it. | Trace the value to its decimal source. Use exact existing money helpers for display balances and compare the largest supported fixture end to end. Padding a rounded float to three places cannot recover the lost fil. |
-| Arabic digits change in the whole part but remain ASCII after the decimal or inside a relative phrase. | Test complete signed amounts and complete relative phrases. Apply numbering policy to both the money helper and relative formatter. |
-| A locale or timezone switch changes a posting day, appointment slot, stock rule or payment date. | Separate civil dates, wall times and instants at the call site. Preserve operational formatters and assert machine values alongside human output. |
-| Preview, hydration, cache reuse or batch delivery applies another person’s formatting. | Snapshot print context, supply a shared initial clock, resolve recipients independently and key locale-sensitive output by context. Test opposing locales in the same run. |
-| A broad search changes legacy API prose, AI prompts or redirect-only copies while missing a live local formatter. | Follow each value to its consumer. Review route imports, display wrappers, inline HTML and message placeholders. Keep a disposition for remaining calls at the implementation head. |
-| Correct text clips on thermal paper or changes visual order in RTL. | Use actual paper widths and mixed-direction fixtures. Inspect the sign, fraction, currency and final table column at every required viewport. |
+| A large amount loses one fil before formatting | Trace the canonical decimal source and test the maximum synthetic fixture before and after presentation. |
+| A two-decimal display conceals a stored third decimal | Preserve the established behavior under PM2, compare source and display independently and record a confirmed pre-existing mismatch in a separate ticket. |
+| Alternate digits mix ASCII fractions with Arabic-Indic whole digits | Require the complete low-level compatibility assertion while keeping all production channels on D1 and D2. |
+| A timezone switch changes a posting day or operational date | Separate civil dates, wall times and instants. Assert source values and operational semantics independently. |
+| Branch order changes aggregate report output | Resolve the tenant timezone once for multi-branch reports and test reversed branch order. |
+| Preview, hydration or cached output leaks another context | Snapshot print context, supply one initial reference and scope caches to authorization and presentation inputs. |
+| A notification reads another tenant's data | Require direct two-tenant PGlite coverage of renderer, automatic trigger and manual send paths. |
+| Formatting generates per-row settings queries or repeated formatter construction | Instrument settings reads and formatter construction for equivalent 1-row and 100-row workloads. |
+| A broad search changes machine contracts while missing a live display | Trace each consumer and reconcile the inventory at the delivery head. |
+| Correct text clips on thermal paper or reorders in RTL | Verify actual paper widths, mixed-direction fixtures and every required viewport. |
 
 ## Out of scope
 
-- Locale routing, new languages, framework upgrades, a new language preference, tenant-wide UI redesign or a general translation sweep.
-- Changes to financial calculations, stored precision, tax, FX, ledger posting, currency selection, payment protocols, serialized money, import/export schemas, scheduling rules or report-period boundaries.
-- Formatting OTPs, phone numbers, barcodes, SKUs, document numbers, URLs, filenames, machine timestamps or provider payloads as ordinary numbers. Tenant-authored text and already-sent messages remain historical data.
-- Landing-site localization, rewriting AI prompts or model-generated prose, and rewriting unreachable legacy pages solely because they contain search hits. Product-authored values displayed by a live app surface remain in scope.
-- Database migration, backfill or per-user formatting settings. Existing locale and tenant settings suffice. If implementation uncovers an unavoidable schema dependency, document its reason and proposed migration as `<MIGRATION_NUMBER>` for owner review before assigning a number.
+- New languages, locale routing changes, framework upgrades, new language or digit preferences, tenant-wide redesign or a general translation sweep.
+- Changes to currency behavior, financial calculations, stored precision, tax, FX, ledger posting, currency selection, payment protocols, serialized money, import/export schemas, scheduling rules or report-period boundaries.
+- Correction of pre-existing stored/displayed financial discrepancies. PM2 requires a separate ticket.
+- Expansion of operating currencies beyond the existing GCC set.
+- Formatting OTPs, phone numbers, barcodes, SKUs, document numbers, URLs, filenames, machine timestamps or provider payloads as ordinary numbers.
+- Rewriting tenant-authored text, historical messages, landing-site localization, AI prompts or model-generated prose.
+- Rewriting unreachable legacy pages solely because they contain search hits. Product-authored values on live application surfaces remain in scope.
+- Database migration, backfill or new persisted formatting settings. Any unavoidable schema dependency requires separate specification and owner review before PM numbering.
+- Production mutation, deployment, real message delivery or changes to production configuration.
