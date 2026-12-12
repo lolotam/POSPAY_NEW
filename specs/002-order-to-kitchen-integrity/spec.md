@@ -8,6 +8,15 @@
 
 **Input**: Fix findings B1–B7 of the restaurant pilot readiness walkthrough. Keep restaurant orders, kitchen tickets, POS carts and sales consistent throughout service. Cashiers must be able to hold items, send them in batches, correct sent items, reopen running bills on another device and settle them exactly once. Kitchen staff must receive accurate preparation instructions and reliable status updates. This is the first station of stage 5. It is a heavy-tier change because it affects tenant data and the amounts charged to guests.
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q: What happens to unsent items when a bill is settled, and when do paid tickets leave the kitchen screen? → A: Settlement sends every unsent item as part of the same action; if that send fails, no payment is taken and nothing is recorded. After settlement, takeaway and delivery tickets stay on the kitchen screen, marked paid, until the kitchen bumps them. Dine-in batches the kitchen already had leave the screen at settlement; a batch sent by the settlement itself stays until bumped. A test must cover the failed-send case. (PM, owner-delegated, 2026-12-12)
+- Q: Who may void an item the kitchen has already received, and is a reason required? → A: Any user with the restaurant-order management permission (the one that cancels orders today). A reason from the existing cancellation-reason list is required, and every void is audited. Voids of sent items are shown per user, as count and value, in the shift-close summary and the daily summary, so the owner can spot abuse without a PIN. Voids after payment stay refused. (PM, owner-delegated, 2026-12-12)
+- Q: On the dine-in tab, may the cashier ring items before picking a table? → A: Yes. The items are saved on the order and join the table when it is picked; a table is required only to send or settle. (PM, owner-delegated, 2026-12-12)
+- Q: Are the lead's defaults accepted (delivery details optional, send always sends every unsent item, order type and table fixed after the first send, reductions consume unsent units first, retraction notices stay until acknowledged, duplicate protection reuses station 1.10, once-per-batch notification instead of a named event)? → A: Yes, all accepted. (PM, 2026-12-12)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Send a dine-in order in batches (Priority: P1)
@@ -78,11 +87,13 @@ As a cashier or kitchen worker, I want finished and cancelled bills to leave the
 
 1. **Given** a table with no order, **When** the cashier selects it and leaves without adding an item, **Then** no active order or kitchen ticket remains and the table retains its previous availability.
 2. **Given** an order with unsent items only, **When** the cashier removes its last item, **Then** the order stops occupying the table and no kitchen ticket appears.
-3. **Given** an order with several sent batches, **When** POS payment succeeds, **Then** the table becomes available. (What happens to the batches on the kitchen screen is decided by Q1.)
-4. **Given** a closed, unpaid order with sent items, **When** an authorized user completes it from Orders, **Then** its kitchen work leaves the active screen and the table becomes available.
+3. **Given** a dine-in order with several sent batches, **When** POS payment succeeds, **Then** every batch the kitchen already had leaves the active kitchen screen and the table becomes available.
+4. **Given** a closed, unpaid dine-in order with sent items, **When** an authorized user completes it from Orders, **Then** its kitchen work leaves the active screen and the table becomes available.
 5. **Given** an unpaid order with sent items, **When** an authorized user cancels it with a reason, **Then** the kitchen receives the retractions, no active ticket remains, the table becomes available and no sale is created.
 6. **Given** a payment that has already produced a sale, **When** order completion must be retried, **Then** the original sale is reused and the guest is charged only once.
-7. **Given** an order containing unsent items, **When** the cashier settles it, **Then** the outcome follows Q1, and no paid item is left without reaching the kitchen.
+7. **Given** an order containing unsent items, **When** the cashier settles it, **Then** the unsent items are sent as one batch in the same action and the payment is recorded.
+8. **Given** a takeaway order whose batch is pending in the kitchen, **When** the guest pays at the counter, **Then** the ticket stays on the kitchen screen marked paid until the kitchen bumps it.
+9. **Given** an order containing unsent items, **When** the cashier settles it and the send fails, **Then** no payment, sale or tender is recorded, the items stay unsent and the cashier sees the failure.
 
 ---
 
@@ -157,7 +168,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - **Sending again after a void:** A new send includes only new or corrected unsent quantities. It never restores a voided quantity or repeats the retraction.
 - **Void during preparation:** A retraction remains visible to kitchen staff even if the item was already preparing or ready. The removed quantity no longer counts as active work.
 - **Cancellation with sent items:** Every outstanding sent quantity is retracted. Previously retracted quantities are excluded. The cancellation remains distinguishable from successful service.
-- **Payment with unsent items:** Decided by Q1. Whatever the answer, no paid item may end up never reaching the kitchen, and a refused or failed action records no sale or tender.
+- **Payment with unsent items:** Settlement sends them as one batch in the same action. If the send fails, the settlement fails as a whole: no sale, tender, cash movement or kitchen batch is recorded.
 - **Payment racing with an edit:** Settlement uses the latest confirmed bill. A conflicting edit prevents stale settlement. An edit submitted after successful settlement cannot reopen or change the sale.
 - **Payment succeeds but completion fails:** The POS identifies the bill as already paid. Recovery finishes the original order without creating another sale, payment or kitchen submission.
 - **Abandoned selection:** Leaving a table without adding an item creates no occupied table or active ticket. A non-empty unsent bill survives navigation and reload.
@@ -197,7 +208,8 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - **FR-019**: Changing modifiers or preparation notes for a sent quantity MUST retract its original instructions and create an unsent replacement with the corrected instructions.
 - **FR-020**: A retraction MUST be visibly distinguishable from a new preparation request. It MUST reach the kitchen without another send and MUST NOT count as active preparation work.
 - **FR-021**: Retrying a confirmed correction MUST NOT retract the same quantity twice. The order MUST retain a record of the affected quantity, original batch, responsible user and time.
-- **FR-022**: The system MUST enforce the agreed authorization and reason requirements before accepting a sent-item void. [NEEDS CLARIFICATION: May a user authorized to manage restaurant orders void sent items directly, or must a manager approve the void? Is a reason mandatory for each sent-item void?]
+- **FR-022**: Only a user with the restaurant-order management permission MAY void or reduce a sent quantity. Each such void MUST carry a reason chosen from the existing cancellation-reason list and MUST be audited (user, time, item, quantity, value, reason). Voids after payment MUST be refused.
+- **FR-022a**: The shift-close summary and the daily summary MUST show sent-item voids per user, as a count and a total value.
 - **FR-023**: Removing the final billable quantity MUST end the empty bill, release its table and retract any remaining sent work. It MUST NOT create a sale.
 
 #### Kitchen status and visibility
@@ -212,8 +224,8 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 
 #### Settlement and cancellation
 
-- **FR-031**: [NEEDS CLARIFICATION: Q1 - what happens to unsent items when the bill is paid: block payment, or send them automatically as part of payment?]
-- **FR-032**: [NEEDS CLARIFICATION: Q1 - when does paid kitchen work leave the kitchen screen? A takeaway ticket paid before cooking must survive payment; a dine-in ticket paid after eating and never bumped must not linger (the B4 symptom).]
+- **FR-031**: Settling a bill (POS payment or completion from Orders) MUST send every remaining unsent quantity as one batch in the same action. If that send fails, the settlement MUST fail as a whole and record no sale, tender, cash movement or kitchen batch.
+- **FR-032**: After settlement, takeaway and delivery kitchen work MUST stay on the active kitchen screen, marked paid, until the kitchen bumps it. For dine-in, batches sent before settlement MUST leave the active screen at settlement; a batch sent by the settlement itself MUST stay until bumped. Leaving the screen this way MUST NOT record the work as served.
 - **FR-033**: Closing an unpaid bill for settlement MUST NOT by itself mark the bill paid or clear outstanding kitchen work.
 - **FR-034**: Cancelling an unpaid restaurant order MUST require the existing cancellation reason. It MUST retract all remaining sent quantities, clear active kitchen work, release the table and create no sale.
 - **FR-035**: Successful completion MUST release the associated table. Completing, cancelling or retrying an already settled action MUST NOT release a table belonging to a newer bill.
@@ -283,6 +295,8 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - **SC-010**: Every tested kitchen card, original receipt and reprinted receipt shows the correct modifiers, notes, table and assigned server when present. Missing optional details produce no blank or misleading labels.
 - **SC-011**: Tests with two tenants and separate branch access confirm zero unauthorized reads, changes, submissions, retractions, receipts or live updates.
 - **SC-012**: All changed screens pass the eight combinations of Arabic and English at 390, 820, 1024 and 1440 px. No page scrolls horizontally. Every touch target below 1024 px meets the 44 × 44 px minimum.
+- **SC-013**: For a shift with sent-item voids by two users, the shift-close summary and the daily summary show each user's void count and value, and the totals match the audited voids exactly (KWD 0.000 difference).
+- **SC-014**: In 10 settlements where the automatic send of unsent items is made to fail, zero sales, tenders, cash movements or kitchen batches are recorded.
 
 ## Assumptions
 
@@ -299,7 +313,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - A change to preparation instructions follows the same correction rules as a modifier replacement. The replacement requires an explicit send.
 - A sent-item retraction is communicated immediately. Its notice remains distinguishable from active work until kitchen staff acknowledge it. Acknowledgement does not change the bill.
 - A correction to an already served quantity on an unpaid bill preserves its served history. The correction is communicated to the kitchen and excluded from billing without reopening preparation.
-- The existing unpaid `closed` status is an intermediate settlement step. Cancellation ends active kitchen work; an unpaid close alone does not. When paid work leaves the kitchen screen is decided by Q1.
+- The existing unpaid `closed` status is an intermediate settlement step. Cancellation ends active kitchen work; an unpaid close alone does not. Settlement follows FR-031 and FR-032.
 - The assigned server is the person recorded as serving the order. Reopening or settling a bill on another device does not automatically replace that person. A missing assignment is omitted.
 - The receipt uses the final accepted order details. Its existing browser printing and reprinting behaviour remains available.
 - The 2-second realtime target applies to connected devices under normal online conditions. Recovery from a lost response is included. Continued operation without connectivity is deferred.

@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (FR-022, FR-031, FR-032 wait for Q1 and Q2)
+- [x] No [NEEDS CLARIFICATION] markers remain (Q1–Q3 answered by the PM, 2026-12-12)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
