@@ -93,9 +93,9 @@ The implementation baseline refresh and delivery reconciliation are execution ev
 
 ## Constitution Check
 
-**Constitution**: `.specify/memory/constitution.md`, version `1.0.0`, ratified 2026-12-12.
+**Constitution**: `.specify/memory/constitution.md`, version `1.1.0`, ratified 2026-12-12, last amended 2026-12-12 (owner amendments K1–K4).
 
-**Planning assessment**: Principles I–VI PASS. Principle VII — **DEVIATION — recorded, pending K3**. The assessment incorporates owner item K1, the interim PM decision dated 2026-12-12 and the documented pre-constitution location exception.
+**Planning assessment**: Principles I–VII PASS. Principle VII — **PASS under K3 (constitution 1.1.0)**. K3, ratified by the owner in constitution 1.1.0 on 2026-12-12, states that the reviewer is never from the implementer's family at any tier, and that MiniMax-implemented work is reviewed by Codex sol with the heavy debate by a model outside MiniMax (carbon is the example it names). The PM4 routing of this station is that rule, so it is no longer a deviation. The assessment incorporates owner item K1, the PM decision dated 2026-12-12 and the documented pre-constitution location exception, which stays an approved station exception in Complexity Tracking.
 
 | Principle | Status | Design and enforcement |
 |---|---|---|
@@ -105,7 +105,7 @@ The implementation baseline refresh and delivery reconciliation are execution ev
 | IV. Migration Discipline | PASS | Existing settings suffice. No migration is planned. Any independently approved schema dependency must follow the migration contingency below. |
 | V. Arabic-First, Responsive UI | PASS | Arabic RTL and English LTR, Latin digits, Gregorian dates, effective tenant settings and translated text. Inventory every component touched by UI tasks, migrate suitable equivalents to ui-sdk and preserve public contracts. Record specific reasons where no suitable equivalent exists. Verify every changed screen at 390, 820, 1024 and 1440 CSS px. Preserve every table column and internal horizontal scrolling. Require 44 × 44 CSS px targets below 1280 px. |
 | VI. Production and Secret Safety | PASS | PGlite and isolated fixtures only. Production remains read-only. No secrets, `.env*`, `graphify-out/`, bare `git stash` or push to `origin`. The lead uses `pospay` only. Ops performs read-only post-merge checks. |
-| VII. Spec-Driven Delivery | DEVIATION — recorded, pending K3 | Retain the approved pre-constitution station directory and dated decisions. Use the Spec Kit sequence, independent money-plan critique, pipeline-default MiniMax M3.1 Flash implementation and fixes, independent hydrogen tests and heavy review through read-only Codex sol followed by independent carbon debate. Both reviewers are outside the MiniMax implementation family. The literal M4 debate requirement is displaced by the interim PM decision pending owner amendment K3. Record the deviation in Complexity Tracking and examine it in every round. Preserve round limits, bot review, lead commits and PM merge responsibilities. One station or scoped part per PR. No speculative options, flags or tables. |
+| VII. Spec-Driven Delivery | PASS under K3 (constitution 1.1.0) | Retain the approved pre-constitution station directory and dated decisions. Use the Spec Kit sequence, independent money-plan critique, pipeline-default MiniMax M3.1 Flash implementation and fixes, independent hydrogen tests and heavy review through read-only Codex sol followed by independent carbon debate. K3 of constitution 1.1.0 requires exactly this: a reviewer outside the implementer's family at every tier, Codex sol for MiniMax-implemented work, and a heavy debate by a model outside MiniMax. Record the routing in Complexity Tracking and examine it in every round. Preserve round limits, bot review, lead commits and PM merge responsibilities. One station or scoped part per PR. No speculative options, flags or tables. |
 
 Every subsequent Codex sol review round and every carbon debate round must repeat the complete constitutional assessment against the exact reviewed candidate. Include all seven principles and every documented deviation in Complexity Tracking. Record the result of each principle, the disposition of each applicable deviation, the evidence examined and any findings.
 
@@ -122,10 +122,10 @@ The planning assessment does not substitute for execution-stage review evidence.
 | PM1 | Approved station exception | Preserve the configured pre-constitution feature directory. |
 | PM2 | K1 applied | Preserve scale-3 storage and existing financial rounding to the currency's minor unit. Pin current storage, calculation, display and serialization outputs for all six GCC currencies. A payments ticket opens only if the owner rejects K1. |
 | PM3 | Outside station scope | Leave pre-existing non-GCC dealership import currency code and data untouched. The station grants no approval or exception. Record the backlog ticket for an explicit constitutional exception. |
-| PM4 | DEVIATION — recorded, pending K3 | MiniMax M3.1 Flash implements and fixes. Hydrogen writes independent tests. Codex sol reviews, followed by independent carbon debate outside the MiniMax family. The previous Codex implementation assignment is withdrawn. |
+| PM4 | PASS under K3 (constitution 1.1.0) | MiniMax M3.1 Flash implements and fixes. Hydrogen writes independent tests. Codex sol reviews, followed by independent carbon debate outside the MiniMax family. The previous Codex implementation assignment is withdrawn. K3 of constitution 1.1.0 ratifies this routing. |
 | PM6 | Approved stricter UI requirement | 44 × 44 CSS px below 1280 px. |
 
-**Planning gate**: Planning content complete with the documented Principle VII deviation pending K3. Phase 0 research, Phase 1 data-model constraints, formatter contracts, channel contracts and validation instructions are included below.
+**Planning gate**: Planning content complete; Principle VII is PASS under K3 (constitution 1.1.0). Phase 0 research, Phase 1 data-model constraints, formatter contracts, channel contracts and validation instructions are included below.
 
 Implementation still requires the normal independent critique, updated cross-artifact analysis and execution checks. This documentation assessment makes no claim that implementation, tests, CI or reviews have already run.
 
@@ -386,7 +386,7 @@ The daily-summary timezone lookup is an additional tenant-data read and requires
 
 ### Research outcome
 
-D1–D6 and PM1–PM6 establish the required station decisions, including K1 and the interim PM4 deviation pending K3. Existing settings support the design. No database migration, framework upgrade or new runtime formatting dependency is required.
+D1–D6 and PM1–PM6 establish the required station decisions, including K1 and the PM4 routing, which K3 of constitution 1.1.0 ratifies. Existing settings support the design. No database migration, framework upgrade or new runtime formatting dependency is required.
 
 The baseline inventory above and the specification's evidence identify the affected workflow families. Exact-head discovery and final reconciliation remain execution checks.
 
@@ -995,7 +995,7 @@ Investigate any load-sensitive failure, rerun the affected suite independently a
 
 ### Phase 1 gate
 
-**Planning content complete — Principle VII deviation recorded, pending K3.**
+**Planning content complete — Principle VII PASS under K3 (constitution 1.1.0).**
 
 This plan contains the research outcomes, constrained data-model fields, formatter contract, channel contract, isolation strategy, performance acceptance method and complete validation guide.
 
@@ -1045,7 +1045,7 @@ Shared files receive one implementation owner per batch.
 
 The lead owns briefs, Spec Kit commands, gate execution, diff inspection, commits and PR creation. Implementers never commit or push.
 
-Follow `.specify/memory/constitution.md`, `docs/pospay/PIPELINE.md` and the binding station decisions, including the interim PM4 deviation pending K3.
+Follow `.specify/memory/constitution.md`, `docs/pospay/PIPELINE.md` and the binding station decisions, including the PM4 routing ratified by K3 of constitution 1.1.0.
 
 1. Preserve the required sequence of `/speckit-specify`, `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze` and `/speckit-implement`, accounting for the existing pre-constitution specification.
 2. Use the prescribed read-only specification-author route for specification and plan drafting and the independent money-plan critique.
@@ -1146,7 +1146,7 @@ Record the following fields for every review and debate stage:
 | Candidate completeness | Scoped files, new files, staged and unstaged reconciliation and confirmation that both stages examined the same content |
 | Model and route | Actual model, delegate route, implementation-family relationship and read-only execution |
 | Principles I–VI | Separate `PASS` or `FAIL` result and evidence for each principle |
-| Principle VII | `DEVIATION — recorded, pending K3` for the interim routing while applicable, plus independent findings and results for every other requirement |
+| Principle VII | `PASS` under K3 (constitution 1.1.0) for the routing, plus independent findings and results for every other requirement |
 | Documented deviations | Entries examined, scope verification, decision authority and individual result |
 | Findings | Finding identifiers, severity, evidence and applicable principle |
 | Disposition | Accepted, rejected with evidence, fixed or pending decision |
@@ -1156,7 +1156,7 @@ Record the following fields for every review and debate stage:
 
 A review stage with missing constitutional results or candidate identity is incomplete. The carbon debate independently verifies the seven principles and documented deviations even when the preceding Codex sol stage reported no findings.
 
-Repeat the checks after changes without copying a prior round's outcome. The interim PM4 deviation remains visible until owner amendment K3 is resolved. A successful stage under the interim arrangement does not convert Principle VII's literal routing assessment into an unconditional PASS.
+Repeat the checks after changes without copying a prior round's outcome. The PM4 routing stays visible in Complexity Tracking, now as the rule of K3 in constitution 1.1.0 and no longer as a deviation. A stage that cannot show a reviewer outside the implementer's family, at every tier, is a finding against K3.
 
 ## Risks
 
@@ -1180,14 +1180,14 @@ Repeat the checks after changes without copying a prior round's outcome. The int
 | Inventory misses indirect formatting | Reconcile helpers, templates, JSX and live legacy imports | Final call-site disposition register |
 | Broad UI migration causes unrelated regressions | Restrict SDK work to every component touched by the station's UI tasks and preserve public contracts | Complete component inventory, SDK disposition, keyboard, focus, callback and responsive coverage |
 | Browser tests appear covered by Jest | Execute the Playwright project explicitly | Recorded executed scenario counts and reports |
-| Reviewer shares the implementer's family | Apply interim PM4 and use Codex sol followed by carbon for MiniMax implementation | Record actual model identities, family independence and Principle VII deviation in both stages |
+| Reviewer shares the implementer's family | Apply PM4 under K3 and use Codex sol followed by carbon for MiniMax implementation | Record actual model identities, family independence and the Principle VII result under K3 in both stages |
 | Final commit differs from local review | Bind both stages to the base SHA and complete fingerprint or tree hash | Verify commit parent and content identity, repeat review on mismatch |
 
 ## Complexity Tracking
 
 The following entries record how the binding PM decisions apply to this station. The authoritative decision text and attribution are in `spec.md`.
 
-PM1 is the documented pre-constitution location exception. PM3 grants no exception for non-GCC currencies. PM4 is a documented deviation from Principle VII's literal heavy-review sequence, pending owner amendment K3.
+PM1 is the documented pre-constitution location exception. PM3 grants no exception for non-GCC currencies. PM4 is the review routing of this station; the owner ratified it as K3 in constitution 1.1.0 on 2026-12-12, so it is a constitutional rule and no longer a deviation from Principle VII.
 
 Every review and debate round must inspect these entries and record its findings against all seven principles.
 
@@ -1196,7 +1196,7 @@ Every review and debate round must inspect these entries and record its findings
 | PM1 — Specification location | Approved station exception | Station 2.7 predates ratification. Its configured directory remains `docs/pospay/specs/i18n-2-7-formatting/`. The exception is limited to this pre-existing station. | Moving the directory would disrupt the existing feature pointer and station history. |
 | PM2 — Currency behavior | K1 applied, no deviation | Preserve scale-3 storage and existing currency minor-unit rounding under the merged `money-3dp` decisions. Pin all six currencies' current storage, calculation, display and serialization behavior independently. Open a payments ticket only if the owner rejects K1. | Changing SAR, AED or QAR financial policy, requiring three minor digits for those currencies or rewriting historical amounts exceeds this presentation station. |
 | PM3 — Dealership imports | Outside station scope, no exception granted | Non-GCC dealership import currency code predates Station 2.7. Leave its implementation, callers, calculations, formatting, serialization and data untouched. Record a backlog ticket for the PM requesting an explicit constitutional exception through the owner. | Approval, modification or expansion of non-GCC currency support is outside the station's authority. |
-| PM4 — Review independence | DEVIATION — recorded, pending K3 | Interim PM decision dated 2026-12-12, pending owner amendment K3: Codex sol, then a debate by a model outside the implementer's family. MiniMax M3.1 Flash (`minimax/MiniMax-M3.1-Flash`, `mcode-delegate`, high effort) implements and fixes under the pipeline default. Hydrogen writes independent tests. Read-only Codex sol (`gpt-6.2-sol`) reviews, followed by independent read-only carbon (`gemini-4-carbon-high`) debate. Principle VII literally names M4 for the debate. Carbon replaces M4 for this station to preserve model-family independence. Heavy review depth, round limits, bot review and PM merge remain applicable. The constitution itself remains unchanged. | The previous Codex implementation assignment is withdrawn. Codex implementation followed by Codex review would breach independence. MiniMax implementation followed by M4 debate would also place a reviewer in the implementation family. No same-family reviewer or silent routing substitution is authorized. |
+| PM4 — Review independence | PASS under K3 (constitution 1.1.0), no deviation | PM decision dated 2026-12-12, ratified by the owner as K3 in constitution 1.1.0 on the same day: Codex sol, then a debate by a model outside the implementer's family. MiniMax M3.1 Flash (`minimax/MiniMax-M3.1-Flash`, `mcode-delegate`, high effort) implements and fixes under the pipeline default. Hydrogen writes independent tests. Read-only Codex sol (`gpt-6.2-sol`) reviews, followed by independent read-only carbon (`gemini-4-carbon-high`) debate. Constitution 1.1.0 states in Principle VII that the reviewer is never from the implementer's model family at every tier, that MiniMax-implemented work is reviewed by Codex sol, and that the heavy debate is by a model outside MiniMax, carbon being the example it names; the 1.0.0 wording that named M4 for the debate is superseded by K3. Heavy review depth, round limits, bot review and PM merge remain applicable. | The previous Codex implementation assignment is withdrawn. Codex implementation followed by Codex review would breach independence. A debate by a model inside the MiniMax family would place a reviewer in the implementation family, which K3 forbids. No same-family reviewer or silent routing substitution is authorized. |
 | PM5 — Timezone precedence | Approved technical decision | Validate document/event, authorized branch, tenant and fallback candidates in order. Load the selected branch's `branches.timezone` within the authorized summary request. Use the tenant timezone for multi-branch reports. | Host-local, browser-trusted or row-dependent report zones create inconsistent presentation or bypass the intended settings boundary. |
 | PM6 — Touch-target breakpoint | Approved stricter requirement | Require 44 × 44 CSS px below 1280 CSS px. | Applying the lower constitutional minimum alone would omit the station's 1024 px touch requirement. |
 

@@ -28,22 +28,47 @@ export function toAmountText(value: number | string): string {
   return String(Number(value.toFixed(6)))
 }
 
+/** The exponent form the runtime writes for a wide or a small number ('1e+21', '1e-7'). */
+const EXPONENT_FORM = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
+
 /**
- * The significant digits a JS number keeps when a screen shows it.
+ * The plain decimal text the shortest round-trip text of a number stands for.
  *
- * It is the width the money module itself still reads exactly, so a number is
- * never shortened below what the module keeps, and the representation noise a
- * float sum carries beyond it is dropped.
+ * `String(value)` writes the shortest text that reads back as the same number,
+ * which is the exact decimal the number means; the runtime writes a wide or a
+ * small number in exponent form, and the money module reads plain decimals, so
+ * the form is expanded here. Nothing is rounded: every digit is kept.
  */
-const DISPLAY_SIGNIFICANT_DIGITS = 15
+function expandExponentForm(text: string): string {
+  const match = EXPONENT_FORM.exec(text)
+  if (!match) return text
+
+  const sign = match[1] === '-' ? '-' : ''
+  const whole = match[2]
+  const fraction = match[3] ?? ''
+  const exponent = Number(match[4])
+  const digits = whole + fraction
+  const point = whole.length + exponent
+
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`
+  if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}`
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`
+}
 
 /**
  * The amount a screen shows, as the money module reads it — and nothing else.
  *
  * A decimal text is handed over as it is, so the presentation rounds it once,
- * at the decimals of the currency. A number is handed over as the number the
- * money module can read exactly: only the noise a float sum carries below the
- * fifteenth significant digit is dropped, and no digit above it is touched.
+ * at the decimals of the currency. A number is handed over as the exact decimal
+ * text it means — its shortest round-trip text, with no rounding of its own —
+ * so the money module reads the amount it was given and rounds it once.
+ *
+ * Nothing here shortens a number: `Number(value.toPrecision(15))` rounded the
+ * amount before the presentation did, which is a second rounding (review round
+ * 2, finding 1). `9999999999999.998` was written as `10000000000000` and
+ * showed `10,000,000,000,000.000`; `1.2344999999999997` was written as
+ * `1.2345` and showed `1.235`; and a whole number of sixteen significant
+ * digits (`Number.MAX_SAFE_INTEGER`) was refused by the money module.
  *
  * {@link toAmountText} rounds at the sixth decimal instead, which is a second
  * rounding in front of the currency's own one: `1.2344999` becomes `1.2345`
@@ -51,11 +76,14 @@ const DISPLAY_SIGNIFICANT_DIGITS = 15
  * The display paths read their amount here, so the only rounding of an amount
  * is the one of the presentation. The calculation, the storage and the parsing
  * keep {@link toAmountText}.
+ *
+ * A number that is not finite is handed over as it is, so the money module
+ * refuses it the way it always did.
  */
 export function displayAmount(value: MoneyInput): MoneyInput {
   if (typeof value === 'string') return value
   if (!Number.isFinite(value)) return value
-  return Number(value.toPrecision(DISPLAY_SIGNIFICANT_DIGITS))
+  return expandExponentForm(String(value))
 }
 
 /**
