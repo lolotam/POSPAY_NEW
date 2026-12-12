@@ -1,12 +1,14 @@
 'use client'
 
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/pagination'
 import { TemplateEditor } from '@/components/notifications'
 import { usePaginatedData } from '@/hooks'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { translateDynamic } from '@/components/notifications'
 
 interface Template {
   id: string
@@ -22,13 +24,12 @@ interface Template {
   updatedAt: string
 }
 
-const channelLabels: Record<string, string> = {
-  sms: 'SMS Only',
-  email: 'Email Only',
-  both: 'SMS & Email',
-}
+/** The channels a template can be filtered by. */
+const CHANNELS = ['all', 'sms', 'email', 'both'] as const
 
 export default function TemplatesPage() {
+  const t = useTranslations('notificationSettings')
+  const tNav = useTranslations('nav')
   const [channelFilter, setChannelFilter] = useState<string>('all')
   const [showEditor, setShowEditor] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null)
@@ -62,7 +63,7 @@ export default function TemplatesPage() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this template?')) return
+    if (!confirm(t('templates.confirmDelete'))) return
 
     try {
       const res = await fetch(`/api/notification-templates/${id}`, {
@@ -104,37 +105,40 @@ export default function TemplatesPage() {
     }
     return (
       <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[channel]}`}>
-        {channel === 'both' ? 'SMS & Email' : channel.toUpperCase()}
+        {translateDynamic(t, `templates.channelLabels.${channel}`, channel)}
       </span>
     )
   }
 
   return (
     <ListPageLayout
-      module="Settings"
+      module={tNav('settings')}
       moduleHref="/settings"
-      title="Message Template"
-      actionButton={{ label: 'Create Template', onClick: handleCreate }}
+      title={t('templates.title')}
+      actionButton={{ label: t('templates.create'), onClick: handleCreate }}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search templates..."
+      searchPlaceholder={t('templates.searchPlaceholder')}
       filterContent={
         <>
           <select
+            aria-label={t('templates.title')}
             value={channelFilter}
             onChange={(e) => setChannelFilter(e.target.value)}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
           >
-            {Object.entries(channelLabels).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
+            {CHANNELS.map((value) => (
+              <option key={value} value={value}>
+                {translateDynamic(t, `templates.channelLabels.${value}`, value)}
+              </option>
             ))}
           </select>
           {channelFilter !== 'all' && (
             <button
               type="button"
               onClick={() => setChannelFilter('all')}
-              aria-label="Clear channel filter"
+              aria-label={t('templates.clearChannel')}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
               <X size={14} />
@@ -146,20 +150,20 @@ export default function TemplatesPage() {
       <div className="bg-pp-surface rounded border border-pp-border">
         <div className="list-container-xl">
           {loading ? (
-            <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
+            <div className="p-8 text-center text-pp-fg-muted">{t('templates.loading')}</div>
           ) : templates.length === 0 ? (
             <div className="p-8 text-center">
               <p className="text-pp-fg-muted">
-                {search || channelFilter !== 'all' ? 'No templates match your filters' : 'No templates found'}
+                {search || channelFilter !== 'all' ? t('templates.noMatch') : t('templates.empty')}
               </p>
               {!search && channelFilter === 'all' && (
                 <Button
                   type="button"
                   variant="outline"
-                  className="mt-4 h-auto min-h-[44px] xl:min-h-0 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+                  className="mt-4 h-auto min-h-[44px] xl:min-h-0 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
                   onClick={handleCreate}
                 >
-                  Create your first template
+                  {t('templates.createFirst')}
                 </Button>
               )}
             </div>
@@ -176,12 +180,12 @@ export default function TemplatesPage() {
                       {getChannelBadge(template.channel)}
                       {template.isAutoTrigger && template.triggerEvent && (
                         <span className="px-2 py-1 rounded-full text-xs bg-pp-warning-soft text-pp-warning">
-                          Auto: {template.triggerEvent.replace('.', ' ')}
+                          {t('templates.auto', { event: template.triggerEvent.replace('.', ' ') })}
                         </span>
                       )}
                       {!template.isActive && (
                         <span className="px-2 py-1 rounded-full text-xs bg-pp-surface-2 text-pp-fg-soft">
-                          Inactive
+                          {t('templates.inactive')}
                         </span>
                       )}
                     </div>
@@ -206,18 +210,18 @@ export default function TemplatesPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleEdit(template)}
-                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
                     >
-                      Edit
+                      {t('templates.edit')}
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => handleDelete(template.id)}
-                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-danger hover:bg-pp-danger-soft shadow-none active:bg-pp-danger-soft dark:bg-pp-surface dark:text-pp-danger dark:border-pp-border-strong dark:hover:bg-pp-danger-soft"
+                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-danger hover:bg-pp-danger-soft shadow-none active:bg-pp-danger-soft"
                     >
-                      Delete
+                      {t('templates.delete')}
                     </Button>
                   </div>
                 </div>

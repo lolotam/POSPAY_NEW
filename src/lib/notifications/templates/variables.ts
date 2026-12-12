@@ -15,6 +15,12 @@ export interface TemplateVariable {
 }
 
 export interface TemplateVariableGroup {
+  /**
+   * The key of the group inside the `notificationSettings` namespace. The
+   * screen shows the sentence of that key, so the label of a group is
+   * translated while its name stays the one of the code.
+   */
+  key: string
   name: string
   description: string
   variables: TemplateVariable[]
@@ -22,6 +28,7 @@ export interface TemplateVariableGroup {
 
 // Business variables (always available)
 export const businessVariables: TemplateVariableGroup = {
+  key: 'business',
   name: 'Business',
   description: 'Your business information',
   variables: [
@@ -34,6 +41,7 @@ export const businessVariables: TemplateVariableGroup = {
 
 // Customer variables
 export const customerVariables: TemplateVariableGroup = {
+  key: 'customer',
   name: 'Customer',
   description: 'Customer information',
   variables: [
@@ -46,6 +54,7 @@ export const customerVariables: TemplateVariableGroup = {
 
 // Vehicle variables
 export const vehicleVariables: TemplateVariableGroup = {
+  key: 'vehicle',
   name: 'Vehicle',
   description: 'Vehicle information',
   variables: [
@@ -60,6 +69,7 @@ export const vehicleVariables: TemplateVariableGroup = {
 
 // Work Order variables
 export const workOrderVariables: TemplateVariableGroup = {
+  key: 'workOrder',
   name: 'Work Order',
   description: 'Work order details',
   variables: [
@@ -74,6 +84,7 @@ export const workOrderVariables: TemplateVariableGroup = {
 
 // Appointment variables
 export const appointmentVariables: TemplateVariableGroup = {
+  key: 'appointment',
   name: 'Appointment',
   description: 'Appointment details',
   variables: [
@@ -87,6 +98,7 @@ export const appointmentVariables: TemplateVariableGroup = {
 
 // Sale/Invoice variables
 export const saleVariables: TemplateVariableGroup = {
+  key: 'sale',
   name: 'Sale/Invoice',
   description: 'Sales and invoice details',
   variables: [
@@ -105,6 +117,7 @@ export const saleVariables: TemplateVariableGroup = {
 
 // Insurance Estimate variables
 export const estimateVariables: TemplateVariableGroup = {
+  key: 'estimate',
   name: 'Insurance Estimate',
   description: 'Insurance estimate details',
   variables: [
@@ -119,6 +132,7 @@ export const estimateVariables: TemplateVariableGroup = {
 
 // Date/Time utility variables
 export const dateTimeVariables: TemplateVariableGroup = {
+  key: 'dateTime',
   name: 'Date & Time',
   description: 'Current date and time',
   variables: [

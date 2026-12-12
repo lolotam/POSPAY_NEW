@@ -7,6 +7,8 @@ import { eq, and, ne, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
+import { errorResponse } from '@/lib/errors/response'
+import type { ErrorDependency } from '@/lib/errors/catalogue'
 import { updateCustomerSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { toDbAmount } from '@/lib/money'
@@ -26,7 +28,7 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
+    const paramsParsed = validateParams(await params, idParamSchema, request)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
@@ -37,7 +39,11 @@ export async function GET(
       })
 
       if (!customer) {
-        return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Customer not found' },
+          { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' } }
+        )
       }
 
       return NextResponse.json(customer)
@@ -64,7 +70,7 @@ export async function PUT(
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
 
-      const paramsParsed = validateParams(await params, idParamSchema)
+      const paramsParsed = validateParams(await params, idParamSchema, request)
       if (!paramsParsed.success) return paramsParsed.response
       const { id } = paramsParsed.data
       const parsed = await validateBody(request, updateCustomerSchema)
@@ -173,7 +179,11 @@ export async function PUT(
     const message = error instanceof Error ? error.message : ''
 
     if (message === 'NOT_FOUND') {
-      return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+      return errorResponse(
+        request,
+        { error: 'Customer not found' },
+        { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' } }
+      )
     }
     if (message === 'CONFLICT') {
       return NextResponse.json({
@@ -199,7 +209,7 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageCustomers')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
+    const paramsParsed = validateParams(await params, idParamSchema, request)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
     const tenantId = session!.user.tenantId
@@ -214,6 +224,9 @@ export async function DELETE(
 
       // Check for dependencies before deletion (RLS scopes all queries)
       const dependencies: string[] = []
+      // The kinds and the counts of the dependent records, so the display side
+      // can render them without reading the English sentences of the body.
+      const dependencyKinds: ErrorDependency[] = []
 
       // Check for active work orders (draft status)
       const [activeWorkOrders] = await db
@@ -225,6 +238,7 @@ export async function DELETE(
         ))
       if (activeWorkOrders?.count > 0) {
         dependencies.push(`${activeWorkOrders.count} active work order(s)`)
+        dependencyKinds.push({ kind: 'workOrder', count: activeWorkOrders.count })
       }
 
       // Check for vehicles owned by this customer
@@ -234,6 +248,7 @@ export async function DELETE(
         .where(eq(vehicles.customerId, id))
       if (ownedVehicles?.count > 0) {
         dependencies.push(`${ownedVehicles.count} vehicle(s)`)
+        dependencyKinds.push({ kind: 'vehicle', count: ownedVehicles.count })
       }
 
       // Check for active layaways
@@ -247,6 +262,7 @@ export async function DELETE(
         ))
       if (activeLayaways?.count > 0) {
         dependencies.push(`${activeLayaways.count} active layaway(s)`)
+        dependencyKinds.push({ kind: 'layaway', count: activeLayaways.count })
       }
 
       // Check for upcoming appointments
@@ -259,6 +275,7 @@ export async function DELETE(
         ))
       if (upcomingAppointments?.count > 0) {
         dependencies.push(`${upcomingAppointments.count} upcoming appointment(s)`)
+        dependencyKinds.push({ kind: 'appointment', count: upcomingAppointments.count })
       }
 
       // Check for sales (historical data)
@@ -268,14 +285,22 @@ export async function DELETE(
         .where(eq(sales.customerId, id))
       if (customerSales?.count > 0) {
         dependencies.push(`${customerSales.count} sale record(s)`)
+        dependencyKinds.push({ kind: 'sale', count: customerSales.count })
       }
 
       // If there are dependencies, prevent deletion
       if (dependencies.length > 0) {
-        return NextResponse.json({
-          error: `Cannot delete customer. Customer has: ${dependencies.join(', ')}. Please reassign or remove these records first.`,
-          dependencies
-        }, { status: 400 })
+        return errorResponse(
+          request,
+          {
+            error: `Cannot delete customer. Customer has: ${dependencies.join(', ')}. Please reassign or remove these records first.`,
+            dependencies
+          },
+          {
+            status: 400,
+            issue: { code: 'CUSTOMER_HAS_DEPENDENCIES', params: { dependencies: dependencyKinds } }
+          }
+        )
       }
 
       const [deleted] = await db.delete(customers)
@@ -283,7 +308,11 @@ export async function DELETE(
         .returning()
 
       if (!deleted) {
-        return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Customer not found' },
+          { status: 404, issue: { code: 'CUSTOMER_NOT_FOUND' } }
+        )
       }
 
       // Broadcast the change to connected clients

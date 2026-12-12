@@ -588,6 +588,10 @@
     "contactSupportRaise": "Contact support to raise your file storage limit."
   },
   "team": {
+    "inviteSent": "Invitation sent to <emailText>{email}</emailText>",
+    "inviteFailed": "Failed to send the invitation. Please try again.",
+    "resendSent": "Invitation resent to <emailText>{email}</emailText>",
+    "resendFailed": "Failed to resend the invitation. Please try again.",
     "title": "Account Team",
     "description": "Invite people to manage billing and view sites. For POS staff (cashiers, technicians), use Staff in each site's settings.",
     "inviteMember": "Invite Member",

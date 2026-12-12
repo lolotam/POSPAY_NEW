@@ -114,7 +114,7 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
 
     expect(config.locale).toBe('ar')
     expect(Object.keys(config.messages ?? {}).sort()).toEqual(
-      ['account', 'accounting', 'accountingDocs', 'catalog', 'commissions', 'common', 'importExport', 'inventory', 'layout', 'nav', 'pos', 'posCheckout', 'purchasing', 'reports', 'restaurant', 'sales', 'settings', 'staff', 'ui', 'workspace'],
+      ['account', 'accounting', 'accountingDocs', 'auditChecks', 'auth', 'catalog', 'commissions', 'common', 'communications', 'errors', 'importExport', 'inventory', 'layout', 'nav', 'notificationSettings', 'onboarding', 'pos', 'posCheckout', 'print', 'purchasing', 'reports', 'restaurant', 'sales', 'settings', 'staff', 'ui', 'workspace'],
     )
     expect(config.messages?.nav?.labels?.layaways).toBe('الحجز بالدفعات')
   })

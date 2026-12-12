@@ -4,6 +4,7 @@ import { db, withTenant } from '@/lib/db'
 import { tenants, users, setupProgress } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { errorResponse } from '@/lib/errors/response'
 
 export async function DELETE(
   request: NextRequest,
@@ -12,7 +13,7 @@ export async function DELETE(
   try {
     const session = await auth()
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(request, { error: 'Unauthorized' }, { status: 401, issue: { code: 'UNAUTHORIZED' } })
     }
 
     const { slug } = await params
@@ -23,7 +24,7 @@ export async function DELETE(
     })
 
     if (!tenant) {
-      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+      return errorResponse(request, { error: 'Company not found' }, { status: 404, issue: { code: 'SETUP_COMPANY_NOT_FOUND' } })
     }
 
     // Verify user has access to this tenant and is owner
@@ -39,12 +40,20 @@ export async function DELETE(
     })
 
     if (!userRecord) {
-      return NextResponse.json({ error: 'Only the business owner can reset setup' }, { status: 403 })
+      return errorResponse(
+        request,
+        { error: 'Only the business owner can reset setup' },
+        { status: 403, issue: { code: 'SETUP_OWNER_REQUIRED' } }
+      )
     }
 
     // Check if setup is already completed
     if (tenant.setupCompletedAt) {
-      return NextResponse.json({ error: 'Cannot reset setup after it has been completed' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Cannot reset setup after it has been completed' },
+        { status: 400, issue: { code: 'SETUP_ALREADY_COMPLETED' } }
+      )
     }
 
     // Delete all setup progress entries for this tenant (uses withTenant for RLS)
@@ -60,9 +69,10 @@ export async function DELETE(
     })
   } catch (error) {
     console.error('Failed to reset setup progress:', error)
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Failed to reset setup progress' },
-      { status: 500 }
+      { status: 500, issue: { code: 'SETUP_RESET_FAILED' } }
     )
   }
 }

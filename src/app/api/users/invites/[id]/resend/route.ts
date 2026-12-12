@@ -7,6 +7,7 @@ import { canModifyUser, checkRoleGrant } from '@/lib/auth/roles'
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
+import { resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { loadBranchScope, requireCompanyScreen } from '@/lib/branches/scope'
@@ -154,7 +155,9 @@ export async function POST(
     })
     if ('refusal' in outcome) return outcome.refusal
 
-    // Re-send invite email, after the transaction committed
+    // Re-send invite email, after the transaction committed. The language is
+    // resolved again against the destination of the invitation, so a resend
+    // never reuses the language of the person who asks for it.
     const inviteUrl = `${process.env.NEXTAUTH_URL || ''}/invite/${outcome.token}`
     try {
       await sendStaffInviteEmail({
@@ -163,6 +166,9 @@ export async function POST(
         companyName: outcome.companyName || session.user.tenantName || 'the company',
         role: outcome.role,
         inviteUrl,
+        locale: resolveRecipientLocale({
+          saved: await savedLocaleOfAccountEmail(outcome.email),
+        }),
       })
     } catch (emailError) {
       logError('api/users/invites/[id]/resend', emailError)

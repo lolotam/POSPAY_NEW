@@ -1,11 +1,20 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
+import { formatDistance } from 'date-fns'
+import type { Locale } from 'date-fns'
+import { ar } from 'date-fns/locale/ar'
+import { enUS } from 'date-fns/locale/en-US'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { formatDistanceToNow } from 'date-fns'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { translateDynamic } from './translation-keys'
+import { useFailureText } from './failure-text'
 
 interface NotificationLog {
   id: string
@@ -31,9 +40,22 @@ interface NotificationLogTableProps {
   channel?: 'sms' | 'email' | 'all'
 }
 
+/** The calendars of the languages of the product. */
+const DATE_LOCALES: Record<string, Locale> = {
+  ar,
+  en: enUS,
+}
+
 export function NotificationLogTable({ channel = 'all' }: NotificationLogTableProps) {
+  const t = useTranslations('notificationSettings')
+  const locale = useLocale()
+  const { describe } = useErrorDisplay()
+  // The sentence of a stored failure: the record keeps what it kept, and
+  // the screen shows the sentence of the public outcome.
+  const failureText = useFailureText()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [resending, setResending] = useState<string | null>(null)
+  const [resendError, setResendError] = useState<string | null>(null)
 
   const {
     data: logs,
@@ -62,8 +84,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
-        {status}
+      <span className={`px-2 py-1 rounded-full text-[12px] xl:text-sm font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
+        {translateDynamic(t, `logs.status.${status}`, status)}
       </span>
     )
   }
@@ -80,17 +102,28 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
     )
   }
 
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr)
-    return formatDistanceToNow(date, { addSuffix: true })
-  }
+  /**
+   * The relative time of a moment, in the language of the screen.
+   *
+   * The moment the distance is measured from is read once per render, so a
+   * test can pin the clock instead of reading the wall clock.
+   */
+  const formatDate = useCallback(
+    (dateStr: string, now: Date): string =>
+      formatDistance(new Date(dateStr), now, {
+        addSuffix: true,
+        locale: DATE_LOCALES[locale] ?? enUS,
+      }),
+    [locale],
+  )
 
   const handleResend = async (log: NotificationLog) => {
     setResending(log.id)
+    setResendError(null)
     try {
       const res = await fetch('/api/send-notification', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           channel: log.channel,
           recipients: [{ contact: log.recipientContact, name: log.recipientName }],
@@ -102,11 +135,28 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
         }),
       })
 
-      if (res.ok) {
-        refresh()
+      const data = await res.json().catch(() => null)
+
+      // The status of the answer is not the outcome of the operation: a
+      // failed send answers 200 with a failed result.
+      if (!res.ok) {
+        setResendError(t('logs.resendFailed'))
+        return
       }
-    } catch (error) {
-      console.error('Failed to resend:', error)
+
+      const failed = (data?.totalFailed ?? 0) > 0 || data?.success === false
+      if (failed) {
+        const firstIssue = data?.results?.find((r: { success: boolean }) => !r.success)?.issue
+        const descriptor = firstIssue
+          ? resolveErrorDescriptor({ issue: firstIssue })
+          : resolveErrorDescriptor({ error: data?.results?.find((r: { success: boolean }) => !r.success)?.errorMessage })
+        setResendError(descriptor ? describe(descriptor) : t('logs.resendFailed'))
+        return
+      }
+
+      refresh()
+    } catch {
+      setResendError(t('logs.resendFailed'))
     } finally {
       setResending(null)
     }
@@ -114,14 +164,23 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
 
   const handleExport = () => {
     // Export current logs as CSV
-    const headers = ['Date', 'Channel', 'Recipient', 'Subject/Content', 'Status', 'Error']
+    const headers = [
+      t('logs.sent'),
+      t('logs.channel'),
+      t('logs.recipient'),
+      t('logs.content'),
+      t('common.status'),
+      t('smsLog.error'),
+    ]
     const rows = logs.map(log => [
       log.sentAt || log.createdAt,
-      log.channel.toUpperCase(),
+      log.channel === 'sms' ? t('logs.channelSms') : t('logs.channelEmail'),
       log.recipientContact,
       log.subject || log.content.substring(0, 50),
-      log.status,
-      log.errorMessage || '',
+      translateDynamic(t, `logs.status.${log.status}`, log.status),
+      // The export of this screen is a display of this screen: it shows the
+      // sentence of the public outcome, never the answer of a provider.
+      failureText(log.errorMessage),
     ])
 
     const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n')
@@ -134,29 +193,31 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
     URL.revokeObjectURL(url)
   }
 
+  const now = new Date()
+
   return (
     <div className="space-y-4">
       {/* Filters */}
       <div className="flex flex-wrap gap-3 md:gap-4 items-center">
         <div className="flex-1 min-w-[200px]">
           <Input
-            placeholder="Search by recipient, content..."
+            placeholder={t('logs.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         <select
-          aria-label="Filter by status"
+          aria-label={t('logs.filterStatus')}
           className="block min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
         >
-          <option value="all">All Status</option>
-          <option value="pending">Pending</option>
-          <option value="sent">Sent</option>
-          <option value="delivered">Delivered</option>
-          <option value="failed">Failed</option>
+          <option value="all">{t('logs.allStatus')}</option>
+          <option value="pending">{t('logs.status.pending')}</option>
+          <option value="sent">{t('logs.status.sent')}</option>
+          <option value="delivered">{t('logs.status.delivered')}</option>
+          <option value="failed">{t('logs.status.failed')}</option>
         </select>
 
         <Button
@@ -166,36 +227,42 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
           onClick={handleExport}
           className="h-auto min-h-[44px] xl:min-h-0"
         >
-          Export CSV
+          {t('logs.exportCsv')}
         </Button>
       </div>
+
+      {resendError && (
+        <div className="p-3 rounded-md bg-pp-danger-soft text-pp-danger text-sm">
+          {resendError}
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
         <div className="overflow-x-auto list-container-xl">
-          <table className="min-w-full divide-y divide-pp-border text-xs md:text-sm">
+          <table className="min-w-full divide-y divide-pp-border text-[12px] xl:text-sm">
             <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Channel</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Recipient</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Content</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Status</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Related</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Sent</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Actions</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.channel')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.recipient')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.content')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('common.status')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.related')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.sent')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="bg-pp-surface divide-y divide-pp-border">
               {loading ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                    Loading...
+                    {t('logs.loading')}
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                    No notifications found
+                    {t('logs.empty')}
                   </td>
                 </tr>
               ) : (
@@ -204,32 +271,34 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         {getChannelIcon(log.channel)}
-                        <span className="text-xs md:text-sm capitalize">{log.channel}</span>
+                        <span className="text-[12px] xl:text-sm">
+                          {log.channel === 'sms' ? t('logs.channelSms') : t('logs.channelEmail')}
+                        </span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div>
                         {log.recipientName && (
-                          <div className="text-xs md:text-sm font-medium text-pp-fg">
+                          <div className="text-[12px] xl:text-sm font-medium text-pp-fg">
                             {log.recipientName}
                           </div>
                         )}
-                        <div className="text-xs md:text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
+                        <div className="text-[12px] xl:text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="max-w-xs">
                         {log.subject && (
-                          <div className="text-xs md:text-sm font-medium text-pp-fg truncate">
+                          <div className="text-[12px] xl:text-sm font-medium text-pp-fg truncate">
                             {log.subject}
                           </div>
                         )}
-                        <div className="text-xs md:text-sm text-pp-fg-muted truncate">
+                        <div className="text-[12px] xl:text-sm text-pp-fg-muted truncate">
                           {log.content.replace(/<[^>]+>/g, '').substring(0, 50)}...
                         </div>
                         {log.templateName && (
-                          <div className="text-xs text-pp-primary">
-                            Template: {log.templateName}
+                          <div className="text-[12px] xl:text-sm text-pp-primary">
+                            {t('logs.template', { name: log.templateName })}
                           </div>
                         )}
                       </div>
@@ -238,15 +307,15 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       <div>
                         {getStatusBadge(log.status)}
                         {log.status === 'failed' && log.errorMessage && (
-                          <div className="text-xs text-pp-danger mt-1 max-w-[150px] truncate" title={log.errorMessage}>
-                            {log.errorMessage}
+                          <div className="text-[12px] xl:text-sm text-pp-danger mt-1 max-w-[150px] truncate" title={failureText(log.errorMessage)}>
+                            {failureText(log.errorMessage)}
                           </div>
                         )}
                       </div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.entityType && (
-                        <div className="text-xs md:text-sm">
+                        <div className="text-[12px] xl:text-sm">
                           <span className="text-pp-fg-muted">{log.entityType}</span>
                           {log.entityReference && (
                             <span className="text-pp-fg ms-1"><bdi dir="ltr">{log.entityReference}</bdi></span>
@@ -255,11 +324,11 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-xs md:text-sm text-pp-fg-muted">
-                        {log.sentAt ? formatDate(log.sentAt) : formatDate(log.createdAt)}
+                      <div className="text-[12px] xl:text-sm text-pp-fg-muted">
+                        {formatDate(log.sentAt || log.createdAt, now)}
                       </div>
                       {log.sentByName && (
-                        <div className="text-xs text-pp-fg-muted">by {log.sentByName}</div>
+                        <div className="text-[12px] xl:text-sm text-pp-fg-muted">{t('logs.by', { name: log.sentByName })}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -270,9 +339,9 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                           size="sm"
                           onClick={() => handleResend(log)}
                           disabled={resending === log.id}
-                          className="h-auto min-h-[44px] xl:min-h-0 text-xs"
+                          className="h-auto min-h-[44px] xl:min-h-0 text-[12px] xl:text-sm"
                         >
-                          {resending === log.id ? 'Resending...' : 'Resend'}
+                          {resending === log.id ? t('logs.resending') : t('logs.resend')}
                         </Button>
                       )}
                     </td>

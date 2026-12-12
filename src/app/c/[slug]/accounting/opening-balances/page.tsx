@@ -11,6 +11,20 @@ import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import { Check, ChevronDown } from 'lucide-react'
 
 interface Account {
   id: string
@@ -33,6 +47,7 @@ interface BalanceRow {
 
 function OpeningBalancesPageInner() {
   const t = useTranslations('accounting')
+  const { describe, describeNetwork } = useErrorDisplay()
   const params = useParams()
   const _slug = params.slug as string
   const { currency } = useCurrency()
@@ -44,6 +59,11 @@ function OpeningBalancesPageInner() {
 
   // Manual opening balances
   const [accounts, setAccounts] = useState<Account[]>([])
+  // The accounts of the chart, each with the label of the screen.
+  const accountItems = accounts.map((acc) => ({
+    value: acc.id,
+    label: `${acc.accountNumber} - ${acc.accountName}`,
+  }))
   const [loadingAccounts, setLoadingAccounts] = useState(true)
   const [rows, setRows] = useState<BalanceRow[]>([{ accountId: '', debit: '', credit: '' }])
   const [postingDate, setPostingDate] = useState('')
@@ -72,11 +92,11 @@ function OpeningBalancesPageInner() {
         setAccounts(allAccounts.filter((a: { isGroup?: boolean }) => !a.isGroup))
       }
     } catch {
-      toast.error(t('openingBalances.loadFailed'))
+      toast.error(describeNetwork())
     } finally {
       setLoadingAccounts(false)
     }
-  }, [t])
+  }, [describeNetwork])
 
   useEffect(() => {
     fetchAccounts()
@@ -114,7 +134,7 @@ function OpeningBalancesPageInner() {
     try {
       const res = await fetch('/api/accounting/opening-balances', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           importFromExisting: true,
           postingDate: importDate,
@@ -126,11 +146,12 @@ function OpeningBalancesPageInner() {
         toast.success(data.message || t('openingBalances.importSuccess'))
         fetchSummary()
       } else {
-        const data = await res.json()
-        toast.error(data.error || t('openingBalances.importFailed'))
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : t('openingBalances.importFailed'))
       }
     } catch {
-      toast.error(t('openingBalances.importError'))
+      toast.error(describeNetwork())
     } finally {
       setImporting(false)
     }
@@ -157,7 +178,7 @@ function OpeningBalancesPageInner() {
     try {
       const res = await fetch('/api/accounting/opening-balances', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           postingDate,
           entries: validRows.map((r) => ({
@@ -175,11 +196,12 @@ function OpeningBalancesPageInner() {
         setPostingDate('')
         fetchSummary()
       } else {
-        const data = await res.json()
-        toast.error(data.error || t('openingBalances.postFailed'))
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : t('openingBalances.postFailed'))
       }
     } catch {
-      toast.error(t('openingBalances.postError'))
+      toast.error(describeNetwork())
     } finally {
       setPosting(false)
     }
@@ -240,21 +262,23 @@ function OpeningBalancesPageInner() {
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   {t('openingBalances.postingDateLabel')}
                 </label>
-                <input
+                <Input
                   type="date"
                   value={importDate}
                   onChange={(e) => setImportDate(e.target.value)}
                   className={inputClass}
                 />
               </div>
-              <button
+              <Button
+                type="button"
+                variant="default"
                 onClick={handleImport}
                 disabled={importing || !importDate}
-                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                 {t('openingBalances.importButton')}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -276,7 +300,7 @@ function OpeningBalancesPageInner() {
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 {t('openingBalances.postingDateLabel')}
               </label>
-              <input
+              <Input
                 type="date"
                 value={postingDate}
                 onChange={(e) => setPostingDate(e.target.value)}
@@ -308,21 +332,45 @@ function OpeningBalancesPageInner() {
                   {rows.map((row, index) => (
                     <tr key={index} className="border-t border-pp-border">
                       <td className="px-3 py-2">
-                        <select
+                        <Select<string>
+                          items={accountItems}
                           value={row.accountId}
-                          onChange={(e) => updateRow(index, 'accountId', e.target.value)}
-                          className={inputClass}
+                          onValueChange={(value) =>
+                            updateRow(index, 'accountId', value ?? '')
+                          }
                         >
-                          <option value="">{t('openingBalances.selectAccount')}</option>
-                          {accounts.map((acc) => (
-                            <option key={acc.id} value={acc.id}>
-                              {acc.accountNumber} - {acc.accountName}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            aria-label={t('openingBalances.accountColumn')}
+                            className={`${inputClass} flex items-center justify-between gap-2`}
+                          >
+                            <SelectValue placeholder={t('openingBalances.selectAccount')} className="truncate" />
+                            <ChevronDown size={16} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+                          </SelectTrigger>
+                          <SelectContent
+                            side="bottom"
+                            align="start"
+                            sideOffset={4}
+                            className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,15rem),15rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg"
+                          >
+                            {accountItems.map(item => (
+                              <SelectItem
+                                key={item.value}
+                                value={item.value}
+                                className="w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors data-highlighted:bg-pp-surface-2"
+                              >
+                                <span className="w-4 flex-shrink-0">
+                                  <SelectItemIndicator className="text-pp-accent">
+                                    <Check size={14} aria-hidden="true" />
+                                  </SelectItemIndicator>
+                                </span>
+                                <span className="flex-1 truncate">{item.label}</span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </td>
                       <td className="px-3 py-2">
-                        <input
+                        <Input
                           type="number"
                           step={moneyInputStep(currency)}
                           min="0"
@@ -333,7 +381,7 @@ function OpeningBalancesPageInner() {
                         />
                       </td>
                       <td className="px-3 py-2">
-                        <input
+                        <Input
                           type="number"
                           step={moneyInputStep(currency)}
                           min="0"
@@ -344,14 +392,17 @@ function OpeningBalancesPageInner() {
                         />
                       </td>
                       <td className="px-3 py-2 text-center">
-                        <button
+                        <Button
+                          type="button"
+                          variant="ghost"
                           onClick={() => removeRow(index)}
                           disabled={rows.length <= 1}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          aria-label={t('openingBalances.removeRow')}
+                          className="h-auto min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                           title={t('openingBalances.removeRow')}
                         >
                           <Trash2 size={14} />
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -392,21 +443,25 @@ function OpeningBalancesPageInner() {
             )}
 
             <div className="flex items-center justify-between pt-2">
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={addRow}
-                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
               >
                 <Plus size={14} />
                 {t('openingBalances.addRow')}
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="success"
                 onClick={handlePost}
                 disabled={posting || !isBalanced || totalDebit === 0 || !postingDate}
-                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {posting ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                 {t('openingBalances.postButton')}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

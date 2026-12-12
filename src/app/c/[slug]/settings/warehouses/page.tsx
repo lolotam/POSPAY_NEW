@@ -1,17 +1,51 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { useRealtimeData } from '@/hooks/useRealtimeData'
-import { useTerminology } from '@/hooks'
-import { ConfirmModal } from '@/components/ui/confirm-modal'
-import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { toast } from '@/components/ui/toast'
-import { Warehouse, Plus, Edit2, Eye, EyeOff, Loader2, MapPin, Users, Package, Star } from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useTranslations } from 'next-intl'
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@ui-sdk/react/alert-dialog'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import {
+  Check,
+  Edit2,
+  Eye,
+  EyeOff,
+  Loader2,
+  MapPin,
+  Package,
+  Plus,
+  Star,
+  Users,
+  Warehouse as WarehouseIcon,
+  X,
+} from 'lucide-react'
 import Link from 'next/link'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { toast } from '@/components/ui/toast'
+import { useTerminology } from '@/hooks'
+import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor, type ErrorDescriptor } from '@/lib/errors/resolve'
+import { cn } from '@/lib/utils'
 
 interface WarehouseData {
   id: string
@@ -31,8 +65,11 @@ interface WarehouseData {
 }
 
 export default function WarehousesPage() {
-  const t = useTerminology()
+  const terminology = useTerminology()
   const { tenantSlug } = useCompany()
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   const [warehouses, setWarehouses] = useState<WarehouseData[]>([])
   const [loading, setLoading] = useState(true)
   const [showInactive, setShowInactive] = useState(false)
@@ -49,6 +86,35 @@ export default function WarehousesPage() {
   const [submitting, setSubmitting] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [pageError, setPageError] = useState<ErrorDescriptor | null>(null)
+  const [pageErrorStatus, setPageErrorStatus] = useState<number | null>(null)
+
+  const errorMessage = pageError
+    ? describe(pageError)
+    : pageErrorStatus
+      ? describeStatus(pageErrorStatus)
+      : null
+
+  /**
+   * The failure of a request is read through the error contract: the
+   * descriptor is kept, so a language switch renders it again in the new
+   * language, and the sentence of the server is never shown as it is.
+   */
+  const readFailure = useCallback(
+    async (res: Response): Promise<string> => {
+      const body = await res.json().catch(() => null)
+      const descriptor = resolveErrorDescriptor(body)
+      if (descriptor) {
+        setPageError(descriptor)
+        setPageErrorStatus(res.status)
+        return describe(descriptor)
+      }
+      setPageError(null)
+      setPageErrorStatus(res.status)
+      return describeStatus(res.status)
+    },
+    [describe, describeStatus],
+  )
 
   const fetchWarehouses = useCallback(async () => {
     try {
@@ -60,15 +126,15 @@ export default function WarehousesPage() {
         const data = await res.json()
         setWarehouses(data)
       } else {
-        toast.error('Failed to load warehouses')
+        toast.error(await readFailure(res))
       }
     } catch (err) {
       console.error('Error fetching warehouses:', err)
-      toast.error('Failed to load warehouses')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [showInactive])
+  }, [showInactive, readFailure, describeNetwork])
 
   useRealtimeData(fetchWarehouses, { entityType: 'warehouse', refreshOnMount: false })
 
@@ -102,14 +168,16 @@ export default function WarehousesPage() {
     setShowModal(true)
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+
     if (!formData.name.trim()) {
-      toast.error('Name is required')
+      toast.error(t('warehouses.validation.nameRequired'))
       return
     }
 
     if (!formData.code.trim()) {
-      toast.error('Code is required')
+      toast.error(t('warehouses.validation.codeRequired'))
       return
     }
 
@@ -129,19 +197,16 @@ export default function WarehousesPage() {
       })
 
       if (res.ok) {
-        toast.success(editingWarehouse ? 'Warehouse updated' : 'Warehouse created')
+        toast.success(
+          editingWarehouse ? t('warehouses.toasts.updated') : t('warehouses.toasts.created'),
+        )
         setShowModal(false)
         fetchWarehouses()
       } else {
-        const data = await res.json()
-        if (data.code === 'CONFLICT') {
-          toast.error('Warehouse was modified by another user. Please refresh.')
-        } else {
-          toast.error(data.error || 'Failed to save warehouse')
-        }
+        toast.error(await readFailure(res))
       }
     } catch {
-      toast.error('Error saving warehouse')
+      toast.error(describeNetwork())
     } finally {
       setSubmitting(false)
     }
@@ -160,14 +225,15 @@ export default function WarehousesPage() {
       })
 
       if (res.ok) {
-        toast.success(warehouse.isActive ? 'Warehouse deactivated' : 'Warehouse activated')
+        toast.success(
+          warehouse.isActive ? t('warehouses.toasts.deactivated') : t('warehouses.toasts.activated'),
+        )
         fetchWarehouses()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update warehouse')
+        toast.error(await readFailure(res))
       }
     } catch {
-      toast.error('Error updating warehouse')
+      toast.error(describeNetwork())
     }
   }
 
@@ -181,14 +247,13 @@ export default function WarehousesPage() {
       })
 
       if (res.ok) {
-        toast.success('Warehouse deleted')
+        toast.success(t('warehouses.toasts.deleted'))
         fetchWarehouses()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to delete warehouse')
+        toast.error(await readFailure(res))
       }
     } catch {
-      toast.error('Error deleting warehouse')
+      toast.error(describeNetwork())
     } finally {
       setDeletingId(null)
     }
@@ -198,260 +263,412 @@ export default function WarehousesPage() {
 
   return (
     <ListPageLayout
-      module={t.stockModule}
+      module={terminology.stockModule}
       moduleHref="/stock"
-      title="Warehouse"
+      title={t('warehouses.title')}
       actionContent={
         <div className="flex flex-wrap items-center gap-3">
-          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
-            <input
-              type="checkbox"
+          <label className="flex min-h-[44px] items-center gap-2 text-pp-sm text-pp-fg-soft xl:min-h-0">
+            <Checkbox
               checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded border-pp-border-strong accent-pp-accent"
-            />
-            Show inactive
+              onCheckedChange={(checked) => setShowInactive(checked === true)}
+              className={hierarchyStyles.checkbox}
+            >
+              <CheckboxIndicator>
+                <Check className="size-3.5" aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
+            {t('common.showInactive')}
           </label>
           <Button
             type="button"
+            data-variant="primary"
+            pendingAnnouncement=""
             onClick={openCreateModal}
-            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
+            className={hierarchyStyles.primaryButton}
           >
-            <Plus size={16} />
-            Add Warehouse
+            <Plus size={16} aria-hidden="true" />
+            {t('warehouses.actions.add')}
           </Button>
         </div>
       }
       onRefresh={fetchWarehouses}
     >
-      <div className="p-4 overflow-y-auto flex-1">
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
-        </div>
-      ) : warehouses.length === 0 ? (
-        <div className="bg-pp-surface-2 border border-dashed border-pp-border-strong rounded-md p-8 text-center">
-          <Warehouse size={32} className="mx-auto mb-3 text-pp-fg-muted" />
-          <p className="text-pp-fg-muted">No warehouses yet</p>
-          <p className="text-sm text-pp-fg-muted mt-1">
-            Create your first warehouse to manage inventory
-          </p>
-          <Button
-            type="button"
-            onClick={openCreateModal}
-            className="mt-4 h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+      <div className="flex-1 overflow-y-auto p-4">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mb-4 rounded-[var(--pp-radius-md)] border border-pp-danger/40 bg-pp-danger-soft px-4 py-3 text-pp-sm text-pp-danger"
           >
-            Create Warehouse
-          </Button>
-        </div>
-      ) : (
-        <div className="grid gap-3">
-          {warehouses.map((warehouse) => (
-            <div
-              key={warehouse.id}
-              className={`bg-pp-surface border border-pp-border rounded-md p-4 ${
-                !warehouse.isActive ? 'opacity-50' : ''
-              }`}
+            {errorMessage}
+          </div>
+        )}
+
+        {loading ? (
+          <div
+            role="status"
+            aria-label={t('common.loading')}
+            className="flex items-center justify-center py-12"
+          >
+            <Loader2 className="size-8 animate-spin text-pp-fg-muted" aria-hidden="true" />
+          </div>
+        ) : warehouses.length === 0 ? (
+          <div className="rounded-[var(--pp-radius-lg)] border border-dashed border-pp-border-strong bg-pp-surface-2 p-8 text-center">
+            <WarehouseIcon size={32} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
+            <p className="text-pp-fg-muted">{t('warehouses.empty.title')}</p>
+            <p className="mt-1 text-pp-sm text-pp-fg-muted">{t('warehouses.empty.description')}</p>
+            <Button
+              type="button"
+              data-variant="primary"
+              pendingAnnouncement=""
+              onClick={openCreateModal}
+              className={cn(hierarchyStyles.primaryButton, 'mt-4')}
             >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
-                <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
-                  <div className={`w-12 h-12 shrink-0 rounded flex items-center justify-center ${
-                    warehouse.isDefault ? 'bg-pp-accent-soft' : 'bg-pp-surface-2'
-                  }`}>
-                    <Warehouse size={24} className={warehouse.isDefault ? 'text-pp-accent' : 'text-pp-fg-muted'} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-pp-fg">{warehouse.name}</span>
-                      <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded font-mono">
-                        <bdi dir="ltr">{warehouse.code}</bdi>
-                      </span>
-                      {warehouse.isDefault && (
-                        <span className="flex items-center gap-1 text-xs bg-pp-accent-soft text-pp-accent-soft-fg px-2 py-0.5 rounded">
-                          <Star size={12} />
-                          Default
-                        </span>
+              {t('warehouses.empty.createAction')}
+            </Button>
+          </div>
+        ) : (
+          <div className="grid gap-3">
+            {warehouses.map((warehouse) => (
+              <div
+                key={warehouse.id}
+                className={cn(
+                  'rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface p-4',
+                  !warehouse.isActive && 'opacity-50',
+                )}
+              >
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start sm:gap-4">
+                  <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
+                    <div
+                      className={cn(
+                        'flex size-12 shrink-0 items-center justify-center rounded-[var(--pp-radius-md)]',
+                        warehouse.isDefault ? 'bg-pp-accent-soft' : 'bg-pp-surface-2',
                       )}
-                      {!warehouse.isActive && (
-                        <span className="text-xs bg-pp-danger-soft text-pp-danger px-2 py-0.5 rounded">
-                          Inactive
-                        </span>
-                      )}
+                    >
+                      <WarehouseIcon
+                        size={24}
+                        className={warehouse.isDefault ? 'text-pp-accent' : 'text-pp-fg-muted'}
+                        aria-hidden="true"
+                      />
                     </div>
-                    {warehouse.address && (
-                      <div className="flex items-center gap-1 text-sm text-pp-fg-muted mt-1">
-                        <MapPin size={14} className="shrink-0" />
-                        <span className="truncate">{warehouse.address}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-pp-fg">{warehouse.name}</span>
+                        <span className="rounded-[var(--pp-radius-sm)] bg-pp-surface-2 px-2 py-0.5 font-mono text-pp-xs text-pp-fg-soft">
+                          <bdi dir="ltr">{warehouse.code}</bdi>
+                        </span>
+                        {warehouse.isDefault && (
+                          <span className="flex items-center gap-1 rounded-[var(--pp-radius-sm)] bg-pp-accent-soft px-2 py-0.5 text-pp-xs text-pp-accent-soft-fg">
+                            <Star size={12} aria-hidden="true" />
+                            {t('common.default')}
+                          </span>
+                        )}
+                        {!warehouse.isActive && (
+                          <span className="rounded-[var(--pp-radius-sm)] bg-pp-danger-soft px-2 py-0.5 text-pp-xs text-pp-danger">
+                            {t('common.inactive')}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    <div className="flex items-center gap-4 mt-2 text-xs text-pp-fg-muted">
-                      {warehouse._summary && (
-                        <>
-                          <span className="flex items-center gap-1">
-                            <Package size={12} />
-                            {warehouse._summary.stockItems} items
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <Users size={12} />
-                            {warehouse._summary.assignedUsers} users
-                          </span>
-                        </>
+                      {warehouse.address && (
+                        <div className="mt-1 flex items-center gap-1 text-pp-sm text-pp-fg-muted">
+                          <MapPin size={14} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{warehouse.address}</span>
+                        </div>
                       )}
+                      <div className="mt-2 flex items-center gap-4 text-pp-xs text-pp-fg-muted">
+                        {warehouse._summary && (
+                          <>
+                            <span className="flex items-center gap-1">
+                              <Package size={12} aria-hidden="true" />
+                              {t.rich('warehouses.counts.stockItems', {
+                                count: String(warehouse._summary.stockItems),
+                                bdi: (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
+                              })}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Users size={12} aria-hidden="true" />
+                              {t.rich('warehouses.counts.assignedUsers', {
+                                count: String(warehouse._summary.assignedUsers),
+                                bdi: (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
+                              })}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-1 self-end sm:self-start shrink-0">
-                  <Link
-                    href={`/c/${tenantSlug}/settings/warehouses/${warehouse.id}/stock`}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-accent hover:bg-pp-accent-soft rounded"
-                    title="Manage Stock"
-                    aria-label="Manage Stock"
-                  >
-                    <Package size={18} />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(warehouse)}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-                    title="Edit"
-                    aria-label="Edit"
-                  >
-                    <Edit2 size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(warehouse)}
-                    className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${
-                      warehouse.isActive
-                        ? 'text-pp-fg-muted hover:bg-pp-surface-2'
-                        : 'text-pp-success hover:bg-pp-success-soft'
-                    }`}
-                    title={warehouse.isActive ? 'Deactivate' : 'Activate'}
-                    aria-label={warehouse.isActive ? 'Deactivate' : 'Activate'}
-                  >
-                    {warehouse.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1 self-end sm:self-start">
+                    <Button
+                      type="button"
+                      data-variant="secondary"
+                      pendingAnnouncement=""
+                      render={
+                        <Link
+                          href={`/c/${tenantSlug}/settings/warehouses/${warehouse.id}/stock`}
+                        />
+                      }
+                      title={t('warehouses.actions.manageStock')}
+                      aria-label={t('warehouses.actions.manageStock')}
+                      className={cn(hierarchyStyles.rowActionButton, 'p-2 xl:min-h-0 xl:min-w-0')}
+                    >
+                      <Package size={18} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      data-variant="secondary"
+                      pendingAnnouncement=""
+                      onClick={() => openEditModal(warehouse)}
+                      title={t('warehouses.actions.edit')}
+                      aria-label={t('warehouses.actions.edit')}
+                      className={cn(hierarchyStyles.rowActionButton, 'p-2 xl:min-h-0 xl:min-w-0')}
+                    >
+                      <Edit2 size={18} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      data-variant="secondary"
+                      pendingAnnouncement=""
+                      onClick={() => handleToggleActive(warehouse)}
+                      title={warehouse.isActive ? t('warehouses.actions.deactivate') : t('warehouses.actions.activate')}
+                      aria-label={warehouse.isActive ? t('warehouses.actions.deactivate') : t('warehouses.actions.activate')}
+                      className={cn(
+                        hierarchyStyles.rowActionButton,
+                        'p-2 xl:min-h-0 xl:min-w-0',
+                        warehouse.isActive
+                          ? 'text-pp-fg-muted hover:bg-pp-surface-2'
+                          : 'text-pp-success hover:bg-pp-success-soft',
+                      )}
+                    >
+                      {warehouse.isActive ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
 
-      {/* Create/Edit Modal */}
-      <Modal
-        isOpen={showModal}
-        onClose={() => { if (!submitting) setShowModal(false) }}
-        title={editingWarehouse ? 'Edit Warehouse' : 'Create Warehouse'}
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowModal(false)}
-              disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSubmit}
-              disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
-            >
-              {submitting ? (
-                <span className="flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  {editingWarehouse ? 'Updating...' : 'Creating...'}
-                </span>
-              ) : (
-                editingWarehouse ? 'Update' : 'Create'
-              )}
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
-            <Input
-              type="text"
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-              placeholder="e.g., Main Warehouse"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Code *</label>
-            <Input
-              type="text"
-              value={formData.code}
-              onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent font-mono"
-              placeholder="e.g., MAIN"
-              maxLength={20}
-            />
-            <p className="text-xs text-pp-fg-muted mt-1">Short code for quick reference</p>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Address</label>
-            <textarea
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
-              rows={2}
-              placeholder="Optional address"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Phone</label>
-              <Input
-                type="text"
-                value={formData.phone}
-                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="Optional"
-              />
+        {/* Create/Edit Dialog */}
+        <Dialog
+          open={showModal}
+          modal
+          dismissible={!submitting}
+          closeOnOutsidePress={!submitting}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen) {
+              if (submitting) {
+                details.cancel()
+                return
+              }
+              setShowModal(false)
+            }
+          }}
+        >
+          <DialogBackdrop className={hierarchyStyles.dialogBackdrop} />
+          <DialogContent className={hierarchyStyles.dialogContent}>
+            <div className="flex items-center justify-between gap-3 border-b border-pp-border pb-3">
+              <DialogTitle className="m-0 text-start text-pp-lg font-semibold text-pp-fg">
+                {editingWarehouse ? t('warehouses.form.editTitle') : t('warehouses.form.createTitle')}
+              </DialogTitle>
+              <DialogClose
+                disabled={submitting}
+                aria-label={t('common.closeDialog')}
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--pp-radius-md)] text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:opacity-50"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </DialogClose>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Email</label>
-              <Input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="Optional"
-              />
-            </div>
-          </div>
-          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-pp-fg">
-            <input
-              type="checkbox"
-              checked={formData.isDefault}
-              onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
-              className="rounded border-pp-border-strong accent-pp-accent"
-            />
-            <span className="text-sm">Set as default warehouse</span>
-          </label>
-        </div>
-      </Modal>
 
-      <ConfirmModal
-        isOpen={showDeleteConfirm}
-        onClose={() => {
-          setShowDeleteConfirm(false)
-          setDeletingId(null)
-        }}
-        onConfirm={handleDelete}
-        title="Delete Warehouse"
-        message={`Are you sure you want to delete "${warehouseToDelete?.name}"? This action cannot be undone.`}
-        confirmText="Delete"
-        variant="danger"
-      />
+            <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+              <Field name="name" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('warehouses.fields.name')}{' '}
+                  <span className="text-pp-danger" aria-hidden="true">
+                    *
+                  </span>
+                </FieldLabel>
+                <Input
+                  value={formData.name}
+                  required
+                  placeholder={t('warehouses.fields.namePlaceholder')}
+                  onValueChange={(value) => setFormData({ ...formData, name: value })}
+                  className={hierarchyStyles.input}
+                />
+              </Field>
+
+              <Field name="code" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('warehouses.fields.code')}{' '}
+                  <span className="text-pp-danger" aria-hidden="true">
+                    *
+                  </span>
+                </FieldLabel>
+                <Input
+                  value={formData.code}
+                  maxLength={20}
+                  dir="ltr"
+                  required
+                  placeholder={t('warehouses.fields.codePlaceholder')}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, code: value.toUpperCase() })
+                  }
+                  className={cn(hierarchyStyles.input, 'font-mono')}
+                />
+                <FieldDescription className={hierarchyStyles.fieldDescription}>
+                  {t('warehouses.fields.codeHint')}
+                </FieldDescription>
+              </Field>
+
+              <Field name="address" className={hierarchyStyles.field}>
+                <FieldLabel className={hierarchyStyles.fieldLabel}>
+                  {t('warehouses.fields.address')}
+                </FieldLabel>
+                <Textarea
+                  value={formData.address}
+                  rows={2}
+                  placeholder={t('warehouses.fields.addressPlaceholder')}
+                  onValueChange={(value) => setFormData({ ...formData, address: value })}
+                  className={cn(hierarchyStyles.input, 'resize-y')}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field name="phone" className={hierarchyStyles.field}>
+                  <FieldLabel className={hierarchyStyles.fieldLabel}>
+                    {t('warehouses.fields.phone')}
+                  </FieldLabel>
+                  <Input
+                    type="tel"
+                    value={formData.phone}
+                    dir="ltr"
+                    placeholder={t('warehouses.fields.optional')}
+                    onValueChange={(value) => setFormData({ ...formData, phone: value })}
+                    className={hierarchyStyles.input}
+                  />
+                </Field>
+                <Field name="email" className={hierarchyStyles.field}>
+                  <FieldLabel className={hierarchyStyles.fieldLabel}>
+                    {t('warehouses.fields.email')}
+                  </FieldLabel>
+                  <Input
+                    type="email"
+                    value={formData.email}
+                    dir="ltr"
+                    placeholder={t('warehouses.fields.optional')}
+                    onValueChange={(value) => setFormData({ ...formData, email: value })}
+                    className={hierarchyStyles.input}
+                  />
+                </Field>
+              </div>
+
+              <label className="flex min-h-[44px] items-center gap-2 text-pp-fg xl:min-h-0">
+                <Checkbox
+                  checked={formData.isDefault}
+                  onCheckedChange={(checked) =>
+                    setFormData({ ...formData, isDefault: checked === true })
+                  }
+                  className={hierarchyStyles.checkbox}
+                >
+                  <CheckboxIndicator>
+                    <Check className="size-3.5" aria-hidden="true" />
+                  </CheckboxIndicator>
+                </Checkbox>
+                <span className="text-pp-sm">{t('warehouses.fields.setDefault')}</span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
+                <DialogClose
+                  disabled={submitting}
+                  render={
+                    <Button
+                      type="button"
+                      data-variant="secondary"
+                      pendingAnnouncement=""
+                      disabled={submitting}
+                      className={hierarchyStyles.secondaryButton}
+                    />
+                  }
+                >
+                  {t('common.cancel')}
+                </DialogClose>
+                <Button
+                  type="submit"
+                  data-variant="primary"
+                  pendingAnnouncement=""
+                  disabled={submitting}
+                  aria-busy={submitting || undefined}
+                  className={hierarchyStyles.primaryButton}
+                >
+                  {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+                  <span>
+                    {submitting
+                      ? editingWarehouse
+                        ? t('common.updating')
+                        : t('common.creating')
+                      : editingWarehouse
+                        ? t('warehouses.actions.update')
+                        : t('common.create')}
+                  </span>
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        <AlertDialog
+          open={showDeleteConfirm}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setShowDeleteConfirm(false)
+              setDeletingId(null)
+            }
+          }}
+        >
+          <AlertDialogBackdrop className={hierarchyStyles.dialogBackdrop} />
+          <AlertDialogContent
+            initialFocus="auto"
+            className={cn(hierarchyStyles.dialogContent, 'max-w-[440px]')}
+          >
+            <AlertDialogTitle className="m-0 text-start text-pp-lg font-semibold text-pp-fg">
+              {t('warehouses.deleteDialog.title')}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="m-0 text-start text-pp-sm text-pp-fg-soft">
+              {warehouseToDelete
+                ? t('warehouses.deleteDialog.message', { name: warehouseToDelete.name })
+                : ''}
+            </AlertDialogDescription>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
+              <AlertDialogClose
+                render={
+                  <Button
+                    type="button"
+                    data-variant="secondary"
+                    pendingAnnouncement=""
+                    className={hierarchyStyles.secondaryButton}
+                  />
+                }
+              >
+                {t('common.cancel')}
+              </AlertDialogClose>
+              <Button
+                type="button"
+                data-variant="danger"
+                pendingAnnouncement=""
+                onClick={() => {
+                  void handleDelete()
+                }}
+                className={hierarchyStyles.dangerButton}
+              >
+                {t('warehouses.actions.delete')}
+              </Button>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </ListPageLayout>
   )

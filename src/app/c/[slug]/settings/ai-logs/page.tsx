@@ -1,15 +1,33 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
-import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import {
-  AlertCircle, AlertTriangle, Info, CheckCircle, Clock,
-  ChevronDown, ChevronUp, Bot, Sparkles, Filter,
-  Monitor, User, Globe, Bug, Hash, MessageSquare, ExternalLink,
+  AlertCircle,
+  AlertTriangle,
+  Info,
+  CheckCircle,
+  Clock,
+  ChevronDown,
+  ChevronUp,
+  Bot,
+  Sparkles,
+  Filter,
+  Monitor,
+  User,
+  Globe,
+  Bug,
+  Hash,
+  MessageSquare,
+  ExternalLink,
 } from 'lucide-react'
 
 interface ErrorLog {
@@ -44,33 +62,26 @@ interface Stats {
   systemCount: number
 }
 
-const levelConfig = {
-  error: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: 'Error' },
-  warning: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: 'Warning' },
-  info: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: 'Info' },
+/**
+ * The look of a level. The word the user reads is the display string of the
+ * section; the style belongs to the screen.
+ */
+const LEVEL_STYLES = {
+  error: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  warning: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  info: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+} as const
+
+const SOURCE_STYLES: Record<string, { icon: typeof Monitor; color: string; bg: string }> = {
+  system: { icon: Monitor, color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  user_report: { icon: Bug, color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+  frontend: { icon: Globe, color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
 }
-
-const sourceConfig: Record<string, { icon: typeof Monitor; color: string; bg: string; label: string }> = {
-  system: { icon: Monitor, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: 'System' },
-  user_report: { icon: Bug, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: 'User Report' },
-  frontend: { icon: Globe, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: 'Frontend' },
-}
-
-const tabs = [
-  { key: '', label: 'All Errors', icon: AlertCircle },
-  { key: 'system', label: 'System', icon: Monitor },
-  { key: 'user_report', label: 'User Reports', icon: Bug },
-  { key: 'frontend', label: 'Frontend', icon: Globe },
-]
-
-const resolutionOptions = [
-  { value: 'open', label: 'Open', color: 'text-pp-danger bg-pp-danger-soft' },
-  { value: 'investigating', label: 'Investigating', color: 'text-pp-warning bg-pp-warning-soft' },
-  { value: 'resolved', label: 'Resolved', color: 'text-pp-success bg-pp-success-soft' },
-  { value: 'wont_fix', label: "Won't Fix", color: 'text-pp-fg-soft bg-pp-surface-2' },
-]
 
 function AILogsPageInner() {
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [levelFilter, setLevelFilter] = useState<string>('')
   const [sourceTab, setSourceTab] = useState<string>('')
@@ -84,7 +95,7 @@ function AILogsPageInner() {
     data: logs,
     pagination,
     loading,
-    error,
+    error: listError,
     setPage,
     setPageSize,
     refresh,
@@ -99,6 +110,64 @@ function AILogsPageInner() {
       includeStats: 'true',
     },
   })
+
+  /**
+   * The display string of every value the server sends. The value keeps its
+   * own name; the word the user reads belongs to the section.
+   */
+  const LEVEL_LABELS: Record<string, string> = useMemo(
+    () => ({
+      error: t('aiLogs.levels.error'),
+      warning: t('aiLogs.levels.warning'),
+      info: t('aiLogs.levels.info'),
+    }),
+    [t],
+  )
+
+  const SOURCE_LABELS: Record<string, string> = useMemo(
+    () => ({
+      system: t('aiLogs.sources.system'),
+      user_report: t('aiLogs.sources.userReport'),
+      frontend: t('aiLogs.sources.frontend'),
+    }),
+    [t],
+  )
+
+  const STATUS_LABELS: Record<string, string> = useMemo(
+    () => ({
+      open: t('aiLogs.statuses.open'),
+      investigating: t('aiLogs.statuses.investigating'),
+      resolved: t('aiLogs.statuses.resolved'),
+      wont_fix: t('aiLogs.statuses.wontFix'),
+    }),
+    [t],
+  )
+
+  const tabs = useMemo(
+    () => [
+      { key: '', label: t('aiLogs.tabs.all'), icon: AlertCircle },
+      { key: 'system', label: t('aiLogs.tabs.system'), icon: Monitor },
+      { key: 'user_report', label: t('aiLogs.tabs.userReports'), icon: Bug },
+      { key: 'frontend', label: t('aiLogs.tabs.frontend'), icon: Globe },
+    ],
+    [t],
+  )
+
+  const resolutionOptions = useMemo(
+    () => [
+      { value: 'open', label: STATUS_LABELS.open, color: 'text-pp-danger bg-pp-danger-soft' },
+      { value: 'investigating', label: STATUS_LABELS.investigating, color: 'text-pp-warning bg-pp-warning-soft' },
+      { value: 'resolved', label: STATUS_LABELS.resolved, color: 'text-pp-success bg-pp-success-soft' },
+      { value: 'wont_fix', label: STATUS_LABELS.wont_fix, color: 'text-pp-fg-soft bg-pp-surface-2' },
+    ],
+    [STATUS_LABELS],
+  )
+
+  /**
+   * The failure of the list is read through the error contract, so the user
+   * never reads the English sentence of the server.
+   */
+  const listDescriptor = listError ? resolveErrorDescriptor({ error: listError }) : null
 
   // Fetch stats independently
   const refreshStats = useCallback(() => {
@@ -121,14 +190,18 @@ function AILogsPageInner() {
         body: JSON.stringify({ id, resolutionStatus: newStatus }),
       })
       if (res.ok) {
-        toast.success(`Status changed to ${newStatus}`)
+        toast.success(t('aiLogs.toasts.statusChanged', { status: STATUS_LABELS[newStatus] ?? newStatus }))
         refresh()
         refreshStats()
+        return
       }
+      const body = await res.json().catch(() => null)
+      const descriptor = resolveErrorDescriptor(body)
+      toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
     } catch {
-      toast.error('Failed to update status')
+      toast.error(describeNetwork())
     }
-  }, [refresh, refreshStats])
+  }, [refresh, refreshStats, t, describe, describeStatus, describeNetwork, STATUS_LABELS])
 
   // Keep ref in sync with state
   useEffect(() => { notesTextRef.current = notesText }, [notesText])
@@ -141,27 +214,31 @@ function AILogsPageInner() {
         body: JSON.stringify({ id, resolutionNotes: notesTextRef.current }),
       })
       if (res.ok) {
-        toast.success('Notes saved')
+        toast.success(t('aiLogs.toasts.notesSaved'))
         setEditingNotes(null)
         refresh()
         refreshStats()
+        return
       }
+      const body = await res.json().catch(() => null)
+      const descriptor = resolveErrorDescriptor(body)
+      toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
     } catch {
-      toast.error('Failed to save notes')
+      toast.error(describeNetwork())
     }
-  }, [refresh, refreshStats])
+  }, [refresh, refreshStats, t, describe, describeStatus, describeNetwork])
 
   function formatRelative(dateStr: string): string {
     const d = new Date(dateStr)
     const now = new Date()
     const diff = now.getTime() - d.getTime()
     const mins = Math.floor(diff / 60000)
-    if (mins < 1) return 'Just now'
-    if (mins < 60) return `${mins}m ago`
+    if (mins < 1) return t('aiLogs.time.justNow')
+    if (mins < 60) return t('aiLogs.time.minutesAgo', { minutes: mins })
     const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h ago`
+    if (hours < 24) return t('aiLogs.time.hoursAgo', { hours })
     const days = Math.floor(hours / 24)
-    return `${days}d ago`
+    return t('aiLogs.time.daysAgo', { days })
   }
 
   function formatDate(dateStr: string): string {
@@ -172,27 +249,27 @@ function AILogsPageInner() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center gap-2">
-        <Bot size={22} className="text-pp-info" />
-        <h1 className="text-xl font-semibold text-pp-fg">Error Log & Bug Reports</h1>
+        <Bot size={22} className="text-pp-info" aria-hidden="true" />
+        <h1 className="text-xl font-semibold text-pp-fg">{t('aiLogs.title')}</h1>
       </div>
 
       {/* Stats Bar */}
       {stats && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <div className="bg-pp-surface rounded border border-pp-border p-3">
-            <p className="text-xs text-pp-fg-muted">Errors (24h)</p>
+            <p className="text-xs text-pp-fg-muted">{t('aiLogs.stats.errors24h')}</p>
             <p className="text-2xl font-bold text-pp-fg tabular-nums">{stats.total24h}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
-            <p className="text-xs text-pp-fg-muted">Unresolved</p>
+            <p className="text-xs text-pp-fg-muted">{t('aiLogs.stats.unresolved')}</p>
             <p className="text-2xl font-bold text-pp-danger tabular-nums">{stats.unresolvedCount}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
-            <p className="text-xs text-pp-fg-muted">User Reports</p>
+            <p className="text-xs text-pp-fg-muted">{t('aiLogs.stats.userReports')}</p>
             <p className="text-2xl font-bold text-pp-info tabular-nums">{stats.userReportsCount}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
-            <p className="text-xs text-pp-fg-muted">Frontend (24h)</p>
+            <p className="text-xs text-pp-fg-muted">{t('aiLogs.stats.frontend24h')}</p>
             <p className="text-2xl font-bold text-pp-warning tabular-nums">{stats.frontendCount}</p>
           </div>
         </div>
@@ -214,7 +291,7 @@ function AILogsPageInner() {
                   : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
-              <TabIcon size={14} />
+              <TabIcon size={14} aria-hidden="true" />
               {tab.label}
             </button>
           )
@@ -224,58 +301,61 @@ function AILogsPageInner() {
       {/* Filters */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1.5">
-          <Filter size={14} className="text-pp-fg-muted" />
-          <span className="text-sm text-pp-fg-muted">Level:</span>
+          <Filter size={14} className="text-pp-fg-muted" aria-hidden="true" />
+          <span className="text-sm text-pp-fg-muted">{t('aiLogs.filters.level')}</span>
           <select
             value={levelFilter}
+            aria-label={t('aiLogs.filters.level')}
             onChange={e => { setLevelFilter(e.target.value); setPage(1); setExpandedId(null) }}
             className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded-md px-2 py-1 bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
-            <option value="">All</option>
-            <option value="error">Errors</option>
-            <option value="warning">Warnings</option>
-            <option value="info">Info</option>
+            <option value="">{t('aiLogs.filters.all')}</option>
+            <option value="error">{t('aiLogs.filters.levelError')}</option>
+            <option value="warning">{t('aiLogs.filters.levelWarning')}</option>
+            <option value="info">{t('aiLogs.filters.levelInfo')}</option>
           </select>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-sm text-pp-fg-muted">Status:</span>
+          <span className="text-sm text-pp-fg-muted">{t('aiLogs.filters.status')}</span>
           <select
             value={statusFilter}
+            aria-label={t('aiLogs.filters.status')}
             onChange={e => { setStatusFilter(e.target.value); setPage(1); setExpandedId(null) }}
             className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded-md px-2 py-1 bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
-            <option value="">All</option>
-            <option value="open">Open</option>
-            <option value="investigating">Investigating</option>
-            <option value="resolved">Resolved</option>
-            <option value="wont_fix">Won&apos;t Fix</option>
+            <option value="">{t('aiLogs.filters.all')}</option>
+            <option value="open">{t('aiLogs.filters.statusOpen')}</option>
+            <option value="investigating">{t('aiLogs.filters.statusInvestigating')}</option>
+            <option value="resolved">{t('aiLogs.filters.statusResolved')}</option>
+            <option value="wont_fix">{t('aiLogs.filters.statusWontFix')}</option>
           </select>
         </div>
       </div>
 
       {/* Error List */}
       <div className="bg-pp-surface rounded border border-pp-border">
-        {error ? (
+        {listError ? (
           <div className="p-8 text-center">
-            <AlertCircle size={40} className="mx-auto text-pp-danger mb-2" />
-            <p className="text-pp-fg-muted">{error}</p>
+            <AlertCircle size={40} className="mx-auto text-pp-danger mb-2" aria-hidden="true" />
+            <p className="text-pp-fg-muted">{listDescriptor ? describe(listDescriptor) : t('aiLogs.loadError')}</p>
           </div>
         ) : loading ? (
-          <div className="p-8 text-center text-pp-fg-muted">Loading error logs...</div>
+          <div className="p-8 text-center text-pp-fg-muted">{t('aiLogs.loading')}</div>
         ) : logs.length === 0 ? (
           <div className="p-8 text-center">
-            <CheckCircle size={40} className="mx-auto text-pp-success mb-2" />
-            <p className="text-pp-fg-muted">No errors found</p>
+            <CheckCircle size={40} className="mx-auto text-pp-success mb-2" aria-hidden="true" />
+            <p className="text-pp-fg-muted">{t('aiLogs.empty')}</p>
           </div>
         ) : (
           <div className="divide-y divide-pp-border">
             {logs.map(log => {
-              const config = levelConfig[log.level]
-              const LevelIcon = config.icon
+              const levelStyle = LEVEL_STYLES[log.level] ?? LEVEL_STYLES.error
+              const LevelIcon = levelStyle.icon
               const isExpanded = expandedId === log.id
-              const src = sourceConfig[log.errorSource || 'system'] || sourceConfig.system
-              const SrcIcon = src.icon
+              const sourceKey = log.errorSource || 'system'
+              const source = SOURCE_STYLES[sourceKey] ?? SOURCE_STYLES.system
+              const SrcIcon = source.icon
               const status = log.resolutionStatus || 'open'
               const count = log.occurrenceCount || 1
 
@@ -286,21 +366,22 @@ function AILogsPageInner() {
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
                     className="w-full min-h-[44px] flex items-start gap-3 p-4 text-start hover:bg-pp-surface-2 transition-colors"
                   >
-                    <LevelIcon size={18} className={`mt-0.5 flex-shrink-0 ${config.color}`} />
+                    <LevelIcon size={18} className={`mt-0.5 flex-shrink-0 ${levelStyle.color}`} aria-hidden="true" />
+                    <span className="sr-only">{LEVEL_LABELS[log.level]}</span>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-medium text-pp-fg truncate max-w-full">
-                          {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
+                          <bdi dir="ltr">{log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}</bdi>
                         </span>
                         {/* Source badge */}
-                        <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${src.bg} ${src.color}`}>
-                          <SrcIcon size={10} />
-                          {src.label}
+                        <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${source.bg} ${source.color}`}>
+                          <SrcIcon size={10} aria-hidden="true" />
+                          {SOURCE_LABELS[sourceKey] ?? sourceKey}
                         </span>
                         {/* Occurrence count */}
                         {count > 1 && (
                           <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-pp-surface-2 text-pp-fg-soft">
-                            <Hash size={9} />
+                            <Hash size={9} aria-hidden="true" />
                             x{count}
                           </span>
                         )}
@@ -309,34 +390,34 @@ function AILogsPageInner() {
                           <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                             resolutionOptions.find(o => o.value === status)?.color || ''
                           }`}>
-                            {resolutionOptions.find(o => o.value === status)?.label || status}
+                            {STATUS_LABELS[status] ?? status}
                           </span>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-pp-fg-muted">
                         <span className="font-mono"><bdi dir="ltr">{log.source}</bdi></span>
                         <span className="flex items-center gap-1">
-                          <Clock size={11} />
+                          <Clock size={11} aria-hidden="true" />
                           {formatRelative(log.createdAt)}
                         </span>
                         {log.reportedByName && (
                           <span className="flex items-center gap-1">
-                            <User size={11} />
+                            <User size={11} aria-hidden="true" />
                             {log.reportedByName}
                           </span>
                         )}
                         {log.aiAnalysis && (
                           <span className="flex items-center gap-1 text-pp-info">
-                            <Sparkles size={11} />
-                            AI analyzed
+                            <Sparkles size={11} aria-hidden="true" />
+                            {t('aiLogs.labels.aiAnalyzed')}
                           </span>
                         )}
                       </div>
                     </div>
                     {isExpanded ? (
-                      <ChevronUp size={16} className="text-pp-fg-muted flex-shrink-0 mt-1" />
+                      <ChevronUp size={16} className="text-pp-fg-muted flex-shrink-0 mt-1" aria-hidden="true" />
                     ) : (
-                      <ChevronDown size={16} className="text-pp-fg-muted flex-shrink-0 mt-1" />
+                      <ChevronDown size={16} className="text-pp-fg-muted flex-shrink-0 mt-1" aria-hidden="true" />
                     )}
                   </button>
 
@@ -346,10 +427,10 @@ function AILogsPageInner() {
                       {log.userDescription && (
                         <div className="bg-pp-info-soft rounded p-3 border border-pp-info/30">
                           <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                            <MessageSquare size={14} className="text-pp-info" />
-                            <h4 className="text-xs font-semibold text-pp-info uppercase">User Description</h4>
+                            <MessageSquare size={14} className="text-pp-info" aria-hidden="true" />
+                            <h4 className="text-xs font-semibold text-pp-info uppercase">{t('aiLogs.sections.userDescription')}</h4>
                             {log.reportedByName && (
-                              <span className="text-xs text-pp-info ms-2">by {log.reportedByName}</span>
+                              <span className="text-xs text-pp-info ms-2">{t('aiLogs.labels.by', { name: log.reportedByName })}</span>
                             )}
                           </div>
                           <p className="text-sm text-pp-fg whitespace-pre-wrap">{log.userDescription}</p>
@@ -359,25 +440,25 @@ function AILogsPageInner() {
                       {/* Reported URL */}
                       {log.reportedUrl && (
                         <div className="flex items-center gap-1.5 text-xs text-pp-fg-muted min-w-0">
-                          <ExternalLink size={12} className="shrink-0" />
-                          <span className="break-all">Page: <bdi dir="ltr">{log.reportedUrl}</bdi></span>
+                          <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
+                          <span className="break-all">{t('aiLogs.labels.page')} <bdi dir="ltr">{log.reportedUrl}</bdi></span>
                         </div>
                       )}
 
                       {/* Full error message */}
                       <div>
-                        <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">Error Message</h4>
+                        <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">{t('aiLogs.sections.errorMessage')}</h4>
                         <p className="text-sm text-pp-fg-soft font-mono bg-pp-surface-2 rounded p-2 break-all">
-                          {log.message}
+                          <bdi dir="ltr">{log.message}</bdi>
                         </p>
                       </div>
 
                       {/* Context */}
                       {log.context && (
                         <div>
-                          <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">Context</h4>
+                          <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">{t('aiLogs.sections.context')}</h4>
                           <pre className="text-xs text-pp-fg-soft font-mono bg-pp-surface-2 rounded p-2 overflow-x-auto">
-                            {JSON.stringify(log.context, null, 2)}
+                            <bdi dir="ltr">{JSON.stringify(log.context, null, 2)}</bdi>
                           </pre>
                         </div>
                       )}
@@ -385,9 +466,9 @@ function AILogsPageInner() {
                       {/* Stack trace */}
                       {log.stack && (
                         <div>
-                          <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">Stack Trace</h4>
+                          <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">{t('aiLogs.sections.stackTrace')}</h4>
                           <pre className="text-xs text-pp-fg-soft font-mono bg-pp-surface-2 rounded p-2 overflow-x-auto max-h-48 overflow-y-auto">
-                            {log.stack}
+                            <bdi dir="ltr">{log.stack}</bdi>
                           </pre>
                         </div>
                       )}
@@ -396,13 +477,13 @@ function AILogsPageInner() {
                       {log.aiAnalysis && (
                         <div className="bg-pp-info-soft rounded p-3 border border-pp-info/30">
                           <div className="flex items-center gap-1.5 mb-1">
-                            <Sparkles size={14} className="text-pp-info" />
-                            <h4 className="text-xs font-semibold text-pp-info uppercase">AI Analysis</h4>
+                            <Sparkles size={14} className="text-pp-info" aria-hidden="true" />
+                            <h4 className="text-xs font-semibold text-pp-info uppercase">{t('aiLogs.sections.aiAnalysis')}</h4>
                           </div>
                           <p className="text-sm text-pp-fg">{log.aiAnalysis}</p>
                           {log.aiSuggestion && (
                             <div className="mt-2 pt-2 border-t border-pp-info/20">
-                              <h5 className="text-xs font-semibold text-pp-info mb-1">Suggested Fix</h5>
+                              <h5 className="text-xs font-semibold text-pp-info mb-1">{t('aiLogs.sections.suggestedFix')}</h5>
                               <p className="text-sm text-pp-fg-soft">{log.aiSuggestion}</p>
                             </div>
                           )}
@@ -413,12 +494,12 @@ function AILogsPageInner() {
                       <div className="bg-pp-surface-2 rounded p-3 space-y-2">
                         {log.errorSource === 'user_report' ? (
                           <p className="text-xs text-pp-warning">
-                            Status and notes for user-reported errors can only be changed from System Control.
+                            {t('aiLogs.userReportLocked')}
                           </p>
                         ) : (
                           <>
                             <div className="flex flex-wrap items-center gap-3">
-                              <span className="text-xs font-semibold text-pp-fg-muted uppercase">Status:</span>
+                              <span className="text-xs font-semibold text-pp-fg-muted uppercase">{t('aiLogs.sections.status')}</span>
                               <div className="flex flex-wrap gap-1">
                                 {resolutionOptions.map(opt => (
                                   <button
@@ -442,7 +523,7 @@ function AILogsPageInner() {
 
                             <div>
                               <div className="flex items-center justify-between">
-                                <span className="text-xs font-semibold text-pp-fg-muted uppercase">Notes:</span>
+                                <span className="text-xs font-semibold text-pp-fg-muted uppercase">{t('aiLogs.sections.notes')}</span>
                                 {editingNotes !== log.id && (
                                   <button
                                     type="button"
@@ -453,7 +534,7 @@ function AILogsPageInner() {
                                     }}
                                     className="min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-accent hover:text-pp-accent-hover"
                                   >
-                                    {log.resolutionNotes ? 'Edit' : 'Add notes'}
+                                    {log.resolutionNotes ? t('aiLogs.notes.edit') : t('aiLogs.notes.add')}
                                   </button>
                                 )}
                               </div>
@@ -464,30 +545,33 @@ function AILogsPageInner() {
                                     onChange={e => setNotesText(e.target.value)}
                                     className="w-full px-2 py-1 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                                     rows={2}
-                                    placeholder="Add resolution notes..."
+                                    placeholder={t('aiLogs.notes.placeholder')}
                                   />
                                   <div className="flex gap-1">
                                     <Button
                                       type="button"
+                                      data-variant="primary"
+                                      pendingAnnouncement=""
                                       onClick={() => handleSaveNotes(log.id)}
-                                      className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                                      className={hierarchyStyles.primaryButton + ' h-auto min-h-[44px] xl:min-h-0'}
                                     >
-                                      Save
+                                      {t('common.save')}
                                     </Button>
                                     <Button
                                       type="button"
-                                      variant="outline"
+                                      data-variant="secondary"
+                                      pendingAnnouncement=""
                                       onClick={() => setEditingNotes(null)}
-                                      className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+                                      className={hierarchyStyles.secondaryButton + ' h-auto min-h-[44px] xl:min-h-0'}
                                     >
-                                      Cancel
+                                      {t('common.cancel')}
                                     </Button>
                                   </div>
                                 </div>
                               ) : log.resolutionNotes ? (
                                 <p className="text-sm text-pp-fg-soft mt-1">{log.resolutionNotes}</p>
                               ) : (
-                                <p className="text-xs text-pp-fg-muted mt-1 italic">No notes</p>
+                                <p className="text-xs text-pp-fg-muted mt-1 italic">{t('aiLogs.notes.none')}</p>
                               )}
                             </div>
                           </>
@@ -496,9 +580,9 @@ function AILogsPageInner() {
 
                       {/* Timestamps */}
                       <div className="flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
-                        <span>Created: {formatDate(log.createdAt)}</span>
+                        <span>{t('aiLogs.labels.created', { date: formatDate(log.createdAt) })}</span>
                         {log.lastOccurredAt && count > 1 && (
-                          <span>Last seen: {formatDate(log.lastOccurredAt)}</span>
+                          <span>{t('aiLogs.labels.lastSeen', { date: formatDate(log.lastOccurredAt) })}</span>
                         )}
                       </div>
                     </div>

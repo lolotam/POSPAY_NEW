@@ -3,10 +3,14 @@
 import { restaurantCategories, defaultTableAreas } from '@/lib/setup/seed-data'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useState, useEffect } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Plus, X, Check } from 'lucide-react'
 import { AISuggestionBanner, AISuggestionChip } from './AISuggestionChip'
-import { FormInput, FormField } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface RestaurantConfigProps {
   data: SetupWizardData
@@ -23,6 +27,7 @@ interface RestaurantConfigProps {
 }
 
 export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoading, dismissed, onDismiss }: RestaurantConfigProps) {
+  const t = useTranslations('onboarding')
   const [customCategory, setCustomCategory] = useState('')
   const [newArea, setNewArea] = useState('')
 
@@ -54,7 +59,7 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
   useEffect(() => {
     if (data.selectedCategories.length === 0) {
       const defaults = restaurantCategories.filter(c => c.selected).map(c => c.name)
-      onChange({ 
+      onChange({
         selectedCategories: defaults,
         tableAreas: data.tableAreas?.length ? data.tableAreas : defaultTableAreas,
       })
@@ -65,20 +70,21 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
     <div className="space-y-6">
       {/* Tables configuration */}
       <div>
-        <FormField label="Number of Tables">
-          <FormInput
+        <Field name="numberOfTables" className={setupStyles.field}>
+          <FieldLabel className={setupStyles.fieldLabel}>{t('categories.restaurant.tables')}</FieldLabel>
+          <Input
             type="number"
             min="1"
             max="200"
-            value={data.numberOfTables || 10}
-            onChange={(e) => onChange({ numberOfTables: parseInt(e.target.value) || 1 })}
-            className="w-full sm:w-32"
+            value={String(data.numberOfTables || 10)}
+            onValueChange={(value) => onChange({ numberOfTables: parseInt(value) || 1 })}
+            className={`${setupStyles.input} w-full sm:w-32`}
           />
-        </FormField>
+        </Field>
         {/* AI suggestion for table count */}
         {!dismissed?.has('tables') && (
           <AISuggestionChip
-            label={suggestions?.numberOfTables ? `${suggestions.numberOfTables} tables` : ''}
+            label={suggestions?.numberOfTables ? t('categories.restaurant.tablesSuggestion', { count: suggestions.numberOfTables }) : ''}
             reason={suggestions?.tableNote}
             loading={suggestionsLoading}
             onApply={() => {
@@ -95,7 +101,7 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
       {/* Table areas */}
       <div>
         <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">
-          Table Areas
+          {t('categories.restaurant.areas')}
         </label>
         <div className="flex flex-wrap gap-2 mb-2">
           {(data.tableAreas || []).map((area) => (
@@ -108,7 +114,7 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
                 <button
                   type="button"
                   onClick={() => removeArea(area)}
-                  aria-label={`Remove ${area}`}
+                  aria-label={t('categories.restaurant.removeAreaAria', { name: area })}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
                 >
                   <X size={14} />
@@ -118,34 +124,35 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
           ))}
         </div>
         <div className="flex gap-2 max-w-xs">
-          <FormInput
+          <Input
             value={newArea}
-            onChange={(e) => setNewArea(e.target.value)}
+            onValueChange={(value) => setNewArea(value)}
             onKeyDown={(e) => e.key === 'Enter' && addArea()}
-            placeholder="Add area..."
-            className="flex-1"
+            placeholder={t('categories.restaurant.addAreaPlaceholder')}
+            aria-label={t('categories.restaurant.addAreaPlaceholder')}
+            className={`${setupStyles.input} flex-1`}
           />
           <Button
             type="button"
-            variant="outline"
-            size="icon"
+            data-variant="outline"
+            pendingAnnouncement=""
             onClick={addArea}
             disabled={!newArea.trim()}
-            aria-label="Add table area"
-            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
+            aria-label={t('categories.restaurant.addAreaAria')}
+            className={setupButtonClass('outline', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0')}
           >
             <Plus size={18} />
           </Button>
         </div>
         <p className="text-xs text-pp-fg-muted mt-1">
-          Tables will be distributed evenly across areas (e.g. T1-T4 in Main Hall, T5-T7 in Outdoor).
+          {t('categories.restaurant.distributionHint')}
         </p>
       </div>
 
       {/* Menu categories */}
       <div>
         <label className="block text-sm font-medium text-pp-fg-soft mb-3">
-          Menu Categories
+          {t('categories.restaurant.menuTitle')}
         </label>
 
         {/* AI suggestion banner */}
@@ -153,7 +160,7 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
           <AISuggestionBanner
             items={suggestions?.suggestedCategories || []}
             loading={suggestionsLoading}
-            itemLabel="menu categories"
+            itemLabel={t('categories.restaurant.itemLabel')}
             onApplyAll={() => {
               if (suggestions?.suggestedCategories) {
                 onChange({ selectedCategories: suggestions.suggestedCategories })
@@ -173,12 +180,16 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
                   : 'border-pp-border hover:border-pp-border-strong'
               }`}
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={data.selectedCategories.includes(cat.name)}
-                onChange={() => toggleCategory(cat.name)}
-                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-              />
+                onCheckedChange={() => toggleCategory(cat.name)}
+                aria-label={cat.name}
+                className={setupStyles.checkbox}
+              >
+                <CheckboxIndicator>
+                  <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                </CheckboxIndicator>
+              </Checkbox>
               <span className="text-sm">{cat.name}</span>
             </label>
           ))}
@@ -186,9 +197,9 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
 
         {/* Add custom category */}
         <div className="flex gap-2 max-w-sm mt-3">
-          <FormInput
+          <Input
             value={customCategory}
-            onChange={(e) => setCustomCategory(e.target.value)}
+            onValueChange={(value) => setCustomCategory(value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 const trimmed = customCategory.trim()
@@ -198,13 +209,14 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
                 }
               }
             }}
-            placeholder="Add custom category..."
-            className="flex-1"
+            placeholder={t('categories.restaurant.addPlaceholder')}
+            aria-label={t('categories.restaurant.addPlaceholder')}
+            className={`${setupStyles.input} flex-1`}
           />
           <Button
             type="button"
-            variant="outline"
-            size="icon"
+            data-variant="outline"
+            pendingAnnouncement=""
             onClick={() => {
               const trimmed = customCategory.trim()
               if (trimmed && !data.selectedCategories.includes(trimmed)) {
@@ -213,8 +225,8 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
               }
             }}
             disabled={!customCategory.trim()}
-            aria-label="Add custom category"
-            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
+            aria-label={t('categories.restaurant.addAria')}
+            className={setupButtonClass('outline', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0')}
           >
             <Plus size={18} />
           </Button>

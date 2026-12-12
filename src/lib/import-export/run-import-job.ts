@@ -91,6 +91,9 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
       autoCreated,
       errors: errors.slice(0, 50),
       warnings: warnings.slice(0, 50),
+      // The descriptor of the failure of the job (station 2.6g-rest): the
+      // wizard translates it instead of showing the prose of the server.
+      issue: job.issue,
       ...extra,
     })
   }
@@ -500,6 +503,7 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             errors: [...errors],
             warnings: [...warnings],
             errorMessage: 'Import stopped due to errors',
+            issue: { code: 'IMPORT_ROWS_INVALID' },
             completedAt: Date.now(),
           })
           broadcastProgress('error', { errorMessage: 'Import stopped due to errors' })
@@ -553,7 +557,12 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error'
-    updateJob(jobId, { status: 'error', errorMessage: message, completedAt: Date.now() })
+    updateJob(jobId, {
+      status: 'error',
+      errorMessage: message,
+      issue: { code: 'IMPORT_FAILED' },
+      completedAt: Date.now(),
+    })
     broadcastProgress('error', { errorMessage: message })
     logError('import-job', err, { errorSource: 'system', context: { jobId, entityName } })
   }

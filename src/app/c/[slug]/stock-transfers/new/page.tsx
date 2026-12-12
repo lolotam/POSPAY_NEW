@@ -10,6 +10,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { Textarea } from '@ui-sdk/react/textarea'
 
 interface TransferItem {
   itemId: string
@@ -29,6 +33,7 @@ interface Item {
 
 export default function NewStockTransferPage() {
   const t = useTranslations('inventory')
+  const { describe, describeNetwork } = useErrorDisplay()
   const tCommon = useTranslations('common')
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -144,7 +149,7 @@ export default function NewStockTransferPage() {
       // Create the transfer
       const res = await fetch('/api/stock-transfers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           fromWarehouseId,
           toWarehouseId,
@@ -157,8 +162,9 @@ export default function NewStockTransferPage() {
       })
 
       if (!res.ok) {
-        const data = await res.json()
-        toast.error(data.error || t('stockTransfers.new.createFailed'))
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : t('stockTransfers.new.createFailed'))
         return
       }
 
@@ -184,7 +190,7 @@ export default function NewStockTransferPage() {
       router.push(`/c/${tenantSlug}/stock-transfers/${transfer.id}`)
     } catch (error) {
       console.error('Error creating transfer:', error)
-      toast.error(t('stockTransfers.new.createFailed'))
+      toast.error(describeNetwork())
     } finally {
       setSubmitting(false)
       setSubmitAndRequest(false)
@@ -253,10 +259,11 @@ export default function NewStockTransferPage() {
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">
             {t('common.notes')}
           </label>
-          <textarea
+          <Textarea
             value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            onValueChange={(value) => setNotes(value)}
             rows={2}
+            aria-label={t('common.notes')}
             className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-pp-ring"
             placeholder={t('stockTransfers.new.notesPlaceholder')}
           />
@@ -290,10 +297,12 @@ export default function NewStockTransferPage() {
           {showResults && searchResults.length > 0 && (
             <div className="absolute z-10 w-full mt-1 bg-pp-surface border rounded shadow-pp-lg max-h-60 overflow-y-auto">
               {searchResults.map((item) => (
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
                   key={item.id}
                   onClick={() => addItem(item)}
-                  className="w-full min-h-[44px] px-4 py-3 text-start hover:bg-pp-info-soft flex justify-between items-center border-b last:border-b-0"
+                  className="h-auto w-full min-h-[44px] px-4 py-3 text-start hover:bg-pp-info-soft flex justify-between items-center border-b last:border-b-0 rounded-none"
                 >
                   <div>
                     <div className="font-medium">{item.name}</div>
@@ -302,7 +311,7 @@ export default function NewStockTransferPage() {
                   <div className="text-sm text-pp-fg-muted">
                     {t('stockTransfers.new.availableQty', { qty: parseFloat(item.availableStock).toFixed(0) })}
                   </div>
-                </button>
+                </Button>
               ))}
             </div>
           )}

@@ -7,6 +7,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
 import { validateBody } from '@/lib/validation'
 import { acceptInviteSchema } from '@/lib/validation/schemas/auth'
+import { errorResponse } from '@/lib/errors/response'
 
 // Rate limiting map for accept attempts
 const rateLimitMap = new Map<string, { count: number; firstRequest: number }>()
@@ -28,8 +29,14 @@ const DUMMY_PASSWORD_HASH = '$2b$12$Ulr9mLZK8He0JwnKZ0zT4.RGZPMofw/x1OiwKYYVOAtR
 // Thrown inside the "I'm new here" transaction to roll everything back, including the invite.
 class LinkedUserAcceptError extends Error {}
 
-function genericAcceptFailure() {
-  return NextResponse.json({ error: GENERIC_ACCEPT_ERROR }, { status: 400 })
+function genericAcceptFailure(request: Request) {
+  // Every refusal of the acceptance returns the same body, and the same
+  // descriptor, so the answer never tells whether an account exists.
+  return errorResponse(
+    request,
+    { error: GENERIC_ACCEPT_ERROR },
+    { status: 400, issue: { code: 'INVITE_ACCEPT_FAILED' } }
+  )
 }
 
 function findAccountByEmail(email: string) {
@@ -66,7 +73,11 @@ export async function POST(
     if (rateLimit) {
       if (now - rateLimit.firstRequest < RATE_LIMIT_WINDOW) {
         if (rateLimit.count >= RATE_LIMIT_MAX) {
-          return NextResponse.json({ error: 'Too many attempts. Please try again later.' }, { status: 429 })
+          return errorResponse(
+            request,
+            { error: 'Too many attempts. Please try again later.' },
+            { status: 429, issue: { code: 'RATE_LIMITED' } }
+          )
         }
         rateLimit.count++
       } else {
@@ -91,7 +102,11 @@ export async function POST(
     })
 
     if (!invite) {
-      return NextResponse.json({ error: 'Invalid or expired invite' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Invalid or expired invite' },
+        { status: 400, issue: { code: 'INVITE_INVALID' } }
+      )
     }
 
     // Create memberships and user records
@@ -103,7 +118,11 @@ export async function POST(
 
     if (!isNewStaffRequest) {
       if (!password) {
-        return NextResponse.json({ error: 'Password is required' }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: 'Password is required' },
+          { status: 400, issue: { code: 'REQUIRED' } }
+        )
       }
 
       const existingAccount = await findAccountByEmail(invite.email)
@@ -112,7 +131,7 @@ export async function POST(
       // to join as an existing account: prove ownership of the account first.
       const passwordValid = await verifyAccountPassword(password, existingAccount?.passwordHash)
       if (!existingAccount || !passwordValid) {
-        return genericAcceptFailure()
+        return genericAcceptFailure(request)
       }
 
       // Existing account flow: create user + accountTenants (original behavior)
@@ -208,23 +227,29 @@ export async function POST(
       })
     } else {
       if (!fullName || !password) {
-        return NextResponse.json({
-          error: 'Full name and password are required for new staff members',
-        }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: 'Full name and password are required for new staff members' },
+          { status: 400, issue: { code: 'VALIDATION_FAILED' } }
+        )
       }
 
       // Validate and hash before looking up the account so that neither the
       // error nor the timing depends on whether an account exists.
       const passwordError = validatePasswordStrength(password)
       if (passwordError) {
-        return NextResponse.json({ error: passwordError }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: passwordError },
+          { status: 400, issue: { code: 'PASSWORD_TOO_WEAK' } }
+        )
       }
 
       const passwordHash = await bcrypt.hash(password, 12)
 
       // "I'm new here" must not attach to an existing account.
       if (await findAccountByEmail(invite.email)) {
-        return genericAcceptFailure()
+        return genericAcceptFailure(request)
       }
 
       // Create users directly without account/accountTenants
@@ -277,7 +302,7 @@ export async function POST(
             .where(eq(staffInvites.id, invite.id))
         })
       } catch (error) {
-        if (error instanceof LinkedUserAcceptError) return genericAcceptFailure()
+        if (error instanceof LinkedUserAcceptError) return genericAcceptFailure(request)
         throw error
       }
     }
@@ -305,6 +330,10 @@ export async function POST(
     })
   } catch (error) {
     logError('api/invites/[token]/accept', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Internal server error' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

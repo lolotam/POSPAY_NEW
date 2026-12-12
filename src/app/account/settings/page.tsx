@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { User, Lock, Bell, Palette, Monitor } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useUnsavedChangesWarning } from '@/hooks'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
@@ -142,21 +143,21 @@ export default function SettingsPage() {
             role="tablist"
           >
             {tabs.map((tab) => (
-              <button
+              <Button
                 key={tab.id}
                 role="tab"
                 aria-selected={activeTab === tab.id}
                 aria-controls={`panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-shrink-0 flex items-center gap-2 lg:gap-3 px-3 lg:px-4 py-2 lg:py-3 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded-md text-xs lg:text-sm font-medium transition-all lg:w-full ${
+                className={`flex-shrink-0 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-start gap-2 lg:gap-3 border-0 px-3 lg:px-4 py-2 lg:py-3 rounded-md text-xs lg:text-sm font-medium transition-all lg:w-full ${
                   activeTab === tab.id
-                    ? 'bg-gray-900 dark:bg-gray-700 text-white shadow-lg'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                    ? 'bg-gray-900 dark:bg-gray-700 text-white shadow-lg hover:bg-gray-900 dark:hover:bg-gray-700'
+                    : 'bg-transparent text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
                 }`}
               >
                 <tab.icon className="w-4 h-4 lg:w-5 lg:h-5" />
                 {t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0])}
-              </button>
+              </Button>
             ))}
           </nav>
         </div>

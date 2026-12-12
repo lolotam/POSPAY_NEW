@@ -25,6 +25,9 @@ import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
 
 interface Customer {
   id: string
@@ -112,6 +115,7 @@ export default function CustomersPage() {
   const t = useTranslations('sales')
   const locale = useLocale()
   const { tenantSlug, currency, businessType } = useCompany()
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   // The business-type customer terms keep the English contract of
   // `src/lib/terminology.ts` and are translated at this render site.
   const customerTerm =
@@ -214,7 +218,12 @@ export default function CustomersPage() {
     if (!deleteConfirm.id) return
 
     try {
-      const res = await fetch(`/api/customers/${deleteConfirm.id}`, { method: 'DELETE' })
+      // The first-party client asks for the new representation of the error,
+      // so the toast shows the translated outcome and not the prose of the server.
+      const res = await fetch(`/api/customers/${deleteConfirm.id}`, {
+        method: 'DELETE',
+        headers: errorContractHeaders(),
+      })
       if (res.ok) {
         refresh()
         if (selectedCustomer?.id === deleteConfirm.id) {
@@ -222,12 +231,13 @@ export default function CustomersPage() {
         }
         toast.success(t('customers.customerDeleted'))
       } else {
-        const data = await res.json()
-        toast.error(data.error || t('customers.failedToDeleteCustomer'))
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch (error) {
       console.error('Error deleting customer:', error)
-      toast.error(t('customers.failedToDeleteCustomer'))
+      toast.error(describeNetwork())
     } finally {
       setDeleteConfirm({ open: false, id: null, name: '' })
     }

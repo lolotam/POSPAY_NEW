@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
+import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -274,6 +276,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const router = useRouter()
   const { businessType, tenantSlug, currency } = useCompany()
   const { fDate } = useDateFormat()
+  const locale = useLocale()
+  const tPrint = useTranslations('print')
   const isCreateMode = id === 'new'
 
   // ============================================
@@ -339,6 +343,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const [showVehicleModal, setShowVehicleModal] = useState(false)
   const [showCancellationModal, setShowCancellationModal] = useState(false)
   const [showPrintPreview, setShowPrintPreview] = useState(false)
+  // The language and the title of the printed document, captured when the
+  // preview opens, so a language switch does not change the open document.
+  const [printSnapshot, setPrintSnapshot] = useState<{ locale: AppLocale; title: string } | null>(null)
   const [estimateAction, setEstimateAction] = useState<'cancel' | 'revert' | ''>('')
   const [appointmentAction, setAppointmentAction] = useState<'cancel' | 'revert' | ''>('')
 
@@ -378,6 +385,22 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   const canModify = isCreateMode || (workOrder && !['invoiced', 'cancelled'].includes(workOrder.status))
   const allowedTransitions = workOrder ? (statusTransitions[workOrder.status] || []) : []
+
+  /**
+   * Opens the preview of the printed document.
+   *
+   * The language of the screen and the title of the document are captured
+   * here, before the preview loads the print settings, so the document keeps
+   * the language it was opened in.
+   */
+  const openPrintPreview = useCallback(() => {
+    const snapshotLocale = toAppLocale(locale) ?? DEFAULT_LOCALE
+    setPrintSnapshot({
+      locale: snapshotLocale,
+      title: tPrint('titles.workOrder', { orderNo: workOrder?.orderNo ?? '' }),
+    })
+    setShowPrintPreview(true)
+  }, [locale, tPrint, workOrder?.orderNo])
 
   // Dirty tracking
   const isHeaderDirty = useMemo(() => {
@@ -2333,11 +2356,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         if (!isCreateMode) {
           a.push({
             key: 'print',
-            label: 'Print',
+            label: tPrint('action.print'),
             icon: <Printer size={14} />,
             variant: 'outline',
             position: 'left',
-            onClick: () => setShowPrintPreview(true),
+            onClick: openPrintPreview,
           })
         }
 
@@ -2549,7 +2572,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           isOpen={showPrintPreview}
           onClose={() => setShowPrintPreview(false)}
           documentType="work_order"
-          title={`Work Order ${workOrder.orderNo}`}
+          title={printSnapshot?.title ?? ''}
+          locale={printSnapshot?.locale}
         >
           <WorkOrderTemplate
             workOrder={{

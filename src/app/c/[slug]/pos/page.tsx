@@ -69,6 +69,8 @@ import { useMyScope } from '@/hooks/useMyScope'
 import { useDebouncedValue } from '@/hooks/useDebounce'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { quickPrint } from '@/hooks/usePrint'
+import { resolvePrintLocale } from '@/lib/print/print-executor'
+import { toAppLocale } from '@/i18n/config'
 import type { PaperSize } from '@/lib/print/types'
 import { useCurrency } from '@/hooks/useCurrency'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
@@ -2854,6 +2856,11 @@ export default function POSPage() {
   }
 
   async function printReceiptForSale(saleId: string) {
+    // The language of the receipt is captured here, before the first wait, so
+    // the document and the receipt it carries speak the same language, even
+    // when the language of the screen changes while the sale is loaded.
+    const printLocale = resolvePrintLocale(toAppLocale(locale))
+
     try {
       const res = await fetch(`/api/sales/${saleId}`)
       if (!res.ok) {
@@ -2984,7 +2991,10 @@ export default function POSPage() {
         ? formatMap[posProfile.receiptPrintFormat]
         : undefined
 
-      await quickPrint('receipt', t('receipt.title', { invoiceNo: saleData.invoiceNo }), html, { paperSize })
+      await quickPrint('receipt', t('receipt.title', { invoiceNo: saleData.invoiceNo }), html, {
+        paperSize,
+        locale: printLocale,
+      })
 
       // Auto-close success modal after print dialog closes
       setLastSale(null)

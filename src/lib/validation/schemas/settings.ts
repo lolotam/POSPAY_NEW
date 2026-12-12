@@ -455,6 +455,10 @@ function fiscalYearDateSchema(label: string) {
 }
 
 export const setupCompleteSchema = z.object({
+  // The language of the setup screen that provisioned the company. It is
+  // bounded here and checked against the supported languages by the
+  // route: a language the product does not offer never reaches the seed.
+  locale: z.string().trim().max(10).optional(),
   taxRate: z.coerce.number().min(0).max(100).optional(),
   taxInclusive: z.boolean().optional(),
   logoUrl: z.string().max(2000).optional(),

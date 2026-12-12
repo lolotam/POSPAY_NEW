@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { Monitor, Smartphone, Laptop, Tablet, Loader2, X, LogOut, RefreshCw } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { useRelativeTime } from '@/components/account/relative-time'
 import { toast } from '@/components/ui/toast'
 
 interface SessionInfo {
@@ -27,22 +29,11 @@ function getDeviceIcon(deviceName: string | null) {
 
 export function SessionsTab() {
   const t = useTranslations('account')
+  const formatRelative = useRelativeTime()
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [loading, setLoading] = useState(false)
   const [revokingId, setRevokingId] = useState<string | null>(null)
   const [revokingAll, setRevokingAll] = useState(false)
-
-  /** The moment of a session; the wording around it is translated. */
-  const formatRelative = (dateStr: string) => {
-    const diff = Date.now() - new Date(dateStr).getTime()
-    const minutes = Math.floor(diff / 60000)
-    if (minutes < 1) return t('common.time.justNow')
-    if (minutes < 60) return t('common.time.minutesAgo', { count: minutes, countText: String(minutes) })
-    const hours = Math.floor(minutes / 60)
-    if (hours < 24) return t('common.time.hoursAgo', { count: hours, countText: String(hours) })
-    const days = Math.floor(hours / 24)
-    return t('common.time.daysAgo', { count: days, countText: String(days) })
-  }
 
   const fetchSessions = useCallback(async () => {
     setLoading(true)
@@ -116,14 +107,14 @@ export function SessionsTab() {
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('settings.sessions.subtitle')}</p>
           </div>
         </div>
-        <button
+        <Button
           onClick={fetchSessions}
           disabled={loading}
-          className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 border-0 bg-transparent p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
           aria-label={t('settings.sessions.refresh')}
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+        </Button>
       </div>
 
       <div className="p-6 space-y-4">
@@ -167,7 +158,7 @@ export function SessionsTab() {
                       <div>
                         <div className="flex items-center gap-2">
                           <p className="font-medium text-gray-900 dark:text-white">
-                            {s.deviceName || t('settings.sessions.unknownDevice')}
+                            <bdi dir="ltr">{s.deviceName || t('settings.sessions.unknownDevice')}</bdi>
                           </p>
                           {s.isCurrent && (
                             <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-400">
@@ -187,17 +178,19 @@ export function SessionsTab() {
                             </span>
                           )}
                           <span>
-                            {t('settings.sessions.active', { time: formatRelative(s.lastActivityAt) })}
+                            {t('settings.sessions.active', {
+                              time: formatRelative(s.lastActivityAt, new Date()),
+                            })}
                           </span>
                         </div>
                       </div>
                     </div>
 
                     {!s.isCurrent && (
-                      <button
+                      <Button
                         onClick={() => handleRevoke(s.id)}
                         disabled={revokingId === s.id}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] xl:min-h-0 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors disabled:opacity-50"
+                        className="inline-flex h-auto items-center gap-1.5 border-0 px-3 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors disabled:opacity-50 min-h-[44px] xl:min-h-0"
                       >
                         {revokingId === s.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -205,7 +198,7 @@ export function SessionsTab() {
                           <X className="w-3.5 h-3.5" />
                         )}
                         {t('settings.sessions.revoke')}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )
@@ -213,10 +206,10 @@ export function SessionsTab() {
 
             {sessions.filter((s) => !s.isCurrent).length > 0 && (
               <div className="pt-4 border-t border-gray-200 dark:border-gray-700">
-                <button
+                <Button
                   onClick={handleRevokeAllOthers}
                   disabled={revokingAll}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] xl:min-h-0 text-sm font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-50"
+                  className="inline-flex h-auto items-center gap-2 border border-red-200 dark:border-red-800 px-4 py-2.5 text-sm font-medium text-red-600 dark:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-50 min-h-[44px] xl:min-h-0"
                 >
                   {revokingAll ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -224,7 +217,7 @@ export function SessionsTab() {
                     <LogOut className="w-4 h-4" />
                   )}
                   {t('settings.sessions.signOutAll')}
-                </button>
+                </Button>
               </div>
             )}
           </>

@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useTranslations } from 'next-intl'
 import { StepRail } from './StepRail'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { StepBusinessProfile } from './StepBusinessProfile'
@@ -16,7 +17,8 @@ import { Confetti } from './Confetti'
 import { useSetupWizard } from './hooks/useSetupWizard'
 import { useSetupSound } from './hooks/useSetupSound'
 import { Loader2, Volume2, VolumeX, Sparkles, CheckCircle, RotateCcw, ArrowLeft, ArrowRight, Save } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass } from './setupUi'
 
 interface SetupWizardProps {
   companySlug: string
@@ -38,6 +40,7 @@ const stepVariants = {
 }
 
 export function SetupWizard({ companySlug }: SetupWizardProps) {
+  const t = useTranslations('onboarding')
   const [currentStep, setCurrentStep] = useState(0)
   const [direction, setDirection] = useState(1)
   const [isLoading, setIsLoading] = useState(true)
@@ -52,22 +55,25 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
     completeSetup,
     isCompleting,
     isCompleted,
-    error,
+    errorMessage,
     setError,
     companyInfo
   } = useSetupWizard(companySlug)
 
   const { playClick, playStepComplete, playSetupComplete, isMuted, toggleMute } = useSetupSound()
 
-  const steps = [
-    { id: 'business', label: 'Business Profile', title: 'Business Profile' },
-    { id: 'categories', label: 'Categories', title: 'Categories & Services' },
-    { id: 'warehouses', label: 'Warehouses', title: 'Warehouses' },
-    { id: 'accounting', label: 'Accounting', title: 'Cost Centers & Bank Accounts' },
-    { id: 'pos', label: 'POS & Payments', title: 'POS & Payments' },
-    { id: 'users', label: 'Users', title: 'Users & Permissions' },
-    { id: 'review', label: 'Review', title: 'Review & Setup' },
-  ]
+  const steps = useMemo(
+    () => [
+      { id: 'business', label: t('steps.business.label'), title: t('steps.business.title') },
+      { id: 'categories', label: t('steps.categories.label'), title: t('steps.categories.title') },
+      { id: 'warehouses', label: t('steps.warehouses.label'), title: t('steps.warehouses.title') },
+      { id: 'accounting', label: t('steps.accounting.label'), title: t('steps.accounting.title') },
+      { id: 'pos', label: t('steps.pos.label'), title: t('steps.pos.title') },
+      { id: 'users', label: t('steps.users.label'), title: t('steps.users.title') },
+      { id: 'review', label: t('steps.review.label'), title: t('steps.review.title') },
+    ],
+    [t]
+  )
 
   // Redirect after completion
   useEffect(() => {
@@ -96,7 +102,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       } catch (err) {
         console.error('Failed to load setup progress:', err)
         if (isMounted) {
-          setError('Failed to load setup progress. Please refresh the page.')
+          setError(t('wizard.validation.loadFailed'))
         }
       } finally {
         if (isMounted) {
@@ -116,19 +122,19 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
     switch (currentStep) {
       case 0: // Business Profile
         if (!wizardData.fiscalYearStart) {
-          setError('Fiscal year start date is required.')
+          setError(t('wizard.validation.fiscalYearRequired'))
           return false
         }
         break
       case 2: // Warehouses
         if (!wizardData.warehouses || wizardData.warehouses.length === 0 || !wizardData.warehouses.some(w => w.name.trim())) {
-          setError('At least one warehouse with a name is required.')
+          setError(t('wizard.validation.warehouseRequired'))
           return false
         }
         break
       case 3: // Accounting
         if (!wizardData.costCenters || wizardData.costCenters.length === 0 || !wizardData.costCenters.some(c => c.trim())) {
-          setError('At least one cost center with a name is required.')
+          setError(t('wizard.validation.costCenterRequired'))
           return false
         }
         break
@@ -137,7 +143,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
         const invalidUser = users.find(u => u.email && !emailRegex.test(u.email))
         if (invalidUser) {
-          setError(`Invalid email address: ${invalidUser.email}`)
+          setError(t('wizard.validation.invalidEmail', { email: invalidUser.email }))
           return false
         }
         break
@@ -145,7 +151,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
     }
 
     return true
-  }, [currentStep, wizardData, setError])
+  }, [currentStep, wizardData, setError, t])
 
   const handleNext = useCallback(async () => {
     if (currentStep >= steps.length - 1) return
@@ -153,7 +159,11 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
     const isValid = await validateCurrentStep()
     if (!isValid) return
 
-    await saveStep(currentStep, wizardData)
+    // The step is saved before the wizard moves on: a step that was not saved
+    // is never left behind.
+    const saved = await saveStep(currentStep, wizardData)
+    if (!saved) return
+
     playStepComplete()
     setDirection(1)
     setCurrentStep((prev) => prev + 1)
@@ -172,7 +182,8 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
     if (stepIndex > currentStep) {
       const isValid = await validateCurrentStep()
       if (!isValid) return
-      await saveStep(currentStep, wizardData)
+      const saved = await saveStep(currentStep, wizardData)
+      if (!saved) return
       playStepComplete()
     } else {
       playClick()
@@ -183,21 +194,18 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   }, [currentStep, validateCurrentStep, saveStep, wizardData, playStepComplete, playClick])
 
   const handleCompleteSetup = useCallback(async () => {
-    try {
-      await saveStep(currentStep, wizardData)
-      await completeSetup()
-    } catch {
-      // Error is already set in useSetupWizard
-    }
+    await saveStep(currentStep, wizardData)
+    await completeSetup()
   }, [currentStep, saveStep, wizardData, completeSetup])
 
   const handleReset = useCallback(async () => {
-    if (confirm('Are you sure you want to reset the setup? All progress will be lost.')) {
-      await resetSetup()
+    if (confirm(t('wizard.resetBody'))) {
+      const reset = await resetSetup()
+      if (!reset) return
       setCurrentStep(0)
       setError(null)
     }
-  }, [resetSetup, setError])
+  }, [resetSetup, setError, t])
 
   const isReviewStep = currentStep === steps.length - 1
 
@@ -238,7 +246,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
             currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
-            companyName={companyInfo?.name || 'Your Company'}
+            companyName={companyInfo?.name || t('wizard.companyFallback')}
             aiEnabled={companyInfo?.aiEnabled}
             onChange={updateWizardData}
           />
@@ -252,7 +260,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
             currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
-            companyName={companyInfo?.name || 'Your Company'}
+            companyName={companyInfo?.name || t('wizard.companyFallback')}
             aiEnabled={companyInfo?.aiEnabled}
             onChange={updateWizardData}
           />
@@ -295,7 +303,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       <div className="h-dvh flex items-center justify-center bg-pp-surface-2">
         <div className="text-center">
           <Loader2 className="h-10 w-10 animate-spin text-pp-primary mx-auto mb-4" />
-          <p className="text-pp-fg-soft">Loading setup wizard...</p>
+          <p className="text-pp-fg-soft">{t('wizard.loading')}</p>
         </div>
       </div>
     )
@@ -320,7 +328,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           transition={{ delay: 0.3 }}
           className="text-3xl font-bold text-pp-fg mb-3 tracking-tight"
         >
-          Your company is ready!
+          {t('wizard.companyReady')}
         </motion.h1>
         <motion.p
           initial={{ opacity: 0 }}
@@ -328,7 +336,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           transition={{ delay: 0.6 }}
           className="text-pp-fg-muted text-sm"
         >
-          Redirecting to your dashboard...
+          {t('wizard.redirecting')}
         </motion.p>
       </div>
     )
@@ -349,10 +357,10 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           )}
           <div className="min-w-0">
             <h1 className="text-sm font-semibold text-pp-fg truncate tracking-tight">
-              {companyInfo?.name || 'Your Company'}
+              {companyInfo?.name || t('wizard.companyFallback')}
             </h1>
             <p className="text-[11px] text-pp-fg-muted hidden sm:block">
-              Company Setup Wizard
+              {t('wizard.title')}
             </p>
           </div>
         </div>
@@ -360,38 +368,51 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           {companyInfo?.aiEnabled && (
             <Button
               type="button"
-              variant="ghost"
-              size="icon"
+              data-variant="ghost"
+              pendingAnnouncement=""
               onClick={() => setShowAI(!showAI)}
-              title={showAI ? 'Close AI Assistant' : 'AI Assistant'}
-              aria-label={showAI ? 'Close AI Assistant' : 'AI Assistant'}
-              className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
-                showAI
-                  ? 'text-pp-primary bg-pp-info-soft shadow-pp-sm hover:bg-pp-info-soft hover:text-pp-primary'
-                  : 'text-pp-fg-muted hover:text-pp-primary'
-              }`}
+              title={showAI ? t('wizard.closeAi') : t('wizard.toggleAi')}
+              aria-label={showAI ? t('wizard.closeAi') : t('wizard.toggleAi')}
+              className={setupButtonClass(
+                'ghost',
+                'icon',
+                `h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
+                  showAI
+                    ? 'text-pp-primary bg-pp-info-soft shadow-pp-sm hover:bg-pp-info-soft hover:text-pp-primary'
+                    : 'text-pp-fg-muted hover:text-pp-primary'
+                }`
+              )}
             >
               <Sparkles size={16} />
             </Button>
           )}
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
+            data-variant="ghost"
+            pendingAnnouncement=""
             onClick={toggleMute}
-            title={isMuted ? 'Unmute sounds' : 'Mute sounds'}
-            aria-label={isMuted ? 'Unmute sounds' : 'Mute sounds'}
-            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
+            title={isMuted ? t('wizard.unmute') : t('wizard.mute')}
+            aria-label={isMuted ? t('wizard.unmute') : t('wizard.mute')}
+            className={setupButtonClass(
+              'ghost',
+              'icon',
+              'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted'
+            )}
           >
             {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </Button>
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
+            data-variant="ghost"
+            pendingAnnouncement=""
             onClick={handleReset}
-            title="Reset setup" aria-label="Reset setup"
-            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
+            title={t('wizard.reset')}
+            aria-label={t('wizard.reset')}
+            className={setupButtonClass(
+              'ghost',
+              'icon',
+              'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted'
+            )}
           >
             <RotateCcw size={14} />
           </Button>
@@ -414,15 +435,18 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
         <main className="flex-1 overflow-hidden relative">
           {/* Error banner */}
           <AnimatePresence>
-            {error && (
+            {errorMessage && (
               <motion.div
                 initial={{ opacity: 0, y: -40 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -40 }}
                 className="absolute top-0 start-0 end-0 z-20 mx-4 lg:mx-8 mt-4"
               >
-                <div className="p-3 bg-pp-danger-soft border border-pp-danger rounded-lg text-sm text-pp-danger shadow-pp-sm">
-                  {error}
+                <div
+                  role="alert"
+                  className="p-3 bg-pp-danger-soft border border-pp-danger rounded-lg text-sm text-pp-danger shadow-pp-sm"
+                >
+                  {errorMessage}
                 </div>
               </motion.div>
             )}
@@ -452,43 +476,47 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       <footer className="min-h-[72px] py-2 flex-shrink-0 border-t border-pp-border bg-pp-surface backdrop-blur-md px-4 lg:px-8 flex flex-wrap items-center justify-between gap-2">
         <Button
           type="button"
-          variant="outline"
+          data-variant="outline"
+          pendingAnnouncement=""
           onClick={handleBack}
           disabled={currentStep === 0 || isCompleting}
-          className="h-auto min-h-[44px] xl:min-h-0 px-5 py-2.5 gap-2 rounded-lg font-medium"
+          className={setupButtonClass('outline', 'default', 'h-auto min-h-[44px] xl:min-h-0 px-5 py-2.5 gap-2 rounded-lg font-medium')}
         >
           <ArrowLeft size={15} className="rtl:-scale-x-100" />
-          Back
+          {t('wizard.back')}
         </Button>
 
         {isReviewStep ? (
           <Button
             type="button"
-            variant="success"
+            data-variant="success"
+            pendingAnnouncement=""
             onClick={handleCompleteSetup}
             disabled={isCompleting}
-            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 rounded-lg font-semibold shadow-pp-sm"
+            className={setupButtonClass('success', 'default', 'h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 rounded-lg font-semibold shadow-pp-sm')}
           >
             {isCompleting ? (
               <>
                 <Loader2 size={15} className="animate-spin" />
-                Setting Up...
+                {t('wizard.settingUp')}
               </>
             ) : (
               <>
                 <Save size={15} />
-                Complete Setup
+                {t('wizard.complete')}
               </>
             )}
           </Button>
         ) : (
           <Button
             type="button"
+            data-variant="primary"
+            pendingAnnouncement=""
             onClick={handleNext}
             disabled={isCompleting}
-            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 rounded-lg font-semibold shadow-pp-sm"
+            className={setupButtonClass('primary', 'default', 'h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 rounded-lg font-semibold shadow-pp-sm')}
           >
-            Continue
+            {t('wizard.continue')}
             <ArrowRight size={15} className="rtl:-scale-x-100" />
           </Button>
         )}
@@ -498,7 +526,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       {showAI && companyInfo?.aiEnabled && (
         <AIAssistantPanel
           companySlug={companySlug}
-          currentStep={steps[currentStep]?.label || ''}
+          stepId={steps[currentStep]?.id || ''}
           context={{
             businessType: companyInfo?.businessType,
             country: companyInfo?.country,

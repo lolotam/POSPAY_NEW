@@ -1,6 +1,8 @@
 // ==================== SMS TYPES ====================
 
 import type { GccCountryCode } from '@/lib/utils/countries'
+import type { ErrorIssue } from '@/lib/errors/catalogue'
+import type { AppLocale } from '@/i18n/config'
 
 export type SmsProvider = 'none' | 'websms_lk' | 'twilio' | 'generic_http'
 
@@ -79,6 +81,12 @@ export interface SendSmsRequest {
   entityId?: string
   entityReference?: string
   templateId?: string
+  /**
+   * The language of the recipient of this message, resolved against the
+   * destination the message really goes to. Every fragment the product
+   * composes inside the message is written in this language.
+   */
+  locale?: AppLocale
 }
 
 export interface SendSmsResult {
@@ -86,7 +94,13 @@ export interface SendSmsResult {
   messageId?: string
   segments?: number
   cost?: number
+  /**
+   * The safe sentence of the failure. It never carries the answer of the
+   * provider or the message of an exception: those stay in the diagnostics.
+   */
   errorMessage?: string
+  /** The public outcome of the failure. */
+  issue?: ErrorIssue
   providerResponse?: Record<string, unknown>
 }
 
@@ -117,12 +131,24 @@ export interface SendEmailRequest {
   entityId?: string
   entityReference?: string
   templateId?: string
+  /**
+   * The language of the recipient of this message, resolved against the
+   * destination the message really goes to. Every fragment the product
+   * composes inside the message is written in this language.
+   */
+  locale?: AppLocale
 }
 
 export interface SendEmailResult {
   success: boolean
   messageId?: string
+  /**
+   * The safe sentence of the failure. It never carries the answer of the
+   * provider or the message of an exception: those stay in the diagnostics.
+   */
   errorMessage?: string
+  /** The public outcome of the failure. */
+  issue?: ErrorIssue
   providerResponse?: Record<string, unknown>
 }
 
@@ -282,7 +308,10 @@ export interface SendNotificationResult {
     recipient: string
     success: boolean
     messageId?: string
+    /** The safe sentence of the failure of this recipient. */
     errorMessage?: string
+    /** The public outcome of the failure of this recipient. */
+    issue?: ErrorIssue
   }>
   totalSent: number
   totalFailed: number

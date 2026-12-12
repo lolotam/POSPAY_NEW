@@ -1,29 +1,64 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
-import { useState, useCallback, useMemo, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Shield,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
-import { toast } from '@/components/ui/toast'
-import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
+import { toast } from '@/components/ui/toast'
 import {
-  Shield, Save, RotateCcw, Plus, Trash2, Loader2,
-  ChevronRight, Check, X, Search, Pencil,
-} from 'lucide-react'
+  HierarchyAccessDenied,
+  hierarchyStyles,
+  type SettingsTranslator,
+} from '@/components/settings/hierarchy-shared'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor, type ErrorDescriptor } from '@/lib/errors/resolve'
 import {
-  ROLE_PERMISSIONS,
-  PERMISSION_LABELS,
   OWNER_ONLY_PERMISSIONS,
+  PERMISSION_LABELS,
   ROLE_HIERARCHY,
-  getRolesForBusinessType,
+  ROLE_PERMISSIONS,
   getCategoriesForBusinessType,
+  getRolesForBusinessType,
   type Permission,
   type UserRole,
 } from '@/lib/auth/roles'
+import { cn } from '@/lib/utils'
 
 interface CustomRole {
   id: string
@@ -42,23 +77,123 @@ interface OverrideData {
   systemDefaults: typeof ROLE_PERMISSIONS
 }
 
+/**
+ * The label of a built-in role in the language of the screen. The key of the
+ * role is data that goes to the server, so it never changes.
+ */
+const ROLE_LABEL_KEYS = {
+  owner: 'rolePermissions.roles.owner',
+  manager: 'rolePermissions.roles.manager',
+  system_manager: 'rolePermissions.roles.system_manager',
+  accounts_manager: 'rolePermissions.roles.accounts_manager',
+  sales_manager: 'rolePermissions.roles.sales_manager',
+  purchase_manager: 'rolePermissions.roles.purchase_manager',
+  hr_manager: 'rolePermissions.roles.hr_manager',
+  stock_manager: 'rolePermissions.roles.stock_manager',
+  cashier: 'rolePermissions.roles.cashier',
+  technician: 'rolePermissions.roles.technician',
+  chef: 'rolePermissions.roles.chef',
+  waiter: 'rolePermissions.roles.waiter',
+  pos_user: 'rolePermissions.roles.pos_user',
+  report_user: 'rolePermissions.roles.report_user',
+  dealer_sales: 'rolePermissions.roles.dealer_sales',
+} as const
 
-const ROLE_LABELS: Record<string, string> = {
-  owner: 'Owner',
-  manager: 'Manager',
-  system_manager: 'System Manager',
-  accounts_manager: 'Accounts Manager',
-  sales_manager: 'Sales Manager',
-  purchase_manager: 'Purchase Manager',
-  hr_manager: 'HR Manager',
-  stock_manager: 'Stock Manager',
-  cashier: 'Cashier',
-  technician: 'Technician',
-  chef: 'Chef',
-  waiter: 'Waiter',
-  pos_user: 'POS User',
-  report_user: 'Report User',
-  dealer_sales: 'Dealer Sales',
+/**
+ * The label of a group of permissions in the language of the screen. The name
+ * of the group is the key of the category of the server.
+ */
+const CATEGORY_LABEL_KEYS = {
+  'Settings & System': 'rolePermissions.categories.settingsSystem',
+  'User Management': 'rolePermissions.categories.userManagement',
+  Inventory: 'rolePermissions.categories.inventory',
+  Sales: 'rolePermissions.categories.sales',
+  Purchases: 'rolePermissions.categories.purchases',
+  Customers: 'rolePermissions.categories.customers',
+  'Auto Service': 'rolePermissions.categories.autoService',
+  Restaurant: 'rolePermissions.categories.restaurant',
+  Accounting: 'rolePermissions.categories.accounting',
+  'HR & Payroll': 'rolePermissions.categories.hrPayroll',
+  'Files & Reports': 'rolePermissions.categories.filesReports',
+  'Commissions & Dealers': 'rolePermissions.categories.commissionsDealers',
+} as const
+
+/**
+ * The label of a permission in the language of the screen. The key of the
+ * permission is data that goes to the server, so it never changes.
+ */
+const PERMISSION_LABEL_KEYS = {
+  manageSettings: 'rolePermissions.permissions.manageSettings',
+  manageTenant: 'rolePermissions.permissions.manageTenant',
+  manageModuleAccess: 'rolePermissions.permissions.manageModuleAccess',
+  manageUsers: 'rolePermissions.permissions.manageUsers',
+  manageItems: 'rolePermissions.permissions.manageItems',
+  manageCategories: 'rolePermissions.permissions.manageCategories',
+  manageInventory: 'rolePermissions.permissions.manageInventory',
+  manageServiceTypes: 'rolePermissions.permissions.manageServiceTypes',
+  manageVehicleTypes: 'rolePermissions.permissions.manageVehicleTypes',
+  manageInspectionTemplates: 'rolePermissions.permissions.manageInspectionTemplates',
+  manageVehicles: 'rolePermissions.permissions.manageVehicles',
+  manageWorkOrders: 'rolePermissions.permissions.manageWorkOrders',
+  deleteWorkOrders: 'rolePermissions.permissions.deleteWorkOrders',
+  invoiceWorkOrders: 'rolePermissions.permissions.invoiceWorkOrders',
+  createSales: 'rolePermissions.permissions.createSales',
+  voidSales: 'rolePermissions.permissions.voidSales',
+  processReturns: 'rolePermissions.permissions.processReturns',
+  manageSales: 'rolePermissions.permissions.manageSales',
+  managePurchases: 'rolePermissions.permissions.managePurchases',
+  createRequisitions: 'rolePermissions.permissions.createRequisitions',
+  approveRequisitions: 'rolePermissions.permissions.approveRequisitions',
+  manageCustomers: 'rolePermissions.permissions.manageCustomers',
+  manageCustomerCredit: 'rolePermissions.permissions.manageCustomerCredit',
+  manageAppointments: 'rolePermissions.permissions.manageAppointments',
+  manageRestaurantOrders: 'rolePermissions.permissions.manageRestaurantOrders',
+  manageTables: 'rolePermissions.permissions.manageTables',
+  manageInsuranceEstimates: 'rolePermissions.permissions.manageInsuranceEstimates',
+  manageInsuranceCompanies: 'rolePermissions.permissions.manageInsuranceCompanies',
+  manageFiles: 'rolePermissions.permissions.manageFiles',
+  uploadFiles: 'rolePermissions.permissions.uploadFiles',
+  deleteFiles: 'rolePermissions.permissions.deleteFiles',
+  viewReports: 'rolePermissions.permissions.viewReports',
+  manageCommissions: 'rolePermissions.permissions.manageCommissions',
+  manageDealers: 'rolePermissions.permissions.manageDealers',
+  managePOS: 'rolePermissions.permissions.managePOS',
+  managePrintTemplates: 'rolePermissions.permissions.managePrintTemplates',
+  viewActivityLogs: 'rolePermissions.permissions.viewActivityLogs',
+  manageSavedReports: 'rolePermissions.permissions.manageSavedReports',
+  viewAccounting: 'rolePermissions.permissions.viewAccounting',
+  manageAccounting: 'rolePermissions.permissions.manageAccounting',
+  manageEmployees: 'rolePermissions.permissions.manageEmployees',
+  manageSalaryComponents: 'rolePermissions.permissions.manageSalaryComponents',
+  processPayroll: 'rolePermissions.permissions.processPayroll',
+  viewPayroll: 'rolePermissions.permissions.viewPayroll',
+  viewOwnPaySlips: 'rolePermissions.permissions.viewOwnPaySlips',
+  viewOwnCommissions: 'rolePermissions.permissions.viewOwnCommissions',
+  requestAdvance: 'rolePermissions.permissions.requestAdvance',
+  approveAdvances: 'rolePermissions.permissions.approveAdvances',
+  disburseAdvances: 'rolePermissions.permissions.disburseAdvances',
+  managePaymentConnectors: 'rolePermissions.permissions.managePaymentConnectors',
+} as const
+
+/**
+ * The name of a role in the language of the screen. A role the company made
+ * itself keeps the name its owner gave it.
+ */
+function translateRole(t: SettingsTranslator, role: string): string {
+  const key = ROLE_LABEL_KEYS[role as keyof typeof ROLE_LABEL_KEYS]
+  return key ? t(key) : role
+}
+
+/** The name of a group of permissions in the language of the screen. */
+function translateCategory(t: SettingsTranslator, category: string): string {
+  const key = CATEGORY_LABEL_KEYS[category as keyof typeof CATEGORY_LABEL_KEYS]
+  return key ? t(key) : category
+}
+
+/** The name of a permission in the language of the screen. */
+function translatePermission(t: SettingsTranslator, permission: Permission): string {
+  const key = PERMISSION_LABEL_KEYS[permission]
+  return key ? t(key) : PERMISSION_LABELS[permission]
 }
 
 const HIERARCHY_COLORS: Record<number, string> = {
@@ -76,6 +211,9 @@ function getHierarchyBadge(level: number): string {
 
 function RolePermissionsPageInner() {
   const { data: session } = useSession()
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   const [data, setData] = useState<OverrideData | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -86,6 +224,11 @@ function RolePermissionsPageInner() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
 
+  // The outcome of a refused operation is kept as a descriptor, so a language
+  // switch renders it again in the new language.
+  const [error, setError] = useState<ErrorDescriptor | null>(null)
+  const [errorStatus, setErrorStatus] = useState<number | null>(null)
+
   const tenantSlug = session?.user?.tenantSlug || ''
   const businessType = session?.user?.businessType || 'retail'
 
@@ -93,19 +236,36 @@ function RolePermissionsPageInner() {
   const builtinRoles = useMemo(() => getRolesForBusinessType(businessType), [businessType])
   const businessCategories = useMemo(() => getCategoriesForBusinessType(businessType), [businessType])
 
+  const roleLabel = useCallback((role: string) => translateRole(t, role), [t])
+
+  const categoryLabel = useCallback((category: string) => translateCategory(t, category), [t])
+
+  const permissionLabel = useCallback(
+    (permission: Permission) => translatePermission(t, permission),
+    [t],
+  )
+
   const fetchData = useCallback(async () => {
     try {
       const res = await fetch('/api/role-permissions')
       if (res.ok) {
         const result: OverrideData = await res.json()
         setData(result)
+        setError(null)
+        setErrorStatus(null)
+      } else {
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        setError(descriptor)
+        setErrorStatus(res.status)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch {
-      toast.error('Failed to load role permissions')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [describe, describeStatus, describeNetwork])
 
   useRealtimeData(fetchData, { entityType: 'settings' })
 
@@ -142,12 +302,15 @@ function RolePermissionsPageInner() {
     setDirty(false)
   }, [data, selectedRole, isCustomRole])
 
-  const togglePermission = useCallback((permKey: string) => {
-    if (selectedRole === 'owner' && !isCustomRole) return // Owner is immutable
-    if (OWNER_ONLY_PERMISSIONS.includes(permKey as Permission)) return // Protected permissions
-    setLocalOverrides(prev => ({ ...prev, [permKey]: !prev[permKey] }))
-    setDirty(true)
-  }, [selectedRole, isCustomRole])
+  const setPermission = useCallback(
+    (permKey: string, granted: boolean) => {
+      if (selectedRole === 'owner' && !isCustomRole) return // Owner is immutable
+      if (OWNER_ONLY_PERMISSIONS.includes(permKey as Permission)) return // Protected permissions
+      setLocalOverrides(prev => ({ ...prev, [permKey]: granted }))
+      setDirty(true)
+    },
+    [selectedRole, isCustomRole],
+  )
 
   const handleSave = useCallback(async () => {
     setSaving(true)
@@ -160,8 +323,12 @@ function RolePermissionsPageInner() {
           body: JSON.stringify({ permissions: localOverrides }),
         })
         if (!res.ok) {
-          const err = await res.json()
-          throw new Error(err.error || 'Failed to save')
+          const body = await res.json().catch(() => null)
+          const descriptor = resolveErrorDescriptor(body)
+          setError(descriptor)
+          setErrorStatus(res.status)
+          toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
+          return
         }
       } else {
         // Save built-in role overrides
@@ -171,23 +338,27 @@ function RolePermissionsPageInner() {
           body: JSON.stringify({ role: selectedRole, overrides: localOverrides }),
         })
         if (!res.ok) {
-          const err = await res.json()
-          throw new Error(err.error || 'Failed to save')
+          const body = await res.json().catch(() => null)
+          const descriptor = resolveErrorDescriptor(body)
+          setError(descriptor)
+          setErrorStatus(res.status)
+          toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
+          return
         }
       }
-      toast.success('Permissions saved')
+      toast.success(t('rolePermissions.toasts.saved'))
       setDirty(false)
       fetchData()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to save permissions')
+    } catch {
+      toast.error(describeNetwork())
     } finally {
       setSaving(false)
     }
-  }, [isCustomRole, selectedRole, localOverrides, fetchData])
+  }, [isCustomRole, selectedRole, localOverrides, fetchData, describe, describeStatus, describeNetwork, t])
 
   const handleReset = useCallback(async () => {
     if (isCustomRole) return // Custom roles don't have "system defaults"
-    if (!confirm(`Reset ${ROLE_LABELS[selectedRole] || selectedRole} to system defaults? All overrides will be removed.`)) return
+    if (!confirm(t('rolePermissions.confirmReset.message', { role: roleLabel(selectedRole) }))) return
     setSaving(true)
     try {
       const res = await fetch('/api/role-permissions/reset', {
@@ -195,33 +366,47 @@ function RolePermissionsPageInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: selectedRole }),
       })
-      if (!res.ok) throw new Error('Failed to reset')
-      toast.success('Reset to system defaults')
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        setError(descriptor)
+        setErrorStatus(res.status)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
+        return
+      }
+      toast.success(t('rolePermissions.toasts.resetDone'))
       setDirty(false)
       fetchData()
     } catch {
-      toast.error('Failed to reset permissions')
+      toast.error(describeNetwork())
     } finally {
       setSaving(false)
     }
-  }, [isCustomRole, selectedRole, fetchData])
+  }, [isCustomRole, selectedRole, roleLabel, fetchData, describe, describeStatus, describeNetwork, t])
 
-  const handleDeleteCustomRole = useCallback(async (roleId: string) => {
-    if (!confirm('Delete this custom role? This action cannot be undone.')) return
-    try {
-      const res = await fetch(`/api/custom-roles/${roleId}`, { method: 'DELETE' })
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error || 'Failed to delete')
+  const handleDeleteCustomRole = useCallback(
+    async (roleId: string) => {
+      if (!confirm(t('rolePermissions.confirmDelete.message'))) return
+      try {
+        const res = await fetch(`/api/custom-roles/${roleId}`, { method: 'DELETE' })
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          const descriptor = resolveErrorDescriptor(body)
+          setError(descriptor)
+          setErrorStatus(res.status)
+          toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
+          return
+        }
+        toast.success(t('rolePermissions.toasts.deleted'))
+        setSelectedRole('manager')
+        setIsCustomRole(false)
+        fetchData()
+      } catch {
+        toast.error(describeNetwork())
       }
-      toast.success('Custom role deleted')
-      setSelectedRole('manager')
-      setIsCustomRole(false)
-      fetchData()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to delete custom role')
-    }
-  }, [fetchData])
+    },
+    [fetchData, describe, describeStatus, describeNetwork, t],
+  )
 
   // Count overrides for each role
   const overrideCounts = useMemo(() => {
@@ -240,54 +425,80 @@ function RolePermissionsPageInner() {
     for (const [category, perms] of Object.entries(businessCategories)) {
       const filtered = perms.filter(p => {
         if (!q) return true
-        return PERMISSION_LABELS[p].toLowerCase().includes(q) || p.toLowerCase().includes(q) || category.toLowerCase().includes(q)
+        return (
+          permissionLabel(p).toLowerCase().includes(q) ||
+          PERMISSION_LABELS[p].toLowerCase().includes(q) ||
+          p.toLowerCase().includes(q) ||
+          categoryLabel(category).toLowerCase().includes(q) ||
+          category.toLowerCase().includes(q)
+        )
       })
       if (filtered.length > 0) result[category] = filtered
     }
     return result
-  }, [searchQuery])
+  }, [businessCategories, searchQuery, permissionLabel, categoryLabel])
 
   // Check if a permission differs from system default
-  const isOverridden = useCallback((permKey: string): boolean => {
-    if (isCustomRole) return true // All custom role permissions are "custom"
-    const systemDefault = (ROLE_PERMISSIONS[permKey as Permission] as readonly string[]).includes(selectedRole)
-    return localOverrides[permKey] !== systemDefault
-  }, [isCustomRole, selectedRole, localOverrides])
+  const isOverridden = useCallback(
+    (permKey: string): boolean => {
+      if (isCustomRole) return true // All custom role permissions are "custom"
+      const systemDefault = (ROLE_PERMISSIONS[permKey as Permission] as readonly string[]).includes(
+        selectedRole,
+      )
+      return localOverrides[permKey] !== systemDefault
+    },
+    [isCustomRole, selectedRole, localOverrides],
+  )
 
   const isOwnerSelected = selectedRole === 'owner' && !isCustomRole
 
   return (
-    <PermissionGuard permission="manageTenant">
+    <PermissionGuard
+      permission="manageTenant"
+      fallback={
+        <HierarchyAccessDenied tenantSlug={tenantSlug} message={t('common.forbiddenError')} t={t} />
+      }
+    >
       <div className="space-y-4">
         <Breadcrumb
           items={[
-            { label: 'Settings', href: `/c/${tenantSlug}/settings` },
-            { label: 'Role Permissions' },
+            { label: t('nav.settings'), href: `/c/${tenantSlug}/settings` },
+            { label: t('rolePermissions.title') },
           ]}
         />
 
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-pp-fg flex items-center gap-2">
-              <Shield size={24} />
-              Role Permissions
+              <Shield size={24} aria-hidden="true" />
+              {t('rolePermissions.title')}
             </h1>
-            <p className="text-sm text-pp-fg-muted mt-1">
-              Customize what each role can access across your business
-            </p>
+            <p className="text-sm text-pp-fg-muted mt-1">{t('rolePermissions.subtitle')}</p>
           </div>
         </div>
 
+        {error || errorStatus ? (
+          <div
+            role="alert"
+            className="rounded-[var(--pp-radius-md)] border border-pp-danger/40 bg-pp-danger-soft px-3 py-2 text-pp-sm text-pp-danger"
+          >
+            {error ? describe(error) : errorStatus ? describeStatus(errorStatus) : null}
+          </div>
+        ) : null}
+
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
+            <Loader2 size={24} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
+            <span className="sr-only">{t('rolePermissions.loading')}</span>
           </div>
         ) : (
           <div className="flex flex-col lg:flex-row gap-4 min-h-[600px]">
             {/* Left Panel - Role List */}
             <div className="w-full lg:w-72 flex-shrink-0 bg-pp-surface border border-pp-border rounded-lg overflow-hidden">
               <div className="p-3 border-b border-pp-border">
-                <h3 className="text-sm font-semibold text-pp-fg-soft">Built-in Roles</h3>
+                <h3 className="text-sm font-semibold text-pp-fg-soft">
+                  {t('rolePermissions.builtinRoles')}
+                </h3>
               </div>
               <div className="max-h-[380px] overflow-y-auto">
                 {builtinRoles.map(role => {
@@ -298,7 +509,11 @@ function RolePermissionsPageInner() {
                     <button
                       type="button"
                       key={role}
-                      onClick={() => { setSelectedRole(role); setIsCustomRole(false); setDirty(false) }}
+                      onClick={() => {
+                        setSelectedRole(role)
+                        setIsCustomRole(false)
+                        setDirty(false)
+                      }}
                       className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
                         isSelected
                           ? 'bg-pp-accent-soft border-e-2 border-pp-accent'
@@ -307,20 +522,33 @@ function RolePermissionsPageInner() {
                     >
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className={`text-sm font-medium truncate ${isSelected ? 'text-pp-accent-soft-fg' : 'text-pp-fg'}`}>
-                            {ROLE_LABELS[role]}
+                          <span
+                            className={`text-sm font-medium truncate ${
+                              isSelected ? 'text-pp-accent-soft-fg' : 'text-pp-fg'
+                            }`}
+                          >
+                            {roleLabel(role)}
                           </span>
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${getHierarchyBadge(level)}`}>
-                            L{level}
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${getHierarchyBadge(
+                              level,
+                            )}`}
+                          >
+                            <bdi dir="ltr">L{level}</bdi>
                           </span>
                         </div>
                         {overrideCount > 0 && (
                           <span className="text-[11px] text-pp-warning">
-                            {overrideCount} override{overrideCount > 1 ? 's' : ''}
+                            {t('rolePermissions.overrideCount', {
+                              count: overrideCount,
+                              countText: String(overrideCount),
+                            })}
                           </span>
                         )}
                       </div>
-                      {isSelected && <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />}
+                      {isSelected && (
+                        <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />
+                      )}
                     </button>
                   )
                 })}
@@ -329,20 +557,25 @@ function RolePermissionsPageInner() {
               {/* Custom Roles Section */}
               <div className="border-t border-pp-border">
                 <div className="p-3 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-pp-fg-soft">Custom Roles</h3>
-                  <button
+                  <h3 className="text-sm font-semibold text-pp-fg-soft">
+                    {t('rolePermissions.customRoles')}
+                  </h3>
+                  <Button
                     type="button"
+                    pendingAnnouncement=""
                     onClick={() => setShowCreateModal(true)}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 hover:bg-pp-surface-2 rounded transition-colors"
-                    title="Create custom role"
-                    aria-label="Create custom role"
+                    title={t('rolePermissions.createCustomRole')}
+                    aria-label={t('rolePermissions.createCustomRole')}
+                    className={hierarchyStyles.rowActionButton}
                   >
-                    <Plus size={16} className="text-pp-fg-muted" />
-                  </button>
+                    <Plus size={16} aria-hidden="true" />
+                  </Button>
                 </div>
                 <div className="max-h-[200px] overflow-y-auto">
                   {data?.customRoles.length === 0 && (
-                    <p className="px-3 pb-3 text-xs text-pp-fg-muted">No custom roles yet</p>
+                    <p className="px-3 pb-3 text-xs text-pp-fg-muted">
+                      {t('rolePermissions.noCustomRoles')}
+                    </p>
                   )}
                   {data?.customRoles.map(cr => {
                     const isSelected = selectedRole === cr.id && isCustomRole
@@ -351,7 +584,11 @@ function RolePermissionsPageInner() {
                       <button
                         type="button"
                         key={cr.id}
-                        onClick={() => { setSelectedRole(cr.id); setIsCustomRole(true); setDirty(false) }}
+                        onClick={() => {
+                          setSelectedRole(cr.id)
+                          setIsCustomRole(true)
+                          setDirty(false)
+                        }}
                         className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
                           isSelected
                             ? 'bg-pp-accent-soft border-e-2 border-pp-accent'
@@ -361,17 +598,27 @@ function RolePermissionsPageInner() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             {cr.color && (
-                              <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cr.color }} />
+                              <span
+                                className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                                style={{ backgroundColor: cr.color }}
+                              />
                             )}
-                            <span className={`text-sm font-medium truncate ${isSelected ? 'text-pp-accent-soft-fg' : 'text-pp-fg'}`}>
+                            <span
+                              className={`text-sm font-medium truncate ${
+                                isSelected ? 'text-pp-accent-soft-fg' : 'text-pp-fg'
+                              }`}
+                            >
                               {cr.name}
                             </span>
                           </div>
                           <span className="text-[11px] text-pp-fg-muted">
-                            Based on {ROLE_LABELS[cr.baseRole] || cr.baseRole} (L{baseLevel})
+                            {t('rolePermissions.basedOn', { role: roleLabel(cr.baseRole) })}{' '}
+                            (<bdi dir="ltr">L{baseLevel}</bdi>)
                           </span>
                         </div>
-                        {isSelected && <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />}
+                        {isSelected && (
+                          <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />
+                        )}
                       </button>
                     )
                   })}
@@ -386,59 +633,83 @@ function RolePermissionsPageInner() {
                 <div className="flex items-center gap-3 flex-wrap">
                   <h2 className="text-lg font-semibold text-pp-fg">
                     {isCustomRole
-                      ? data?.customRoles.find(r => r.id === selectedRole)?.name || 'Custom Role'
-                      : ROLE_LABELS[selectedRole] || selectedRole}
+                      ? data?.customRoles.find(r => r.id === selectedRole)?.name ||
+                        t('rolePermissions.customRoleName')
+                      : roleLabel(selectedRole)}
                   </h2>
                   {isOwnerSelected && (
                     <span className="text-xs bg-pp-danger-soft text-pp-danger px-2 py-0.5 rounded-full">
-                      All permissions (immutable)
+                      {t('rolePermissions.ownerImmutable')}
                     </span>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   {/* Search */}
                   <div className="relative flex-1 sm:flex-initial">
-                    <Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
+                    <Search
+                      size={14}
+                      className="absolute start-2.5 top-1/2 -translate-y-1/2 text-pp-fg-muted"
+                      aria-hidden="true"
+                    />
                     <Input
                       type="text"
-                      placeholder="Search permissions..."
+                      placeholder={t('rolePermissions.searchPlaceholder')}
+                      aria-label={t('rolePermissions.searchPlaceholder')}
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="h-auto min-h-[44px] xl:min-h-0 ps-8 pe-3 py-1.5 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-48 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      onValueChange={setSearchQuery}
+                      className={cn(hierarchyStyles.input, 'ps-8 pe-3 sm:w-48')}
                     />
                   </div>
                   {/* Reset to defaults */}
                   {!isCustomRole && !isOwnerSelected && (
-                    <button
+                    <Button
                       type="button"
-                      onClick={handleReset}
+                      data-variant="secondary"
+                      pendingAnnouncement=""
                       disabled={saving}
-                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+                      onClick={() => {
+                        void handleReset()
+                      }}
+                      className={hierarchyStyles.secondaryButton}
                     >
-                      <RotateCcw size={14} />
-                      Reset
-                    </button>
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>{t('rolePermissions.actions.reset')}</span>
+                    </Button>
                   )}
                   {/* Delete custom role */}
                   {isCustomRole && (
-                    <button
+                    <Button
                       type="button"
-                      onClick={() => handleDeleteCustomRole(selectedRole)}
-                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                      pendingAnnouncement=""
+                      onClick={() => {
+                        void handleDeleteCustomRole(selectedRole)
+                      }}
+                      className={hierarchyStyles.rowDangerButton}
                     >
-                      <Trash2 size={14} />
-                      Delete
-                    </button>
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>{t('rolePermissions.actions.delete')}</span>
+                    </Button>
                   )}
                   {/* Save */}
                   <Button
                     type="button"
-                    onClick={handleSave}
+                    data-variant="primary"
+                    pendingAnnouncement=""
+                    onClick={() => {
+                      void handleSave()
+                    }}
                     disabled={saving || !dirty || isOwnerSelected}
-                    className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed rounded transition-colors"
+                    aria-busy={saving || undefined}
+                    className={hierarchyStyles.primaryButton}
                   >
-                    {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                    Save
+                    {saving ? (
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Save size={14} aria-hidden="true" />
+                    )}
+                    <span>
+                      {saving ? t('common.saving') : t('rolePermissions.actions.save')}
+                    </span>
                   </Button>
                 </div>
               </div>
@@ -448,7 +719,7 @@ function RolePermissionsPageInner() {
                 {Object.entries(filteredCategories).map(([category, perms]) => (
                   <div key={category}>
                     <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-2">
-                      {category}
+                      {categoryLabel(category)}
                     </h3>
                     <div className="space-y-0.5">
                       {perms.map(perm => {
@@ -458,31 +729,31 @@ function RolePermissionsPageInner() {
                         const systemDefault = (ROLE_PERMISSIONS[perm] as readonly string[]).includes(
                           isCustomRole
                             ? data?.customRoles.find(r => r.id === selectedRole)?.baseRole || ''
-                            : selectedRole
+                            : selectedRole,
                         )
 
                         return (
                           <div
                             key={perm}
                             className={`flex items-center justify-between gap-3 px-3 py-2 rounded transition-colors ${
-                              overridden
-                                ? 'bg-pp-warning-soft'
-                                : 'hover:bg-pp-surface-2'
+                              overridden ? 'bg-pp-warning-soft' : 'hover:bg-pp-surface-2'
                             }`}
                           >
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm text-pp-fg">
-                                  {PERMISSION_LABELS[perm]}
-                                </span>
+                                <span className="text-sm text-pp-fg">{permissionLabel(perm)}</span>
                                 {overridden && (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-pp-surface border border-pp-warning/40 text-pp-warning">
-                                    {granted !== systemDefault ? (granted ? 'granted' : 'revoked') : 'custom'}
+                                    {granted !== systemDefault
+                                      ? granted
+                                        ? t('rolePermissions.badges.granted')
+                                        : t('rolePermissions.badges.revoked')
+                                      : t('rolePermissions.badges.custom')}
                                   </span>
                                 )}
                                 {isProtected && (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-pp-danger-soft text-pp-danger">
-                                    owner only
+                                    {t('rolePermissions.badges.ownerOnly')}
                                   </span>
                                 )}
                               </div>
@@ -490,26 +761,15 @@ function RolePermissionsPageInner() {
                                 <bdi dir="ltr">{perm}</bdi>
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              aria-label={PERMISSION_LABELS[perm]}
-                              aria-pressed={granted}
-                              onClick={() => togglePermission(perm)}
+                            <Switch
+                              checked={granted}
+                              onCheckedChange={(next) => setPermission(perm, next)}
                               disabled={isOwnerSelected || isProtected}
-                              className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${
-                                isOwnerSelected || isProtected ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
-                              } ${
-                                granted
-                                  ? 'bg-pp-success'
-                                  : 'bg-pp-surface-3'
-                              }`}
+                              aria-label={permissionLabel(perm)}
+                              className="min-h-[44px] min-w-[44px] shrink-0"
                             >
-                              <span
-                                className={`absolute top-0.5 w-4 h-4 rounded-full bg-pp-surface shadow-pp-xs transition-all ${
-                                  granted ? 'start-[22px]' : 'start-0.5'
-                                }`}
-                              />
-                            </button>
+                              <SwitchThumb />
+                            </Switch>
                           </div>
                         )
                       })}
@@ -519,8 +779,8 @@ function RolePermissionsPageInner() {
 
                 {Object.keys(filteredCategories).length === 0 && (
                   <div className="text-center py-8 text-pp-fg-muted">
-                    <Search size={20} className="mx-auto mb-2 opacity-50" />
-                    <p className="text-sm">No permissions match your search</p>
+                    <Search size={20} className="mx-auto mb-2 opacity-50" aria-hidden="true" />
+                    <p className="text-sm">{t('rolePermissions.emptySearch')}</p>
                   </div>
                 )}
               </div>
@@ -557,134 +817,259 @@ function CreateCustomRoleModal({
   onCreated: (roleId: string) => void
   availableRoles: UserRole[]
 }) {
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   const [name, setName] = useState('')
   const [baseRole, setBaseRole] = useState('cashier')
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('#6366f1')
   const [saving, setSaving] = useState(false)
+  const [nameInvalid, setNameInvalid] = useState(false)
+  const [error, setError] = useState<ErrorDescriptor | null>(null)
+  const [errorStatus, setErrorStatus] = useState<number | null>(null)
 
-  const baseRoleOptions = availableRoles.filter(r => r !== 'owner')
+  const nameFieldRef = useRef<HTMLInputElement>(null)
+
+  const baseRoleOptions = useMemo(
+    () =>
+      availableRoles
+        .filter(r => r !== 'owner')
+        .map(r => ({
+          value: r,
+          label: t('rolePermissions.createDialog.baseRoleOption', {
+            role: translateRole(t, r),
+            levelText: String(ROLE_HIERARCHY[r]),
+          }),
+        })),
+    [availableRoles, t],
+  )
 
   async function handleCreate() {
     if (!name.trim()) {
-      toast.error('Name is required')
+      toast.error(t('rolePermissions.createDialog.nameRequired'))
+      setNameInvalid(true)
       return
     }
     setSaving(true)
+    setError(null)
+    setErrorStatus(null)
     try {
       const res = await fetch('/api/custom-roles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), baseRole, description: description.trim() || undefined, color }),
+        body: JSON.stringify({
+          name: name.trim(),
+          baseRole,
+          description: description.trim() || undefined,
+          color,
+        }),
       })
       if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error || 'Failed to create')
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        setError(descriptor)
+        setErrorStatus(res.status)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
+        return
       }
       const created = await res.json()
-      toast.success(`Custom role "${name}" created`)
+      toast.success(t('rolePermissions.createDialog.created', { name: name.trim() }))
       onCreated(created.id)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to create custom role')
+    } catch {
+      toast.error(describeNetwork())
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <Modal
-      isOpen
-      onClose={() => { if (!saving) onClose() }}
-      title="Create Custom Role"
-      size="sm"
-      closeOnBackdrop
-      footer={
-        <div className="flex justify-end gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            disabled={saving}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded transition-colors"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            onClick={handleCreate}
-            disabled={saving || !name.trim()}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 rounded transition-colors flex items-center gap-1.5"
-          >
-            {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-            Create Role
-          </Button>
-        </div>
-      }
+    <Dialog
+      open
+      modal
+      dismissible={!saving}
+      closeOnOutsidePress={!saving}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
+          if (saving) {
+            details.cancel()
+            return
+          }
+          onClose()
+        }
+      }}
     >
-      <div className="space-y-4">
-        <p className="text-sm text-pp-fg-muted">
-          Custom roles inherit permissions from a base role.
-        </p>
-
-        <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Role Name *
-          </label>
-          <Input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g., Senior Cashier"
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-            autoFocus
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Base Role *
-          </label>
-          <select
-            value={baseRole}
-            onChange={(e) => setBaseRole(e.target.value)}
-            className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+      <DialogBackdrop className={hierarchyStyles.dialogBackdrop} />
+      <DialogContent
+        className={cn(hierarchyStyles.dialogContent, 'max-w-[480px]')}
+        initialFocus={() => nameFieldRef.current}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-pp-border pb-3">
+          <DialogTitle className="m-0 text-start text-pp-lg font-semibold text-pp-fg">
+            {t('rolePermissions.createDialog.title')}
+          </DialogTitle>
+          <DialogClose
+            disabled={saving}
+            aria-label={t('common.closeDialog')}
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--pp-radius-md)] text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:opacity-50"
           >
-            {baseRoleOptions.map(r => (
-              <option key={r} value={r}>{ROLE_LABELS[r]} (Level {ROLE_HIERARCHY[r]})</option>
-            ))}
-          </select>
-          <p className="text-xs text-pp-fg-muted mt-1">Determines hierarchy level and default permissions</p>
+            <X className="size-4" aria-hidden="true" />
+          </DialogClose>
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Description
-          </label>
-          <Input
-            type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="What this role is for..."
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-          />
-        </div>
+        <form
+          noValidate
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleCreate()
+          }}
+        >
+          <DialogDescription className="m-0 text-start text-pp-sm text-pp-fg-muted">
+            {t('rolePermissions.createDialog.description')}
+          </DialogDescription>
 
-        <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Color
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              type="color"
-              value={color}
-              onChange={(e) => setColor(e.target.value)}
-              className="w-8 h-8 rounded border border-pp-border-strong cursor-pointer"
+          {error || errorStatus ? (
+            <div
+              role="alert"
+              className="rounded-[var(--pp-radius-md)] border border-pp-danger/40 bg-pp-danger-soft px-3 py-2 text-pp-sm text-pp-danger"
+            >
+              {error ? describe(error) : errorStatus ? describeStatus(errorStatus) : null}
+            </div>
+          ) : null}
+
+          <Field name="name" invalid={nameInvalid || undefined} className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('rolePermissions.createDialog.nameLabel')}{' '}
+              <span className="text-pp-danger" aria-hidden="true">
+                *
+              </span>
+            </FieldLabel>
+            <Input
+              ref={nameFieldRef}
+              value={name}
+              onValueChange={(value) => {
+                setName(value)
+                if (nameInvalid && value.trim()) setNameInvalid(false)
+              }}
+              placeholder={t('rolePermissions.createDialog.namePlaceholder')}
+              maxLength={255}
+              required
+              className={hierarchyStyles.input}
             />
-            <span className="text-sm text-pp-fg-muted"><bdi dir="ltr">{color}</bdi></span>
+            {nameInvalid && (
+              <FieldError match className={hierarchyStyles.fieldError}>
+                {t('rolePermissions.createDialog.nameRequired')}
+              </FieldError>
+            )}
+          </Field>
+
+          <Field name="baseRole" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('rolePermissions.createDialog.baseRoleLabel')}{' '}
+              <span className="text-pp-danger" aria-hidden="true">
+                *
+              </span>
+            </FieldLabel>
+            <Select
+              items={baseRoleOptions}
+              value={baseRole}
+              onValueChange={(nextValue) => {
+                if (nextValue) setBaseRole(nextValue)
+              }}
+            >
+              <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+                <SelectValue placeholder={t('rolePermissions.createDialog.baseRoleLabel')} />
+                <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className={hierarchyStyles.selectContent}>
+                {baseRoleOptions.map(item => (
+                  <SelectItem
+                    key={item.value}
+                    value={item.value}
+                    label={item.label}
+                    className={hierarchyStyles.selectItem}
+                  >
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check className="size-4" aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription className={hierarchyStyles.fieldDescription}>
+              {t('rolePermissions.createDialog.baseRoleHint')}
+            </FieldDescription>
+          </Field>
+
+          <Field name="description" className={hierarchyStyles.field}>
+            <FieldLabel className={hierarchyStyles.fieldLabel}>
+              {t('rolePermissions.createDialog.descriptionLabel')}
+            </FieldLabel>
+            <Input
+              value={description}
+              onValueChange={setDescription}
+              placeholder={t('rolePermissions.createDialog.descriptionPlaceholder')}
+              maxLength={255}
+              className={hierarchyStyles.input}
+            />
+          </Field>
+
+          <div className="flex flex-col gap-1.5">
+            <span className={hierarchyStyles.fieldLabel} id="role-permissions-color-label">
+              {t('rolePermissions.createDialog.colorLabel')}
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                aria-labelledby="role-permissions-color-label"
+                className="h-11 w-11 cursor-pointer rounded border border-pp-border-strong bg-pp-surface xl:h-8 xl:w-8"
+              />
+              <span className="text-sm text-pp-fg-muted">
+                <bdi dir="ltr">{color}</bdi>
+              </span>
+            </div>
           </div>
-        </div>
-      </div>
-    </Modal>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
+            <DialogClose
+              disabled={saving}
+              render={
+                <Button
+                  type="button"
+                  data-variant="secondary"
+                  pendingAnnouncement=""
+                  disabled={saving}
+                  className={hierarchyStyles.secondaryButton}
+                />
+              }
+            >
+              {t('rolePermissions.createDialog.cancel')}
+            </DialogClose>
+            <Button
+              type="submit"
+              data-variant="primary"
+              pendingAnnouncement=""
+              disabled={saving || !name.trim()}
+              aria-busy={saving || undefined}
+              className={hierarchyStyles.primaryButton}
+            >
+              {saving ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus size={14} aria-hidden="true" />
+              )}
+              <span>
+                {saving ? t('common.creating') : t('rolePermissions.createDialog.create')}
+              </span>
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

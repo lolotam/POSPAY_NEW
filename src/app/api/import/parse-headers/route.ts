@@ -4,12 +4,31 @@ import { getEntityConfig, getImportFields } from '@/lib/import-export/entity-con
 import { parseCsv, parseXlsx, mapColumns, checkImportUpload, checkImportFileType, ImportFileError } from '@/lib/import-export/import-utils'
 import { logError } from '@/lib/ai/error-logger'
 import { requirePermission, type Permission } from '@/lib/auth/roles'
+import { errorResponse } from '@/lib/errors/response'
+
+/**
+ * The descriptor of the refusal of an uploaded file (station 2.6g-rest).
+ *
+ * The upload check and the type check answer with the same shape, so the
+ * reason of the refusal is read from the status and the code of the check.
+ */
+function importFileIssue(error: { status: number; error: string; code?: string }) {
+  if (error.status === 413) return { code: 'IMPORT_FILE_TOO_LARGE' as const }
+  if (error.error.includes('Legacy .xls')) {
+    return { code: 'IMPORT_LEGACY_XLS_UNSUPPORTED' as const }
+  }
+  return { code: 'IMPORT_FILE_TYPE_UNSUPPORTED' as const }
+}
 
 export async function POST(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const formData = await request.formData()
@@ -17,12 +36,23 @@ export async function POST(request: NextRequest) {
     const entityName = formData.get('entity') as string
 
     if (!file || !entityName) {
-      return NextResponse.json({ error: 'File and entity are required' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'File and entity are required' },
+        { status: 400, issue: { code: 'IMPORT_FILE_REQUIRED' } }
+      )
     }
 
     const entityConfig = getEntityConfig(entityName)
     if (!entityConfig || !entityConfig.importable) {
-      return NextResponse.json({ error: `Import not supported for: ${entityName}` }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: `Import not supported for: ${entityName}` },
+        {
+          status: 400,
+          issue: { code: 'IMPORT_ENTITY_NOT_SUPPORTED', params: { entity: entityName } },
+        }
+      )
     }
 
     // Check entity-specific permission
@@ -32,9 +62,10 @@ export async function POST(request: NextRequest) {
     // The size and the file name are checked before the bytes are read.
     const uploadError = checkImportUpload(file)
     if (uploadError) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: uploadError.error, ...(uploadError.code ? { code: uploadError.code } : {}) },
-        { status: uploadError.status }
+        { status: uploadError.status, issue: importFileIssue(uploadError) }
       )
     }
 
@@ -42,9 +73,10 @@ export async function POST(request: NextRequest) {
     const fileBytes = await file.arrayBuffer()
     const typeError = checkImportFileType(file, new Uint8Array(fileBytes))
     if (typeError) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: typeError.error, ...(typeError.code ? { code: typeError.code } : {}) },
-        { status: typeError.status }
+        { status: typeError.status, issue: importFileIssue(typeError) }
       )
     }
 
@@ -62,22 +94,38 @@ export async function POST(request: NextRequest) {
         const text = new TextDecoder().decode(fileBytes)
         rawRows = parseCsv(text)
       } else {
-        return NextResponse.json({ error: 'Unsupported file format' }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: 'Unsupported file format' },
+          { status: 400, issue: { code: 'IMPORT_FILE_TYPE_UNSUPPORTED' } }
+        )
       }
     } catch (error) {
       if (error instanceof ImportFileError) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: error.message },
+          { status: 400, issue: { code: 'IMPORT_FILE_PARSE_FAILED' } }
+        )
       }
       console.error('File parsing error:', error)
       logError('import-parse-headers-file-parse', error, {
         errorSource: 'system',
         context: { fileName, entity: entityName, fileSize: file.size }
       })
-      return NextResponse.json({ error: 'Failed to parse file. Check file format and content.' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Failed to parse file. Check file format and content.' },
+        { status: 400, issue: { code: 'IMPORT_FILE_PARSE_FAILED' } }
+      )
     }
 
     if (rawRows.length === 0) {
-      return NextResponse.json({ error: 'File contains no data rows' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'File contains no data rows' },
+        { status: 400, issue: { code: 'IMPORT_FILE_EMPTY' } }
+      )
     }
 
     const headers = Object.keys(rawRows[0])
@@ -107,6 +155,10 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     console.error('POST /api/import/parse-headers error:', error)
-    return NextResponse.json({ error: 'Failed to parse file headers' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to parse file headers' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

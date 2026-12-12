@@ -4,6 +4,12 @@ import CommissionServiceOverridesPage from '@/app/c/[slug]/settings/commission-s
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { renderWithIntl } from '@/test-utils/intl'
 
+// The screen opens the override dialog with four ui-sdk selects, and every list
+// renders its options through a portal. The walk through them is slower than
+// the five seconds Jest allows by default, so the suite is given the time the
+// walk needs. The assertions stay the same.
+jest.setTimeout(60000)
+
 jest.mock('next/server', () => ({
   NextResponse: {
     json: jest.fn(),

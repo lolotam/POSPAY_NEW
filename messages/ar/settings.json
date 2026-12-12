@@ -363,6 +363,1273 @@
         "SCOPE_GRANT_NOT_FOUND": "أحد الأنشطة أو الفروع المحددة غير موجود.",
         "USER_NOT_FOUND": "هذا الموظف غير موجود."
       }
+    },
+    "title": "الموظفون",
+    "add": "إضافة موظف",
+    "addTitle": "إضافة موظف",
+    "editTitle": "تعديل موظف",
+    "tableCaption": "الموظفون",
+    "loading": "جارٍ تحميل الموظفين...",
+    "emptyTitle": "لم يتم العثور على موظفين",
+    "emptyActiveTitle": "لا يوجد موظفون نشطون",
+    "accessDenied": "لا تملك صلاحية الوصول إلى هذه الصفحة.",
+    "you": "(أنت)",
+    "joined": "انضم في {date}",
+    "manageWarehouses": "إدارة",
+    "filters": {
+      "ariaLabel": "تصفية قائمة الموظفين",
+      "activeOnly": "النشطون فقط",
+      "showInactive": "إظهار غير النشطين"
+    },
+    "columns": {
+      "name": "الاسم",
+      "email": "البريد الإلكتروني",
+      "role": "الدور",
+      "lastLogin": "آخر تسجيل دخول",
+      "status": "الحالة",
+      "warehouses": "المخازن",
+      "actions": "الإجراءات"
+    },
+    "invites": {
+      "title": "الدعوات المعلّقة",
+      "awaiting": "{count, plural, zero {لا توجد دعوات في انتظار الرد} one {دعوة واحدة في انتظار الرد} two {دعوتان في انتظار الرد} few {{countText} دعوات في انتظار الرد} many {{countText} دعوة في انتظار الرد} other {{countText} دعوة في انتظار الرد}}",
+      "expires": "تنتهي في {date}",
+      "resend": "إعادة إرسال الدعوة",
+      "cancel": "إلغاء الدعوة"
+    },
+    "actions": {
+      "add": "إضافة",
+      "update": "تحديث",
+      "edit": "تعديل",
+      "activate": "تفعيل",
+      "deactivate": "إلغاء التفعيل"
+    },
+    "fields": {
+      "fullName": "الاسم الكامل",
+      "email": "البريد الإلكتروني",
+      "emailPlaceholder": "colleague@example.com",
+      "password": "كلمة المرور (اتركها فارغة للإبقاء على الحالية)",
+      "passwordPlaceholder": "اتركها فارغة للإبقاء على الحالية",
+      "passwordHint": "8 أحرف على الأقل",
+      "role": "الدور",
+      "ownRoleWarning": "لا يمكنك تغيير دورك",
+      "addHint": "إذا كان لهذا الشخص حساب بالفعل فسيُضاف فورًا، وإلا فسيُرسل بريد إلكتروني بالدعوة."
+    },
+    "roles": {
+      "owner": "المالك",
+      "manager": "مدير",
+      "cashier": "كاشير",
+      "technician": "فني",
+      "chef": "طاهٍ",
+      "waiter": "نادل",
+      "system_manager": "مدير النظام",
+      "accounts_manager": "مدير الحسابات",
+      "sales_manager": "مدير المبيعات",
+      "purchase_manager": "مدير المشتريات",
+      "hr_manager": "مدير الموارد البشرية",
+      "stock_manager": "مدير المخزون",
+      "pos_user": "مستخدم نقاط البيع",
+      "report_user": "مستخدم التقارير",
+      "dealer_sales": "مندوب مبيعات السيارات"
+    },
+    "warehouses": {
+      "title": "الوصول إلى المخازن",
+      "ownerAutoAccess": "لدى المالك وصول تلقائي",
+      "selectedCount": "{count, plural, zero {لم يتم تحديد أي مخزن} one {تم تحديد مخزن واحد} two {تم تحديد مخزنين} few {تم تحديد {countText} مخازن} many {تم تحديد {countText} مخزنًا} other {تم تحديد {countText} مخزن}}",
+      "fullAccessTitle": "وصول كامل",
+      "fullAccessDescription": "يمتلك الملاك وصولًا تلقائيًا إلى كل المخازن.",
+      "emptyTitle": "لم يتم العثور على مخازن.",
+      "emptyDescription": "أنشئ المخازن في الإعدادات أولًا.",
+      "selectPrompt": "اختر المخازن التي يمكن لهذا المستخدم الوصول إليها:"
+    },
+    "validation": {
+      "fullNameRequired": "الاسم الكامل مطلوب",
+      "emailRequired": "البريد الإلكتروني مطلوب",
+      "passwordTooShort": "يجب أن تكون كلمة المرور 8 أحرف على الأقل"
+    },
+    "toasts": {
+      "updated": "تم تحديث الموظف",
+      "added": "تمت إضافة الموظف بنجاح",
+      "invitationSent": "تم إرسال الدعوة إلى {email}",
+      "deactivated": "تم إلغاء تفعيل الموظف",
+      "activated": "تم تفعيل الموظف",
+      "invitationResent": "تمت إعادة إرسال الدعوة إلى {email}",
+      "invitationCancelled": "تم إلغاء الدعوة",
+      "warehousesUpdated": "تم تحديث تعيينات المخازن",
+      "ownStatus": "لا يمكنك تغيير حالتك"
+    }
+  },
+  "aiConsent": {
+    "title": "تفعيل ميزات الذكاء الاصطناعي",
+    "intro": "تشمل ميزات الذكاء الاصطناعي مساعد محادثة، ورؤى تجارية، واقتراحات ذكية أثناء الإعداد، وتوليد ترويسة الشركة، وتحليل الأخطاء.",
+    "dataUsageHeading": "كيف تُستخدم بياناتك",
+    "providersBody": "تعمل ميزات الذكاء الاصطناعي بواسطة <gemini>Google Gemini</gemini> و<deepseek>DeepSeek</deepseek>. وعند استخدامك لميزات الذكاء الاصطناعي، تُرسل بيانات العمل ذات الصلة (مثل ملخصات المبيعات وتفاصيل الأخطاء) إلى هاتين المنصتين لتتم معالجتها.",
+    "providersPolicy": "تتبع مزوّدا الذكاء الاصطناعي سياسات خاصة بهما للتعامل مع البيانات. نحن لا نستخدم بيانات عملك لتدريب نماذج الذكاء الاصطناعي، لكن قد تعالج المنصتان البيانات وفق شروطهما.",
+    "disableHint": "يمكنك تعطيل ميزات الذكاء الاصطناعي في أي وقت من إعدادات شركتك. ولن تُرسل أي بيانات إلى مزوّدي الذكاء الاصطناعي أثناء التعطيل.",
+    "privacyPrefix": "للتفاصيل الكاملة، راجع",
+    "privacyPolicy": "سياسة الخصوصية",
+    "consentLabel": "أفهم أن بيانات العمل قد تتم معالجتها من مزوّدي ذكاء اصطناعي من أطراف ثالثة، وأوافق على تفعيل ميزات الذكاء الاصطناعي لهذه الشركة.",
+    "cancel": "إلغاء",
+    "agree": "أوافق وأفعّل",
+    "enabling": "جارٍ التفعيل..."
+  },
+  "index": {
+    "title": "الإعدادات",
+    "subtitle": "اضبط إعدادات شركتك وتفضيلاتها",
+    "searchPlaceholder": "ابحث في الإعدادات...",
+    "searchLabel": "ابحث في الإعدادات",
+    "navAriaLabel": "أقسام الإعدادات",
+    "noResults": "لا توجد إعدادات تطابق \"{query}\"",
+    "breadcrumb": {
+      "home": "الرئيسية",
+      "settings": "الإعدادات"
+    },
+    "nav": {
+      "staff": {
+        "title": "الموظفون",
+        "description": "إدارة المستخدمين والأدوار"
+      },
+      "rolePermissions": {
+        "title": "صلاحيات الأدوار",
+        "description": "تخصيص الصلاحيات لكل دور"
+      },
+      "commissions": {
+        "title": "العمولات",
+        "description": "النسب والمدفوعات والمتابعة"
+      },
+      "notifications": {
+        "title": "الإشعارات",
+        "description": "البريد والرسائل والتنبيهات"
+      },
+      "files": {
+        "title": "مدير الملفات",
+        "description": "رفع الملفات وإدارتها"
+      },
+      "importExport": {
+        "title": "استيراد / تصدير",
+        "description": "استيراد وتصدير البيانات بالجملة"
+      },
+      "warehouses": {
+        "title": "المستودعات",
+        "description": "إدارة مواقع المخزون"
+      },
+      "posProfiles": {
+        "title": "ملفات نقاط البيع",
+        "description": "ضبط أجهزة نقاط البيع"
+      },
+      "loyalty": {
+        "title": "برنامج الولاء",
+        "description": "النقاط ومستويات المكافآت"
+      },
+      "giftCards": {
+        "title": "بطاقات الهدايا",
+        "description": "إدارة بطاقات الهدايا والأرصدة"
+      },
+      "vehicleTypes": {
+        "title": "أنواع المركبات",
+        "description": "أشكال الهيكل والمخططات"
+      },
+      "inspections": {
+        "title": "الفحوصات",
+        "description": "قوائم فحص المركبات"
+      },
+      "aiIntelligence": {
+        "title": "ذكاء الأعمال",
+        "description": "سجلات الأخطاء وتحليل الذكاء الاصطناعي"
+      },
+      "letterHeads": {
+        "title": "ترويسات الشركة",
+        "description": "هوية الشركة في المطبوعات"
+      },
+      "printTemplates": {
+        "title": "قوالب الطباعة",
+        "description": "ضبط تخطيطات الطباعة"
+      },
+      "systemAudit": {
+        "title": "تدقيق النظام",
+        "description": "فحوصات السلامة والتشخيص"
+      }
+    },
+    "account": {
+      "title": "معلومات الحساب",
+      "businessName": "اسم الشركة",
+      "businessCode": "رمز الشركة",
+      "yourName": "اسمك",
+      "email": "البريد الإلكتروني",
+      "role": "الدور"
+    },
+    "ai": {
+      "title": "ميزات الذكاء الاصطناعي",
+      "description": "فعّل مساعد المحادثة الذكي والرؤى التجارية والاقتراحات الذكية وتحليل الأخطاء.",
+      "enableLabel": "تفعيل ميزات الذكاء الاصطناعي",
+      "enabledDescription": "ميزات الذكاء الاصطناعي مفعّلة لهذه الشركة",
+      "previouslyEnabled": "تم تفعيلها سابقًا — لا حاجة إلى موافقة جديدة لإعادة التفعيل",
+      "consentRequired": "ستحتاج إلى الموافقة على شروط معالجة البيانات للذكاء الاصطناعي",
+      "updating": "جارٍ التحديث..."
+    },
+    "subscription": {
+      "title": "الاشتراك",
+      "free": "مجاني",
+      "freeDescription": "الشهر الأول مجاني، ثم يُشترك",
+      "upgrade": "ترقية"
+    },
+    "print": {
+      "title": "إعدادات الطباعة",
+      "saving": "جارٍ الحفظ...",
+      "paperSize": "حجم الورق",
+      "orientation": "الاتجاه",
+      "portrait": "طولي",
+      "landscape": "عرضي",
+      "defaultCopies": "عدد النسخ الافتراضي",
+      "margins": "الهوامش (مم)",
+      "displayOptions": "خيارات العرض",
+      "showHeader": "إظهار الترويسة",
+      "showFooter": "إظهار التذييل",
+      "showLogo": "إظهار الشعار",
+      "marginSides": {
+        "top": "الأعلى",
+        "right": "اليمين",
+        "bottom": "الأسفل",
+        "left": "اليسار"
+      },
+      "documents": {
+        "receipt": {
+          "label": "إيصال",
+          "description": "إيصالات مبيعات نقاط البيع"
+        },
+        "workOrder": {
+          "label": "أمر العمل",
+          "description": "أوامر عمل الخدمات"
+        },
+        "estimate": {
+          "label": "عرض السعر",
+          "description": "عروض أسعار التأمين والعميل"
+        },
+        "invoice": {
+          "label": "الفاتورة",
+          "description": "فواتير العملاء"
+        }
+      },
+      "paperSizes": {
+        "thermal58mm": "حراري 58 مم",
+        "thermal80mm": "حراري 80 مم",
+        "a4": "A4",
+        "a5": "A5",
+        "letter": "Letter",
+        "legal": "Legal"
+      }
+    },
+    "logo": {
+      "title": "شعار الشركة",
+      "help": "يظهر شعارك على الفواتير والإيصارات والتقارير وغيرها من المستندات المطبوعة.",
+      "recommended": "الموصى به: صورة مربعة بخلفية شفافة، لا يقل حجمها عن 200×200 بكسل."
+    },
+    "session": {
+      "title": "الجلسة",
+      "description": "تسجيل الخروج من جلستك الحالية على هذا الجهاز",
+      "logout": "تسجيل الخروج"
+    },
+    "toasts": {
+      "printSaved": "تم حفظ إعدادات الطباعة",
+      "printReloadFailed": "تعذّر إعادة تحميل إعدادات الطباعة",
+      "aiEnabled": "تم تفعيل ميزات الذكاء الاصطناعي",
+      "aiDisabled": "تم تعطيل ميزات الذكاء الاصطناعي",
+      "logoUploaded": "تم رفع الشعار بنجاح!",
+      "logoRemoved": "تم حذف الشعار بنجاح!"
+    }
+  },
+  "moduleAccess": {
+    "title": "التحكم في وصول الوحدات",
+    "breadcrumb": "الوصول إلى الوحدات",
+    "description": "تحكّم في الوحدات التي يمكن لكل دور الوصول إليها. الوحدات غير المحددة تُخفى من الشريط الجانبي.",
+    "tableCaption": "الوصول إلى الوحدات حسب الدور",
+    "save": "حفظ التغييرات",
+    "loading": "جارٍ تحميل وصول الوحدات...",
+    "accessDenied": "لا تملك صلاحية الوصول إلى هذه الصفحة.",
+    "columns": {
+      "module": "الوحدة"
+    },
+    "note": {
+      "label": "ملاحظة:",
+      "text": "التحكم في وصول الوحدات يؤثر على الظهور فقط، تبقى فحوص الصلاحيات مطبقة على مستوى الـ API. الوحدة التي لا يوجد لها صف تكون مفعّنة لكل الأدوار."
+    },
+    "modules": {
+      "dashboard": "لوحة المعلومات",
+      "stock": "المخزون",
+      "selling": "البيع",
+      "buying": "الشراء",
+      "auto-service": "صيانة السيارات",
+      "restaurant": "المطاعم",
+      "hr": "الموارد البشرية",
+      "accounting": "المحاسبة",
+      "reports": "التقارير",
+      "my": "بوابتي",
+      "settings": "الإعدادات"
+    },
+    "roles": {
+      "owner": "المالك",
+      "manager": "مدير",
+      "system_manager": "مدير النظام",
+      "accounts_manager": "مدير الحسابات",
+      "sales_manager": "مدير المبيعات",
+      "purchase_manager": "مدير المشتريات",
+      "hr_manager": "مدير الموارد البشرية",
+      "stock_manager": "مدير المخزون",
+      "cashier": "كاشير",
+      "technician": "فني",
+      "chef": "طاهٍ",
+      "waiter": "نادل",
+      "pos_user": "مستخدم نقاط البيع",
+      "report_user": "مستخدم التقارير",
+      "dealer_sales": "مندوب مبيعات السيارات"
+    },
+    "toasts": {
+      "updated": "تم تحديث وصول الوحدات"
+    }
+  },
+  "rolePermissions": {
+    "title": "صلاحيات الأدوار",
+    "subtitle": "خصّص ما يمكن لكل دور الوصول إليه في نشاطك التجاري",
+    "builtinRoles": "الأدوار المدمجة",
+    "customRoles": "الأدوار المخصصة",
+    "customRoleName": "دور مخصص",
+    "createCustomRole": "إنشاء دور مخصص",
+    "noCustomRoles": "لا توجد أدوار مخصصة بعد",
+    "overrideCount": "{count, plural, zero {لا تجاوزات} one {تجاوز واحد} two {تجاوزان} few {{countText} تجاوزات} many {{countText} تجاوزاً} other {{countText} تجاوز}}",
+    "basedOn": "مبني على {role}",
+    "ownerImmutable": "كل الصلاحيات (غير قابلة للتعديل)",
+    "searchPlaceholder": "ابحث في الصلاحيات...",
+    "loading": "جارٍ تحميل صلاحيات الأدوار...",
+    "emptySearch": "لا توجد صلاحيات مطابقة لبحثك",
+    "actions": {
+      "reset": "إعادة تعيين",
+      "delete": "حذف",
+      "save": "حفظ"
+    },
+    "badges": {
+      "granted": "ممنوح",
+      "revoked": "مسحوب",
+      "custom": "مخصص",
+      "ownerOnly": "للمالك فقط"
+    },
+    "confirmReset": {
+      "message": "هل تريد إعادة تعيين {role} إلى الإعدادات الافتراضية؟ ستُحذف كل التجاوزات."
+    },
+    "confirmDelete": {
+      "message": "هل تريد حذف هذا الدور المخصص؟ لا يمكن التراجع عن هذا الإجراء."
+    },
+    "categories": {
+      "settingsSystem": "الإعدادات والنظام",
+      "userManagement": "إدارة المستخدمين",
+      "inventory": "المخزون",
+      "sales": "المبيعات",
+      "purchases": "المشتريات",
+      "customers": "العملاء",
+      "autoService": "صيانة السيارات",
+      "restaurant": "المطاعم",
+      "accounting": "المحاسبة",
+      "hrPayroll": "الموارد البشرية والرواتب",
+      "filesReports": "الملفات والتقارير",
+      "commissionsDealers": "العمولات ومعرض السيارات"
+    },
+    "roles": {
+      "owner": "المالك",
+      "manager": "المدير",
+      "system_manager": "مدير النظام",
+      "accounts_manager": "مدير الحسابات",
+      "sales_manager": "مدير المبيعات",
+      "purchase_manager": "مدير المشتريات",
+      "hr_manager": "مدير الموارد البشرية",
+      "stock_manager": "مدير المخزون",
+      "cashier": "الكاشير",
+      "technician": "الفني",
+      "chef": "الشيف",
+      "waiter": "النادل",
+      "pos_user": "مستخدم نقطة البيع",
+      "report_user": "مستخدم التقارير",
+      "dealer_sales": "مندوب المبيعات"
+    },
+    "permissions": {
+      "manageSettings": "إدارة الإعدادات",
+      "manageTenant": "إدارة الشركة",
+      "manageModuleAccess": "إدارة وصول الوحدات",
+      "manageUsers": "إدارة المستخدمين",
+      "manageItems": "إدارة الأصناف",
+      "manageCategories": "إدارة الفئات",
+      "manageInventory": "إدارة المخزون",
+      "manageServiceTypes": "إدارة أنواع الخدمات",
+      "manageVehicleTypes": "إدارة أنواع السيارات",
+      "manageInspectionTemplates": "إدارة قوالب الفحص",
+      "manageVehicles": "إدارة السيارات",
+      "manageWorkOrders": "إدارة أوامر العمل",
+      "deleteWorkOrders": "حذف أوامر العمل",
+      "invoiceWorkOrders": "فوترة أوامر العمل",
+      "createSales": "إنشاء المبيعات",
+      "voidSales": "إلغاء المبيعات",
+      "processReturns": "تنفيذ المرتجعات",
+      "manageSales": "إدارة المبيعات",
+      "managePurchases": "إدارة المشتريات",
+      "createRequisitions": "إنشاء طلبات التوريد",
+      "approveRequisitions": "اعتماد طلبات التوريد",
+      "manageCustomers": "إدارة العملاء",
+      "manageCustomerCredit": "إدارة ائتمان العملاء",
+      "manageAppointments": "إدارة المواعيد",
+      "manageRestaurantOrders": "إدارة طلبات المطعم",
+      "manageTables": "إدارة الطاولات",
+      "manageInsuranceEstimates": "إدارة تقديرات التأمين",
+      "manageInsuranceCompanies": "إدارة شركات التأمين",
+      "manageFiles": "إدارة الملفات",
+      "uploadFiles": "رفع الملفات",
+      "deleteFiles": "حذف الملفات",
+      "viewReports": "عرض التقارير",
+      "manageCommissions": "إدارة العمولات",
+      "manageDealers": "إدارة معرض السيارات",
+      "managePOS": "إدارة نقطة البيع",
+      "managePrintTemplates": "إدارة قوالب الطباعة",
+      "viewActivityLogs": "عرض سجلات النشاط",
+      "manageSavedReports": "إدارة التقارير المحفوظة",
+      "viewAccounting": "عرض المحاسبة",
+      "manageAccounting": "إدارة المحاسبة",
+      "manageEmployees": "إدارة الموظفين",
+      "manageSalaryComponents": "إدارة مكونات الراتب",
+      "processPayroll": "تنفيذ كشف الرواتب",
+      "viewPayroll": "عرض كشف الرواتب",
+      "viewOwnPaySlips": "عرض قسائم راتبي",
+      "viewOwnCommissions": "عرض عمولاتي",
+      "requestAdvance": "طلب سلفة",
+      "approveAdvances": "اعتماد السلف",
+      "disburseAdvances": "صرف السلف",
+      "managePaymentConnectors": "إدارة بوابات الدفع"
+    },
+    "createDialog": {
+      "title": "إنشاء دور مخصص",
+      "description": "ترث الأدوار المخصصة الصلاحيات من دور أساسي.",
+      "nameLabel": "اسم الدور",
+      "namePlaceholder": "مثال: كاشير أول",
+      "baseRoleLabel": "الدور الأساسي",
+      "baseRoleHint": "يحدد مستوى التسلسل في الأدوار والصلاحيات الافتراضية",
+      "baseRoleOption": "{role} (المستوى {levelText})",
+      "descriptionLabel": "الوصف",
+      "descriptionPlaceholder": "الغرض من هذا الدور...",
+      "colorLabel": "اللون",
+      "cancel": "إلغاء",
+      "create": "إنشاء الدور",
+      "nameRequired": "الاسم مطلوب",
+      "created": "تم إنشاء الدور المخصص \"{name}\""
+    },
+    "toasts": {
+      "saved": "تم حفظ الصلاحيات",
+      "resetDone": "تمت الإعادة إلى الإعدادات الافتراضية",
+      "deleted": "تم حذف الدور المخصص"
+    }
+  },
+  "commissions": {
+    "accessDenied": "ليست لديك صلاحية الوصول إلى هذه الصفحة.",
+    "subtitle": "إدارة نسب العمولة، ومتابعة العمولات المكتسبة، وتنفيذ الدفعات.",
+    "title": "العمولات",
+    "tabs": {
+      "entries": "العمولات",
+      "matrix": "مصفوفة النسب",
+      "payouts": "الدفعات",
+      "rates": "نسب العمولة"
+    },
+    "rates": {
+      "add": "إضافة نسبة",
+      "all": "الكل",
+      "defaultAllUsers": "افتراضية (كل المستخدمين)",
+      "description": "حدّد نسب العمولة للموظفين حسب نوع الخدمة أو الفئة.",
+      "emptyDescription": "أضف نسبة عمولة يستحق الموظفون على أساسها عمولاتهم.",
+      "emptyTitle": "لا توجد نسب عمولة",
+      "tableCaption": "نسب العمولة في الشركة",
+      "actions": {
+        "delete": "حذف",
+        "edit": "تعديل"
+      },
+      "columns": {
+        "actions": "الإجراءات",
+        "rate": "النسبة",
+        "scope": "نوع الخدمة / الفئة",
+        "status": "الحالة",
+        "user": "الموظف"
+      },
+      "confirmDelete": {
+        "message": "هل تريد بالتأكيد حذف نسبة العمولة هذه؟"
+      },
+      "dialog": {
+        "addTitle": "إضافة نسبة عمولة",
+        "editTitle": "تعديل نسبة العمولة",
+        "update": "تحديث",
+        "fields": {
+          "allCategories": "كل الفئات",
+          "allServiceTypes": "كل أنواع الخدمات",
+          "allUsers": "كل المستخدمين (افتراضي)",
+          "category": "الفئة",
+          "categoryHint": "اتركه فارغاً لتطبيق هذه النسبة على كل الفئات.",
+          "fixedAmount": "مبلغ ثابت ({currency})",
+          "percentage": "نسبة مئوية (%)",
+          "rateType": "نوع النسبة",
+          "rateValue": "قيمة النسبة",
+          "serviceType": "نوع الخدمة",
+          "serviceTypeHint": "اتركه فارغاً لتطبيق هذه النسبة على كل أنواع الخدمات.",
+          "user": "الموظف",
+          "userHint": "اتركه فارغاً لتطبيق هذه النسبة على كل المستخدمين (النسبة الافتراضية)."
+        }
+      },
+      "toasts": {
+        "activated": "تم تفعيل النسبة.",
+        "created": "تم إنشاء نسبة العمولة.",
+        "deactivated": "تم تعطيل النسبة.",
+        "deleted": "تم حذف نسبة العمولة.",
+        "updated": "تم تحديث نسبة العمولة."
+      },
+      "validation": {
+        "invalidRate": "يرجى إدخال نسبة صحيحة."
+      }
+    },
+    "matrix": {
+      "apply": "تطبيق",
+      "applyToAll": "تطبيق على الكل:",
+      "categoryRates": "نسب العمولة حسب الفئة",
+      "categoryTableCaption": "نسب العمولة للفئات",
+      "columns": {
+        "category": "الفئة",
+        "rate": "النسبة",
+        "serviceType": "نوع الخدمة",
+        "type": "النوع"
+      },
+      "employee": "الموظف",
+      "empty": "اختر موظفاً لعرض نسب عمولته وتعديلها.",
+      "fixed": "مبلغ ثابت",
+      "rateType": "نوع النسبة",
+      "saveAll": "حفظ الكل",
+      "selectEmployee": "اختر موظفاً...",
+      "serviceTypeRates": "نسب العمولة حسب نوع الخدمة",
+      "serviceTypeTableCaption": "نسب العمولة لأنواع الخدمات",
+      "toasts": {
+        "saved": "تم حفظ النسب."
+      }
+    }
+  },
+  "commissionsEntries": {
+    "tableCaption": "عمولات الشركة",
+    "emptyDescription": "لا توجد عمولة مطابقة للمرشحات المختارة.",
+    "emptyTitle": "لا توجد عمولات",
+    "actions": {
+      "approve": "اعتماد",
+      "cancel": "إلغاء"
+    },
+    "cancelDialog": {
+      "itemName": "هذه العمولة",
+      "title": "إلغاء العمولة"
+    },
+    "columns": {
+      "actions": "الإجراءات",
+      "amount": "المبلغ",
+      "commission": "العمولة",
+      "date": "التاريخ",
+      "item": "البند",
+      "reference": "المرجع",
+      "status": "الحالة",
+      "user": "الموظف"
+    },
+    "filters": {
+      "allStatuses": "كل الحالات",
+      "allUsers": "كل المستخدمين",
+      "fromDate": "من تاريخ",
+      "status": "الحالة",
+      "toDate": "إلى تاريخ",
+      "user": "الموظف"
+    },
+    "rateType": {
+      "fixed": "مبلغ ثابت"
+    },
+    "reference": {
+      "sale": "بيع",
+      "workOrder": "أمر عمل"
+    },
+    "status": {
+      "approved": "معتمدة",
+      "cancelled": "ملغاة",
+      "paid": "مدفوعة",
+      "pending": "قيد الموافقة"
+    },
+    "toasts": {
+      "approved": "تم اعتماد العمولة.",
+      "cancelled": "تم إلغاء العمولة."
+    }
+  },
+  "commissionsPayouts": {
+    "create": "إنشاء دفعة",
+    "description": "أنشئ دفوات دفع العمولات للموظفين وأدرها.",
+    "emptyDescription": "أنشئ دفعة لتسليم العمولات المعتمدة.",
+    "emptyTitle": "لا توجد دفعات",
+    "tableCaption": "دفعات عمولات الشركة",
+    "actions": {
+      "approve": "اعتماد",
+      "cancel": "إلغاء",
+      "markAsPaid": "تعليم كمدفوعة",
+      "viewDetails": "عرض التفاصيل"
+    },
+    "columns": {
+      "actions": "الإجراءات",
+      "amount": "المبلغ",
+      "items": "البنود",
+      "payment": "الدفع",
+      "payoutNo": "رقم الدفعة",
+      "period": "الفترة",
+      "status": "الحالة",
+      "user": "الموظف"
+    },
+    "confirmCancel": {
+      "message": "هل تريد بالتأكيد إلغاء هذه الدفعة؟ ستُفصل العمولات المرتبطة بها."
+    },
+    "createDialog": {
+      "calculating": "جارٍ الحساب...",
+      "eligibleAmount": "مبلغ العمولات المؤهلة",
+      "noApproved": "لا توجد عمولات معتمدة في هذه الفترة",
+      "notes": "ملاحظات",
+      "notesHint": "ملاحظات اختيارية لهذه الدفعة",
+      "notesPlaceholder": "أضف أي ملاحظات حول هذه الدفعة...",
+      "periodEnd": "نهاية الفترة",
+      "periodStart": "بداية الفترة",
+      "selectUser": "اختر موظفاً",
+      "title": "إنشاء دفعة",
+      "user": "الموظف"
+    },
+    "detail": {
+      "columns": {
+        "amount": "المبلغ",
+        "date": "التاريخ",
+        "item": "البند",
+        "reference": "المرجع"
+      },
+      "fields": {
+        "paymentMethod": "طريقة الدفع",
+        "period": "الفترة",
+        "reference": "المرجع",
+        "status": "الحالة",
+        "total": "الإجمالي",
+        "user": "الموظف"
+      },
+      "includedCommissions": "العمولات المضمّنة (<bdi>{count}</bdi>)",
+      "notes": "ملاحظات",
+      "tableCaption": "العمولات المضمّنة في الدفعة",
+      "title": "دفعة <bdi>{number}</bdi>",
+      "titleEmpty": "دفعة"
+    },
+    "paymentMethod": {
+      "bank_transfer": "تحويل بنكي",
+      "cash": "نقداً",
+      "cheque": "شيك",
+      "other": "أخرى"
+    },
+    "payDialog": {
+      "confirm": "تأكيد الدفع",
+      "paymentMethod": "طريقة الدفع",
+      "reference": "رقم المرجع",
+      "referenceHint": "مرجع العملية (اختياري)",
+      "referencePlaceholder": "مثال: رقم العملية، رقم الشيك",
+      "selectMethod": "اختر طريقة الدفع",
+      "title": "تعليم الدفعة كمدفوعة"
+    },
+    "status": {
+      "approved": "معتمدة",
+      "cancelled": "ملغاة",
+      "draft": "مسودة",
+      "paid": "مدفوعة"
+    },
+    "toasts": {
+      "approved": "تم اعتماد الدفعة.",
+      "cancelled": "تم إلغاء الدفعة.",
+      "created": "تم إنشاء الدفعة بنجاح.",
+      "markedPaid": "تم تعليم الدفعة كمدفوعة."
+    },
+    "validation": {
+      "noEligible": "لا توجد عمولات مؤهلة في الفترة المحددة.",
+      "paymentMethodRequired": "طريقة الدفع مطلوبة.",
+      "requiredFields": "يرجى تعبئة جميع الحقول المطلوبة."
+    }
+  },
+  "importExport": {
+    "title": "استيراد / تصدير البيانات",
+    "breadcrumb": "استيراد / تصدير",
+    "home": "الرئيسية",
+    "subtitle": "استورد بياناتك بالجملة من ملفات CSV أو Excel، أو صدّرها للنسخ الاحتياطي والتحليل",
+    "importData": "استيراد البيانات",
+    "exportData": "تصدير البيانات",
+    "importDescription": "ارفع ملفات CSV أو Excel لإنشاء السجلات أو تحديثها",
+    "exportDescription": "نزّل بياناتك بصيغة CSV أو Excel",
+    "importableFields": "{count, plural, zero {لا حقول قابلة للاستيراد} one {حقل واحد قابل للاستيراد} two {حقلان قابلان للاستيراد} few {{countText} حقول قابلة للاستيراد} many {{countText} حقلًا قابلًا للاستيراد} other {{countText} حقل قابل للاستيراد}}",
+    "exportFields": "{count, plural, zero {لا حقول} one {حقل واحد} two {حقلان} few {{countText} حقول} many {{countText} حقلًا} other {{countText} حقل}}",
+    "lineItems": "+ بنود الفاتورة",
+    "downloadExcelTemplate": "تنزيل قالب Excel",
+    "downloadCsvTemplate": "تنزيل قالب CSV",
+    "formats": {
+      "xlsx": "XLSX",
+      "csv": "CSV"
+    },
+    "importAction": "استيراد",
+    "exportAction": "تصدير",
+    "activity": {
+      "title": "النشاط الأخير",
+      "subtitle": "آخر 20 عملية استيراد أو تصدير",
+      "loading": "جارٍ تحميل النشاط...",
+      "emptyTitle": "لا يوجد نشاط استيراد/تصدير بعد",
+      "emptyDescription": "سيظهر النشاط هنا بعد أول عملية استيراد أو تصدير",
+      "importedFallback": "تم استيراد {entity}",
+      "exportedFallback": "تم تصدير {entity}",
+      "skipped": "{count, plural, zero {لا توجد سجلات متخطاة} one {سجل واحد متخطى} two {سجلان متخطيان} few {{countText} سجلات متخطاة} many {{countText} سجلًا متخطيًا} other {{countText} سجل متخطى}}",
+      "rows": "{count, plural, zero {لا صفوف} one {صف واحد} two {صفان} few {{countText} صفوف} many {{countText} صفًا} other {{countText} صف}}"
+    }
+  },
+  "inspectionTemplates": {
+    "customBadge": "مخصص",
+    "customTemplatesTitle": "القوالب المخصصة",
+    "emptyDescription": "انسخ أحد قوالب النظام لتخصيصه.",
+    "emptyTitle": "لا توجد قوالب مخصصة بعد",
+    "loading": "جارٍ تحميل قوالب الفحص...",
+    "systemTemplatesDescription": "انسخ هذه القوالب لتخصيصها حسب نشاطك.",
+    "systemTemplatesTitle": "القوالب الافتراضية للنظام",
+    "title": "قوالب الفحص",
+    "actions": {
+      "activate": "تفعيل",
+      "clone": "نسخ القالب",
+      "collapse": "طي القالب",
+      "deactivate": "إلغاء التفعيل",
+      "expand": "توسيع القالب"
+    },
+    "cloneDialog": {
+      "cloning": "جارٍ النسخ...",
+      "description": "أنشئ نسخة من \"{name}\" يمكنك تخصيصها.",
+      "nameLabel": "اسم القالب الجديد",
+      "namePlaceholder": "أدخل اسم القالب",
+      "submit": "نسخ القالب",
+      "title": "نسخ القالب"
+    },
+    "inspectionType": {
+      "checkIn": "استلام",
+      "checkOut": "تسليم"
+    },
+    "summary": "<bdi>{categoriesText}</bdi> {categoriesWord}، <bdi>{itemsText}</bdi> {itemsWord}",
+    "toasts": {
+      "activated": "تم تفعيل القالب.",
+      "cloned": "تم نسخ القالب بنجاح.",
+      "deactivated": "تم إلغاء تفعيل القالب."
+    },
+    "validation": {
+      "nameRequired": "اسم القالب مطلوب."
+    },
+    "categoriesWord": "{count, plural, zero {فئات} one {فئة} few {فئات} many {فئة} other {فئة}}",
+    "itemsWord": "{count, plural, zero {بنود} one {بند} few {بنود} many {بندًا} other {بند}}"
+  },
+  "laborGuides": {
+    "add": "إضافة دليل عمل",
+    "emptyDescription": "أضف أدلة عمل لتحديد ساعات العمل القياسية للخدمات حسب السيارة.",
+    "emptyTitle": "لا توجد أدلة عمل بعد",
+    "hoursUnit": "ساعة",
+    "loading": "جارٍ تحميل أدلة العمل...",
+    "searchPlaceholder": "ابحث بنوع الخدمة أو الصنع أو الطراز...",
+    "tableCaption": "أدلة عمل الشركة",
+    "title": "أدلة العمل",
+    "unknownServiceType": "غير معروف",
+    "actions": {
+      "deleteFor": "حذف دليل العمل لـ {name}",
+      "editFor": "تعديل دليل العمل لـ {name}"
+    },
+    "columns": {
+      "hours": "الساعات",
+      "model": "الطراز",
+      "serviceType": "نوع الخدمة",
+      "vehicleMake": "صنع السيارة",
+      "yearRange": "مدى السنوات"
+    },
+    "confirmDelete": {
+      "confirm": "حذف",
+      "message": "هل أنت متأكد من حذف دليل العمل لـ \"{name}\"؟ لا يمكن التراجع عن هذا الإجراء.",
+      "title": "حذف دليل العمل"
+    },
+    "filters": {
+      "allMakes": "كل الأصنعة",
+      "allModels": "كل الطرازات",
+      "allServiceTypes": "كل أنواع الخدمات",
+      "clear": "مسح عوامل التصفية"
+    },
+    "form": {
+      "create": "إنشاء الدليل",
+      "editTitle": "تعديل دليل العمل",
+      "laborHours": "ساعات العمل",
+      "laborHoursHint": "ساعات العمل القياسية لهذه الخدمة على السيارة المحددة",
+      "laborHoursPlaceholder": "مثال: 2.5",
+      "newTitle": "دليل عمل جديد",
+      "serviceType": "نوع الخدمة",
+      "serviceTypePlaceholder": "اختر نوع الخدمة",
+      "update": "تحديث الدليل",
+      "vehicleMake": "صنع السيارة",
+      "vehicleMakeHint": "اتركه فارغًا ليطبّق على كل الأصنعة",
+      "vehicleModel": "طراز السيارة",
+      "vehicleModelHintAll": "اتركه فارغًا ليطبّق على كل الطرازات",
+      "vehicleModelHintSelectMake": "اختر الصنع أولًا",
+      "yearFrom": "من سنة",
+      "yearFromPlaceholder": "مثال: 2018",
+      "yearTo": "إلى سنة",
+      "yearToPlaceholder": "مثال: 2024"
+    },
+    "toasts": {
+      "created": "تم إنشاء دليل العمل.",
+      "deleted": "تم حذف دليل العمل.",
+      "updated": "تم تحديث دليل العمل."
+    },
+    "validation": {
+      "hoursInvalid": "يجب أن تكون الساعات رقمًا موجبًا.",
+      "serviceTypeRequired": "نوع الخدمة مطلوب.",
+      "yearRangeInvalid": "لا يمكن أن تكون سنة البداية أكبر من سنة النهاية."
+    },
+    "yearRange": {
+      "allYears": "كل السنوات",
+      "upTo": "حتى <bdi>{year}</bdi>"
+    }
+  },
+  "loyalty": {
+    "title": "برنامج الولاء",
+    "subtitle": "اضبط مكافآت ولاء العملاء",
+    "backToSelling": "العودة إلى البيع",
+    "loading": "جارٍ تحميل برنامج الولاء...",
+    "programSettings": "إعدادات البرنامج",
+    "fields": {
+      "programName": "اسم البرنامج",
+      "collectionFactor": "معامل الجمع",
+      "collectionFactorHint": "(النقاط مقابل كل وحدة نقدية تُنفق)",
+      "conversionFactor": "معامل التحويل",
+      "conversionFactorHint": "(قيمة النقود مقابل كل نقطة)",
+      "minRedemptionPoints": "أدنى عدد نقاط للاستبدال"
+    },
+    "expiry": {
+      "pointsExpire": "انتهاء صلاحية النقاط",
+      "after": "بعد",
+      "days": "يوم"
+    },
+    "tiers": {
+      "title": "مستويات الولاء",
+      "tableCaption": "مستويات ولاء الشركة",
+      "columns": {
+        "tier": "المستوى",
+        "minPoints": "أدنى النقاط",
+        "earnRate": "معدل الكسب",
+        "redeemRate": "معدل الاستبدال",
+        "active": "نشط"
+      },
+      "multiplier": "مُضاعِف"
+    },
+    "howItWorks": {
+      "title": "كيف يعمل:",
+      "pointsEarned": "النقاط المكتسبة = قيمة البيع × معامل الجمع × معدل الكسب",
+      "redemptionValue": "قيمة الاستبدال = النقاط × معامل التحويل × معدل الاستبدال",
+      "example": "مثال: عميل في مستوى {tier} بمعدل كسب {rate}× أنفق 1000 وحصل على {points} نقطة"
+    },
+    "validation": {
+      "nameRequired": "اسم البرنامج مطلوب."
+    },
+    "toasts": {
+      "saved": "تم حفظ برنامج الولاء"
+    }
+  },
+  "posProfiles": {
+    "title": "ملف نقطة البيع",
+    "loading": "جارٍ تحميل ملفات نقاط البيع...",
+    "add": "إضافة ملف",
+    "create": "إنشاء ملف",
+    "emptyTitle": "لا توجد ملفات نقاط بيع",
+    "emptyDescription": "أنشئ أول ملف نقطة بيع لضبط إعدادات نقطة البيع",
+    "usersCount": "{count, plural, zero {لا يوجد مستخدمون} one {مستخدم واحد} two {مستخدمان} few {{countText} مستخدمين} many {{countText} مستخدماً} other {{countText} مستخدم}}",
+    "paymentMethodsCount": "{count, plural, zero {لا توجد طرق دفع} one {طريقة دفع واحدة} two {طريقتا دفع} few {{countText} طرق دفع} many {{countText} طريقة دفع} other {{countText} طريقة دفع}}",
+    "actions": {
+      "edit": "تعديل",
+      "activate": "تفعيل",
+      "deactivate": "إلغاء التفعيل"
+    },
+    "confirmDelete": {
+      "title": "حذف ملف نقطة البيع",
+      "message": "هل تريد بالتأكيد حذف \"{name}\"؟ لا يمكن التراجع عن هذا الإجراء.",
+      "confirm": "حذف"
+    },
+    "toasts": {
+      "activated": "تم تفعيل ملف نقطة البيع",
+      "deactivated": "تم إلغاء تفعيل ملف نقطة البيع",
+      "deleted": "تم حذف ملف نقطة البيع"
+    }
+  },
+  "vehicleTypes": {
+    "title": "أنواع السيارات",
+    "actions": {
+      "add": "إضافة نوع مخصص",
+      "edit": "تعديل",
+      "update": "تحديث",
+      "delete": "حذف",
+      "manageDiagram": "إدارة المخطط",
+      "activate": "تفعيل",
+      "deactivate": "تعطيل"
+    },
+    "form": {
+      "createTitle": "إنشاء نوع سيارة",
+      "editTitle": "تعديل نوع السيارة"
+    },
+    "fields": {
+      "name": "الاسم",
+      "namePlaceholder": "مثال: سكوتر كهربائي",
+      "bodyType": "نوع الهيكل",
+      "wheelCount": "عدد العجلات",
+      "description": "الوصف",
+      "descriptionPlaceholder": "وصف اختياري"
+    },
+    "sections": {
+      "systemDefaults": "الأنواع الافتراضية للنظام",
+      "customTypes": "الأنواع المخصصة"
+    },
+    "badges": {
+      "custom": "مخصص",
+      "diagram": "يوجد مخطط",
+      "noDiagram": "لا يوجد مخطط",
+      "checklistOnly": "قائمة فحص فقط"
+    },
+    "bodyTypes": {
+      "motorcycle": "دراجة نارية",
+      "scooter": "سكوتر",
+      "three_wheeler": "ثلاثية العجلات",
+      "sedan": "سيدان",
+      "hatchback": "هاتش باك",
+      "suv": "SUV",
+      "pickup": "بيك أب",
+      "van": "فان",
+      "coupe": "كوبه",
+      "wagon": "واجن",
+      "convertible": "مكشوفة",
+      "mini_truck": "شاحنة صغيرة",
+      "lorry": "شاحنة ثقيلة",
+      "bus": "حافلة",
+      "other": "أخرى"
+    },
+    "counts": {
+      "wheels": "<bdi>{count}</bdi> عجلات"
+    },
+    "defaultDescription": "النوع {name} الافتراضي",
+    "empty": {
+      "hint": "لا توجد أنواع سيارات بعد. أضف نوعاً للبدء.",
+      "customTitle": "لا توجد أنواع سيارات مخصصة بعد",
+      "customDescription": "أنشئ أنواعاً مخصصة للمركبات الخاصة"
+    },
+    "validation": {
+      "nameRequired": "الاسم مطلوب"
+    },
+    "toasts": {
+      "created": "تم إنشاء نوع السيارة",
+      "updated": "تم تحديث نوع السيارة",
+      "activated": "تم تفعيل نوع السيارة",
+      "deactivated": "تم تعطيل نوع السيارة",
+      "diagramUploaded": "تم رفع المخطط بنجاح",
+      "diagramDeleted": "تم حذف المخطط"
+    },
+    "diagram": {
+      "title": "إدارة المخطط - {name}",
+      "imageAlt": "مخطط {name}",
+      "emptyTitle": "لم يتم رفع أي مخطط بعد",
+      "emptyDescription": "ارفع صورة مخطط من الأعلى لتحديد الأضرار أثناء الفحص.",
+      "recommendation": "الموصى به: PNG أو JPG، بحد أقصى 5 ميغابايت",
+      "uploadImage": "رفع صورة",
+      "replaceImage": "استبدال الصورة",
+      "invalidType": "يُسمح فقط بصور PNG وJPG وWebP",
+      "fileTooLarge": "يجب أن يكون حجم الملف أقل من 5 ميغابايت",
+      "deleteTitle": "حذف المخطط",
+      "deleteMessage": "هل أنت متأكد من حذف مخطط نوع السيارة هذا؟"
+    }
+  },
+  "warehouses": {
+    "title": "المستودعات",
+    "actions": {
+      "add": "إضافة مستودع",
+      "edit": "تعديل",
+      "update": "تحديث",
+      "delete": "حذف",
+      "manageStock": "إدارة المخزون",
+      "activate": "تفعيل",
+      "deactivate": "تعطيل"
+    },
+    "form": {
+      "createTitle": "إنشاء مستودع",
+      "editTitle": "تعديل المستودع"
+    },
+    "fields": {
+      "name": "الاسم",
+      "namePlaceholder": "مثال: المستودع الرئيسي",
+      "code": "الرمز",
+      "codePlaceholder": "مثال: MAIN",
+      "codeHint": "رمز مختصر للرجوع السريع إليه",
+      "address": "العنوان",
+      "addressPlaceholder": "عنوان اختياري",
+      "phone": "الهاتف",
+      "email": "البريد الإلكتروني",
+      "optional": "اختياري",
+      "setDefault": "تعيينه كمستودع افتراضي"
+    },
+    "empty": {
+      "title": "لا توجد مستودعات بعد",
+      "description": "أنشئ أول مستودع لتتمكن من إدارة المخزون",
+      "createAction": "إنشاء مستودع"
+    },
+    "counts": {
+      "stockItems": "<bdi>{count}</bdi> صنف",
+      "assignedUsers": "<bdi>{count}</bdi> مستخدم"
+    },
+    "validation": {
+      "nameRequired": "الاسم مطلوب",
+      "codeRequired": "الرمز مطلوب"
+    },
+    "toasts": {
+      "created": "تم إنشاء المستودع",
+      "updated": "تم تحديث المستودع",
+      "activated": "تم تفعيل المستودع",
+      "deactivated": "تم تعطيل المستودع",
+      "deleted": "تم حذف المستودع"
+    },
+    "deleteDialog": {
+      "title": "حذف المستودع",
+      "message": "هل أنت متأكد من حذف \"{name}\"؟ لا يمكن التراجع عن هذا الإجراء."
+    }
+  },
+  "aiLogs": {
+    "title": "سجل الأخطاء وتقارير الأعطال",
+    "stats": {
+      "errors24h": "الأخطاء (آخر 24 ساعة)",
+      "unresolved": "غير محلولة",
+      "userReports": "تقارير المستخدمين",
+      "frontend24h": "الواجهة الأمامية (آخر 24 ساعة)"
+    },
+    "tabs": {
+      "all": "كل الأخطاء",
+      "system": "النظام",
+      "userReports": "تقارير المستخدمين",
+      "frontend": "الواجهة الأمامية"
+    },
+    "levels": {
+      "error": "خطأ",
+      "warning": "تحذير",
+      "info": "معلومة"
+    },
+    "sources": {
+      "system": "النظام",
+      "userReport": "بلاغ مستخدم",
+      "frontend": "الواجهة الأمامية"
+    },
+    "statuses": {
+      "open": "مفتوحة",
+      "investigating": "قيد التحقيق",
+      "resolved": "تم حلها",
+      "wontFix": "لن يتم إصلاحها"
+    },
+    "filters": {
+      "level": "المستوى:",
+      "status": "الحالة:",
+      "all": "الكل",
+      "levelError": "الأخطاء",
+      "levelWarning": "التحذيرات",
+      "levelInfo": "المعلومات",
+      "statusOpen": "مفتوحة",
+      "statusInvestigating": "قيد التحقيق",
+      "statusResolved": "تم حلها",
+      "statusWontFix": "لن يتم إصلاحها"
+    },
+    "loading": "جارٍ تحميل سجل الأخطاء...",
+    "empty": "لا توجد أخطاء",
+    "loadError": "تعذّر تحميل سجل الأخطاء.",
+    "sections": {
+      "userDescription": "وصف المستخدم",
+      "errorMessage": "رسالة الخطأ",
+      "context": "السياق",
+      "stackTrace": "تتبّع المكدس",
+      "aiAnalysis": "تحليل الذكاء الاصطناعي",
+      "suggestedFix": "الحل المقترح",
+      "status": "الحالة:",
+      "notes": "الملاحظات:"
+    },
+    "labels": {
+      "aiAnalyzed": "تم تحليله بالذكاء الاصطناعي",
+      "by": "بواسطة {name}",
+      "page": "الصفحة:",
+      "created": "تاريخ الإنشاء: {date}",
+      "lastSeen": "آخر ظهور: {date}"
+    },
+    "userReportLocked": "لا يمكن تغيير حالة الأخطاء التي يبلّغ عنها المستخدمون وملاحظاتها إلا من لوحة التحكم بالنظام.",
+    "notes": {
+      "edit": "تعديل",
+      "add": "إضافة ملاحظات",
+      "placeholder": "أضف ملاحظات الحل...",
+      "none": "لا توجد ملاحظات"
+    },
+    "time": {
+      "justNow": "الآن",
+      "minutesAgo": "{minutes, plural, zero {قبل # دقيقة} one {قبل # دقيقة} two {قبل # دقيقتين} few {قبل # دقائق} many {قبل # دقيقة} other {قبل # دقيقة}}",
+      "hoursAgo": "{hours, plural, zero {قبل # ساعة} one {قبل # ساعة} two {قبل # ساعتين} few {قبل # ساعات} many {قبل # ساعة} other {قبل # ساعة}}",
+      "daysAgo": "{days, plural, zero {قبل # يوم} one {قبل # يوم} two {قبل # يومين} few {قبل # أيام} many {قبل # يوم} other {قبل # يوم}}"
+    },
+    "toasts": {
+      "statusChanged": "تم تغيير الحالة إلى {status}",
+      "notesSaved": "تم حفظ الملاحظات"
+    }
+  },
+  "systemAudit": {
+    "title": "تدقيق النظام",
+    "subtitle": "فحوصات شاملة لسلامة جميع مسارات العمل",
+    "breadcrumb": {
+      "home": "الرئيسية",
+      "settings": "الإعدادات"
+    },
+    "actions": {
+      "runAudit": "تشغيل تدقيق كامل",
+      "auditRunning": "التدقيق قيد التنفيذ...",
+      "clearFilters": "مسح عوامل التصفية",
+      "dismissAll": "تجاهل نتائج الصفحة",
+      "dismissAllTitle": "تجاهل جميع النتائج الظاهرة",
+      "dismiss": "تجاهل",
+      "viewEntity": "عرض السجل"
+    },
+    "progress": {
+      "checking": "جارٍ فحص {category}...",
+      "initializing": "جارٍ التهيئة...",
+      "categories": "{completed}/{total} فئات، {findings, plural, zero {لم يتم العثور على مشاكل} one {تم العثور على مشكلة واحدة} two {تم العثور على مشكلتين} few {تم العثور على # مشاكل} many {تم العثور على # مشكلة} other {تم العثور على # مشكلة}}"
+    },
+    "completed": "{count, plural, zero {اكتمل التدقيق — لم يتم العثور على مشاكل} one {اكتمل التدقيق — تم العثور على مشكلة واحدة} two {اكتمل التدقيق — تم العثور على مشكلتين} few {اكتمل التدقيق — تم العثور على # مشاكل} many {اكتمل التدقيق — تم العثور على # مشكلة} other {اكتمل التدقيق — تم العثور على # مشكلة}}",
+    "errors": {
+      "auditFailed": "فشل التدقيق:",
+      "unknown": "خطأ غير معروف"
+    },
+    "categories": {
+      "sales": "المبيعات",
+      "purchases": "المشتريات",
+      "stock": "المخزون",
+      "accounting": "المحاسبة",
+      "customers": "العملاء",
+      "suppliers": "الموردون",
+      "workOrders": "أوامر العمل",
+      "layaways": "التأجيلات",
+      "giftCards": "بطاقات الهدايا",
+      "posShifts": "ورديات نقاط البيع"
+    },
+    "filters": {
+      "allCategories": "كل الفئات",
+      "allSeverities": "كل درجات الخطورة"
+    },
+    "severities": {
+      "critical": "حرجة",
+      "high": "عالية",
+      "medium": "متوسطة",
+      "low": "منخفضة"
+    },
+    "loading": "جارٍ تحميل نتائج التدقيق...",
+    "empty": {
+      "noIssues": "لا توجد مشاكل. شغّل تدقيقاً للتحقق من سلامة النظام.",
+      "noMatches": "لا توجد مشاكل مطابقة لعوامل التصفية الحالية."
+    },
+    "lastAudit": "آخر تدقيق: {date}",
+    "tableCaption": "نتائج تدقيق النظام",
+    "columns": {
+      "severity": "درجة الخطورة",
+      "category": "الفئة",
+      "issue": "المشكلة",
+      "date": "التاريخ",
+      "actions": "الإجراءات"
+    },
+    "toasts": {
+      "started": "بدأ تدقيق النظام",
+      "dismissedAll": "{count, plural, zero {تم تجاهل # نتيجة} one {تم تجاهل نتيجة واحدة} two {تم تجاهل نتيجتين} few {تم تجاهل # نتائج} many {تم تجاهل # نتيجة} other {تم تجاهل # نتيجة}}"
+    }
+  },
+  "posProfilesForm": {
+    "title": {
+      "create": "إنشاء ملف نقطة بيع",
+      "edit": "تعديل ملف نقطة البيع"
+    },
+    "tabs": {
+      "general": "عام",
+      "permissions": "الصلاحيات",
+      "display": "العرض",
+      "payments": "طرق الدفع",
+      "users": "المستخدمون"
+    },
+    "fields": {
+      "name": "الاسم",
+      "namePlaceholder": "مثال: المنضدة الرئيسية",
+      "code": "الرمز",
+      "codePlaceholder": "مثال: POS1",
+      "warehouse": "المستودع",
+      "warehousePlaceholder": "اختر المستودع...",
+      "costCenter": "مركز التكلفة",
+      "costCenterPlaceholder": "اختر مركز التكلفة...",
+      "applyDiscountOn": "تطبيق الخصم على",
+      "isDefaultProfile": "تعيينه كملف افتراضي",
+      "maxDiscountPercent": "الحد الأقصى للخصم (%)",
+      "allowRateChange": "السماح بتغيير الأسعار",
+      "allowDiscountChange": "السماح بالخصومات",
+      "allowNegativeStock": "السماح بالمخزون السالب (البيع بدون مخزون)",
+      "validateStockOnSave": "التحقق من المخزون عند إتمام البيع",
+      "allowCreditSale": "السماح بالمبيعات الآجلة",
+      "hideUnavailableItems": "إخفاء الأصناف التي نفد مخزونها",
+      "autoAddItemToCart": "إضافة الصنف إلى السلة تلقائياً عند المسح أو البحث",
+      "receiptSettings": "إعدادات الفاتورة",
+      "receiptFormat": "مقاس الفاتورة",
+      "printReceiptOnComplete": "طباعة الفاتورة تلقائياً عند إتمام البيع",
+      "skipPrintPreview": "تخطّي معاينة الطباعة (الإرسال مباشرة إلى الطابعة)",
+      "skipPrintPreviewHint": "للطباعة الصامتة بالكامل بدون نافذة، استخدم Chrome مع راية --kiosk-printing.",
+      "showLogoOnReceipt": "إظهار الشعار في الفاتورة",
+      "receiptHeader": "ترويسة الفاتورة",
+      "receiptHeaderPlaceholder": "نص ترويسة مخصص...",
+      "receiptFooter": "تذييل الفاتورة",
+      "receiptFooterPlaceholder": "مثال: شكراً لك على شرائك!",
+      "defaultPaymentMethod": "طريقة الدفع الافتراضية",
+      "enabledPaymentMethods": "طرق الدفع المفعّلة",
+      "allowInReturns": "المرتجعات",
+      "assignedUsers": "المستخدمون المعيّنون",
+      "assignedUsersHint": "المستخدمون المعيّنون فقط يمكنهم فتح ورديات بهذا الملف",
+      "userDefault": "افتراضي"
+    },
+    "options": {
+      "applyDiscountOn": {
+        "grandTotal": "الإجمالي النهائي",
+        "netTotal": "الصافي"
+      },
+      "receiptFormats": {
+        "thermal": "حراري",
+        "paper": "ورق A4"
+      },
+      "paymentMethods": {
+        "cash": "نقداً",
+        "card": "بطاقة",
+        "bankTransfer": "تحويل بنكي",
+        "credit": "رصيد المتجر",
+        "giftCard": "بطاقة هدية",
+        "mobilePayment": "دفع عبر الهاتف",
+        "knet": "KNET"
+      }
+    },
+    "actions": {
+      "addPaymentMethod": "إضافة",
+      "addUser": "إضافة مستخدم",
+      "removePaymentMethod": "إزالة طريقة الدفع",
+      "removeUser": "إزالة المستخدم",
+      "update": "تحديث"
+    },
+    "empty": {
+      "paymentMethods": "لا توجد طرق دفع مهيأة",
+      "users": "يجب تعيين مستخدم واحد على الأقل *"
+    },
+    "validation": {
+      "nameRequired": "الاسم مطلوب",
+      "warehouseRequired": "المستودع مطلوب",
+      "costCenterRequired": "مركز التكلفة مطلوب",
+      "paymentMethodsRequired": "يجب تعيين طريقة دفع واحدة على الأقل",
+      "usersRequired": "يجب تعيين مستخدم واحد على الأقل"
+    },
+    "toasts": {
+      "created": "تم إنشاء ملف نقطة البيع",
+      "updated": "تم تحديث ملف نقطة البيع"
     }
   }
 }

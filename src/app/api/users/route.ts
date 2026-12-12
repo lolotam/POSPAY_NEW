@@ -9,6 +9,7 @@ import { requirePermission, canModifyUser, checkRoleGrant } from '@/lib/auth/rol
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
+import { resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
 import { createInviteSchema } from '@/lib/validation/schemas/users'
@@ -257,7 +258,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       expiresAt,
     }).returning()
 
-    // Send invite email
+    // Send invite email. The invitation is written in the language of the
+    // person it invites, when an account that owns that address has saved
+    // one. The language of the inviter decides nothing, and an invitation
+    // with no such account is written in Arabic.
     const inviteUrl = `${process.env.NEXTAUTH_URL || ''}/invite/${token}`
     try {
       await sendStaffInviteEmail({
@@ -266,6 +270,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         companyName: tenant?.name || session.user.tenantName || 'the company',
         role,
         inviteUrl,
+        locale: resolveRecipientLocale({
+          saved: await savedLocaleOfAccountEmail(normalizedEmail),
+        }),
       })
     } catch (emailError) {
       logError('api/users', emailError)

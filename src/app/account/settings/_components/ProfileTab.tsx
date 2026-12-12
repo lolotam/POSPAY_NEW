@@ -3,6 +3,9 @@
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { User, Loader2, Check } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
 import { toast } from '@/components/ui/toast'
 
 interface ProfileTabProps {
@@ -56,46 +59,47 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
       </div>
       <div className="p-6 space-y-5 max-w-lg">
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             {t('common.fullName')}
-          </label>
-          <input
+          </Label>
+          <Input
             type="text"
             value={profile.fullName}
             onChange={(e) => onProfileChange({ ...profile, fullName: e.target.value })}
-            className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+            className="w-full h-auto px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             {t('common.emailAddress')}
-          </label>
-          <input
+          </Label>
+          <Input
             type="email"
             value={profile.email}
             disabled
             dir="ltr"
-            className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-500 cursor-not-allowed"
+            className="w-full h-auto px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-500 cursor-not-allowed disabled:opacity-100"
           />
           <p className="text-xs text-gray-500 mt-2">{t('common.emailCannotBeChanged')}</p>
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             {t('common.phoneNumber')}
-          </label>
-          <input
+          </Label>
+          <Input
             type="tel"
             value={profile.phone}
             onChange={(e) => onProfileChange({ ...profile, phone: e.target.value })}
             placeholder="+1 234 567 8900"
             dir="ltr"
-            className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+            className="w-full h-auto px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
           />
         </div>
-        <button
+        <Button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] xl:min-h-0 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors"
+          pendingAnnouncement=""
+          className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors min-h-[44px] xl:min-h-0"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -103,7 +107,7 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
             <Check className="w-4 h-4" />
           ) : null}
           {saved ? t('common.saved') : tUi('grid.saveChanges')}
-        </button>
+        </Button>
       </div>
     </div>
   )

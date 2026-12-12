@@ -1,16 +1,53 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import {
+  Check,
+  ChevronDown,
+  Clock,
+  Edit2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Mail,
+  RefreshCw,
+  ShieldX,
+  Trash2,
+  Warehouse,
+  X,
+} from 'lucide-react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { toast } from '@/components/ui/toast'
-import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Edit2, Eye, EyeOff, Loader2, Warehouse, Check, Clock, Mail, RefreshCw, Trash2 } from 'lucide-react'
-import { hasPermission, canModifyUser, type UserRole } from '@/lib/auth/roles'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { hasPermission, canModifyUser, type UserRole } from '@/lib/auth/roles'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { cn } from '@/lib/utils'
 import UserScopeSection from './UserScopeSection'
 
 interface User {
@@ -65,8 +102,33 @@ const roleColors: Record<string, string> = {
   dealer_sales: 'bg-pp-warning-soft text-pp-warning',
 }
 
+/**
+ * The display label of every built-in role. The role id itself is the value
+ * that is sent to the server, so only the label is translated.
+ */
+const ROLE_LABEL_KEYS = {
+  owner: 'staff.roles.owner',
+  manager: 'staff.roles.manager',
+  cashier: 'staff.roles.cashier',
+  technician: 'staff.roles.technician',
+  chef: 'staff.roles.chef',
+  waiter: 'staff.roles.waiter',
+  system_manager: 'staff.roles.system_manager',
+  accounts_manager: 'staff.roles.accounts_manager',
+  sales_manager: 'staff.roles.sales_manager',
+  purchase_manager: 'staff.roles.purchase_manager',
+  hr_manager: 'staff.roles.hr_manager',
+  stock_manager: 'staff.roles.stock_manager',
+  pos_user: 'staff.roles.pos_user',
+  report_user: 'staff.roles.report_user',
+  dealer_sales: 'staff.roles.dealer_sales',
+} as const
+
 export default function StaffPage() {
   const { data: session } = useSession()
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   const [users, setUsers] = useState<User[]>([])
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([])
   const [loading, setLoading] = useState(true)
@@ -93,26 +155,39 @@ export default function StaffPage() {
   const [loadingWarehouses, setLoadingWarehouses] = useState(false)
   const [savingWarehouses, setSavingWarehouses] = useState(false)
 
+  /**
+   * The failure of a request is read through the error contract, so the user
+   * never reads the English sentence of the server.
+   */
+  const describeFailure = useCallback(
+    async (res: Response): Promise<string> => {
+      const body = await res.json().catch(() => null)
+      const descriptor = resolveErrorDescriptor(body)
+      return descriptor ? describe(descriptor) : describeStatus(res.status)
+    },
+    [describe, describeStatus]
+  )
+
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/users')
+      const res = await fetch('/api/users', { headers: errorContractHeaders() })
       if (res.ok) {
         const data = await res.json()
         setUsers(data)
       } else {
-        toast.error('Failed to load staff members')
+        toast.error(await describeFailure(res))
       }
     } catch (err) {
       console.error('Error fetching users:', err)
-      toast.error('Failed to load staff members')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [describeFailure, describeNetwork])
 
   const fetchInvites = useCallback(async () => {
     try {
-      const res = await fetch('/api/users/invites')
+      const res = await fetch('/api/users/invites', { headers: errorContractHeaders() })
       if (res.ok) {
         const data = await res.json()
         setPendingInvites(data.filter((i: PendingInvite) => i.status === 'pending'))
@@ -130,11 +205,68 @@ export default function StaffPage() {
     fetchInvites()
   }, [fetchUsers, fetchInvites])
 
+  /** The translated label of a role id, or null when the role is unknown. */
+  const roleLabel = (role: string): string | null => {
+    const key = ROLE_LABEL_KEYS[role as keyof typeof ROLE_LABEL_KEYS]
+    return key ? t(key) : null
+  }
+
+  /** The roles the form may offer, in the order of the screen. */
+  const roleItems = useMemo(() => {
+    const actorRole = session?.user?.role || ''
+    const items: Array<{ value: string; label: string }> = []
+    if (editingUser?.role === 'owner') {
+      items.push({ value: 'owner', label: t('staff.roles.owner') })
+    }
+    if (canModifyUser(actorRole, 'manager', 'manager')) {
+      items.push({ value: 'manager', label: t('staff.roles.manager') })
+    }
+    items.push(
+      { value: 'cashier', label: t('staff.roles.cashier') },
+      { value: 'technician', label: t('staff.roles.technician') },
+      { value: 'chef', label: t('staff.roles.chef') },
+      { value: 'waiter', label: t('staff.roles.waiter') }
+    )
+    if (canModifyUser(actorRole, 'system_manager', 'system_manager')) {
+      items.push({ value: 'system_manager', label: t('staff.roles.system_manager') })
+    }
+    if (canModifyUser(actorRole, 'accounts_manager', 'accounts_manager')) {
+      items.push({ value: 'accounts_manager', label: t('staff.roles.accounts_manager') })
+    }
+    if (canModifyUser(actorRole, 'sales_manager', 'sales_manager')) {
+      items.push({ value: 'sales_manager', label: t('staff.roles.sales_manager') })
+    }
+    if (canModifyUser(actorRole, 'purchase_manager', 'purchase_manager')) {
+      items.push({ value: 'purchase_manager', label: t('staff.roles.purchase_manager') })
+    }
+    if (canModifyUser(actorRole, 'hr_manager', 'hr_manager')) {
+      items.push({ value: 'hr_manager', label: t('staff.roles.hr_manager') })
+    }
+    if (canModifyUser(actorRole, 'stock_manager', 'stock_manager')) {
+      items.push({ value: 'stock_manager', label: t('staff.roles.stock_manager') })
+    }
+    items.push(
+      { value: 'pos_user', label: t('staff.roles.pos_user') },
+      { value: 'report_user', label: t('staff.roles.report_user') },
+      { value: 'dealer_sales', label: t('staff.roles.dealer_sales') }
+    )
+    return items
+  }, [editingUser, session?.user?.role, t])
+
+  /** The options of the filter of the list. */
+  const filterItems = useMemo(
+    () => [
+      { value: 'active', label: t('staff.filters.activeOnly') },
+      { value: 'all', label: t('staff.filters.showInactive') },
+    ],
+    [t]
+  )
+
   // Check permission
   if (session && !hasPermission(session.user.role, 'manageUsers')) {
     return (
       <div className="p-8 text-center">
-        <p className="text-pp-fg-muted">You do not have permission to access this page.</p>
+        <p className="text-pp-fg-muted">{t('staff.accessDenied')}</p>
       </div>
     )
   }
@@ -170,21 +302,21 @@ export default function StaffPage() {
     if (editingUser) {
       // Edit mode — existing validation
       if (!formData.fullName.trim()) {
-        toast.error('Full name is required')
+        toast.error(t('staff.validation.fullNameRequired'))
         return
       }
       if (!formData.email.trim()) {
-        toast.error('Email is required')
+        toast.error(t('staff.validation.emailRequired'))
         return
       }
       if (formData.password && formData.password.length < 8) {
-        toast.error('Password must be at least 8 characters')
+        toast.error(t('staff.validation.passwordTooShort'))
         return
       }
     } else {
       // Create mode — only email + role required
       if (!formData.email.trim()) {
-        toast.error('Email is required')
+        toast.error(t('staff.validation.emailRequired'))
         return
       }
     }
@@ -206,28 +338,27 @@ export default function StaffPage() {
 
         const res = await fetch(`/api/users/${editingUser.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
           body: JSON.stringify(updateData),
         })
 
         if (res.status === 409) {
-          toast.error('User was modified by another user. Please refresh.')
+          toast.error(await describeFailure(res))
           return
         }
 
         if (res.ok) {
-          toast.success('Staff member updated')
+          toast.success(t('staff.toasts.updated'))
           closeModal()
           fetchUsers()
         } else {
-          const data = await res.json()
-          toast.error(data.error || 'Failed to update')
+          toast.error(await describeFailure(res))
         }
       } else {
         // Add or invite new user
         const res = await fetch('/api/users', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
           body: JSON.stringify({
             email: formData.email,
             role: formData.role,
@@ -237,20 +368,19 @@ export default function StaffPage() {
         if (res.ok) {
           const data = await res.json()
           if (data.mode === 'added') {
-            toast.success('Staff member added successfully')
+            toast.success(t('staff.toasts.added'))
             fetchUsers()
           } else if (data.mode === 'invited') {
-            toast.success(`Invitation sent to ${formData.email}`)
+            toast.success(t('staff.toasts.invitationSent', { email: formData.email }))
             fetchInvites()
           }
           closeModal()
         } else {
-          const data = await res.json()
-          toast.error(data.error || 'Failed to add staff member')
+          toast.error(await describeFailure(res))
         }
       }
     } catch {
-      toast.error('Error saving staff member')
+      toast.error(describeNetwork())
     } finally {
       setSubmitting(false)
     }
@@ -258,7 +388,7 @@ export default function StaffPage() {
 
   async function toggleUserStatus(user: User) {
     if (user.id === session?.user?.id) {
-      toast.error('You cannot change your own status')
+      toast.error(t('staff.toasts.ownStatus'))
       return
     }
 
@@ -266,7 +396,7 @@ export default function StaffPage() {
     try {
       const res = await fetch(`/api/users/${user.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           isActive: !user.isActive,
           expectedUpdatedAt: user.updatedAt,
@@ -274,19 +404,20 @@ export default function StaffPage() {
       })
 
       if (res.status === 409) {
-        toast.error('User was modified by another user. Please refresh.')
+        toast.error(await describeFailure(res))
         return
       }
 
       if (res.ok) {
-        toast.success(user.isActive ? 'Staff member deactivated' : 'Staff member activated')
+        toast.success(
+          user.isActive ? t('staff.toasts.deactivated') : t('staff.toasts.activated')
+        )
         fetchUsers()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update status')
+        toast.error(await describeFailure(res))
       }
     } catch {
-      toast.error('Error updating status')
+      toast.error(describeNetwork())
     } finally {
       setToggling(null)
     }
@@ -297,17 +428,17 @@ export default function StaffPage() {
     try {
       const res = await fetch(`/api/users/invites/${invite.id}/resend`, {
         method: 'POST',
+        headers: errorContractHeaders(),
       })
 
       if (res.ok) {
-        toast.success(`Invitation resent to ${invite.email}`)
+        toast.success(t('staff.toasts.invitationResent', { email: invite.email }))
         fetchInvites()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to resend invite')
+        toast.error(await describeFailure(res))
       }
     } catch {
-      toast.error('Error resending invite')
+      toast.error(describeNetwork())
     } finally {
       setResending(null)
     }
@@ -318,17 +449,17 @@ export default function StaffPage() {
     try {
       const res = await fetch(`/api/users/invites?id=${invite.id}`, {
         method: 'DELETE',
+        headers: errorContractHeaders(),
       })
 
       if (res.ok) {
-        toast.success('Invitation cancelled')
+        toast.success(t('staff.toasts.invitationCancelled'))
         fetchInvites()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to cancel invite')
+        toast.error(await describeFailure(res))
       }
     } catch {
-      toast.error('Error cancelling invite')
+      toast.error(describeNetwork())
     } finally {
       setCancelling(null)
     }
@@ -363,8 +494,8 @@ export default function StaffPage() {
     try {
       // Fetch all warehouses and user's current assignments in parallel
       const [warehousesRes, assignmentsRes] = await Promise.all([
-        fetch('/api/warehouses?all=true'),
-        fetch(`/api/users/${user.id}/warehouses`),
+        fetch('/api/warehouses?all=true', { headers: errorContractHeaders() }),
+        fetch(`/api/users/${user.id}/warehouses`, { headers: errorContractHeaders() }),
       ])
 
       if (warehousesRes.ok) {
@@ -380,7 +511,7 @@ export default function StaffPage() {
       }
     } catch (err) {
       console.error('Error fetching warehouse data:', err)
-      toast.error('Failed to load warehouse data')
+      toast.error(describeNetwork())
     } finally {
       setLoadingWarehouses(false)
     }
@@ -411,21 +542,20 @@ export default function StaffPage() {
     try {
       const res = await fetch(`/api/users/${warehouseModalUser.id}/warehouses`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           warehouseIds: Array.from(selectedWarehouseIds),
         }),
       })
 
       if (res.ok) {
-        toast.success('Warehouse assignments updated')
+        toast.success(t('staff.toasts.warehousesUpdated'))
         closeWarehouseModal()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update warehouse assignments')
+        toast.error(await describeFailure(res))
       }
     } catch {
-      toast.error('Error saving warehouse assignments')
+      toast.error(describeNetwork())
     } finally {
       setSavingWarehouses(false)
     }
@@ -437,24 +567,49 @@ export default function StaffPage() {
   }
 
   return (
-    <PermissionGuard permission="manageUsers">
+    <PermissionGuard
+      permission="manageUsers"
+      fallback={
+        <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+          <ShieldX size={48} className="text-pp-fg-muted" aria-hidden="true" />
+          <h2 className="text-xl font-semibold text-pp-fg-soft">{t('common.accessDeniedTitle')}</h2>
+          <p className="text-pp-fg-muted text-center max-w-md">{t('staff.accessDenied')}</p>
+        </div>
+      }
+    >
     <ListPageLayout
-      module="Settings"
+      module={t('nav.settings')}
       moduleHref="/settings"
-      title="Staff"
-      actionButton={{ label: 'Add Staff Member', onClick: openCreateModal }}
+      title={t('staff.title')}
+      actionButton={{ label: t('staff.add'), onClick: openCreateModal }}
       onRefresh={handleRefresh}
       filterContent={
-        <>
-          <select
-            value={showInactive ? 'all' : 'active'}
-            onChange={(e) => setShowInactive(e.target.value === 'all')}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
-          >
-            <option value="active">Active Only</option>
-            <option value="all">Show Inactive</option>
-          </select>
-        </>
+        <Select
+          items={filterItems}
+          value={showInactive ? 'all' : 'active'}
+          onValueChange={(nextValue) => setShowInactive(nextValue === 'all')}
+          aria-label={t('staff.filters.ariaLabel')}
+        >
+          <SelectTrigger className={hierarchyStyles.selectTrigger}>
+            <SelectValue />
+            <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
+          </SelectTrigger>
+          <SelectContent className={hierarchyStyles.selectContent}>
+            {filterItems.map((item) => (
+              <SelectItem
+                key={item.value}
+                value={item.value}
+                label={item.label}
+                className={hierarchyStyles.selectItem}
+              >
+                <span className="flex-1 truncate">{item.label}</span>
+                <SelectItemIndicator className="text-pp-accent">
+                  <Check className="size-4" aria-hidden="true" />
+                </SelectItemIndicator>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       }
     >
       {/* Pending Invitations */}
@@ -462,11 +617,16 @@ export default function StaffPage() {
         <div className="bg-pp-warning-soft border border-pp-warning/30 rounded-md overflow-hidden mb-4">
           <div className="px-4 py-3 border-b border-pp-warning/30 flex items-center gap-3">
             <div className="w-8 h-8 shrink-0 bg-pp-surface rounded flex items-center justify-center">
-              <Clock size={16} className="text-pp-warning" />
+              <Clock size={16} className="text-pp-warning" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-semibold text-pp-fg text-sm">Pending Invitations</h3>
-              <p className="text-xs text-pp-warning">{pendingInvites.length} invitation{pendingInvites.length > 1 ? 's' : ''} awaiting response</p>
+              <h3 className="font-semibold text-pp-fg text-sm">{t('staff.invites.title')}</h3>
+              <p className="text-xs text-pp-warning">
+                {t('staff.invites.awaiting', {
+                  count: pendingInvites.length,
+                  countText: String(pendingInvites.length),
+                })}
+              </p>
             </div>
           </div>
           <div className="divide-y divide-pp-warning/30">
@@ -474,49 +634,57 @@ export default function StaffPage() {
               <div key={invite.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-8 h-8 shrink-0 bg-pp-surface rounded flex items-center justify-center">
-                    <Mail size={14} className="text-pp-warning" />
+                    <Mail size={14} className="text-pp-warning" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <p className="font-medium text-pp-fg text-sm truncate"><bdi dir="ltr">{invite.email}</bdi></p>
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                      <span className={`px-2 py-0.5 rounded text-xs font-medium capitalize ${roleColors[invite.role] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                        {invite.role}
+                      <span className={`px-2 py-0.5 rounded text-xs font-medium ${roleColors[invite.role] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+                        {roleLabel(invite.role) ?? <bdi dir="ltr">{invite.role}</bdi>}
                       </span>
                       <span className="text-xs text-pp-warning">
-                        Expires {formatDate(invite.expiresAt)}
+                        {t('staff.invites.expires', { date: formatDate(invite.expiresAt) })}
                       </span>
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
-                  <button
+                  <Button
                     type="button"
-                    onClick={() => handleResendInvite(invite)}
+                    data-variant="secondary"
+                    pendingAnnouncement=""
                     disabled={resending === invite.id}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-warning hover:bg-pp-surface rounded transition-colors disabled:opacity-50"
-                    title="Resend invitation"
-                    aria-label="Resend invitation"
+                    onClick={() => {
+                      void handleResendInvite(invite)
+                    }}
+                    className={hierarchyStyles.rowActionButton}
+                    title={t('staff.invites.resend')}
+                    aria-label={t('staff.invites.resend')}
                   >
                     {resending === invite.id ? (
-                      <Loader2 size={14} className="animate-spin" />
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <RefreshCw size={14} />
+                      <RefreshCw size={14} aria-hidden="true" />
                     )}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    onClick={() => handleCancelInvite(invite)}
+                    data-variant="secondary"
+                    pendingAnnouncement=""
                     disabled={cancelling === invite.id}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
-                    title="Cancel invitation"
-                    aria-label="Cancel invitation"
+                    onClick={() => {
+                      void handleCancelInvite(invite)
+                    }}
+                    className={hierarchyStyles.rowDangerButton}
+                    title={t('staff.invites.cancel')}
+                    aria-label={t('staff.invites.cancel')}
                   >
                     {cancelling === invite.id ? (
-                      <Loader2 size={14} className="animate-spin" />
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <Trash2 size={14} />
+                      <Trash2 size={14} aria-hidden="true" />
                     )}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -527,101 +695,133 @@ export default function StaffPage() {
       {/* Table */}
       <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden flex-1 overflow-auto">
         {loading ? (
-          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
+          <div className="p-8 text-center text-pp-fg-muted" role="status" aria-label={t('common.loading')}>
+            {t('common.loading')}
+          </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-8 text-center text-pp-fg-muted">
-            {showInactive ? 'No staff members found' : 'No active staff members'}
+            {showInactive ? t('staff.emptyTitle') : t('staff.emptyActiveTitle')}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full text-xs sm:text-sm">
+          <div
+            role="region"
+            aria-label={t('staff.tableCaption')}
+            tabIndex={0}
+            className={cn(hierarchyStyles.tableContainer, 'border-0 shadow-none rounded-none')}
+          >
+          <table className="w-full min-w-[720px] text-pp-xs sm:text-pp-sm">
+            <caption className="sr-only">{t('staff.tableCaption')}</caption>
             <thead className="bg-pp-surface-2 border-b border-pp-border table-sticky-header">
               <tr>
-                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Name</th>
-                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Email</th>
-                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Role</th>
-                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Last Login</th>
-                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Warehouses</th>
-                <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
+                <th scope="col" className="px-4 py-3 text-start text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.name')}
+                </th>
+                <th scope="col" className="px-4 py-3 text-start text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.email')}
+                </th>
+                <th scope="col" className="px-4 py-3 text-start text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.role')}
+                </th>
+                <th scope="col" className="px-4 py-3 text-start text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.lastLogin')}
+                </th>
+                <th scope="col" className="px-4 py-3 text-start text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.status')}
+                </th>
+                <th scope="col" className="px-4 py-3 text-start text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.warehouses')}
+                </th>
+                <th scope="col" className="px-4 py-3 text-end text-pp-2xs sm:text-pp-sm font-medium text-pp-fg-muted whitespace-nowrap">
+                  {t('staff.columns.actions')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-pp-border">
               {filteredUsers.map((user) => (
                 <tr key={user.id} className={!user.isActive ? 'bg-pp-surface-2 opacity-75' : 'hover:bg-pp-surface-2'}>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 text-pp-xs sm:text-pp-sm">
                     <div className="font-medium text-pp-fg">
                       {user.fullName}
                       {user.id === session?.user?.id && (
-                        <span className="ms-2 text-xs text-pp-fg-muted">(You)</span>
+                        <span className="ms-2 text-pp-xs text-pp-fg-muted">{t('staff.you')}</span>
                       )}
                     </div>
-                    <div className="text-xs text-pp-fg-muted">
-                      Joined {formatDate(user.createdAt)}
+                    <div className="text-pp-xs text-pp-fg-muted">
+                      {t('staff.joined', { date: formatDate(user.createdAt) })}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
+                  <td className="px-4 py-3 text-pp-xs sm:text-pp-sm text-pp-fg-soft whitespace-nowrap">
                     <bdi dir="ltr">{user.email}</bdi>
                   </td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${roleColors[user.role] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {user.role}
+                  <td className="px-4 py-3 text-pp-xs sm:text-pp-sm whitespace-nowrap">
+                    <span className={`px-2 py-1 rounded text-xs font-medium ${roleColors[user.role] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+                      {roleLabel(user.role) ?? <bdi dir="ltr">{user.role}</bdi>}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
+                  <td className="px-4 py-3 text-pp-xs sm:text-pp-sm text-pp-fg-soft whitespace-nowrap">
                     {formatDateTime(user.lastLoginAt)}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 text-pp-xs sm:text-pp-sm whitespace-nowrap">
                     {user.isActive ? (
                       <span className="px-2 py-1 rounded text-xs font-medium bg-pp-success-soft text-pp-success">
-                        Active
+                        {t('common.active')}
                       </span>
                     ) : (
                       <span className="px-2 py-1 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
-                        Inactive
+                        {t('common.inactive')}
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
-                    <button
+                  <td className="px-4 py-3 text-pp-xs sm:text-pp-sm whitespace-nowrap">
+                    <Button
                       type="button"
-                      onClick={() => openWarehouseModal(user)}
-                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-sm text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
+                      data-variant="secondary"
+                      pendingAnnouncement=""
+                      onClick={() => {
+                        void openWarehouseModal(user)
+                      }}
+                      className={hierarchyStyles.rowActionButton}
                     >
-                      <Warehouse size={14} />
-                      Manage
-                    </button>
+                      <Warehouse size={14} aria-hidden="true" />
+                      <span>{t('staff.manageWarehouses')}</span>
+                    </Button>
                   </td>
                   <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-2">
                       {user.id !== session?.user?.id && canModifyUser(session?.user?.role || '', user.role) && (
-                        <button
+                        <Button
                           type="button"
-                          onClick={() => toggleUserStatus(user)}
+                          data-variant="secondary"
+                          pendingAnnouncement=""
                           disabled={toggling === user.id}
-                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-                          title={user.isActive ? 'Deactivate' : 'Activate'}
-                          aria-label={user.isActive ? 'Deactivate' : 'Activate'}
+                          onClick={() => {
+                            void toggleUserStatus(user)
+                          }}
+                          className={hierarchyStyles.rowActionButton}
+                          title={user.isActive ? t('staff.actions.deactivate') : t('staff.actions.activate')}
+                          aria-label={user.isActive ? t('staff.actions.deactivate') : t('staff.actions.activate')}
                         >
                           {toggling === user.id ? (
-                            <Loader2 size={16} className="animate-spin" />
+                            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                           ) : user.isActive ? (
-                            <EyeOff size={16} />
+                            <EyeOff size={16} aria-hidden="true" />
                           ) : (
-                            <Eye size={16} />
+                            <Eye size={16} aria-hidden="true" />
                           )}
-                        </button>
+                        </Button>
                       )}
                       {canModifyUser(session?.user?.role || '', user.role) && (
-                        <button
+                        <Button
                           type="button"
+                          data-variant="secondary"
+                          pendingAnnouncement=""
                           onClick={() => openEditModal(user)}
-                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-                          title="Edit"
-                          aria-label="Edit"
+                          className={hierarchyStyles.rowActionButton}
+                          title={t('staff.actions.edit')}
+                          aria-label={t('staff.actions.edit')}
                         >
-                          <Edit2 size={16} />
-                        </button>
+                          <Edit2 size={16} aria-hidden="true" />
+                        </Button>
                       )}
                     </div>
                   </td>
@@ -635,278 +835,345 @@ export default function StaffPage() {
     </ListPageLayout>
 
     {/* Create/Edit Modal */}
-      <Modal
-        isOpen={showModal}
-        onClose={() => { if (!submitting) closeModal() }}
-        title={editingUser ? 'Edit Staff Member' : 'Add Staff Member'}
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={closeModal}
-              disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              form="staff-form"
-              disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
-            >
-              {submitting && <Loader2 size={16} className="animate-spin" />}
-              {editingUser ? 'Update' : 'Add'}
-            </Button>
-          </div>
-        }
+      <Dialog
+        open={showModal}
+        modal
+        dismissible={!submitting}
+        closeOnOutsidePress={false}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen) {
+            if (submitting) {
+              details.cancel()
+              return
+            }
+            closeModal()
+          }
+        }}
       >
-        <form id="staff-form" onSubmit={handleSubmit} className="space-y-4">
-          {editingUser ? (
-            <>
-              {/* Edit mode — full form */}
-              <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Full Name *
-                </label>
-                <Input
-                  type="text"
-                  value={formData.fullName}
-                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Email *
-                </label>
-                <Input
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Password (leave blank to keep current)
-                </label>
-                <Input
-                  type="password"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                  minLength={8}
-                  placeholder="Leave blank to keep current"
-                />
-                <p className="text-xs text-pp-fg-muted mt-1">Minimum 8 characters</p>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* Add mode — email + role only */}
-              <div>
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Email *
-                </label>
-                <Input
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                  placeholder="colleague@example.com"
-                  required
-                />
-              </div>
-              <div className="p-3 bg-pp-info-soft border border-pp-info/20 rounded">
-                <p className="text-sm text-pp-info">
-                  If this person already has an account, they&apos;ll be added immediately. Otherwise, an invitation email will be sent.
-                </p>
-              </div>
-            </>
-          )}
-          <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Role *
-            </label>
-            <select
-              value={formData.role}
-              onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
-              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
-              disabled={editingUser?.id === session?.user?.id || editingUser?.role === 'owner'}
+        <DialogBackdrop className={hierarchyStyles.dialogBackdrop} />
+        <DialogContent className={cn(hierarchyStyles.dialogContent, 'max-w-[540px]')}>
+          <div className="flex items-center justify-between gap-3 border-b border-pp-border pb-3">
+            <DialogTitle className="m-0 text-start text-pp-lg font-semibold text-pp-fg">
+              {editingUser ? t('staff.editTitle') : t('staff.addTitle')}
+            </DialogTitle>
+            <DialogClose
+              disabled={submitting}
+              aria-label={t('common.closeDialog')}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--pp-radius-md)] text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:opacity-50"
             >
-              {/* Owner role cannot be created/changed via POS - only through account dashboard */}
-              {editingUser?.role === 'owner' && <option value="owner">Owner</option>}
-              {/* Only show roles the current user is allowed to assign */}
-              {canModifyUser(session?.user?.role || '', 'manager', 'manager') && (
-                <option value="manager">Manager</option>
-              )}
-              <option value="cashier">Cashier</option>
-              <option value="technician">Technician</option>
-              <option value="chef">Chef</option>
-              <option value="waiter">Waiter</option>
-              {canModifyUser(session?.user?.role || '', 'system_manager', 'system_manager') && (
-                <option value="system_manager">System Manager</option>
-              )}
-              {canModifyUser(session?.user?.role || '', 'accounts_manager', 'accounts_manager') && (
-                <option value="accounts_manager">Accounts Manager</option>
-              )}
-              {canModifyUser(session?.user?.role || '', 'sales_manager', 'sales_manager') && (
-                <option value="sales_manager">Sales Manager</option>
-              )}
-              {canModifyUser(session?.user?.role || '', 'purchase_manager', 'purchase_manager') && (
-                <option value="purchase_manager">Purchase Manager</option>
-              )}
-              {canModifyUser(session?.user?.role || '', 'hr_manager', 'hr_manager') && (
-                <option value="hr_manager">HR Manager</option>
-              )}
-              {canModifyUser(session?.user?.role || '', 'stock_manager', 'stock_manager') && (
-                <option value="stock_manager">Stock Manager</option>
-              )}
-              <option value="pos_user">POS User</option>
-              <option value="report_user">Report User</option>
-              <option value="dealer_sales">Dealer Sales</option>
-            </select>
-            {editingUser?.id === session?.user?.id && (
-              <p className="text-xs text-pp-warning mt-1">You cannot change your own role</p>
-            )}
+              <X className="size-4" aria-hidden="true" />
+            </DialogClose>
           </div>
 
-          {/* Station 1.9: the branches this person may work in. The owner is
-              always company scope, and nobody changes their own scope. */}
-          {editingUser && editingUser.role !== 'owner' && editingUser.id !== session?.user?.id && (
-            <UserScopeSection key={editingUser.id} userId={editingUser.id} />
-          )}
-        </form>
-      </Modal>
-
-      {/* Warehouse Assignment Modal */}
-      <Modal
-        isOpen={showWarehouseModal && !!warehouseModalUser}
-        onClose={() => { if (!savingWarehouses) closeWarehouseModal() }}
-        title={
-          <div>
-            <div>Warehouse Access</div>
-            {warehouseModalUser && (
-              <div className="text-sm font-normal text-pp-fg-muted">{warehouseModalUser.fullName}</div>
+          <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+            {editingUser ? (
+              <>
+                {/* Edit mode — full form */}
+                <Field name="fullName" className={hierarchyStyles.field}>
+                  <FieldLabel className={hierarchyStyles.fieldLabel}>
+                    {t('staff.fields.fullName')} <span className="text-pp-danger" aria-hidden="true">*</span>
+                  </FieldLabel>
+                  <Input
+                    type="text"
+                    value={formData.fullName}
+                    onValueChange={(value) => setFormData({ ...formData, fullName: value })}
+                    className={hierarchyStyles.input}
+                    required
+                  />
+                </Field>
+                <Field name="email" className={hierarchyStyles.field}>
+                  <FieldLabel className={hierarchyStyles.fieldLabel}>
+                    {t('staff.fields.email')} <span className="text-pp-danger" aria-hidden="true">*</span>
+                  </FieldLabel>
+                  <Input
+                    type="email"
+                    value={formData.email}
+                    onValueChange={(value) => setFormData({ ...formData, email: value })}
+                    className={hierarchyStyles.input}
+                    required
+                  />
+                </Field>
+                <Field name="password" className={hierarchyStyles.field}>
+                  <FieldLabel className={hierarchyStyles.fieldLabel}>
+                    {t('staff.fields.password')}
+                  </FieldLabel>
+                  <Input
+                    type="password"
+                    value={formData.password}
+                    onValueChange={(value) => setFormData({ ...formData, password: value })}
+                    className={hierarchyStyles.input}
+                    minLength={8}
+                    placeholder={t('staff.fields.passwordPlaceholder')}
+                  />
+                  <FieldDescription className={hierarchyStyles.fieldDescription}>
+                    {t('staff.fields.passwordHint')}
+                  </FieldDescription>
+                </Field>
+              </>
+            ) : (
+              <>
+                {/* Add mode — email + role only */}
+                <Field name="email" className={hierarchyStyles.field}>
+                  <FieldLabel className={hierarchyStyles.fieldLabel}>
+                    {t('staff.fields.email')} <span className="text-pp-danger" aria-hidden="true">*</span>
+                  </FieldLabel>
+                  <Input
+                    type="email"
+                    value={formData.email}
+                    onValueChange={(value) => setFormData({ ...formData, email: value })}
+                    className={hierarchyStyles.input}
+                    placeholder={t('staff.fields.emailPlaceholder')}
+                    required
+                  />
+                </Field>
+                <div className="p-3 bg-pp-info-soft border border-pp-info/20 rounded">
+                  <p className="text-sm text-pp-info">{t('staff.fields.addHint')}</p>
+                </div>
+              </>
             )}
-          </div>
-        }
-        size="sm"
-        footer={
-          warehouseModalUser && (
-            <div className="flex flex-wrap justify-between items-center gap-2">
-              {warehouseModalUser.role === 'owner' ? (
-                <div className="text-sm text-pp-accent">
-                  Owner has automatic access
-                </div>
-              ) : (
-                <div className="text-sm text-pp-fg-muted">
-                  {selectedWarehouseIds.size} warehouse{selectedWarehouseIds.size !== 1 ? 's' : ''} selected
-                </div>
+            <Field name="role" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('staff.fields.role')} <span className="text-pp-danger" aria-hidden="true">*</span>
+              </FieldLabel>
+              <Select
+                items={roleItems}
+                value={formData.role}
+                onValueChange={(nextValue) => {
+                  if (nextValue) {
+                    setFormData({ ...formData, role: nextValue as UserRole })
+                  }
+                }}
+                disabled={editingUser?.id === session?.user?.id || editingUser?.role === 'owner'}
+              >
+                <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+                  <SelectValue placeholder={t('staff.fields.role')} />
+                  <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className={hierarchyStyles.selectContent}>
+                  {roleItems.map((item) => (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      label={item.label}
+                      className={hierarchyStyles.selectItem}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      <SelectItemIndicator className="text-pp-accent">
+                        <Check className="size-4" aria-hidden="true" />
+                      </SelectItemIndicator>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {editingUser?.id === session?.user?.id && (
+                <p className="text-xs text-pp-warning mt-1">{t('staff.fields.ownRoleWarning')}</p>
               )}
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={closeWarehouseModal}
-                  disabled={savingWarehouses}
-                  className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
-                >
-                  {warehouseModalUser.role === 'owner' ? 'Close' : 'Cancel'}
-                </Button>
-                {warehouseModalUser.role !== 'owner' && (
+            </Field>
+
+            {/* Station 1.9: the branches this person may work in. The owner is
+                always company scope, and nobody changes their own scope. */}
+            {editingUser && editingUser.role !== 'owner' && editingUser.id !== session?.user?.id && (
+              <UserScopeSection key={editingUser.id} userId={editingUser.id} />
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
+              <DialogClose
+                disabled={submitting}
+                render={
                   <Button
                     type="button"
-                    onClick={saveWarehouseAssignments}
-                    disabled={savingWarehouses}
-                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+                    data-variant="secondary"
+                    pendingAnnouncement=""
+                    disabled={submitting}
+                    className={hierarchyStyles.secondaryButton}
+                  />
+                }
+              >
+                {t('common.cancel')}
+              </DialogClose>
+              <Button
+                type="submit"
+                data-variant="primary"
+                pendingAnnouncement=""
+                disabled={submitting}
+                aria-busy={submitting || undefined}
+                className={hierarchyStyles.primaryButton}
+              >
+                {submitting && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+                <span>{editingUser ? t('staff.actions.update') : t('staff.actions.add')}</span>
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Warehouse Assignment Modal */}
+      <Dialog
+        open={showWarehouseModal && !!warehouseModalUser}
+        modal
+        dismissible={!savingWarehouses}
+        closeOnOutsidePress={false}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen) {
+            if (savingWarehouses) {
+              details.cancel()
+              return
+            }
+            closeWarehouseModal()
+          }
+        }}
+      >
+        <DialogBackdrop className={hierarchyStyles.dialogBackdrop} />
+        <DialogContent className={cn(hierarchyStyles.dialogContent, 'max-w-[540px]')}>
+          <div className="flex items-start justify-between gap-3 border-b border-pp-border pb-3">
+            <div className="min-w-0">
+              <DialogTitle className="m-0 text-start text-pp-lg font-semibold text-pp-fg">
+                {t('staff.warehouses.title')}
+              </DialogTitle>
+              {warehouseModalUser && (
+                <DialogDescription className="mt-1 text-start text-pp-xs text-pp-fg-muted">
+                  {warehouseModalUser.fullName}
+                </DialogDescription>
+              )}
+            </div>
+            <DialogClose
+              disabled={savingWarehouses}
+              aria-label={t('common.closeDialog')}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--pp-radius-md)] text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:opacity-50"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </DialogClose>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            {warehouseModalUser && (
+              <div>
+                {loadingWarehouses ? (
+                  <div
+                    className="flex items-center justify-center py-8"
+                    role="status"
+                    aria-label={t('common.loading')}
                   >
-                    {savingWarehouses && <Loader2 size={16} className="animate-spin" />}
-                    Save
+                    <Loader2 size={24} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
+                  </div>
+                ) : warehouseModalUser.role === 'owner' ? (
+                  <div className="text-center py-8">
+                    <div className="w-16 h-16 bg-pp-accent-soft rounded-full flex items-center justify-center mx-auto mb-4">
+                      <Warehouse size={28} className="text-pp-accent" aria-hidden="true" />
+                    </div>
+                    <p className="font-medium text-pp-fg">{t('staff.warehouses.fullAccessTitle')}</p>
+                    <p className="text-sm text-pp-fg-muted mt-1">
+                      {t('staff.warehouses.fullAccessDescription')}
+                    </p>
+                    <div className="mt-4 space-y-1">
+                      {allWarehouses.map((warehouse) => (
+                        <div key={warehouse.id} className="flex items-center justify-center gap-2 text-sm text-pp-fg-soft">
+                          <Check size={14} className="text-pp-success" aria-hidden="true" />
+                          <span>{warehouse.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : allWarehouses.length === 0 ? (
+                  <div className="text-center py-8 text-pp-fg-muted">
+                    <Warehouse size={32} className="mx-auto mb-2 opacity-50" aria-hidden="true" />
+                    <p>{t('staff.warehouses.emptyTitle')}</p>
+                    <p className="text-sm">{t('staff.warehouses.emptyDescription')}</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-sm text-pp-fg-soft mb-3">
+                      {t('staff.warehouses.selectPrompt')}
+                    </p>
+                    {allWarehouses.map((warehouse) => {
+                      const isSelected = selectedWarehouseIds.has(warehouse.id)
+                      return (
+                        <label
+                          key={warehouse.id}
+                          className={cn(
+                            'flex min-h-[44px] w-full cursor-pointer items-center gap-3 rounded border p-3 text-start transition-colors',
+                            isSelected
+                              ? 'border-pp-accent bg-pp-accent-soft'
+                              : 'border-pp-border hover:border-pp-border-strong'
+                          )}
+                        >
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleWarehouseSelection(warehouse.id)}
+                            className={cn(hierarchyStyles.checkbox, 'shrink-0')}
+                          >
+                            <CheckboxIndicator>
+                              <Check size={14} className="text-pp-primary-fg" aria-hidden="true" />
+                            </CheckboxIndicator>
+                          </Checkbox>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium text-pp-fg truncate">{warehouse.name}</div>
+                            <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{warehouse.code}</bdi></div>
+                          </div>
+                          {warehouse.isDefault && (
+                            <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded shrink-0">
+                              {t('common.default')}
+                            </span>
+                          )}
+                        </label>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between items-center gap-2 border-t border-pp-border pt-4">
+              {warehouseModalUser && (
+                warehouseModalUser.role === 'owner' ? (
+                  <div className="text-sm text-pp-accent">
+                    {t('staff.warehouses.ownerAutoAccess')}
+                  </div>
+                ) : (
+                  <div className="text-sm text-pp-fg-muted">
+                    {t('staff.warehouses.selectedCount', {
+                      count: selectedWarehouseIds.size,
+                      countText: String(selectedWarehouseIds.size),
+                    })}
+                  </div>
+                )
+              )}
+              <div className="flex gap-2">
+                <DialogClose
+                  disabled={savingWarehouses}
+                  render={
+                    <Button
+                      type="button"
+                      data-variant="secondary"
+                      pendingAnnouncement=""
+                      disabled={savingWarehouses}
+                      className={hierarchyStyles.secondaryButton}
+                    />
+                  }
+                >
+                  {warehouseModalUser?.role === 'owner' ? t('common.close') : t('common.cancel')}
+                </DialogClose>
+                {warehouseModalUser?.role !== 'owner' && (
+                  <Button
+                    type="button"
+                    data-variant="primary"
+                    pendingAnnouncement=""
+                    disabled={savingWarehouses}
+                    aria-busy={savingWarehouses || undefined}
+                    onClick={() => {
+                      void saveWarehouseAssignments()
+                    }}
+                    className={hierarchyStyles.primaryButton}
+                  >
+                    {savingWarehouses && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+                    <span>{t('common.save')}</span>
                   </Button>
                 )}
               </div>
             </div>
-          )
-        }
-      >
-        {warehouseModalUser && (
-          <div>
-            {loadingWarehouses ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
-              </div>
-            ) : warehouseModalUser.role === 'owner' ? (
-              <div className="text-center py-8">
-                <div className="w-16 h-16 bg-pp-accent-soft rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Warehouse size={28} className="text-pp-accent" />
-                </div>
-                <p className="font-medium text-pp-fg">Full Access</p>
-                <p className="text-sm text-pp-fg-muted mt-1">
-                  Owners automatically have access to all warehouses.
-                </p>
-                <div className="mt-4 space-y-1">
-                  {allWarehouses.map((warehouse) => (
-                    <div key={warehouse.id} className="flex items-center justify-center gap-2 text-sm text-pp-fg-soft">
-                      <Check size={14} className="text-pp-success" />
-                      <span>{warehouse.name}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : allWarehouses.length === 0 ? (
-              <div className="text-center py-8 text-pp-fg-muted">
-                <Warehouse size={32} className="mx-auto mb-2 opacity-50" />
-                <p>No warehouses found.</p>
-                <p className="text-sm">Create warehouses in Settings first.</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-sm text-pp-fg-soft mb-3">
-                  Select warehouses this user can access:
-                </p>
-                {allWarehouses.map((warehouse) => {
-                  const isSelected = selectedWarehouseIds.has(warehouse.id)
-                  return (
-                    <button
-                      type="button"
-                      key={warehouse.id}
-                      onClick={() => toggleWarehouseSelection(warehouse.id)}
-                      className={`min-h-[44px] w-full p-3 rounded border text-start flex items-center gap-3 transition-colors ${
-                        isSelected
-                          ? 'border-pp-accent bg-pp-accent-soft'
-                          : 'border-pp-border hover:border-pp-border-strong'
-                      }`}
-                    >
-                      <div className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${
-                        isSelected
-                          ? 'bg-pp-accent border-pp-accent'
-                          : 'border-pp-border-strong'
-                      }`}>
-                        {isSelected && <Check size={14} className="text-pp-primary-fg" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-pp-fg truncate">{warehouse.name}</div>
-                        <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{warehouse.code}</bdi></div>
-                      </div>
-                      {warehouse.isDefault && (
-                        <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded shrink-0">
-                          Default
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
           </div>
-        )}
-      </Modal>
+        </DialogContent>
+      </Dialog>
     </PermissionGuard>
   )
 }

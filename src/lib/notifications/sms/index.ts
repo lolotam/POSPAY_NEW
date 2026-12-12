@@ -1,6 +1,7 @@
 import type { SmsSettings, SendSmsResult } from '../types'
 import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
 import type { GccCountryCode } from '@/lib/utils/countries'
+import { PROVIDER_FAILURE_TEXT } from '../delivery'
 
 /**
  * Send SMS using ERPNext-style generic HTTP gateway
@@ -15,6 +16,7 @@ export async function sendSms(
     return {
       success: false,
       errorMessage: 'SMS is not enabled',
+      issue: { code: 'SMS_DISABLED' },
     }
   }
 
@@ -22,6 +24,7 @@ export async function sendSms(
     return {
       success: false,
       errorMessage: 'SMS Gateway URL is not configured',
+      issue: { code: 'SMS_GATEWAY_UNCONFIGURED' },
     }
   }
 
@@ -34,6 +37,7 @@ export async function sendSms(
     return {
       success: false,
       errorMessage: 'Invalid phone number. Expected a GCC mobile number.',
+      issue: { code: 'INVALID_RECIPIENT_PHONE' },
     }
   }
 
@@ -119,8 +123,10 @@ export async function sendSms(
       }
     }
 
-    // Error response
-    const errorMessage =
+    // The answer of the provider stays in the diagnostics. The sentence that
+    // leaves the product is the safe one of the public outcome, so no body of
+    // the provider and no secret of the gateway reaches a screen.
+    const providerError =
       responseData.error ||
       responseData.message ||
       responseData.error_message ||
@@ -129,13 +135,16 @@ export async function sendSms(
 
     return {
       success: false,
-      errorMessage: String(errorMessage),
-      providerResponse: responseData,
+      errorMessage: PROVIDER_FAILURE_TEXT.sms,
+      issue: { code: 'SMS_DELIVERY_FAILED' },
+      providerResponse: { ...responseData, providerError: String(providerError) },
     }
   } catch (error) {
+    // The message of the exception stays in the diagnostics.
     return {
       success: false,
-      errorMessage: error instanceof Error ? error.message : 'Failed to send SMS',
+      errorMessage: PROVIDER_FAILURE_TEXT.sms,
+      issue: { code: 'SMS_DELIVERY_FAILED' },
       providerResponse: { error: String(error) },
     }
   }

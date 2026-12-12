@@ -1,5 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 
 let currentSearchParams = new URLSearchParams()
 
@@ -47,10 +48,13 @@ function createFetchMock(overrides?: {
   })
 }
 
-async function renderForgotPasswordPage(slug = 'acme') {
-  let result: ReturnType<typeof render> | undefined
+async function renderForgotPasswordPage(slug = 'acme', locale: 'en' | 'ar' = 'en') {
+  let result: ReturnType<typeof renderWithIntl> | undefined
   await act(async () => {
-    result = render(<StaffForgotPasswordPage params={Promise.resolve({ slug })} />)
+    result = renderWithIntl(
+      <StaffForgotPasswordPage params={Promise.resolve({ slug })} />,
+      { locale },
+    )
   })
   return result!
 }
@@ -117,7 +121,8 @@ describe('StaffForgotPasswordPage', () => {
     await user.type(await screen.findByLabelText('Email Address'), 'cashier@acme.test')
     await user.click(screen.getByRole('button', { name: 'Send Reset Link' }))
 
-    expect(await screen.findByText('Too many requests')).toBeInTheDocument()
+    // The refusal of the request is one sentence; it never names the address.
+    expect(await screen.findByText('An error occurred. Please try again.')).toBeInTheDocument()
 
     global.fetch = createFetchMock({
       forgotHandler: async () => {
@@ -142,7 +147,7 @@ describe('StaffForgotPasswordPage', () => {
     await user.type(screen.getByLabelText('Confirm Password'), 'different123')
     await user.click(screen.getByRole('button', { name: 'Reset Password' }))
 
-    expect(screen.getByText('Passwords do not match.')).toBeInTheDocument()
+    expect(screen.getByText('Passwords do not match')).toBeInTheDocument()
 
     await user.clear(screen.getByLabelText('Confirm Password'))
     await user.type(screen.getByLabelText('Confirm Password'), 'password123')
@@ -151,7 +156,7 @@ describe('StaffForgotPasswordPage', () => {
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith('/api/auth/staff-reset-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1' },
         body: JSON.stringify({ token: 'reset-tok-1', newPassword: 'password123' }),
       })
     })

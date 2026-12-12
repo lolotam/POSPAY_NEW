@@ -1,13 +1,37 @@
 'use client'
 
 import { useState, useEffect, useRef, ReactNode, useCallback } from 'react'
+import { NextIntlClientProvider, useLocale, useMessages, useTranslations } from 'next-intl'
 import { X, Printer, Settings2, FileText, Minus, Plus } from 'lucide-react'
 import { DocumentType, PaperSize, PrintSettings, PAPER_SIZES, DEFAULT_PRINT_SETTINGS, MAX_MARGIN, MAX_COPIES } from '@/lib/print/types'
-import { executePrint, buildPrintStyles } from '@/lib/print/print-executor'
+import { executePrint, buildPrintStyles, resolvePrintLocale } from '@/lib/print/print-executor'
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { type AppLocale } from '@/i18n/config'
+import enPrint from '../../../messages/en/print.json'
+import arPrint from '../../../messages/ar/print.json'
+import enErrors from '../../../messages/en/errors.json'
+import arErrors from '../../../messages/ar/errors.json'
+
+/**
+ * The messages of the printed document, in the two languages.
+ *
+ * The preview opens its own provider with the language of the preview, so the
+ * document, its words and its direction stay in the language the preview was
+ * opened in, even when the page changes its language while the preview is
+ * open.
+ */
+const PREVIEW_MESSAGES = {
+  en: { print: enPrint, errors: enErrors },
+  ar: { print: arPrint, errors: arErrors },
+} as const
+
+/** The translator of the print namespace inside the preview. */
+type PreviewTranslator = ReturnType<typeof useTranslations<'print'>>
 
 interface PrintPreviewProps {
   isOpen: boolean
@@ -16,6 +40,14 @@ interface PrintPreviewProps {
   title: string
   children: ReactNode
   onPrint?: () => void
+  /**
+   * The language of the printed document.
+   *
+   * A caller that opened the preview captures the language of its screen and
+   * passes it here. Without it, the language of the page is captured when the
+   * preview opens.
+   */
+  locale?: AppLocale
 }
 
 export function PrintPreview({
@@ -24,8 +56,81 @@ export function PrintPreview({
   documentType,
   title,
   children,
-  onPrint
+  onPrint,
+  locale,
 }: PrintPreviewProps) {
+  const activeLocale = useLocale()
+  const pageMessages = useMessages()
+
+  // The language and the title of the document are captured when the preview
+  // opens, before the settings are loaded, and they do not change while it
+  // stays open.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  const [snapshot, setSnapshot] = useState<{ locale: AppLocale; title: string }>({
+    locale: resolvePrintLocale(locale ?? activeLocale),
+    title,
+  })
+
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen)
+    if (isOpen) {
+      setSnapshot({
+        locale: resolvePrintLocale(locale ?? activeLocale),
+        title,
+      })
+    }
+  }
+
+  if (!isOpen) return null
+
+  // The provider of the preview keeps the words of the page and takes the
+  // words of the document and of its failures from the frozen language.
+  const previewMessages = {
+    ...pageMessages,
+    ...PREVIEW_MESSAGES[snapshot.locale],
+  }
+
+  return (
+    <NextIntlClientProvider
+      locale={snapshot.locale}
+      messages={previewMessages}
+      timeZone="Asia/Kuwait"
+    >
+      <PrintPreviewDialog
+        isOpen={isOpen}
+        onClose={onClose}
+        documentType={documentType}
+        title={snapshot.title}
+        locale={snapshot.locale}
+        onPrint={onPrint}
+      >
+        {children}
+      </PrintPreviewDialog>
+    </NextIntlClientProvider>
+  )
+}
+
+interface PrintPreviewDialogProps {
+  isOpen: boolean
+  onClose: () => void
+  documentType: DocumentType
+  title: string
+  locale: AppLocale
+  children: ReactNode
+  onPrint?: () => void
+}
+
+function PrintPreviewDialog({
+  isOpen,
+  onClose,
+  documentType,
+  title,
+  locale,
+  children,
+  onPrint,
+}: PrintPreviewDialogProps) {
+  const t = useTranslations('print')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS[documentType])
   const [showSettings, setShowSettings] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -37,7 +142,14 @@ export function PrintPreview({
   const inFlightRef = useRef(false)
   const queuedSettingsRef = useRef<PrintSettings | null>(null)
 
-  const loadSettings = useCallback(async (): Promise<boolean> => {
+  /**
+   * Loads the print settings of the document.
+   *
+   * The answer tells the caller whether the settings arrived and, when they
+   * did not, the status of the refusal, so the sentence of the screen names
+   * the real outcome.
+   */
+  const loadSettings = useCallback(async (): Promise<{ ok: boolean; status: number }> => {
     setLoading(true)
     try {
       const res = await fetch('/api/print-settings')
@@ -47,12 +159,12 @@ export function PrintPreview({
         if (allSettings[documentType]) {
           setSettings(allSettings[documentType])
         }
-        return true
+        return { ok: true, status: res.status }
       }
-      return false
+      return { ok: false, status: res.status }
     } catch (error) {
       console.error('Failed to load print settings:', error)
-      return false
+      return { ok: false, status: 0 }
     } finally {
       setLoading(false)
     }
@@ -123,10 +235,10 @@ export function PrintPreview({
             saveTimerRef.current = null
           }
           const data = await saveRes.json().catch(() => ({}))
-          toast.error(data.error || 'Print settings were changed by someone else. Reload to see the latest settings.')
+          toast.error(describeConflict(data, saveRes.status, describe, describeStatus))
           const reloaded = await loadSettings()
-          if (!reloaded) {
-            toast.error('Could not reload print settings')
+          if (!reloaded.ok) {
+            toast.error(reloaded.status ? describeStatus(reloaded.status) : describeNetwork())
           }
           return
         }
@@ -136,12 +248,12 @@ export function PrintPreview({
             updatedAtRef.current = nextUpdatedAt
           }
         } else {
-          toast.error('Failed to save print settings')
+          toast.error(describeStatus(saveRes.status))
         }
       }
     } catch (error) {
       console.error('Failed to save print settings:', error)
-      toast.error('Failed to save print settings')
+      toast.error(describeNetwork())
     } finally {
       inFlightRef.current = false
     }
@@ -173,17 +285,15 @@ export function PrintPreview({
       const height = isLandscape ? paperSize.width : paperSize.height
       const printStyles = buildPrintStyles(settings, width, height)
 
-      const success = await executePrint(title, printStyles, contentRef.current.innerHTML)
+      const success = await executePrint(title, printStyles, contentRef.current.innerHTML, locale)
       if (!success) {
-        toast.error('Print failed. Please allow popups and try again.')
+        toast.error(describe({ code: 'PRINT_FAILED' }))
       }
       onPrint?.()
     } catch {
-      toast.error('An error occurred while printing')
+      toast.error(describe({ code: 'PRINT_ERROR' }))
     }
   }
-
-  if (!isOpen) return null
 
   const paperSize = PAPER_SIZES[settings.paperSize]
   const isLandscape = settings.orientation === 'landscape'
@@ -199,14 +309,14 @@ export function PrintPreview({
       className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50 p-2 md:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Print preview for ${title}`}
+      aria-label={t('preview.dialogLabel', { title })}
     >
       <div className="bg-pp-surface rounded-md shadow-pp-lg max-w-6xl w-full max-h-[100dvh] md:max-h-[90dvh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-pp-border">
           <div className="flex items-center gap-3 min-w-0">
             <FileText className="w-5 h-5 text-pp-fg-soft shrink-0" />
-            <h2 className="text-base md:text-lg font-semibold truncate">Print Preview - {title}</h2>
+            <h2 className="text-base md:text-lg font-semibold truncate">{t('preview.heading')} - {title}</h2>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Button
@@ -220,8 +330,8 @@ export function PrintPreview({
                   ? 'bg-pp-info-soft text-pp-primary hover:bg-pp-info-soft hover:text-pp-primary dark:hover:bg-pp-info-soft dark:hover:text-pp-primary'
                   : 'text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg'
               )}
-              aria-label="Toggle print settings"
-              title="Print Settings"
+              aria-label={t('preview.toggleSettings')}
+              title={t('preview.settingsTitle')}
             >
               <Settings2 className="w-5 h-5" />
             </Button>
@@ -231,7 +341,7 @@ export function PrintPreview({
               size="icon"
               onClick={onClose}
               className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
-              aria-label="Close print preview"
+              aria-label={t('preview.close')}
             >
               <X className="w-5 h-5" />
             </Button>
@@ -266,12 +376,12 @@ export function PrintPreview({
           {/* Settings Panel */}
           {showSettings && (
             <div className="w-full md:w-72 border-t md:border-t-0 md:border-s border-pp-border bg-pp-surface p-4 overflow-y-auto max-h-60 md:max-h-none">
-              <h3 className="font-semibold mb-4">Print Settings</h3>
+              <h3 className="font-semibold mb-4">{t('preview.settingsTitle')}</h3>
 
               {/* Paper Size */}
               <div className="mb-4">
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1" htmlFor="print-paper-size">
-                  Paper Size
+                  {t('preview.paperSize')}
                 </label>
                 <select
                   id="print-paper-size"
@@ -280,7 +390,7 @@ export function PrintPreview({
                   className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
                 >
                   {Object.entries(PAPER_SIZES).map(([key, { label }]) => (
-                    <option key={key} value={key}>{label}</option>
+                    <option key={key} value={key}>{paperSizeLabel(t, key, label)}</option>
                   ))}
                 </select>
               </div>
@@ -288,7 +398,7 @@ export function PrintPreview({
               {/* Orientation */}
               <div className="mb-4">
                 <span className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Orientation
+                  {t('preview.orientation')}
                 </span>
                 <div className="flex gap-2">
                   <button
@@ -301,7 +411,7 @@ export function PrintPreview({
                     }`}
                     aria-pressed={settings.orientation === 'portrait'}
                   >
-                    Portrait
+                    {t('preview.portrait')}
                   </button>
                   <button
                     type="button"
@@ -313,7 +423,7 @@ export function PrintPreview({
                     }`}
                     aria-pressed={settings.orientation === 'landscape'}
                   >
-                    Landscape
+                    {t('preview.landscape')}
                   </button>
                 </div>
               </div>
@@ -321,7 +431,7 @@ export function PrintPreview({
               {/* Copies */}
               <div className="mb-4">
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1" htmlFor="print-copies">
-                  Copies
+                  {t('preview.copies')}
                 </label>
                 <div className="flex items-center gap-2">
                   <Button
@@ -330,7 +440,7 @@ export function PrintPreview({
                     size="icon"
                     onClick={() => updateSettings({ copies: Math.max(1, settings.copies - 1) })}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
-                    aria-label="Decrease copies"
+                    aria-label={t('preview.decreaseCopies')}
                   >
                     <Minus className="w-4 h-4" />
                   </Button>
@@ -349,7 +459,7 @@ export function PrintPreview({
                     size="icon"
                     onClick={() => updateSettings({ copies: Math.min(MAX_COPIES, settings.copies + 1) })}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
-                    aria-label="Increase copies"
+                    aria-label={t('preview.increaseCopies')}
                   >
                     <Plus className="w-4 h-4" />
                   </Button>
@@ -359,13 +469,13 @@ export function PrintPreview({
               {/* Margins */}
               <div className="mb-4">
                 <span className="block text-sm font-medium text-pp-fg-soft mb-2">
-                  Margins (mm)
+                  {t('preview.margins')}
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
                     <div key={side}>
-                      <label className="block text-xs text-pp-fg-muted mb-1 capitalize" htmlFor={`margin-${side}`}>
-                        {side}
+                      <label className="block text-xs text-pp-fg-muted mb-1" htmlFor={`margin-${side}`}>
+                        {t(`preview.margin${side[0].toUpperCase()}${side.slice(1)}` as Parameters<typeof t>[0])}
                       </label>
                       <Input
                         id={`margin-${side}`}
@@ -384,7 +494,7 @@ export function PrintPreview({
               {/* Display Options */}
               <div className="mb-4">
                 <span className="block text-sm font-medium text-pp-fg-soft mb-2">
-                  Display Options
+                  {t('preview.displayOptions')}
                 </span>
                 <div className="space-y-2">
                   <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
@@ -394,7 +504,7 @@ export function PrintPreview({
                       onChange={(e) => updateSettings({ showHeader: e.target.checked })}
                       className="rounded border-pp-border"
                     />
-                    <span className="text-sm">Show Header</span>
+                    <span className="text-sm">{t('preview.showHeader')}</span>
                   </label>
                   <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
                     <input
@@ -403,7 +513,7 @@ export function PrintPreview({
                       onChange={(e) => updateSettings({ showFooter: e.target.checked })}
                       className="rounded border-pp-border"
                     />
-                    <span className="text-sm">Show Footer</span>
+                    <span className="text-sm">{t('preview.showFooter')}</span>
                   </label>
                   <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
                     <input
@@ -412,7 +522,7 @@ export function PrintPreview({
                       onChange={(e) => updateSettings({ showLogo: e.target.checked })}
                       className="rounded border-pp-border"
                     />
-                    <span className="text-sm">Show Logo</span>
+                    <span className="text-sm">{t('preview.showLogo')}</span>
                   </label>
                 </div>
               </div>
@@ -420,7 +530,7 @@ export function PrintPreview({
               {/* Watermark */}
               <div className="mb-4">
                 <span className="block text-sm font-medium text-pp-fg-soft mb-2">
-                  Watermark
+                  {t('preview.watermark')}
                 </span>
                 <div className="space-y-2">
                   <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
@@ -436,13 +546,13 @@ export function PrintPreview({
                       }}
                       className="rounded border-pp-border"
                     />
-                    <span className="text-sm">Enable Watermark</span>
+                    <span className="text-sm">{t('preview.enableWatermark')}</span>
                   </label>
                   {settings.watermark?.text && (
                     <>
                       <div>
                         <label className="block text-xs text-pp-fg-muted mb-1" htmlFor="watermark-text">
-                          Text
+                          {t('preview.watermarkText')}
                         </label>
                         <Input
                           id="watermark-text"
@@ -459,7 +569,7 @@ export function PrintPreview({
                       </div>
                       <div>
                         <label className="block text-xs text-pp-fg-muted mb-1" htmlFor="watermark-opacity">
-                          Opacity ({Math.round((settings.watermark.opacity || 0.08) * 100)}%)
+                          {t('preview.watermarkOpacity', { percent: Math.round((settings.watermark.opacity || 0.08) * 100) })}
                         </label>
                         <input
                           id="watermark-opacity"
@@ -489,20 +599,53 @@ export function PrintPreview({
             onClick={onClose}
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-3 dark:hover:text-pp-fg"
           >
-            Cancel
+            {t('preview.cancel')}
           </Button>
           <Button
             type="button"
             onClick={handlePrint}
             disabled={loading}
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-6 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
-            aria-label="Print document"
+            aria-label={t('preview.printDocument')}
           >
             <Printer className="w-4 h-4" />
-            Print
+            {t('preview.print')}
           </Button>
         </div>
       </div>
     </div>
   )
+}
+
+/**
+ * The name of a paper size in the language of the preview, or the name the
+ * product knows when the size is not one of them.
+ */
+function paperSizeLabel(
+  t: PreviewTranslator,
+  key: string,
+  fallback: string
+): string {
+  const translated = t(`paperSizes.${key}` as Parameters<PreviewTranslator>[0])
+  return translated || fallback
+}
+
+/**
+ * The sentence of a save that another user won.
+ *
+ * The body of the answer names the outcome, and the adapter turns it into the
+ * sentence of the screen. A body the adapter does not know falls back to the
+ * sentence of the status.
+ */
+function describeConflict(
+  body: unknown,
+  status: number,
+  describe: (descriptor: ErrorDescriptor) => string,
+  describeStatus: (status: number) => string
+): string {
+  const descriptor = resolveErrorDescriptor(body)
+  if (descriptor && descriptor.code === 'CONFLICT') {
+    return describe(descriptor)
+  }
+  return describeStatus(status)
 }

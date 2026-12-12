@@ -1,0 +1,353 @@
+/**
+ * The public error codes of the API contract of station 2.6.
+ *
+ * A code is the stable name of an outcome that the product may show to a
+ * person. A code never changes meaning; a new outcome gets a new code.
+ *
+ * Every code declares the parameters it accepts, with their names, their
+ * types and their bounds. The declaration is the one contract between the
+ * producer of a response and the display of it: a producer cannot send a
+ * parameter the catalogue does not allow, and a display cannot read a
+ * parameter the producer was not allowed to send.
+ */
+
+/** The kinds of value a parameter of a code may carry. */
+export type ErrorParamKind = 'string' | 'integer' | 'number' | 'boolean' | 'enum' | 'dependencyList'
+
+export interface ErrorParamSpec {
+  kind: ErrorParamKind
+  /** The values an `enum` parameter accepts. */
+  values?: readonly string[]
+  /** The lowest value a numeric parameter accepts. */
+  min?: number
+  /** The highest value a numeric parameter accepts. */
+  max?: number
+  /** The longest text a `string` parameter accepts. */
+  maxLength?: number
+}
+
+/** The kinds of record that may depend on a customer. */
+export const DEPENDENCY_KINDS = ['workOrder', 'vehicle', 'layaway', 'appointment', 'sale'] as const
+export type DependencyKind = (typeof DEPENDENCY_KINDS)[number]
+
+/** One dependent record: the kind of the record and how many there are. */
+export interface ErrorDependency {
+  kind: DependencyKind
+  count: number
+}
+
+/** The declaration of one code. */
+export interface ErrorCodeSpec {
+  /** The parameters the code accepts, by name. */
+  params: Record<string, ErrorParamSpec>
+}
+
+/**
+ * The catalogue of the public codes.
+ *
+ * The codes of a domain that another station owns are declared here too, so
+ * every producer of the station reads one list and every display side knows
+ * the whole vocabulary of the contract.
+ */
+export const ERROR_CATALOGUE = {
+  // The transport and the generic refusals.
+  VALIDATION_FAILED: { params: {} },
+  INVALID_JSON: { params: {} },
+  UNSUPPORTED_MEDIA_TYPE: { params: {} },
+  INVALID_QUERY_PARAMETERS: { params: {} },
+  INVALID_PATH_PARAMETERS: { params: {} },
+  UNAUTHORIZED: { params: {} },
+  FORBIDDEN: { params: {} },
+  NOT_FOUND: { params: {} },
+  CONFLICT: { params: {} },
+  RATE_LIMITED: { params: { retryAfterSeconds: { kind: 'integer', min: 0 } } },
+  INTERNAL_ERROR: { params: {} },
+  NETWORK_ERROR: { params: {} },
+  // The storage quota of a company: the producers keep their legacy body and
+  // carry the code of the quota in the `code` field of the body.
+  STORAGE_LIMIT: { params: {} },
+  UNEXPECTED_RESPONSE: { params: {} },
+  UNKNOWN_ERROR: { params: {} },
+
+  // The field level: one code per kind of validator refusal.
+  REQUIRED: { params: {} },
+  INVALID_EMAIL: { params: {} },
+  INVALID_PHONE: { params: {} },
+  INVALID_UUID: { params: {} },
+  INVALID_NUMBER: { params: {} },
+  INVALID_DATE: { params: {} },
+  INVALID_ENUM: { params: { value: { kind: 'string', maxLength: 64 } } },
+  INVALID_VALUE: { params: { value: { kind: 'string', maxLength: 64 } } },
+  INVALID_TYPE: { params: { expected: { kind: 'string', maxLength: 64 } } },
+  INVALID_FORMAT: { params: { format: { kind: 'string', maxLength: 64 } } },
+  TOO_SHORT: { params: { min: { kind: 'integer', min: 0 } } },
+  TOO_LONG: { params: { max: { kind: 'integer', min: 0 } } },
+  TOO_SMALL: { params: { min: { kind: 'number' } } },
+  TOO_BIG: { params: { max: { kind: 'number' } } },
+  INVALID_UNION: { params: {} },
+  UNRECOGNIZED_KEYS: { params: { keys: { kind: 'string', maxLength: 200 } } },
+
+  // The customers.
+  CUSTOMER_NOT_FOUND: { params: {} },
+  CUSTOMER_HAS_DEPENDENCIES: { params: { dependencies: { kind: 'dependencyList' } } },
+  CUSTOMER_PHONE_EXISTS: { params: {} },
+  CUSTOMER_VEHICLE_MISMATCH: { params: {} },
+
+  // The access, the registration and the invitations.
+  INVITE_ALREADY_SENT: { params: {} },
+  INVITE_ACCEPT_FAILED: { params: {} },
+  COUNTRY_NOT_SUPPORTED: { params: {} },
+  ROW_NOT_FOUND: { params: {} },
+
+  // The registration of station 2.6b: the outcomes the registration steps show.
+  EMAIL_ALREADY_REGISTERED: { params: {} },
+  MOBILE_ALREADY_REGISTERED: { params: {} },
+  VERIFICATION_CODE_NOT_FOUND: { params: {} },
+  VERIFICATION_CODE_EXPIRED: { params: {} },
+  VERIFICATION_ATTEMPTS_EXCEEDED: { params: {} },
+  VERIFICATION_CODE_INCORRECT: { params: { remaining: { kind: 'integer', min: 0 } } },
+  PASSWORD_TOO_WEAK: { params: {} },
+
+  // The recovery of station 2.6b: the reset link and the account it names.
+  RESET_LINK_INVALID: { params: {} },
+  ACCOUNT_NOT_FOUND: { params: {} },
+  USER_NOT_FOUND: { params: {} },
+  LINKED_ACCOUNT_RESET: { params: {} },
+
+  // The invitation of station 2.6b: the lookup and the acceptance.
+  INVITE_INVALID: { params: {} },
+
+  // The company settings (station 2.6a): the refusals of the settings producers.
+  WAREHOUSE_NOT_FOUND: { params: {} },
+  WAREHOUSE_CODE_EXISTS: { params: {} },
+  WAREHOUSE_MODIFIED: { params: {} },
+  WAREHOUSE_DEFAULT_REQUIRED: { params: {} },
+  WAREHOUSE_HAS_STOCK: { params: {} },
+  WAREHOUSE_HAS_PENDING_TRANSFERS: { params: {} },
+  WAREHOUSE_HAS_OPEN_WORK_ORDERS: { params: {} },
+  WAREHOUSE_HAS_OPEN_POS_SESSIONS: { params: {} },
+  VEHICLE_TYPE_NOT_FOUND: { params: {} },
+  SYSTEM_DEFAULT_READONLY: { params: {} },
+  INSPECTION_TEMPLATE_NOT_FOUND: { params: {} },
+  CUSTOM_ROLE_NOT_FOUND: { params: {} },
+  CUSTOM_ROLE_NAME_EXISTS: { params: {} },
+  CUSTOM_ROLE_OWNER_BASE: { params: {} },
+  CUSTOM_ROLE_HAS_USERS: { params: {} },
+  ROLE_PERMISSIONS_OWNER_READONLY: { params: {} },
+  POS_PROFILE_NOT_FOUND: { params: {} },
+  POS_PROFILE_CODE_EXISTS: { params: {} },
+  POS_PROFILE_BUSY: { params: {} },
+  POS_PROFILE_ONLY_ACTIVE: { params: {} },
+  COMMISSION_RATE_EXISTS: { params: {} },
+  COMMISSION_RATE_INVALID: { params: {} },
+  COMMISSION_RATE_NOT_FOUND: { params: {} },
+  COMMISSION_NOT_FOUND: { params: {} },
+  COMMISSION_ALREADY_CALCULATED: { params: {} },
+  COMMISSION_PAID_READONLY: { params: {} },
+  COMMISSION_CANCELLED_READONLY: { params: {} },
+  COMMISSION_IN_PAYOUT: { params: {} },
+  COMMISSION_PAYOUT_NOT_FOUND: { params: {} },
+  COMMISSION_PAYOUT_PAYMENT_METHOD_REQUIRED: { params: {} },
+  COMMISSION_PAYOUT_NO_ELIGIBLE: { params: {} },
+  LOYALTY_PROGRAM_NOT_FOUND: { params: {} },
+  LABOR_GUIDE_NOT_FOUND: { params: {} },
+  AUDIT_ALREADY_RUNNING: { params: {} },
+  ERROR_LOG_NOT_FOUND: { params: {} },
+
+  // The onboarding wizard (station 2.6c): the refusals of the setup producers.
+  SETUP_COMPANY_NOT_FOUND: { params: {} },
+  SETUP_ACCESS_DENIED: { params: {} },
+  SETUP_OWNER_REQUIRED: { params: {} },
+  SETUP_ALREADY_COMPLETED: { params: {} },
+  SETUP_STEP_INVALID: { params: {} },
+  SETUP_UNKNOWN_STEP: { params: {} },
+  SETUP_SAVE_FAILED: { params: {} },
+  SETUP_LOAD_FAILED: { params: {} },
+  SETUP_RESET_FAILED: { params: {} },
+  SETUP_COMPLETE_FAILED: { params: {} },
+
+  // The outbound messages.
+  SMS_DISABLED: { params: {} },
+  SMS_SETTINGS_MISSING: { params: {} },
+  SMS_GATEWAY_UNCONFIGURED: { params: {} },
+  INVALID_RECIPIENT_PHONE: { params: {} },
+  DELIVERY_RATE_LIMITED: { params: { retryAfterSeconds: { kind: 'integer', min: 0 } } },
+  SMS_DELIVERY_FAILED: { params: {} },
+  EMAIL_DELIVERY_FAILED: { params: {} },
+  DELIVERY_FAILED: { params: {} },
+
+  // The printouts of station 2.6d: the document itself could not be printed.
+  PRINT_FAILED: { params: {} },
+  PRINT_ERROR: { params: {} },
+
+  // The notification administration of station 2.6e: the templates and the
+  // logs of the company.
+  NOTIFICATION_TEMPLATE_NOT_FOUND: { params: {} },
+
+  // The invitations of station 2.6f: the record of the invitation and the
+  // state of that record.
+  INVITE_NOT_FOUND: { params: {} },
+  INVITE_ALREADY_ACCEPTED: { params: {} },
+
+  // The import of station 2.6g-rest: the file, the type of data and the rows.
+  IMPORT_FILE_REQUIRED: { params: {} },
+  IMPORT_ENTITY_UNKNOWN: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  IMPORT_ENTITY_NOT_SUPPORTED: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  IMPORT_FILE_TYPE_UNSUPPORTED: { params: {} },
+  IMPORT_FILE_EMPTY: { params: {} },
+  IMPORT_FILE_PARSE_FAILED: { params: {} },
+  IMPORT_FILE_TOO_LARGE: { params: {} },
+  IMPORT_LEGACY_XLS_UNSUPPORTED: { params: {} },
+  IMPORT_COLUMN_MAPPING_INVALID: { params: {} },
+  IMPORT_ROWS_INVALID: { params: { count: { kind: 'integer', min: 0 } } },
+  IMPORT_NO_VALID_ROWS: { params: {} },
+  IMPORT_FAILED: { params: {} },
+  IMPORT_JOB_NOT_FOUND: { params: {} },
+
+  // The export of station 2.6g-rest: the type of data and the file itself.
+  EXPORT_ENTITY_REQUIRED: { params: {} },
+  EXPORT_ENTITY_UNKNOWN: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  EXPORT_ENTITY_NOT_SUPPORTED: { params: { entity: { kind: 'string', maxLength: 64 } } },
+  EXPORT_FAILED: { params: {} },
+
+  // The sales of station 2.6g-rest: the invoice, its void and its payments.
+  SALE_NOT_FOUND: { params: {} },
+  SALE_ALREADY_VOIDED: { params: {} },
+  RETURN_CANNOT_BE_VOIDED: { params: {} },
+  SALE_HAS_ACTIVE_RETURN: { params: {} },
+  SALE_OVERPAYMENT_SPENT: { params: {} },
+  SALE_ALREADY_PAID: { params: {} },
+  SALE_VOIDED_CANNOT_TAKE_PAYMENT: { params: {} },
+  SALE_PAYMENT_REQUIRES_CUSTOMER: { params: {} },
+  OVERPAYMENT: { params: { remaining: { kind: 'string', maxLength: 64 } } },
+  SALE_PAYMENT_AMOUNT_REQUIRED: { params: {} },
+  SALE_INSUFFICIENT_CREDIT: { params: {} },
+  SALE_PAYMENT_FAILED: { params: {} },
+  SALE_VOID_FAILED: { params: {} },
+
+  // The stock transfers of station 2.6g-rest: the two ends, the items and
+  // the stock of the source.
+  STOCK_TRANSFER_SOURCE_NOT_FOUND: { params: {} },
+  STOCK_TRANSFER_DESTINATION_NOT_FOUND: { params: {} },
+  STOCK_TRANSFER_INVALID_SOURCE: { params: {} },
+  STOCK_TRANSFER_ITEM_NOT_FOUND: { params: { itemId: { kind: 'string', maxLength: 64 } } },
+  SERVICE_ITEM: { params: { name: { kind: 'string', maxLength: 120 } } },
+  STOCK_TRANSFER_INSUFFICIENT_STOCK: {
+    params: {
+      itemName: { kind: 'string', maxLength: 200 },
+      available: { kind: 'number' },
+      requested: { kind: 'number' },
+    },
+  },
+  STOCK_TRANSFER_CREATE_FAILED: { params: {} },
+  STOCK_TRANSFER_FETCH_FAILED: { params: {} },
+
+  // The opening balances of station 2.6g-rest: the posting of the entries of
+  // the company.
+  OPENING_BALANCES_ALREADY_POSTED: { params: {} },
+  OPENING_BALANCE_OUTSIDE_FISCAL_YEAR: { params: {} },
+  OPENING_BALANCE_ENTRY_REQUIRED: { params: {} },
+  OPENING_BALANCE_AMOUNT_PRECISION: { params: {} },
+  OPENING_BALANCE_UNBALANCED: { params: { difference: { kind: 'string', maxLength: 64 } } },
+  ACCOUNTING_SETTINGS_NOT_FOUND: { params: {} },
+  OPENING_BALANCE_NO_BALANCES: { params: {} },
+  OPENING_BALANCE_NO_EQUITY_ACCOUNT: { params: {} },
+  OPENING_BALANCE_LOAD_FAILED: { params: {} },
+  OPENING_BALANCE_CREATE_FAILED: { params: {} },
+
+  // The person whose session writes: the session names a user the company of
+  // the session does not have.
+  TENANT_USER_NOT_FOUND: { params: {} },
+} as const satisfies Record<string, ErrorCodeSpec>
+
+/** The name of a public error code. */
+export type ErrorCode = keyof typeof ERROR_CATALOGUE
+
+/** The value a parameter of a code may carry. */
+export type ErrorParamValue = string | number | boolean | ErrorDependency[]
+
+/** The parameters of a code, by name. */
+export type ErrorParams = Record<string, ErrorParamValue>
+
+/** The descriptor of a public outcome: `issue: { code, params? }`. */
+export interface ErrorIssue {
+  code: ErrorCode
+  params?: ErrorParams
+}
+
+/** True when the value is the name of a code of the catalogue. */
+export function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ERROR_CATALOGUE, value)
+}
+
+/** True when the value is a record and not an array. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** True when the value is a dependent record of the catalogue. */
+function isDependency(value: unknown): value is ErrorDependency {
+  if (!isRecord(value)) return false
+  return (
+    typeof value.kind === 'string' &&
+    (DEPENDENCY_KINDS as readonly string[]).includes(value.kind) &&
+    typeof value.count === 'number' &&
+    Number.isInteger(value.count) &&
+    value.count >= 0
+  )
+}
+
+/** True when the value fits the declaration of the parameter. */
+function isParamValue(spec: ErrorParamSpec, value: unknown): boolean {
+  switch (spec.kind) {
+    case 'string':
+      return typeof value === 'string' && (spec.maxLength === undefined || value.length <= spec.maxLength)
+    case 'integer':
+      return (
+        typeof value === 'number' &&
+        Number.isInteger(value) &&
+        (spec.min === undefined || value >= spec.min) &&
+        (spec.max === undefined || value <= spec.max)
+      )
+    case 'number':
+      return (
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        (spec.min === undefined || value >= spec.min) &&
+        (spec.max === undefined || value <= spec.max)
+      )
+    case 'boolean':
+      return typeof value === 'boolean'
+    case 'enum':
+      return typeof value === 'string' && (spec.values ?? []).includes(value)
+    case 'dependencyList':
+      return Array.isArray(value) && value.every(isDependency)
+  }
+}
+
+/**
+ * True when the parameters of the code are the ones the code declares: every
+ * parameter is allowed, and every value fits its declaration.
+ */
+export function isValidParams(code: ErrorCode, params: unknown): params is ErrorParams {
+  if (!isRecord(params)) return false
+  const spec: ErrorCodeSpec = ERROR_CATALOGUE[code]
+  for (const [name, value] of Object.entries(params)) {
+    const paramSpec: ErrorParamSpec | undefined = spec.params[name]
+    if (!paramSpec) return false
+    if (!isParamValue(paramSpec, value)) return false
+  }
+  return true
+}
+
+/**
+ * True when the value is a descriptor of a public outcome that the display
+ * side may use: a known code and, when there are parameters, only the ones
+ * the code declares.
+ */
+export function isValidIssue(issue: unknown): issue is ErrorIssue {
+  if (!isRecord(issue)) return false
+  if (!isErrorCode(issue.code)) return false
+  if (issue.params === undefined) return true
+  return isValidParams(issue.code, issue.params)
+}

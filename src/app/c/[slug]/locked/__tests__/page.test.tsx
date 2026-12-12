@@ -1,4 +1,6 @@
 import { render, screen } from '@testing-library/react'
+import mockEnAuth from '../../../../../../messages/en/auth.json'
+import mockArAuth from '../../../../../../messages/ar/auth.json'
 
 class RedirectSignal extends Error {
   constructor(readonly path: string) {
@@ -16,6 +18,28 @@ const mockAccountTenantsFindFirst = jest.fn()
 const mockSubscriptionsFindFirst = jest.fn()
 const mockTenantUsageFindFirst = jest.fn()
 const mockGetFileStorageCapBytes = jest.fn()
+
+// The page is a server component, so it reads the messages of the request
+// through `getTranslations`. The test picks the language it renders in.
+const mockLocale = { current: 'en' as 'en' | 'ar' }
+
+jest.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: string) => {
+    const messages = mockLocale.current === 'ar' ? mockArAuth : mockEnAuth
+    // The file of the namespace IS the tree of that namespace.
+    const tree = ((messages as unknown as Record<string, unknown>)[namespace] ??
+      messages) as unknown as Record<string, unknown>
+
+    return (key: string) => {
+      const value = key.split('.').reduce<unknown>(
+        (acc, part) =>
+          acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[part] : undefined,
+        tree
+      )
+      return typeof value === 'string' ? value : key
+    }
+  },
+}))
 
 jest.mock('@/lib/auth', () => ({
   auth: () => mockAuth(),
@@ -58,6 +82,7 @@ describe('LockedPage', () => {
       doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
     })
     jest.clearAllMocks()
+    mockLocale.current = 'en'
     mockAuth.mockResolvedValue({ user: { id: 'u-1', accountId: 'acc-1' } })
     mockTenantsFindFirst.mockResolvedValue(LOCKED_TENANT)
     mockAccountTenantsFindFirst.mockResolvedValue({ id: 'mem-1', isActive: true })
@@ -149,5 +174,18 @@ describe('LockedPage', () => {
 
     render(await LockedPage({ params: Promise.resolve({ slug: 'acme' }) }))
     expect(screen.getByRole('heading', { level: 1, name: 'Company access locked' })).toBeInTheDocument()
+  })
+
+  it('renders the same page in Arabic', async () => {
+    mockLocale.current = 'ar'
+
+    const { unmount } = render(await LockedPage({ params: Promise.resolve({ slug: 'acme' }) }))
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: mockArAuth.locked.storageFullTitle }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(mockArAuth.locked.storageUsage)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: mockArAuth.locked.subscribeNow })).toBeInTheDocument()
+    unmount()
   })
 })

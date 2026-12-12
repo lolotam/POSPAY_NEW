@@ -14,9 +14,10 @@ module.exports = {
   },
   // @ui-sdk/react, @ui-sdk/core and next-intl (with its message-format
   // dependencies) ship ESM, so their files have to reach the transformer for
-  // the CommonJS Jest runtime.
+  // the CommonJS Jest runtime. The reader of HTML that sanitize-html uses
+  // (htmlparser2 and its own dependencies) ships ESM too.
   transformIgnorePatterns: [
-    '/node_modules/(?!(?:@ui-sdk/(?:react|core)|next-intl|use-intl|intl-messageformat|icu-minify|@formatjs|@schummar)/)',
+    '/node_modules/(?!(?:@ui-sdk/(?:react|core)|next-intl|use-intl|intl-messageformat|icu-minify|@formatjs|@schummar|htmlparser2|domhandler|domutils|dom-serializer|domelementtype|entities)/)',
   ],
   testMatch: [
     '**/__tests__/**/*.[jt]s?(x)',

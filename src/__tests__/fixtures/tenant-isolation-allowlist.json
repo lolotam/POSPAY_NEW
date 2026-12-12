@@ -160,6 +160,7 @@
     "src/lib/payments/gateways/webhook.ts": "reads and writes gateway_transactions for the owner of the transaction (platform rows today); the table is under RLS",
     "src/lib/billing/settings.ts": "unreviewed",
     "src/lib/billing/usable-credit.ts": "reads account_subscription_credits by account id (account-level billing table, no tenant column)",
+    "src/lib/notifications/account-locale.ts": "reads the global accounts table (no tenant column) for the saved language of a recipient address, of a linked account or of an account id; no tenant rows",
     "src/lib/notifications/auto-trigger.ts": "unreviewed",
     "src/lib/notifications/email/index.ts": "unreviewed",
     "src/lib/notifications/email/send.ts": "unreviewed",

@@ -90,17 +90,18 @@ export function StorageBanner({ companySlug }: StorageBannerProps) {
         <div className="flex items-center gap-2 flex-shrink-0">
           <a
             href={`${process.env.NEXT_PUBLIC_APP_DOMAIN ? `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}` : ''}/account`}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors"
+            className="inline-flex min-h-[44px] xl:min-h-0 items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors"
           >
             {t('storageBanner.upgradePlan')}
             <ArrowRight className="w-4 h-4 rtl:-scale-x-100" />
           </a>
           <button
+            type="button"
             onClick={handleDismiss}
-            className="p-1 hover:bg-white/20 rounded transition-colors"
+            className="inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 shrink-0 items-center justify-center rounded p-1 transition-colors hover:bg-white/20"
             aria-label={t('banner.dismiss')}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>

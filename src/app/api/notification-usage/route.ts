@@ -7,13 +7,18 @@ import { notificationLogs, smsSettings, emailSettings } from '@/lib/db/schema'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { errorResponse } from '@/lib/errors/response'
 
 // GET - Get usage statistics for current tenant
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await auth()
     if (!session?.user?.tenantId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const permError = requirePermission(session, 'manageSettings')
@@ -109,6 +114,10 @@ export async function GET() {
     if (refusal) return refusal
 
     logError('api/notification-usage', error)
-    return NextResponse.json({ error: 'Failed to fetch usage' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch usage' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }

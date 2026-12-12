@@ -9,6 +9,11 @@ import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { getEntityConfig, getExportFields } from '@/lib/import-export/entity-config'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { touchCheckboxSmall, touchCheckboxMarkSmall } from '@/components/ui/touch-target'
 
 // Entities that support date range filtering
 const DATE_FILTERABLE_ENTITIES = new Set([
@@ -44,6 +49,7 @@ interface ExportDialogProps {
 
 export function ExportDialog({ isOpen, onClose, entity, currentFilters }: ExportDialogProps) {
   const t = useTranslations('importExport')
+  const { describe, describeNetwork } = useErrorDisplay()
   const [format, setFormat] = useState<'csv' | 'xlsx'>('xlsx')
   const [selectedFields, setSelectedFields] = useState<Set<string>>(new Set())
   const [applyFilters, setApplyFilters] = useState(true)
@@ -94,7 +100,9 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
     setLoading(true)
     try {
       const params = buildFilterParams()
-      const res = await fetch(`/api/export?${params}`)
+      const res = await fetch(`/api/export?${params}`, {
+        headers: errorContractHeaders(),
+      })
       if (res.ok) {
         const data = await res.json()
         setRowCount(data.count)
@@ -151,10 +159,13 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       if (startDate) params.set('startDate', startDate)
       if (endDate) params.set('endDate', endDate)
 
-      const res = await fetch(`/api/export?${params}`)
+      const res = await fetch(`/api/export?${params}`, {
+        headers: errorContractHeaders(),
+      })
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: t('export.failed') }))
-        toast.error(err.error || t('export.failed'))
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        toast.error(descriptor ? describe(descriptor) : t('export.failed'))
         return
       }
 
@@ -182,7 +193,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       )
       onClose()
     } catch {
-      toast.error(t('export.failed'))
+      toast.error(describeNetwork())
     } finally {
       setExporting(false)
     }
@@ -192,6 +203,16 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
 
   const entityKey = `entities.${entityConfig.name}` as Parameters<typeof t.has>[0]
   const entityLabel = t.has(entityKey) ? t(entityKey) : entityConfig.label
+
+  /**
+   * The name of a column in the language of the screen. The registry of the
+   * entities keeps its own label, so the label of the screen is used when the
+   * namespace has no key for this column.
+   */
+  const columnLabel = (key: string, fallback: string): string => {
+    const labelKey = `export.columnLabels.${key}` as Parameters<typeof t.has>[0]
+    return t.has(labelKey) ? t(labelKey) : fallback
+  }
 
   // Determine active filters for display
   const activePageFilters = currentFilters
@@ -275,10 +296,11 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">{t('export.format')}</label>
           <div className="flex flex-col sm:flex-row gap-3">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => setFormat('xlsx')}
-              className={`min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
+              className={`h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
                 format === 'xlsx'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border hover:border-pp-border'
@@ -290,11 +312,12 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                 <div className="text-xs text-pp-fg-muted">{t('export.excelDesc')}</div>
               </div>
               {format === 'xlsx' && <Check size={16} className="ms-2 text-pp-primary" />}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => setFormat('csv')}
-              className={`min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
+              className={`h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
                 format === 'csv'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border hover:border-pp-border'
@@ -306,7 +329,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                 <div className="text-xs text-pp-fg-muted">{t('export.csvDesc')}</div>
               </div>
               {format === 'csv' && <Check size={16} className="ms-2 text-pp-primary" />}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -317,25 +340,37 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               {t('export.columns', { selected: selectedFields.size, total: exportFields.length })}
             </label>
             <div className="flex gap-2">
-              <button type="button" onClick={selectAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-primary hover:underline">{t('export.selectAll')}</button>
-              <button type="button" onClick={clearAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:underline">{t('export.clearAll')}</button>
+              <Button type="button" variant="ghost" onClick={selectAll} className="h-auto min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-primary hover:underline">{t('export.selectAll')}</Button>
+              <Button type="button" variant="ghost" onClick={clearAll} className="h-auto min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:underline">{t('export.clearAll')}</Button>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-pp-surface-2 rounded border border-pp-border">
-            {exportFields.map(field => (
-              <label
-                key={field.key}
-                className="flex items-center gap-2 px-2 py-1.5 min-h-[44px] xl:min-h-0 rounded hover:bg-pp-surface cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedFields.has(field.key)}
-                  onChange={() => toggleField(field.key)}
-                  className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                />
-                <span className="text-xs text-pp-fg-soft truncate">{field.label}</span>
-              </label>
-            ))}
+            {exportFields.map(field => {
+              const label = columnLabel(field.key, field.label)
+              return (
+                <label
+                  key={field.key}
+                  className="flex items-center gap-2 px-2 py-1.5 min-h-[44px] xl:min-h-0 rounded hover:bg-pp-surface cursor-pointer"
+                >
+                  <Checkbox
+                    checked={selectedFields.has(field.key)}
+                    onCheckedChange={(checked) => {
+                      // The mixed state of the SDK means neither chosen nor
+                      // refused, so the field leaves the selection.
+                      const isChecked = checked === true
+                      if (isChecked !== selectedFields.has(field.key)) toggleField(field.key)
+                    }}
+                    aria-label={label}
+                    className={touchCheckboxSmall}
+                  >
+                    <CheckboxIndicator className={touchCheckboxMarkSmall}>
+                      <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                    </CheckboxIndicator>
+                  </Checkbox>
+                  <span className="text-xs text-pp-fg-soft truncate">{label}</span>
+                </label>
+              )
+            })}
           </div>
         </div>
 
@@ -355,12 +390,16 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
           {hasPageFilters && (
             <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={applyFilters}
-                  onChange={(e) => setApplyFilters(e.target.checked)}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                />
+                  onCheckedChange={(checked) => setApplyFilters(checked === true)}
+                  aria-label={t('export.applyPageFilters')}
+                  className={touchCheckboxSmall}
+                >
+                  <CheckboxIndicator className={touchCheckboxMarkSmall}>
+                    <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                  </CheckboxIndicator>
+                </Checkbox>
                 <span className="text-sm text-pp-fg-soft">{t('export.applyPageFilters')}</span>
               </label>
               {applyFilters && (

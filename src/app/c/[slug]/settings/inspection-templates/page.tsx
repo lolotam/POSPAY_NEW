@@ -1,13 +1,29 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useRealtimeData } from '@/hooks/useRealtimeData'
-import { toast } from '@/components/ui/toast'
-import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { ClipboardList, Copy, Eye, EyeOff, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Copy,
+  Eye,
+  EyeOff,
+  Loader2,
+} from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { Modal, ModalFooter } from '@/components/ui/modal'
+import { toast } from '@/components/ui/toast'
+import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { cn } from '@/lib/utils'
 
 interface ChecklistItem {
   id: string
@@ -44,6 +60,9 @@ interface InspectionTemplate {
 }
 
 export default function InspectionTemplatesPage() {
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
   const [templates, setTemplates] = useState<InspectionTemplate[]>([])
   const [loading, setLoading] = useState(true)
   const [showInactive, setShowInactive] = useState(false)
@@ -52,6 +71,19 @@ export default function InspectionTemplatesPage() {
   const [cloningTemplate, setCloningTemplate] = useState<InspectionTemplate | null>(null)
   const [cloneName, setCloneName] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  /**
+   * The sentence of a failed request. The routes of this screen keep their
+   * legacy bodies, so the adapter reads the outcome of the body and the page
+   * never shows the English sentence of the server.
+   */
+  const messageFor = useCallback(
+    (body: unknown, status: number): string => {
+      const descriptor = resolveErrorDescriptor(body)
+      return descriptor ? describe(descriptor) : describeStatus(status)
+    },
+    [describe, describeStatus],
+  )
 
   const fetchTemplates = useCallback(async () => {
     try {
@@ -62,15 +94,16 @@ export default function InspectionTemplatesPage() {
         const data = await res.json()
         setTemplates(data)
       } else {
-        toast.error('Failed to load inspection templates')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (error) {
       console.error('Error fetching templates:', error)
-      toast.error('Failed to load inspection templates')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [showInactive])
+  }, [showInactive, messageFor, describeNetwork])
 
   // Real-time updates via WebSocket
   useRealtimeData(fetchTemplates, { entityType: 'inspection-template', refreshOnMount: false })
@@ -82,7 +115,7 @@ export default function InspectionTemplatesPage() {
   async function handleClone() {
     if (!cloningTemplate) return
     if (!cloneName.trim()) {
-      toast.error('Name is required')
+      toast.error(t('inspectionTemplates.validation.nameRequired'))
       return
     }
 
@@ -98,17 +131,17 @@ export default function InspectionTemplatesPage() {
       })
 
       if (res.ok) {
-        toast.success('Template cloned successfully')
+        toast.success(t('inspectionTemplates.toasts.cloned'))
         setShowCloneModal(false)
         setCloningTemplate(null)
         setCloneName('')
         fetchTemplates()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to clone template')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error cloning template')
+      toast.error(describeNetwork())
     } finally {
       setSubmitting(false)
     }
@@ -123,57 +156,72 @@ export default function InspectionTemplatesPage() {
       })
 
       if (res.ok) {
-        toast.success(template.isActive ? 'Template deactivated' : 'Template activated')
+        toast.success(
+          template.isActive
+            ? t('inspectionTemplates.toasts.deactivated')
+            : t('inspectionTemplates.toasts.activated'),
+        )
         fetchTemplates()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error updating template')
+      toast.error(describeNetwork())
     }
   }
 
   function openCloneModal(template: InspectionTemplate) {
     setCloningTemplate(template)
+    // The name of the copy is what the server stores, so the suffix stays as it is.
     setCloneName(`${template.name} (Copy)`)
     setShowCloneModal(true)
   }
 
-  const systemTemplates = templates.filter(t => !t.tenantId)
-  const customTemplates = templates.filter(t => t.tenantId)
+  const systemTemplates = templates.filter((template) => !template.tenantId)
+  const customTemplates = templates.filter((template) => template.tenantId)
 
   return (
     <ListPageLayout
-      module="Settings"
+      module={t('nav.settings')}
       moduleHref="/settings"
-      title="Inspection Template"
+      title={t('inspectionTemplates.title')}
       actionContent={
-        <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
-          <input
-            type="checkbox"
+        <label className="inline-flex min-h-[44px] cursor-pointer select-none items-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-border bg-pp-surface px-3 py-2 text-pp-sm text-pp-fg-soft">
+          <Checkbox
             checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)}
-            className="rounded border-pp-border-strong accent-pp-accent"
-          />
-          Show inactive
+            onCheckedChange={(checked) => setShowInactive(checked === true)}
+            className={hierarchyStyles.checkbox}
+          >
+            <CheckboxIndicator>
+              <Check className="size-3.5" aria-hidden="true" />
+            </CheckboxIndicator>
+          </Checkbox>
+          <span>{t('common.showInactive')}</span>
         </label>
       }
       onRefresh={fetchTemplates}
     >
       <div className="p-4 overflow-y-auto flex-1">
       {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
+        <div
+          role="status"
+          aria-label={t('inspectionTemplates.loading')}
+          className="flex flex-col items-center justify-center gap-2 py-12 text-pp-sm text-pp-fg-muted"
+        >
+          <Loader2 className="size-8 animate-spin text-pp-fg-muted" aria-hidden="true" />
+          <span>{t('inspectionTemplates.loading')}</span>
         </div>
       ) : (
         <>
           {/* System Templates */}
           {systemTemplates.length > 0 && (
             <div className="mb-8">
-              <h2 className="text-lg font-semibold text-pp-fg mb-4">System Default Templates</h2>
+              <h2 className="text-lg font-semibold text-pp-fg mb-4">
+                {t('inspectionTemplates.systemTemplatesTitle')}
+              </h2>
               <p className="text-sm text-pp-fg-muted mb-4">
-                Clone these templates to customize for your business
+                {t('inspectionTemplates.systemTemplatesDescription')}
               </p>
               <div className="space-y-3">
                 {systemTemplates.map((template) => (
@@ -193,13 +241,15 @@ export default function InspectionTemplatesPage() {
 
           {/* Custom Templates */}
           <div>
-            <h2 className="text-lg font-semibold text-pp-fg mb-4">Custom Templates</h2>
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
+              {t('inspectionTemplates.customTemplatesTitle')}
+            </h2>
             {customTemplates.length === 0 ? (
               <div className="bg-pp-surface-2 border border-dashed border-pp-border-strong rounded-md p-8 text-center">
-                <ClipboardList size={32} className="mx-auto mb-3 text-pp-fg-muted" />
-                <p className="text-pp-fg-muted">No custom templates yet</p>
+                <ClipboardList size={32} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
+                <p className="text-pp-fg-muted">{t('inspectionTemplates.emptyTitle')}</p>
                 <p className="text-sm text-pp-fg-muted mt-1">
-                  Clone a system template to customize it
+                  {t('inspectionTemplates.emptyDescription')}
                 </p>
               </div>
             ) : (
@@ -231,57 +281,62 @@ export default function InspectionTemplatesPage() {
           setShowCloneModal(false)
           setCloningTemplate(null)
         }}
-        title="Clone Template"
+        title={t('inspectionTemplates.cloneDialog.title')}
         size="sm"
         footer={
-          <div className="flex justify-end gap-3">
+          <ModalFooter>
             <Button
               type="button"
-              variant="outline"
+              data-variant="secondary"
+              pendingAnnouncement=""
               onClick={() => {
                 setShowCloneModal(false)
                 setCloningTemplate(null)
               }}
               disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className={hierarchyStyles.secondaryButton}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="button"
-              onClick={handleClone}
+              data-variant="primary"
+              pendingAnnouncement=""
+              onClick={() => {
+                void handleClone()
+              }}
               disabled={submitting}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+              aria-busy={submitting || undefined}
+              className={hierarchyStyles.primaryButton}
             >
               {submitting ? (
-                <span className="flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Cloning...
-                </span>
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <span>{t('inspectionTemplates.cloneDialog.cloning')}</span>
+                </>
               ) : (
-                'Clone Template'
+                <span>{t('inspectionTemplates.cloneDialog.submit')}</span>
               )}
             </Button>
-          </div>
+          </ModalFooter>
         }
       >
         {cloningTemplate && (
           <div className="space-y-4">
             <p className="text-sm text-pp-fg-muted">
-              Create a copy of &ldquo;{cloningTemplate.name}&rdquo; that you can customize
+              {t('inspectionTemplates.cloneDialog.description', { name: cloningTemplate.name })}
             </p>
-            <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                New Template Name
-              </label>
+            <Field name="cloneName" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('inspectionTemplates.cloneDialog.nameLabel')}
+              </FieldLabel>
               <Input
-                type="text"
                 value={cloneName}
-                onChange={(e) => setCloneName(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="Enter template name"
+                onValueChange={(value) => setCloneName(value)}
+                className={hierarchyStyles.input}
+                placeholder={t('inspectionTemplates.cloneDialog.namePlaceholder')}
               />
-            </div>
+            </Field>
           </div>
         )}
       </Modal>
@@ -305,19 +360,32 @@ function TemplateCard({
   onToggleActive?: () => void
   isCustom?: boolean
 }) {
+  const t = useTranslations('settings')
   const totalItems = template.categories.reduce((sum, cat) => sum + cat.items.length, 0)
 
   return (
-    <div className={`bg-pp-surface border border-pp-border rounded-md overflow-hidden ${!template.isActive ? 'opacity-50' : ''}`}>
+    <div className={cn(
+      'bg-pp-surface border border-pp-border rounded-md overflow-hidden',
+      !template.isActive && 'opacity-50',
+    )}>
       <div className="p-4 flex items-center gap-2 sm:gap-4">
-        <button
+        <Button
           type="button"
+          data-variant="secondary"
+          pendingAnnouncement=""
           onClick={onToggleExpand}
-          aria-label={isExpanded ? 'Collapse template' : 'Expand template'}
-          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 hover:bg-pp-surface-2 rounded text-pp-fg-soft"
+          aria-label={isExpanded
+            ? t('inspectionTemplates.actions.collapse')
+            : t('inspectionTemplates.actions.expand')}
+          aria-expanded={isExpanded}
+          className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5')}
         >
-          {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} className="rtl:-scale-x-100" />}
-        </button>
+          {isExpanded ? (
+            <ChevronDown size={18} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={18} className="rtl:-scale-x-100" aria-hidden="true" />
+          )}
+        </Button>
         <div className="w-10 h-10 shrink-0 bg-pp-info-soft rounded flex items-center justify-center">
           <ClipboardList size={20} className="text-pp-info" aria-hidden="true" />
         </div>
@@ -329,46 +397,65 @@ function TemplateCard({
                 {template.vehicleType.name}
               </span>
             )}
-            <span className={`text-xs px-2 py-0.5 rounded ${
+            <span className={cn(
+              'text-xs px-2 py-0.5 rounded',
               template.inspectionType === 'check_in'
                 ? 'bg-pp-success-soft text-pp-success'
-                : 'bg-pp-info-soft text-pp-info'
-            }`}>
-              {template.inspectionType === 'check_in' ? 'Check-in' : 'Check-out'}
+                : 'bg-pp-info-soft text-pp-info',
+            )}>
+              {template.inspectionType === 'check_in'
+                ? t('inspectionTemplates.inspectionType.checkIn')
+                : t('inspectionTemplates.inspectionType.checkOut')}
             </span>
             {isCustom && (
               <span className="text-xs bg-pp-accent-soft text-pp-accent-soft-fg px-2 py-0.5 rounded">
-                Custom
+                {t('inspectionTemplates.customBadge')}
               </span>
             )}
           </div>
           <p className="text-sm text-pp-fg-muted">
-            {template.categories.length} categories, {totalItems} items
+            {t.rich('inspectionTemplates.summary', {
+              categoriesText: String(template.categories.length),
+              categoriesWord: t('inspectionTemplates.categoriesWord', {
+                count: template.categories.length,
+              }),
+              itemsText: String(totalItems),
+              itemsWord: t('inspectionTemplates.itemsWord', { count: totalItems }),
+              bdi: (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
+            })}
           </p>
         </div>
-        <button
+        <Button
           type="button"
+          data-variant="secondary"
+          pendingAnnouncement=""
           onClick={onClone}
-          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-          title="Clone template"
-          aria-label="Clone template"
+          title={t('inspectionTemplates.actions.clone')}
+          aria-label={t('inspectionTemplates.actions.clone')}
+          className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5')}
         >
-          <Copy size={18} />
-        </button>
+          <Copy size={18} aria-hidden="true" />
+        </Button>
         {onToggleActive && (
-          <button
+          <Button
             type="button"
+            data-variant="secondary"
+            pendingAnnouncement=""
             onClick={onToggleActive}
-            className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${
-              template.isActive
-                ? 'text-pp-fg-muted hover:bg-pp-surface-2'
-                : 'text-pp-success hover:bg-pp-success-soft'
-            }`}
-            title={template.isActive ? 'Deactivate' : 'Activate'}
-            aria-label={template.isActive ? 'Deactivate' : 'Activate'}
+            title={template.isActive
+              ? t('inspectionTemplates.actions.deactivate')
+              : t('inspectionTemplates.actions.activate')}
+            aria-label={template.isActive
+              ? t('inspectionTemplates.actions.deactivate')
+              : t('inspectionTemplates.actions.activate')}
+            className={cn(hierarchyStyles.rowActionButton, 'px-2 p-1.5')}
           >
-            {template.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
-          </button>
+            {template.isActive ? (
+              <EyeOff size={18} aria-hidden="true" />
+            ) : (
+              <Eye size={18} aria-hidden="true" />
+            )}
+          </Button>
         )}
       </div>
 
@@ -384,12 +471,15 @@ function TemplateCard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                   {category.items.map((item) => (
                     <div key={item.id} className="text-xs text-pp-fg-soft flex items-center gap-1">
-                      <span className={`w-1.5 h-1.5 rounded-full ${
-                        item.isRequired ? 'bg-pp-danger' : 'bg-pp-border-strong'
-                      }`} />
+                      <span className={cn(
+                        'w-1.5 h-1.5 rounded-full',
+                        item.isRequired ? 'bg-pp-danger' : 'bg-pp-border-strong',
+                      )} />
                       <span className="truncate">{item.itemName}</span>
                       {item.itemType !== 'checkbox' && (
-                        <span className="text-pp-fg-muted">({item.itemType})</span>
+                        <span className="text-pp-fg-muted">
+                          (<bdi dir="ltr">{item.itemType}</bdi>)
+                        </span>
                       )}
                     </div>
                   ))}

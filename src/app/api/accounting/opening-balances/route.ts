@@ -15,12 +15,17 @@ import { validateBody } from '@/lib/validation'
 import { createOpeningBalancesSchema } from '@/lib/validation/schemas/accounting'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { errorResponse } from '@/lib/errors/response'
 
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const permError = requirePermission(session, 'viewAccounting')
@@ -120,7 +125,11 @@ export async function GET(_request: NextRequest) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
     logError('api/accounting/opening-balances', error)
-    return NextResponse.json({ error: 'Failed to fetch opening balances' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch opening balances' },
+      { status: 500, issue: { code: 'OPENING_BALANCE_LOAD_FAILED' } }
+    )
   }
 }
 
@@ -155,9 +164,13 @@ export async function POST(request: NextRequest) {
     const { exists: existingCheck, entries, postingDate, importFromExisting } = opening
 
     if (existingCheck) {
-      return NextResponse.json({
-        error: 'Opening balances have already been posted. Please delete existing opening entries before re-importing.',
-      }, { status: 400 })
+      return errorResponse(
+        request,
+        {
+          error: 'Opening balances have already been posted. Please delete existing opening entries before re-importing.',
+        },
+        { status: 400, issue: { code: 'OPENING_BALANCES_ALREADY_POSTED' } }
+      )
     }
 
     // Validate posting date against configured fiscal year
@@ -174,7 +187,11 @@ export async function POST(request: NextRequest) {
     })
 
     if (fyValidation) {
-      return NextResponse.json({ error: fyValidation }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: fyValidation },
+        { status: 400, issue: { code: 'OPENING_BALANCE_OUTSIDE_FISCAL_YEAR' } }
+      )
     }
 
     // Import from existing data (shortcut mode)
@@ -343,9 +360,10 @@ export async function POST(request: NextRequest) {
 
     // Manual entries mode
     if (!entries || entries.length === 0) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'At least one opening balance entry is required' },
-        { status: 400 }
+        { status: 400, issue: { code: 'OPENING_BALANCE_ENTRY_REQUIRED' } }
       )
     }
 
@@ -361,9 +379,11 @@ export async function POST(request: NextRequest) {
         const debit = readMoneyAmount(entry.debit, currency)
         const credit = readMoneyAmount(entry.credit, currency)
         if (debit === null || credit === null) {
-          return NextResponse.json({
-            error: 'Each line needs an amount with at most the decimals of the currency',
-          }, { status: 400 })
+          return errorResponse(
+            request,
+            { error: 'Each line needs an amount with at most the decimals of the currency' },
+            { status: 400, issue: { code: 'OPENING_BALANCE_AMOUNT_PRECISION' } }
+          )
         }
         glEntryInputs.push({
           accountId: entry.accountId,
@@ -376,9 +396,17 @@ export async function POST(request: NextRequest) {
       // Validate double entry (debits must equal credits)
       const validation = validateDoubleEntry(glEntryInputs, currency)
       if (!validation.valid) {
-        return NextResponse.json({
-          error: `Debits and credits must be equal. Difference: ${validation.difference}`,
-        }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: `Debits and credits must be equal. Difference: ${validation.difference}` },
+          {
+            status: 400,
+            issue: {
+              code: 'OPENING_BALANCE_UNBALANCED',
+              params: { difference: String(validation.difference) },
+            },
+          }
+        )
       }
 
       // Get fiscal year from settings
@@ -420,27 +448,40 @@ export async function POST(request: NextRequest) {
     if (refusal) return refusal
     const err = error as Error
     if (err.message === 'SETTINGS_NOT_FOUND') {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Accounting settings not found. Please set up accounting first.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'ACCOUNTING_SETTINGS_NOT_FOUND' } }
       )
     }
     if (err.message === 'NO_BALANCES') {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'No existing balances found to import. Customer, supplier, and inventory balances are all zero.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'OPENING_BALANCE_NO_BALANCES' } }
       )
     }
     if (err.message === 'NO_EQUITY_ACCOUNT') {
-      return NextResponse.json(
-        { error: 'No equity account found to balance the opening entries. Please create an equity account (e.g., Owner\'s Capital) first.' },
-        { status: 400 }
+      return errorResponse(
+        request,
+        {
+          error: 'No equity account found to balance the opening entries. Please create an equity account (e.g., Owner\'s Capital) first.',
+        },
+        { status: 400, issue: { code: 'OPENING_BALANCE_NO_EQUITY_ACCOUNT' } }
       )
     }
     if (err.message?.includes('Double-entry validation failed')) {
-      return NextResponse.json({ error: err.message }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: err.message },
+        { status: 400, issue: { code: 'OPENING_BALANCE_UNBALANCED' } }
+      )
     }
     logError('api/accounting/opening-balances', error)
-    return NextResponse.json({ error: 'Failed to create opening balances' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to create opening balances' },
+      { status: 500, issue: { code: 'OPENING_BALANCE_CREATE_FAILED' } }
+    )
   }
 }

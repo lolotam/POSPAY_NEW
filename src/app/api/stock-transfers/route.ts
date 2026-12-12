@@ -16,13 +16,18 @@ import { nextYearlyCounterNumber } from '@/lib/db/document-number'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilterAny, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
+import { errorResponse } from '@/lib/errors/response'
 
 // GET all stock transfers (with pagination)
 export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const parsed = validateSearchParams(request, stockTransfersListSchema)
@@ -106,7 +111,11 @@ export async function GET(request: NextRequest) {
     if (scopeRefusal) return scopeRefusal
 
     logError('api/stock-transfers', error)
-    return NextResponse.json({ error: 'Failed to fetch stock transfers' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch stock transfers' },
+      { status: 500, issue: { code: 'STOCK_TRANSFER_FETCH_FAILED' } }
+    )
   }
 }
 
@@ -114,7 +123,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await authWithCompany()
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!session) {
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
+    }
     const permError = requirePermission(session, 'manageInventory')
     if (permError) return permError
 
@@ -146,11 +161,19 @@ export async function POST(request: NextRequest) {
       })
 
       if (!fromWarehouse) {
-        return NextResponse.json({ error: 'Source warehouse not found or inactive' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Source warehouse not found or inactive' },
+          { status: 404, issue: { code: 'STOCK_TRANSFER_SOURCE_NOT_FOUND' } }
+        )
       }
 
       if (!toWarehouse) {
-        return NextResponse.json({ error: 'Destination warehouse not found or inactive' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Destination warehouse not found or inactive' },
+          { status: 404, issue: { code: 'STOCK_TRANSFER_DESTINATION_NOT_FOUND' } }
+        )
       }
 
       // Station 1.8: a transfer has two ends and no single branch. Both ends
@@ -176,7 +199,11 @@ export async function POST(request: NextRequest) {
       }
 
       if (transferEnds.kind !== 'transfer') {
-        return NextResponse.json({ error: 'Invalid transfer source' }, { status: 400 })
+        return errorResponse(
+          request,
+          { error: 'Invalid transfer source' },
+          { status: 400, issue: { code: 'STOCK_TRANSFER_INVALID_SOURCE' } }
+        )
       }
 
       // Validate the items themselves (RLS scopes all queries). The service
@@ -190,16 +217,30 @@ export async function POST(request: NextRequest) {
         })
 
         if (!itemExists) {
-          return NextResponse.json({ error: `Item ${item.itemId} not found` }, { status: 404 })
+          return errorResponse(
+            request,
+            { error: `Item ${item.itemId} not found` },
+            {
+              status: 404,
+              issue: { code: 'STOCK_TRANSFER_ITEM_NOT_FOUND', params: { itemId: item.itemId } },
+            }
+          )
         }
         itemNames.set(item.itemId, itemExists.name)
 
         // Salon 4.2: services carry no stock.
         const serviceItems = await findServiceItems(db, session.user.tenantId, [item.itemId])
         if (serviceItems.length > 0) {
-          return NextResponse.json(serviceItemResponse(
-            `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
-          ), { status: 400 })
+          return errorResponse(
+            request,
+            serviceItemResponse(
+              `"${serviceItems[0].name}" is a service and cannot be moved between stock locations.`
+            ),
+            {
+              status: 400,
+              issue: { code: 'SERVICE_ITEM', params: { name: serviceItems[0].name } },
+            }
+          )
         }
       }
 
@@ -225,9 +266,23 @@ export async function POST(request: NextRequest) {
         const available = parseFloat(stock?.currentStock || '0')
 
         if (available < item.quantity) {
-          return NextResponse.json({
-            error: `Insufficient stock for ${itemNames.get(item.itemId)}. Available: ${available}, Requested: ${item.quantity}`
-          }, { status: 400 })
+          return errorResponse(
+            request,
+            {
+              error: `Insufficient stock for ${itemNames.get(item.itemId)}. Available: ${available}, Requested: ${item.quantity}`,
+            },
+            {
+              status: 400,
+              issue: {
+                code: 'STOCK_TRANSFER_INSUFFICIENT_STOCK',
+                params: {
+                  itemName: itemNames.get(item.itemId) ?? '',
+                  available,
+                  requested: item.quantity,
+                },
+              },
+            }
+          )
         }
       }
 
@@ -288,9 +343,17 @@ export async function POST(request: NextRequest) {
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
-      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'User not found for this tenant. Please log out and log in again.' },
+        { status: 400, issue: { code: 'TENANT_USER_NOT_FOUND' } }
+      )
     }
     logError('api/stock-transfers', error)
-    return NextResponse.json({ error: 'Failed to create stock transfer' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to create stock transfer' },
+      { status: 500, issue: { code: 'STOCK_TRANSFER_CREATE_FAILED' } }
+    )
   }
 }

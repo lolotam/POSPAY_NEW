@@ -1,0 +1,105 @@
+/**
+ * The table of the log of the notifications.
+ *
+ * The record of a send keeps what it kept, but the screen and the export of
+ * the screen show the sentence of the public outcome: the answer of a
+ * provider never becomes a display path for its diagnostics.
+ */
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
+
+const FAILED_LOG = {
+  id: 'log-1',
+  channel: 'sms' as const,
+  status: 'failed' as const,
+  recipientContact: '+96550000001',
+  recipientName: 'Ali',
+  content: 'Hello',
+  errorMessage: 'resend_api_error: the provider said no (internal marker)',
+  createdAt: '2026-01-01T00:00:00.000Z',
+}
+
+let mockLogs: unknown[] = []
+
+jest.mock('@/hooks', () => ({
+  usePaginatedData: jest.fn(() => ({
+    data: mockLogs,
+    pagination: { page: 1, pageSize: 25, total: mockLogs.length, totalPages: 1 },
+    loading: false,
+    search: '',
+    setSearch: jest.fn(),
+    setPage: jest.fn(),
+    setPageSize: jest.fn(),
+    refresh: jest.fn(),
+  })),
+}))
+
+import { NotificationLogTable } from '../NotificationLogTable'
+
+describe('the table of the log of the notifications', () => {
+  it('writes the headers in 11 pixels and the cells in 12 pixels on a phone', () => {
+    renderWithIntl(<NotificationLogTable />)
+
+    // The rule of the spec at the width of a phone: every column stays, the
+    // table scrolls inside its box, and the letters are smaller.
+    const header = screen.getByRole('columnheader', { name: 'Channel' })
+    expect(header.className).toContain('text-[11px]')
+    expect(header.className).toContain('xl:text-sm')
+
+    const cell = screen.getByText('SMS')
+    expect(cell.className).toContain('text-[12px]')
+    expect(cell.className).toContain('xl:text-sm')
+  })
+
+  const originalCreateObjectURL = URL.createObjectURL
+  const originalBlob = global.Blob
+
+  /** The content of the file the export wrote. */
+  let exported: string[] = []
+
+  beforeEach(() => {
+    mockLogs = [FAILED_LOG]
+    exported = []
+    URL.createObjectURL = jest.fn(() => 'blob:log')
+    URL.revokeObjectURL = jest.fn()
+    // The browser opens the file; the test reads the file instead.
+    HTMLAnchorElement.prototype.click = jest.fn()
+    global.Blob = class {
+      constructor(parts: string[]) {
+        exported.push(parts.join(''))
+      }
+    } as unknown as typeof Blob
+  })
+
+  afterEach(() => {
+    URL.createObjectURL = originalCreateObjectURL
+    global.Blob = originalBlob
+  })
+
+  it('shows the sentence of the public outcome, never the answer of the provider', async () => {
+    renderWithIntl(<NotificationLogTable />)
+
+    await waitFor(() =>
+      expect(screen.getByText('The message could not be sent.')).toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/internal marker/)).toBeNull()
+  })
+
+  it('exports the sentence of the public outcome, never the answer of the provider', async () => {
+    const user = userEvent.setup()
+    renderWithIntl(<NotificationLogTable />)
+
+    await waitFor(() =>
+      expect(screen.getByText('The message could not be sent.')).toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(exported).toHaveLength(1)
+    const csv = exported[0]
+
+    expect(csv).toContain('The message could not be sent')
+    expect(csv).not.toContain('internal marker')
+  })
+})

@@ -1,0 +1,78 @@
+{
+  "outcomes": {
+    "debitCreditBalance": {
+      "balanced": "Balanced. Total debits: {totalDebit}, total credits: {totalCredit}",
+      "imbalanced": "Imbalanced by {imbalance}. Total debits: {totalDebit}, total credits: {totalCredit}"
+    },
+    "accountBalanceConsistency": {
+      "balancesMatch": "All account balances match the sum of their entries",
+      "balanceDrift": "{count, plural, =0 {No account has balance drift} one {{countText} account has balance drift} other {{countText} accounts have balance drift}}",
+      "balanceDriftUnknown": "Some accounts have balance drift"
+    },
+    "unpostedSales": {
+      "allPosted": "All completed sales have their entries",
+      "missingEntries": "{count, plural, =0 {Every completed sale has its entries} one {{countText} completed sale has no GL entries} other {{countText} completed sales have no GL entries}}",
+      "missingEntriesUnknown": "Some completed sales have no GL entries"
+    },
+    "unpostedPurchases": {
+      "allPosted": "All submitted purchases have their entries",
+      "missingEntries": "{count, plural, =0 {Every submitted purchase has its entries} one {{countText} submitted purchase has no GL entries} other {{countText} submitted purchases have no GL entries}}",
+      "missingEntriesUnknown": "Some submitted purchases have no GL entries"
+    },
+    "systemAccountConfiguration": {
+      "configured": "All required system accounts are configured",
+      "missingAccounts": "{count, plural, =0 {Every required system account is configured} one {{countText} required system account is missing} other {{countText} required system accounts are missing}}",
+      "noSettings": "No accounting settings found. Run the setup wizard."
+    },
+    "costCenterCoverageSales": {
+      "coverage": "{percent}% of completed sales have a cost center ({assigned}/{total})",
+      "coverageUnknown": "Some completed sales have no cost center"
+    },
+    "orphanedGlEntries": {
+      "noOrphans": "No orphaned GL entries found",
+      "orphansFound": "{count, plural, =0 {No GL entry references a deleted document} one {{countText} GL entry references a deleted document} other {{countText} GL entries reference deleted documents}}"
+    }
+  },
+  "checkFailed": "Failed to check",
+  "details": {
+    "totalDebits": "Total debits",
+    "totalCredits": "Total credits",
+    "imbalance": "Imbalance",
+    "accountNumber": "Account number",
+    "accountName": "Account name",
+    "runningBalance": "Running balance",
+    "calculatedBalance": "Calculated balance",
+    "drift": "Drift",
+    "autoPostSales": "Auto-post sales",
+    "autoPostPurchases": "Auto-post purchases",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "missingAccounts": "Missing accounts",
+    "entriesMissing": "Documents without entries",
+    "none": "None",
+    "coveragePercent": "Cost center coverage",
+    "assignedSales": "Completed sales with a cost center",
+    "totalSales": "Completed sales",
+    "voucherType": "Document type",
+    "entryCount": "Entries",
+    "driftTitle": "Accounts with balance drift",
+    "orphansTitle": "Entries of deleted documents",
+    "unavailable": "Result details unavailable",
+    "showDetails": "Show the details of {name}",
+    "hideDetails": "Hide the details of {name}"
+  },
+  "accounts": {
+    "cash": "Cash",
+    "bank": "Bank",
+    "receivable": "Receivable",
+    "payable": "Payable",
+    "income": "Income",
+    "cogs": "Cost of goods sold",
+    "stock": "Stock",
+    "tax": "Tax"
+  },
+  "voucherTypes": {
+    "sale": "Sale",
+    "purchase": "Purchase"
+  }
+}

@@ -1,13 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useTranslations } from 'next-intl'
 import { Landmark, Plus, X, Star, Building2, Info, CreditCard } from 'lucide-react'
 import type { SetupWizardData, BankAccountInput } from '@/lib/setup/create-seed-data'
 import { useStepSuggestions } from './useStepSuggestions'
 import { AISuggestionBanner } from './AISuggestionChip'
-import { FormInput } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface StepAccountingProps {
   data: SetupWizardData
@@ -22,13 +24,14 @@ interface StepAccountingProps {
 }
 
 const TABS = [
-  { id: 'cost-centers', label: 'Cost Centers', icon: Landmark },
-  { id: 'bank-accounts', label: 'Bank Accounts', icon: Building2 },
+  { id: 'cost-centers', icon: Landmark },
+  { id: 'bank-accounts', icon: Building2 },
 ] as const
 
 type TabId = typeof TABS[number]['id']
 
 export function StepAccounting({ data, companySlug, businessType, country, countryName, currency, companyName, aiEnabled, onChange }: StepAccountingProps) {
+  const t = useTranslations('onboarding')
   const [activeTab, setActiveTab] = useState<TabId>('cost-centers')
   const [visitedTabs, setVisitedTabs] = useState<Set<TabId>>(new Set(['cost-centers']))
 
@@ -41,7 +44,8 @@ export function StepAccounting({ data, companySlug, businessType, country, count
     })
   }
 
-  const costCenters = data.costCenters || ['Main']
+  const defaultCostCenterName = t('defaults.costCenterName')
+  const costCenters = data.costCenters || [defaultCostCenterName]
   const defaultCostCenter = data.defaultCostCenter || costCenters[0] || ''
   const bankAccounts: BankAccountInput[] = data.bankAccounts || []
 
@@ -51,6 +55,18 @@ export function StepAccounting({ data, companySlug, businessType, country, count
     companySlug,
     enabled: aiEnabled,
   })
+
+  /**
+   * The default cost center is written into the wizard data.
+   *
+   * The wizard validates the cost centers it holds, so a default that is
+   * only displayed would leave the step without a cost center to save.
+   */
+  useEffect(() => {
+    if (!data.costCenters || data.costCenters.length === 0) {
+      onChange({ costCenters: [defaultCostCenterName], defaultCostCenter: defaultCostCenterName })
+    }
+  }, [data.costCenters, defaultCostCenterName, onChange])
 
   // Cost Center Handlers
   const updateCostCenter = (index: number, value: string) => {
@@ -129,10 +145,10 @@ export function StepAccounting({ data, companySlug, businessType, country, count
       {/* Step Header */}
       <div>
         <h2 className="text-lg font-bold text-pp-fg tracking-tight">
-          Accounting Setup
+          {t('accounting.title')}
         </h2>
         <p className="text-sm text-pp-fg-muted mt-0.5">
-          Configure cost centers and bank accounts for your business.
+          {t('accounting.subtitle')}
         </p>
       </div>
 
@@ -142,6 +158,9 @@ export function StepAccounting({ data, companySlug, businessType, country, count
           const Icon = tab.icon
           const isActive = activeTab === tab.id
           const isUnvisited = !visitedTabs.has(tab.id)
+          const label = tab.id === 'cost-centers'
+            ? t('accounting.tabs.costCenters')
+            : t('accounting.tabs.bankAccounts')
           return (
             <button
               key={tab.id}
@@ -154,7 +173,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
               }`}
             >
               <Icon size={15} />
-              <span>{tab.label}</span>
+              <span>{label}</span>
               {tabBadges[tab.id] > 0 && (
                 <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-bold ${
                   isActive
@@ -188,8 +207,8 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                   <Landmark size={16} className="text-pp-primary" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-pp-fg">Cost Centers</h3>
-                  <p className="text-[11px] text-pp-fg-muted">Organize expenses by department or location</p>
+                  <h3 className="text-sm font-semibold text-pp-fg">{t('accounting.costCenters.title')}</h3>
+                  <p className="text-[11px] text-pp-fg-muted">{t('accounting.costCenters.subtitle')}</p>
                 </div>
               </div>
 
@@ -198,7 +217,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                 <AISuggestionBanner
                   items={suggestions?.suggestedCenters || []}
                   loading={loading}
-                  itemLabel="cost centers"
+                  itemLabel={t('accounting.costCenters.itemLabel')}
                   onApplyAll={() => {
                     if (suggestions?.suggestedCenters) {
                       onChange({
@@ -216,34 +235,39 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                   <div key={index} className="flex items-center gap-2 group">
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
+                      data-variant="ghost"
+                      pendingAnnouncement=""
                       onClick={() => setDefaultCostCenter(name)}
-                      aria-label={defaultCostCenter === name ? 'Default cost center' : 'Set as default cost center'}
-                      className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
-                        defaultCostCenter === name && name.trim()
-                          ? 'text-pp-primary hover:text-pp-primary'
-                          : 'text-pp-fg-muted hover:text-pp-primary'
-                      }`}
-                      title={defaultCostCenter === name ? 'Default' : 'Set as default'}
+                      aria-label={defaultCostCenter === name ? t('accounting.costCenters.default') : t('accounting.costCenters.setDefault')}
+                      className={setupButtonClass(
+                        'ghost',
+                        'icon',
+                        `h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
+                          defaultCostCenter === name && name.trim()
+                            ? 'text-pp-primary hover:text-pp-primary'
+                            : 'text-pp-fg-muted hover:text-pp-primary'
+                        }`
+                      )}
+                      title={defaultCostCenter === name ? t('accounting.costCenters.default') : t('accounting.costCenters.setDefault')}
                     >
                       <Star size={14} fill={defaultCostCenter === name && name.trim() ? 'currentColor' : 'none'} />
                     </Button>
-                    <FormInput
+                    <Input
                       value={name}
-                      onChange={(e) => updateCostCenter(index, e.target.value)}
-                      className="flex-1"
-                      placeholder="Cost center name"
+                      onValueChange={(value) => updateCostCenter(index, value)}
+                      aria-label={t('accounting.costCenters.namePlaceholder')}
+                      className={`${setupStyles.input} flex-1`}
+                      placeholder={t('accounting.costCenters.namePlaceholder')}
                     />
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
+                      data-variant="ghost"
+                      pendingAnnouncement=""
                       onClick={() => removeCostCenter(index)}
                       disabled={costCenters.length <= 1}
-                      aria-label="Remove cost center"
-                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
-                      title="Remove"
+                      aria-label={t('accounting.costCenters.removeCostCenter')}
+                      className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft')}
+                      title={t('accounting.costCenters.removeTitle')}
                     >
                       <X size={15} />
                     </Button>
@@ -251,13 +275,14 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                 ))}
                 <Button
                   type="button"
-                  variant="outline"
+                  data-variant="outline"
+                  pendingAnnouncement=""
                   onClick={addCostCenter}
                   disabled={costCenters.length >= 10}
-                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
+                  className={setupButtonClass('outline', 'default', 'w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2')}
                 >
                   <Plus size={14} />
-                  Add Cost Center
+                  {t('accounting.costCenters.addCostCenter')}
                 </Button>
               </div>
 
@@ -266,7 +291,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                 <div className="mt-4 p-3 bg-pp-info-soft/60 border border-pp-primary rounded-lg text-sm text-pp-primary flex items-center gap-2.5">
                   <Info size={15} className="flex-shrink-0" />
                   <span>
-                    Remember to configure your <strong>Bank Accounts</strong> in the tab above.
+                    {t('accounting.bankReminder')} <strong>{t('accounting.bankReminderStrong')}</strong>
                   </span>
                 </div>
               )}
@@ -280,8 +305,8 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                   <Building2 size={16} className="text-pp-info" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-pp-fg">Bank Accounts</h3>
-                  <p className="text-[11px] text-pp-fg-muted">Connect your business bank accounts</p>
+                  <h3 className="text-sm font-semibold text-pp-fg">{t('accounting.bankAccounts.title')}</h3>
+                  <p className="text-[11px] text-pp-fg-muted">{t('accounting.bankAccounts.subtitle')}</p>
                 </div>
               </div>
 
@@ -297,26 +322,36 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start gap-3">
                       <div className="flex-1 space-y-2.5">
-                        <FormInput
+                        <Input
                           value={account.accountName}
-                          onChange={(e) => updateBankAccount(index, { accountName: e.target.value })}
-                          placeholder="Account name *"
+                          onValueChange={(value) => updateBankAccount(index, { accountName: value })}
+                          aria-label={t('accounting.bankAccounts.accountNamePlaceholder')}
+                          placeholder={t('accounting.bankAccounts.accountNamePlaceholder')}
+                          className={setupStyles.input}
                         />
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                          <FormInput
+                          <Input
                             value={account.bankName || ''}
-                            onChange={(e) => updateBankAccount(index, { bankName: e.target.value })}
-                            placeholder="Bank name"
+                            onValueChange={(value) => updateBankAccount(index, { bankName: value })}
+                            aria-label={t('accounting.bankAccounts.bankNamePlaceholder')}
+                            placeholder={t('accounting.bankAccounts.bankNamePlaceholder')}
+                            className={setupStyles.input}
                           />
-                          <FormInput
+                          <Input
                             value={account.accountNumber || ''}
-                            onChange={(e) => updateBankAccount(index, { accountNumber: e.target.value })}
-                            placeholder="Account number"
+                            onValueChange={(value) => updateBankAccount(index, { accountNumber: value })}
+                            aria-label={t('accounting.bankAccounts.accountNumberPlaceholder')}
+                            placeholder={t('accounting.bankAccounts.accountNumberPlaceholder')}
+                            dir="ltr"
+                            className={setupStyles.input}
                           />
-                          <FormInput
+                          <Input
                             value={account.branchCode || ''}
-                            onChange={(e) => updateBankAccount(index, { branchCode: e.target.value })}
-                            placeholder="Branch code"
+                            onValueChange={(value) => updateBankAccount(index, { branchCode: value })}
+                            aria-label={t('accounting.bankAccounts.branchCodePlaceholder')}
+                            placeholder={t('accounting.bankAccounts.branchCodePlaceholder')}
+                            dir="ltr"
+                            className={setupStyles.input}
                           />
                         </div>
                       </div>
@@ -324,29 +359,29 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                         {account.isDefault ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-pp-info-soft text-pp-primary">
                             <Star size={10} fill="currentColor" />
-                            Default
+                            {t('accounting.bankAccounts.default')}
                           </span>
                         ) : (
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="icon"
+                            data-variant="ghost"
+                            pendingAnnouncement=""
                             onClick={() => setBankAccountDefault(index)}
-                            aria-label="Set as default bank account"
-                            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft"
-                            title="Set as default"
+                            aria-label={t('accounting.bankAccounts.setDefault')}
+                            className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft')}
+                            title={t('accounting.bankAccounts.setDefault')}
                           >
                             <Star size={12} />
                           </Button>
                         )}
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="icon"
+                          data-variant="ghost"
+                          pendingAnnouncement=""
                           onClick={() => removeBankAccount(index)}
-                          aria-label="Remove bank account"
-                          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
-                          title="Remove"
+                          aria-label={t('accounting.bankAccounts.removeBankAccount')}
+                          className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft')}
+                          title={t('accounting.bankAccounts.removeTitle')}
                         >
                           <X size={15} />
                         </Button>
@@ -356,13 +391,14 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                 ))}
                 <Button
                   type="button"
-                  variant="outline"
+                  data-variant="outline"
+                  pendingAnnouncement=""
                   onClick={addBankAccount}
                   disabled={bankAccounts.length >= 5}
-                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
+                  className={setupButtonClass('outline', 'default', 'w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2')}
                 >
                   <Plus size={14} />
-                  Add Bank Account
+                  {t('accounting.bankAccounts.addBankAccount')}
                 </Button>
               </div>
             </div>
@@ -376,9 +412,9 @@ export function StepAccounting({ data, companySlug, businessType, country, count
           <CreditCard size={14} className="text-pp-primary" />
         </div>
         <div>
-          <p className="text-sm font-medium text-pp-info">Modes of Payment</p>
+          <p className="text-sm font-medium text-pp-info">{t('accounting.modesOfPayment.title')}</p>
           <p className="text-xs text-pp-primary mt-0.5 leading-relaxed">
-            4 standard modes (Cash, Bank Transfer, Credit Card, Cheque) will be created automatically during setup, linked to your Chart of Accounts.
+            {t('accounting.modesOfPayment.description')}
           </p>
         </div>
       </div>

@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Bell, Loader2, Check } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { toast } from '@/components/ui/toast'
 
 interface NotificationsTabProps {
@@ -66,40 +68,26 @@ export function NotificationsTab({ notifications, onNotificationsChange }: Notif
                 {t(`settings.notifications.items.${item}.description`)}
               </p>
             </div>
-            <button
-              role="switch"
-              aria-checked={notifications[item]}
-              aria-label={t(`settings.notifications.items.${item}.label`)}
-              onClick={() =>
+            <Switch
+              checked={notifications[item]}
+              onCheckedChange={(next) =>
                 onNotificationsChange({
                   ...notifications,
-                  [item]: !notifications[item],
+                  [item]: next === true,
                 })
               }
-              className="inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-center"
+              aria-label={t(`settings.notifications.items.${item}.label`)}
+              className="h-7 w-12 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded-full border-0 p-0.5 bg-gray-300 dark:bg-gray-600 data-[checked]:bg-gray-900 dark:data-[checked]:bg-blue-600"
             >
-              <span
-                className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
-                  notifications[item]
-                    ? 'bg-gray-900 dark:bg-blue-600'
-                    : 'bg-gray-300 dark:bg-gray-600'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform shadow ${
-                    notifications[item]
-                      ? 'translate-x-6 rtl:-translate-x-6'
-                      : 'translate-x-1 rtl:-translate-x-1'
-                  }`}
-                />
-              </span>
-            </button>
+              <SwitchThumb className="h-5 w-5 rounded-full bg-white shadow data-[checked]:bg-white" />
+            </Switch>
           </div>
         ))}
-        <button
+        <Button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] xl:min-h-0 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors mt-4"
+          pendingAnnouncement=""
+          className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors mt-4 min-h-[44px] xl:min-h-0"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -107,7 +95,7 @@ export function NotificationsTab({ notifications, onNotificationsChange }: Notif
             <Check className="w-4 h-4" />
           ) : null}
           {saved ? t('common.saved') : t('settings.savePreferences')}
-        </button>
+        </Button>
       </div>
     </div>
   )

@@ -3,6 +3,7 @@
 import { PrintSettings } from '@/lib/print/types'
 import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { usePrintDocument } from './document-labels'
 
 interface PurchaseOrderItem {
   id: string
@@ -52,6 +53,7 @@ export function PurchaseOrderTemplate({
   businessEmail,
   currencyCode
 }: PurchaseOrderTemplateProps) {
+  const { t, locale, dir, statusLabel } = usePrintDocument()
   const currency = currencyCode || DEFAULT_CURRENCY_CODE
   const formatAmount = (value: string | null) => {
     if (!value) return '-'
@@ -78,19 +80,8 @@ export function PurchaseOrderTemplate({
     })
   }
 
-  const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      draft: 'Draft',
-      submitted: 'Submitted',
-      confirmed: 'Confirmed',
-      invoice_created: 'Invoice Created',
-      cancelled: 'Cancelled'
-    }
-    return labels[status] || status
-  }
-
   return (
-    <div className="print-content">
+    <div className="print-content" dir={dir} lang={locale}>
       {/* Header */}
       {settings.showHeader && (
         <div className="text-center mb-4 border-b pb-4">
@@ -106,11 +97,11 @@ export function PurchaseOrderTemplate({
 
       {/* Document Title */}
       <div className="text-center mb-4">
-        <h2 className="text-xl font-bold">PURCHASE ORDER</h2>
+        <h2 className="text-xl font-bold">{t('documents.purchaseOrder.title')}</h2>
         <p className="text-lg font-semibold">{purchaseOrder.orderNo}</p>
         <div className="flex justify-center gap-4 text-sm mt-2">
           <span className="px-2 py-1 bg-gray-100 rounded">
-            Status: {getStatusLabel(purchaseOrder.status)}
+            {t('labels.status')}: {statusLabel(purchaseOrder.status)}
           </span>
         </div>
       </div>
@@ -118,18 +109,18 @@ export function PurchaseOrderTemplate({
       {/* Dates */}
       <div className="grid grid-cols-3 gap-4 mb-4 text-sm">
         <div>
-          <span className="text-gray-600">Created:</span>{' '}
+          <span className="text-gray-600">{t('labels.created')}:</span>{' '}
           <span className="font-medium">{formatDateTime(purchaseOrder.createdAt)}</span>
         </div>
         {purchaseOrder.expectedDeliveryDate && (
           <div>
-            <span className="text-gray-600">Expected Delivery:</span>{' '}
+            <span className="text-gray-600">{t('labels.expectedDelivery')}:</span>{' '}
             <span className="font-medium">{formatDate(purchaseOrder.expectedDeliveryDate)}</span>
           </div>
         )}
         {purchaseOrder.approvedAt && (
           <div>
-            <span className="text-gray-600">Approved:</span>{' '}
+            <span className="text-gray-600">{t('labels.approved')}:</span>{' '}
             <span className="font-medium">{formatDateTime(purchaseOrder.approvedAt)}</span>
           </div>
         )}
@@ -138,19 +129,19 @@ export function PurchaseOrderTemplate({
       {/* Supplier & Warehouse Info */}
       <div className="grid grid-cols-2 gap-4 mb-4">
         <div className="border rounded p-3">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Supplier</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.supplier')}</h3>
           {purchaseOrder.supplierName ? (
             <p className="font-medium">{purchaseOrder.supplierName}</p>
           ) : (
-            <p className="text-gray-500 text-sm">No supplier assigned</p>
+            <p className="text-gray-500 text-sm">{t('labels.noSupplier')}</p>
           )}
         </div>
         <div className="border rounded p-3">
-          <h3 className="font-semibold text-sm mb-2 border-b pb-1">Deliver To</h3>
+          <h3 className="font-semibold text-sm mb-2 border-b pb-1">{t('labels.deliverTo')}</h3>
           {purchaseOrder.warehouseName ? (
             <p className="font-medium">{purchaseOrder.warehouseName}</p>
           ) : (
-            <p className="text-gray-500 text-sm">No warehouse assigned</p>
+            <p className="text-gray-500 text-sm">{t('labels.noWarehouse')}</p>
           )}
         </div>
       </div>
@@ -158,17 +149,17 @@ export function PurchaseOrderTemplate({
       {/* Order Items */}
       {purchaseOrder.items.length > 0 && (
         <div className="mb-4">
-          <h3 className="font-semibold text-sm mb-2">Order Items</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.orderItems')}</h3>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-100">
-                <th className="text-left py-2 px-2">#</th>
-                <th className="text-left py-2 px-2">Item</th>
-                <th className="text-left py-2 px-2">SKU</th>
-                <th className="text-right py-2 px-2">Qty</th>
-                <th className="text-right py-2 px-2">Unit Price</th>
-                <th className="text-right py-2 px-2">Tax</th>
-                <th className="text-right py-2 px-2">Total</th>
+                <th className="text-start py-2 px-2">#</th>
+                <th className="text-start py-2 px-2">{t('labels.item')}</th>
+                <th className="text-start py-2 px-2">{t('labels.sku')}</th>
+                <th className="text-end py-2 px-2">{t('labels.qty')}</th>
+                <th className="text-end py-2 px-2">{t('labels.unitPrice')}</th>
+                <th className="text-end py-2 px-2">{t('labels.tax')}</th>
+                <th className="text-end py-2 px-2">{t('labels.total')}</th>
               </tr>
             </thead>
             <tbody>
@@ -177,10 +168,10 @@ export function PurchaseOrderTemplate({
                   <td className="py-2 px-2">{index + 1}</td>
                   <td className="py-2 px-2">{item.itemName}</td>
                   <td className="py-2 px-2">{item.itemSku || '-'}</td>
-                  <td className="text-right py-2 px-2">{parseFloat(item.quantity).toLocaleString()}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(item.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{item.tax ? formatAmount(item.tax) : '-'}</td>
-                  <td className="text-right py-2 px-2">{formatAmount(item.total)}</td>
+                  <td className="text-end py-2 px-2">{parseFloat(item.quantity).toLocaleString()}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(item.unitPrice)}</td>
+                  <td className="text-end py-2 px-2">{item.tax ? formatAmount(item.tax) : '-'}</td>
+                  <td className="text-end py-2 px-2">{formatAmount(item.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -193,15 +184,15 @@ export function PurchaseOrderTemplate({
         <div className="flex justify-end">
           <div className="w-64">
             <div className="flex justify-between text-sm mb-1">
-              <span className="text-gray-600">Subtotal:</span>
+              <span className="text-gray-600">{t('labels.subtotal')}:</span>
               <span>{formatAmount(purchaseOrder.subtotal)}</span>
             </div>
             <div className="flex justify-between text-sm mb-1">
-              <span className="text-gray-600">Tax:</span>
+              <span className="text-gray-600">{t('labels.tax')}:</span>
               <span>{formatAmount(purchaseOrder.taxAmount)}</span>
             </div>
             <div className="flex justify-between font-bold text-lg border-t pt-2">
-              <span>Total:</span>
+              <span>{t('labels.total')}:</span>
               <span>{formatAmount(purchaseOrder.total)}</span>
             </div>
           </div>
@@ -211,7 +202,7 @@ export function PurchaseOrderTemplate({
       {/* Notes */}
       {purchaseOrder.notes && (
         <div className="border rounded p-3 mt-4">
-          <h3 className="font-semibold text-sm mb-2">Notes</h3>
+          <h3 className="font-semibold text-sm mb-2">{t('labels.notes')}</h3>
           <p className="text-sm whitespace-pre-wrap">{purchaseOrder.notes}</p>
         </div>
       )}
@@ -219,7 +210,7 @@ export function PurchaseOrderTemplate({
       {/* Cancellation Reason */}
       {purchaseOrder.status === 'cancelled' && purchaseOrder.cancellationReason && (
         <div className="border border-red-200 bg-red-50 rounded p-3 mt-4">
-          <h3 className="font-semibold text-sm mb-2 text-red-700">Cancellation Reason</h3>
+          <h3 className="font-semibold text-sm mb-2 text-red-700">{t('labels.cancellationReason')}</h3>
           <p className="text-sm text-red-600 whitespace-pre-wrap">{purchaseOrder.cancellationReason}</p>
         </div>
       )}
@@ -227,27 +218,27 @@ export function PurchaseOrderTemplate({
       {/* Signature Areas */}
       <div className="grid grid-cols-3 gap-8 mt-8 pt-4">
         <div className="border-t pt-2">
-          <p className="text-sm text-gray-600 mb-8">Created By</p>
+          <p className="text-sm text-gray-600 mb-8">{t('labels.createdBy')}</p>
           <div className="border-b border-gray-400 mb-1"></div>
-          <p className="text-xs text-gray-500">{purchaseOrder.createdByName || 'N/A'}</p>
+          <p className="text-xs text-gray-500">{purchaseOrder.createdByName || t('labels.notAvailable')}</p>
         </div>
         <div className="border-t pt-2">
-          <p className="text-sm text-gray-600 mb-8">Approved By</p>
+          <p className="text-sm text-gray-600 mb-8">{t('labels.approvedBy')}</p>
           <div className="border-b border-gray-400 mb-1"></div>
-          <p className="text-xs text-gray-500">Date: _______________</p>
+          <p className="text-xs text-gray-500">{t('labels.date')}: _______________</p>
         </div>
         <div className="border-t pt-2">
-          <p className="text-sm text-gray-600 mb-8">Supplier Acknowledgment</p>
+          <p className="text-sm text-gray-600 mb-8">{t('labels.supplierAcknowledgment')}</p>
           <div className="border-b border-gray-400 mb-1"></div>
-          <p className="text-xs text-gray-500">Date: _______________</p>
+          <p className="text-xs text-gray-500">{t('labels.date')}: _______________</p>
         </div>
       </div>
 
       {/* Footer */}
       {settings.showFooter && (
         <div className="text-center mt-8 pt-4 border-t text-sm text-gray-600">
-          <p>This is a computer-generated document.</p>
-          <p className="text-xs mt-1">Please deliver items as per specifications above.</p>
+          <p>{t('labels.computerGenerated')}</p>
+          <p className="text-xs mt-1">{t('labels.deliverAsSpecified')}</p>
         </div>
       )}
     </div>

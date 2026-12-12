@@ -1,13 +1,17 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useTranslations } from 'next-intl'
 import { Warehouse, Plus, Trash2, ChevronDown, ChevronUp, MapPin, Star } from 'lucide-react'
 import type { SetupWizardData, WarehouseInput } from '@/lib/setup/create-seed-data'
 import { useStepSuggestions } from './useStepSuggestions'
 import { AISuggestionBanner } from './AISuggestionChip'
-import { FormInput, FormField, FormTextarea } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface StepWarehousesProps {
   data: SetupWizardData
@@ -26,6 +30,7 @@ function generateCode(name: string): string {
 }
 
 export function StepWarehouses({ data, companySlug, businessType, country, countryName, currency, companyName, aiEnabled, onChange }: StepWarehousesProps) {
+  const t = useTranslations('onboarding')
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null)
 
   const { suggestions, loading, dismissed, dismiss } = useStepSuggestions<{ suggestedNames: string[] }>({
@@ -35,9 +40,23 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
     enabled: aiEnabled,
   })
 
+  const defaultWarehouseName = t('defaults.warehouseName')
+
   const warehouses: WarehouseInput[] = data.warehouses || [
-    { name: 'Main Warehouse', code: 'MAIN_WAREH', isDefault: true },
+    { name: defaultWarehouseName, code: 'MAIN_WAREH', isDefault: true },
   ]
+
+  /**
+   * The default storage location is written into the wizard data.
+   *
+   * The wizard validates the warehouses it holds, so a default that is only
+   * displayed would leave the step without a warehouse to save.
+   */
+  useEffect(() => {
+    if (!data.warehouses || data.warehouses.length === 0) {
+      onChange({ warehouses: [{ name: defaultWarehouseName, code: 'MAIN_WAREH', isDefault: true }] })
+    }
+  }, [data.warehouses, defaultWarehouseName, onChange])
 
   const updateWarehouse = (index: number, updates: Partial<WarehouseInput>) => {
     const updated = [...warehouses]
@@ -110,10 +129,10 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
       {/* Step Header */}
       <div>
         <h2 className="text-lg font-bold text-pp-fg tracking-tight">
-          Warehouses
+          {t('warehouses.title')}
         </h2>
         <p className="text-sm text-pp-fg-muted mt-0.5">
-          Set up your storage locations. You can add up to 5 warehouses.
+          {t('warehouses.subtitle')}
         </p>
       </div>
 
@@ -122,7 +141,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
         <AISuggestionBanner
           items={suggestions?.suggestedNames || []}
           loading={loading}
-          itemLabel="warehouse names"
+          itemLabel={t('warehouses.itemLabel')}
           onApplyAll={applyWarehouseSuggestions}
           onDismiss={() => dismiss('warehouses')}
         />
@@ -151,63 +170,67 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
                 <Warehouse size={16} className="text-pp-warning" />
               </div>
               <div className="w-full sm:flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField label="Name" required>
-                  <FormInput
+                <Field name={`warehouse-name-${index}`} className={setupStyles.field}>
+                  <FieldLabel className={setupStyles.fieldLabel}>{t('warehouses.name')}</FieldLabel>
+                  <Input
                     value={warehouse.name}
-                    onChange={(e) => updateName(index, e.target.value)}
-                    placeholder="e.g. Main Warehouse"
+                    onValueChange={(value) => updateName(index, value)}
+                    placeholder={t('warehouses.namePlaceholder')}
+                    className={setupStyles.input}
                   />
-                </FormField>
-                <FormField label="Code">
-                  <FormInput
+                </Field>
+                <Field name={`warehouse-code-${index}`} className={setupStyles.field}>
+                  <FieldLabel className={setupStyles.fieldLabel}>{t('warehouses.code')}</FieldLabel>
+                  <Input
                     value={warehouse.code}
-                    onChange={(e) => updateWarehouse(index, { code: e.target.value.toUpperCase().slice(0, 10) })}
-                    className="font-mono"
-                    placeholder="AUTO"
+                    onValueChange={(value) => updateWarehouse(index, { code: value.toUpperCase().slice(0, 10) })}
+                    className={`${setupStyles.input} font-mono`}
+                    placeholder={t('warehouses.codePlaceholder')}
                     maxLength={10}
+                    dir="ltr"
                   />
-                </FormField>
+                </Field>
               </div>
 
               <div className="flex items-center gap-1 flex-wrap sm:pt-1">
                 {warehouse.isDefault ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-pp-info-soft text-pp-primary">
                     <Star size={10} fill="currentColor" />
-                    Default
+                    {t('warehouses.default')}
                   </span>
                 ) : (
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon"
+                    data-variant="ghost"
+                    pendingAnnouncement=""
                     onClick={() => setDefault(index)}
-                    aria-label="Set as default warehouse"
-                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft"
-                    title="Set as default"
+                    aria-label={t('warehouses.setDefault')}
+                    className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft')}
+                    title={t('warehouses.setDefaultTitle')}
                   >
                     <Star size={10} />
                   </Button>
                 )}
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon"
+                  data-variant="ghost"
+                  pendingAnnouncement=""
                   onClick={() => toggleExpanded(index)}
-                  aria-label={expandedIdx === index ? 'Hide details' : 'Show details'}
-                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
-                  title={expandedIdx === index ? 'Hide details' : 'Show details'}
+                  aria-label={expandedIdx === index ? t('warehouses.hideDetails') : t('warehouses.showDetails')}
+                  className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted')}
+                  title={expandedIdx === index ? t('warehouses.hideDetails') : t('warehouses.showDetails')}
                 >
                   {expandedIdx === index ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                 </Button>
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon"
+                  data-variant="ghost"
+                  pendingAnnouncement=""
                   onClick={() => removeWarehouse(index)}
                   disabled={warehouses.length <= 1}
-                  aria-label="Remove warehouse"
-                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
-                  title="Remove warehouse"
+                  aria-label={t('warehouses.removeWarehouse')}
+                  className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft')}
+                  title={t('warehouses.removeWarehouseTitle')}
                 >
                   <Trash2 size={16} />
                 </Button>
@@ -217,32 +240,39 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
             {/* Collapsible details */}
             {expandedIdx === index && (
               <div className="mt-4 pt-4 border-t border-pp-border space-y-3 ms-0 sm:ms-12">
-                <FormField label="Address">
-                  <FormTextarea
+                <Field name={`warehouse-address-${index}`} className={setupStyles.field}>
+                  <FieldLabel className={setupStyles.fieldLabel}>{t('warehouses.address')}</FieldLabel>
+                  <Textarea
                     value={warehouse.address || ''}
-                    onChange={(e) => updateWarehouse(index, { address: e.target.value })}
+                    onValueChange={(value) => updateWarehouse(index, { address: value })}
                     rows={2}
-                    className="resize-none min-h-0"
-                    placeholder="Street address, city, etc."
+                    className={`${setupStyles.input} resize-none min-h-0`}
+                    placeholder={t('warehouses.addressPlaceholder')}
                   />
-                </FormField>
+                </Field>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <FormField label="Phone">
-                    <FormInput
+                  <Field name={`warehouse-phone-${index}`} className={setupStyles.field}>
+                    <FieldLabel className={setupStyles.fieldLabel}>{t('warehouses.phone')}</FieldLabel>
+                    <Input
                       type="tel"
                       value={warehouse.phone || ''}
-                      onChange={(e) => updateWarehouse(index, { phone: e.target.value })}
-                      placeholder="+965 xxxx xxxx"
+                      onValueChange={(value) => updateWarehouse(index, { phone: value })}
+                      placeholder={t('warehouses.phonePlaceholder')}
+                      dir="ltr"
+                      className={setupStyles.input}
                     />
-                  </FormField>
-                  <FormField label="Email">
-                    <FormInput
+                  </Field>
+                  <Field name={`warehouse-email-${index}`} className={setupStyles.field}>
+                    <FieldLabel className={setupStyles.fieldLabel}>{t('warehouses.email')}</FieldLabel>
+                    <Input
                       type="email"
                       value={warehouse.email || ''}
-                      onChange={(e) => updateWarehouse(index, { email: e.target.value })}
-                      placeholder="warehouse@company.com"
+                      onValueChange={(value) => updateWarehouse(index, { email: value })}
+                      placeholder={t('warehouses.emailPlaceholder')}
+                      dir="ltr"
+                      className={setupStyles.input}
                     />
-                  </FormField>
+                  </Field>
                 </div>
               </div>
             )}
@@ -253,13 +283,14 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
         {/* Add warehouse button */}
         <Button
           type="button"
-          variant="outline"
+          data-variant="outline"
+          pendingAnnouncement=""
           onClick={addWarehouse}
           disabled={warehouses.length >= 5}
-          className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
+          className={setupButtonClass('outline', 'default', 'w-full h-auto min-h-[44px] xl:min-h-0 py-3 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2')}
         >
           <Plus size={16} />
-          Add Warehouse
+          {t('warehouses.addWarehouse')}
         </Button>
       </div>
 
@@ -267,7 +298,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
       <div className="flex items-start gap-2.5 px-4 py-3 bg-pp-surface-2/80 rounded-lg border border-pp-border">
         <MapPin size={14} className="text-pp-fg-muted flex-shrink-0 mt-0.5" />
         <p className="text-xs text-pp-fg-muted">
-          Warehouse address and contact details will appear on letterheads and printed documents.
+          {t('warehouses.tip')}
         </p>
       </div>
     </div>

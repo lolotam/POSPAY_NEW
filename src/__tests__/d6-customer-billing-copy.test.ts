@@ -38,12 +38,24 @@ function readRepoFile(relativePath: string): string {
 const SUPPORT_PAGE = 'src/app/account/support/page.tsx'
 const ACCOUNT_MESSAGES = 'messages/en/account.json'
 
+// The legal text of the register modal moved to the messages of the auth
+// namespace in station 2.6, so the modal is checked together with the copy
+// it renders.
+const LEGAL_MODAL = 'src/app/(auth)/register/_components/LegalModal.tsx'
+const AUTH_MESSAGES_EN = 'messages/en/auth.json'
+const AUTH_MESSAGES_AR = 'messages/ar/auth.json'
+
 function readCustomerCopy(relativePath: string): string {
   const page = readRepoFile(relativePath)
-  if (!relativePath.startsWith('src/app/account/')) return page
-
-  const messages = JSON.stringify(JSON.parse(readRepoFile(ACCOUNT_MESSAGES)))
-  return [page, messages].join('\n')
+  if (relativePath.startsWith('src/app/account/')) {
+    const messages = JSON.stringify(JSON.parse(readRepoFile(ACCOUNT_MESSAGES)))
+    return [page, messages].join('\n')
+  }
+  if (relativePath === LEGAL_MODAL) {
+    const messages = JSON.stringify(JSON.parse(readRepoFile(AUTH_MESSAGES_EN)))
+    return [page, messages].join('\n')
+  }
+  return page
 }
 
 describe('D6: the customer billing text has no upgrade, downgrade or proration', () => {
@@ -86,9 +98,15 @@ describe('D6: the customer billing text has no upgrade, downgrade or proration',
   })
 
   it('the legal text says the file storage cap applies and can be raised through support', () => {
-    const content = readRepoFile('src/app/(auth)/register/_components/LegalModal.tsx')
-    expect(content).toMatch(/file storage/i)
-    expect(content).toMatch(/raised through support/i)
+    // The text of the legal modal lives in the messages of the auth
+    // namespace since station 2.6, in both languages.
+    const english = readRepoFile(AUTH_MESSAGES_EN)
+    expect(english).toMatch(/file storage/i)
+    expect(english).toMatch(/raised through support/i)
+
+    const arabic = readRepoFile(AUTH_MESSAGES_AR)
+    expect(arabic).toMatch(/تخزين الملفات/)
+    expect(arabic).toMatch(/الدعم/)
   })
 
   it('the subscription page says the yearly plan is paid per company and includes all services', () => {

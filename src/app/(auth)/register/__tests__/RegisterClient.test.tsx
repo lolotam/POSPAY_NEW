@@ -5,7 +5,8 @@
  * location keeps the Kuwait default.
  */
 
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import RegisterClient from '../RegisterClient'
 
 jest.mock('next/image', () => ({
@@ -44,7 +45,7 @@ describe('the country of a new registration', () => {
   })
 
   it('is Kuwait when no location was detected', async () => {
-    render(<RegisterClient />)
+    renderWithIntl(<RegisterClient />)
 
     const trigger = await screen.findByRole('combobox', { name: 'Country' })
 

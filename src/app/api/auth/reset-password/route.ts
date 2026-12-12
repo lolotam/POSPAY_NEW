@@ -12,6 +12,7 @@ import { getClientIp } from '@/lib/http/client-ip'
 import { validateBody } from '@/lib/validation'
 import { resetPasswordSchema } from '@/lib/validation/schemas/auth'
 import { PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
+import { errorResponse } from '@/lib/errors/response'
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,9 +21,10 @@ export async function POST(request: NextRequest) {
     // Database-backed rate limiting by IP
     const rateLimitResult = await checkRateLimit(ip, RESET_PASSWORD_RATE_LIMIT)
     if (rateLimitResult.limited) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Too many attempts. Please try again later.' },
-        { status: 429 }
+        { status: 429, issue: { code: 'RATE_LIMITED' } }
       )
     }
 
@@ -48,17 +50,19 @@ export async function POST(request: NextRequest) {
       })
       payload = result.payload as typeof payload
     } catch {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Invalid or expired reset link. Please request a new one.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'RESET_LINK_INVALID' } }
       )
     }
 
     // Validate token purpose
     if (payload.purpose !== 'password-reset' || !payload.accountId || !payload.email || typeof payload.iat !== 'number') {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Invalid reset link. Please request a new one.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'RESET_LINK_INVALID' } }
       )
     }
     const iat = payload.iat
@@ -69,9 +73,10 @@ export async function POST(request: NextRequest) {
     })
 
     if (!account) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'Account not found. Please request a new reset link.' },
-        { status: 400 }
+        { status: 400, issue: { code: 'ACCOUNT_NOT_FOUND' } }
       )
     }
 
@@ -120,9 +125,10 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     logError('api/auth/reset-password', error)
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Failed to reset password. Please try again.' },
-      { status: 500 }
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
     )
   }
 }

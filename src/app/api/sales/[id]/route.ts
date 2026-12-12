@@ -36,6 +36,7 @@ import {
   SalonReversalError,
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import { errorResponse } from '@/lib/errors/response'
 
 // GET single sale
 export async function GET(
@@ -45,10 +46,14 @@ export async function GET(
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
+    const paramsParsed = validateParams(await params, idParamSchema, request)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
@@ -86,7 +91,11 @@ export async function GET(
       // person answers like a sale that does not exist.
       const scope = scopeOf(session)
       if (!sale || !visibleRow(scope, sale)) {
-        return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Sale not found' },
+          { status: 404, issue: { code: 'SALE_NOT_FOUND' } }
+        )
       }
 
       // The currency of the tenant decides the decimals of every amount of the
@@ -435,7 +444,11 @@ export async function GET(
     if (refusal) return refusal
 
     logError('api/sales/[id]', error)
-    return NextResponse.json({ error: 'Failed to fetch sale' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch sale' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }
 
@@ -447,7 +460,11 @@ export async function PUT(
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     // Check permission to void sales
@@ -457,7 +474,7 @@ export async function PUT(
     // Resolve valid user ID (session.user.id may be accountId for stale JWTs)
     const userId = await resolveUserIdRequired(session)
 
-    const paramsParsed = validateParams(await params, idParamSchema)
+    const paramsParsed = validateParams(await params, idParamSchema, request)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
     const parsed = await validateBody(request, voidSaleSchema)
@@ -882,10 +899,18 @@ export async function PUT(
     if (hierarchyResponse) return hierarchyResponse
 
     if (error instanceof SpentOverpaymentError) {
-      return NextResponse.json({ error: error.message }, { status: 409 })
+      return errorResponse(
+        request,
+        { error: error.message },
+        { status: 409, issue: { code: 'SALE_OVERPAYMENT_SPENT' } }
+      )
     }
     if (message === 'USER_NOT_FOUND') {
-      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'User not found for this tenant. Please log out and log in again.' },
+        { status: 400, issue: { code: 'TENANT_USER_NOT_FOUND' } }
+      )
     }
     // Station 4.5: the reversal of the earnings refused the void. Nothing was
     // written: the transaction of the void rolled back with it.
@@ -895,24 +920,41 @@ export async function PUT(
     logError('api/sales/[id]', error)
 
     if (message === 'NOT_FOUND') {
-      return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
+      return errorResponse(
+        request,
+        { error: 'Sale not found' },
+        { status: 404, issue: { code: 'SALE_NOT_FOUND' } }
+      )
     }
     if (message === 'ALREADY_VOIDED') {
-      return NextResponse.json({ error: 'This sale has already been voided' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'This sale has already been voided' },
+        { status: 400, issue: { code: 'SALE_ALREADY_VOIDED' } }
+      )
     }
     if (message === 'CANNOT_VOID_RETURN') {
-      return NextResponse.json({ error: 'Return transactions cannot be voided directly' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Return transactions cannot be voided directly' },
+        { status: 400, issue: { code: 'RETURN_CANNOT_BE_VOIDED' } }
+      )
     }
     // Station 3.4 (decision D4): the invoice has a return that is not voided.
     // Voiding it would give the store credit of the customer back a second
     // time.
     if (message === 'SALE_HAS_ACTIVE_RETURN') {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'This sale has returns and cannot be voided', code: 'SALE_HAS_ACTIVE_RETURN' },
-        { status: 409 },
+        { status: 409, issue: { code: 'SALE_HAS_ACTIVE_RETURN' } },
       )
     }
 
-    return NextResponse.json({ error: 'Failed to void sale' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to void sale' },
+      { status: 500, issue: { code: 'SALE_VOID_FAILED' } }
+    )
   }
 }

@@ -3,26 +3,42 @@
 import { useState, useMemo } from 'react'
 import { useSession } from 'next-auth/react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Users, Plus, Trash2, User, Mail, Shield, CheckCircle, XCircle } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Users, Plus, Trash2, User, Mail, Shield, CheckCircle, XCircle, Check, ChevronDown } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
-import { FormInput, FormSelect } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Input } from '@ui-sdk/react/input'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
+import { Button } from '@ui-sdk/react/button'
+import { setupButtonClass, setupStyles } from './setupUi'
 
 interface StepUsersProps {
   data: SetupWizardData
   onChange: (updates: Partial<SetupWizardData>) => void
 }
 
+/**
+ * The roles a member of the team can be given.
+ *
+ * The value is the role the server knows, and the label is a display label.
+ */
 const ROLES = [
-  { value: 'system_manager', label: 'System Manager' },
-  { value: 'accounts_manager', label: 'Accounts Manager' },
-  { value: 'sales_manager', label: 'Sales Manager' },
-  { value: 'purchase_manager', label: 'Purchase Manager' },
-  { value: 'hr_manager', label: 'HR Manager' },
-  { value: 'stock_manager', label: 'Stock Manager' },
-  { value: 'pos_user', label: 'POS User' },
-  { value: 'report_user', label: 'Report User' },
-]
+  { value: 'system_manager', labelKey: 'users.roles.system_manager' },
+  { value: 'accounts_manager', labelKey: 'users.roles.accounts_manager' },
+  { value: 'sales_manager', labelKey: 'users.roles.sales_manager' },
+  { value: 'purchase_manager', labelKey: 'users.roles.purchase_manager' },
+  { value: 'hr_manager', labelKey: 'users.roles.hr_manager' },
+  { value: 'stock_manager', labelKey: 'users.roles.stock_manager' },
+  { value: 'pos_user', labelKey: 'users.roles.pos_user' },
+  { value: 'report_user', labelKey: 'users.roles.report_user' },
+] as const
 
 const DEFAULT_INVITED_USER = {
   email: '',
@@ -31,6 +47,7 @@ const DEFAULT_INVITED_USER = {
 }
 
 export function StepUsers({ data, onChange }: StepUsersProps) {
+  const t = useTranslations('onboarding')
   const { data: session } = useSession()
   // Derive invited users from parent data (source of truth comes from wizardData)
   const invitedUsers = useMemo(() =>
@@ -68,7 +85,7 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
     if (field === 'email') {
       const email = value as string
       if (email && !isValidEmail(email)) {
-        setEmailErrors(prev => ({ ...prev, [index]: 'Invalid email' }))
+        setEmailErrors(prev => ({ ...prev, [index]: t('users.team.invalidEmail') }))
       } else {
         setEmailErrors(prev => {
           const newErrors = { ...prev }
@@ -83,15 +100,17 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
 
   const isValidEmail = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
+  const roleItems = ROLES.map((role) => ({ value: role.value, label: t(role.labelKey) }))
+
   return (
     <div className="space-y-5">
       {/* Step Header */}
       <div>
         <h2 className="text-lg font-bold text-pp-fg tracking-tight">
-          Users & Permissions
+          {t('users.title')}
         </h2>
         <p className="text-sm text-pp-fg-muted mt-0.5">
-          Invite team members by email and assign roles.
+          {t('users.subtitle')}
         </p>
       </div>
 
@@ -102,13 +121,13 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-semibold text-pp-fg">You (Owner)</p>
+            <p className="text-sm font-semibold text-pp-fg">{t('users.owner.name')}</p>
             <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-pp-success-soft text-pp-success uppercase tracking-wide">
-              Admin
+              {t('users.owner.admin')}
             </span>
           </div>
           <p className="text-xs text-pp-fg-muted truncate mt-0.5">
-            {session?.user?.email || 'Your email'}
+            <bdi dir="ltr">{session?.user?.email || t('users.owner.emailFallback')}</bdi>
           </p>
         </div>
         <Shield size={16} className="text-pp-success flex-shrink-0" />
@@ -121,8 +140,8 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
             <Users size={16} className="text-pp-primary" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-pp-fg">Team Members</h3>
-            <p className="text-[11px] text-pp-fg-muted">Add up to 10 team members</p>
+            <h3 className="text-sm font-semibold text-pp-fg">{t('users.team.title')}</h3>
+            <p className="text-[11px] text-pp-fg-muted">{t('users.team.subtitle')}</p>
           </div>
         </div>
 
@@ -141,14 +160,24 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                 <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
                   {/* Email */}
                   <div className="w-full sm:flex-1 min-w-0">
-                    <FormInput
-                      type="email"
-                      value={user.email}
-                      onChange={(e) => updateUser(index, 'email', e.target.value)}
-                      leftIcon={<Mail size={14} />}
-                      error={!!emailErrors[index]}
-                      placeholder="email@company.com"
-                    />
+                    <div className="relative">
+                      <Mail
+                        size={14}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted"
+                      />
+                      <Input
+                        type="email"
+                        value={user.email}
+                        onValueChange={(value) => updateUser(index, 'email', value)}
+                        aria-label={t('users.team.emailPlaceholder')}
+                        dir="ltr"
+                        className={`${setupStyles.input} ps-9 ${
+                          emailErrors[index] ? 'border-pp-danger focus-visible:border-pp-danger' : ''
+                        }`}
+                        placeholder={t('users.team.emailPlaceholder')}
+                      />
+                    </div>
                     {emailErrors[index] && (
                       <p className="text-[11px] text-pp-danger mt-1 flex items-center gap-1">
                         <XCircle size={10} /> {emailErrors[index]}
@@ -156,7 +185,7 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                     )}
                     {user.email && !emailErrors[index] && isValidEmail(user.email) && (
                       <p className="text-[11px] text-pp-success mt-1 flex items-center gap-1">
-                        <CheckCircle size={10} /> Valid
+                        <CheckCircle size={10} /> {t('users.team.valid')}
                       </p>
                     )}
                   </div>
@@ -164,38 +193,65 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                   <div className="flex items-center gap-2 sm:contents">
                     {/* Role Select */}
                     <div className="flex-1 sm:w-40 sm:flex-none">
-                      <FormSelect
+                      <Select
+                        items={roleItems}
                         value={user.role}
-                        onChange={(e) => updateUser(index, 'role', e.target.value)}
+                        onValueChange={(value) => {
+                          if (value) updateUser(index, 'role', value)
+                        }}
                       >
-                        {ROLES.map((role) => (
-                          <option key={role.value} value={role.value}>
-                            {role.label}
-                          </option>
-                        ))}
-                      </FormSelect>
+                        <SelectTrigger
+                          aria-label={roleItems.find((role) => role.value === user.role)?.label || t('users.team.roleLabel')}
+                          className={setupStyles.selectTrigger}
+                        >
+                          <SelectValue placeholder={t('users.team.roleLabel')} />
+                          <ChevronDown size={15} className="shrink-0 text-pp-fg-muted" aria-hidden="true" />
+                        </SelectTrigger>
+                        <SelectContent className={setupStyles.selectContent}>
+                          {roleItems.map((item) => (
+                            <SelectItem
+                              key={item.value}
+                              value={item.value}
+                              label={item.label}
+                              className={setupStyles.selectItem}
+                            >
+                              <span className="flex-1 truncate">{item.label}</span>
+                              <SelectItemIndicator className="text-pp-accent">
+                                <Check size={14} aria-hidden="true" />
+                              </SelectItemIndicator>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
 
                     {/* Invite Toggle */}
-                    <label className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 sm:pt-2.5 flex-shrink-0 cursor-pointer" title="Send invite email">
-                      <input
-                        type="checkbox"
+                    <label
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 sm:pt-2.5 flex-shrink-0 cursor-pointer"
+                      title={t('users.team.inviteTitle')}
+                    >
+                      <Checkbox
                         checked={user.sendInvite}
-                        onChange={(e) => updateUser(index, 'sendInvite', e.target.checked)}
-                        className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                      />
-                      <span className="text-xs text-pp-fg-muted hidden sm:inline">Invite</span>
+                        onCheckedChange={(checked) => updateUser(index, 'sendInvite', checked === true)}
+                        aria-label={t('users.team.invite')}
+                        className={setupStyles.checkbox}
+                      >
+                        <CheckboxIndicator>
+                          <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
+                        </CheckboxIndicator>
+                      </Checkbox>
+                      <span className="text-xs text-pp-fg-muted hidden sm:inline">{t('users.team.invite')}</span>
                     </label>
 
                     {/* Remove */}
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
+                      data-variant="ghost"
+                      pendingAnnouncement=""
                       onClick={() => removeUser(index)}
-                      aria-label="Remove team member"
-                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft flex-shrink-0"
-                      title="Remove"
+                      aria-label={t('users.team.removeMember')}
+                      className={setupButtonClass('ghost', 'icon', 'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft flex-shrink-0')}
+                      title={t('users.team.removeMember')}
                     >
                       <Trash2 size={14} />
                     </Button>
@@ -210,12 +266,13 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
         {invitedUsers.length < 10 && (
           <Button
             type="button"
-            variant="outline"
+            data-variant="outline"
+            pendingAnnouncement=""
             onClick={addUser}
-            className="mt-3 w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
+            className={setupButtonClass('outline', 'default', 'mt-3 w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2')}
           >
             <Plus size={15} />
-            Add Team Member
+            {t('users.team.addMember')}
           </Button>
         )}
       </div>
@@ -224,8 +281,7 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
       <div className="flex items-start gap-2.5 px-4 py-3 bg-pp-info-soft/60 border border-pp-primary rounded-xl">
         <Mail size={14} className="text-pp-primary flex-shrink-0 mt-0.5" />
         <p className="text-xs text-pp-primary leading-relaxed">
-          Invitations are sent after setup. Existing users are added immediately.
-          You can always add more users later from Settings.
+          {t('users.team.note')}
         </p>
       </div>
     </div>

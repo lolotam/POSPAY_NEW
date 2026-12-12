@@ -1,0 +1,78 @@
+{
+  "outcomes": {
+    "debitCreditBalance": {
+      "balanced": "متوازن. إجمالي المدين: {totalDebit}، إجمالي الدائن: {totalCredit}",
+      "imbalanced": "غير متوازن بمقدار {imbalance}. إجمالي المدين: {totalDebit}، إجمالي الدائن: {totalCredit}"
+    },
+    "accountBalanceConsistency": {
+      "balancesMatch": "أرصدة جميع الحسابات مطابقة لمجموع قيودها",
+      "balanceDrift": "{count, plural, =0 {لا يوجد حساب به انحراف في الرصيد} one {حساب واحد به انحراف في الرصيد} two {حسابان بهما انحراف في الرصيد} few {{countText} حسابات بها انحراف في الرصيد} many {{countText} حسابًا بها انحراف في الرصيد} other {{countText} حساب به انحراف في الرصيد}}",
+      "balanceDriftUnknown": "بعض الحسابات بها انحراف في الرصيد"
+    },
+    "unpostedSales": {
+      "allPosted": "جميع المبيعات المكتملة لها قيودها",
+      "missingEntries": "{count, plural, =0 {كل المبيعات المكتملة لها قيودها} one {عملية بيع مكتملة واحدة بلا قيود} two {عمليتا بيع مكتملتان بلا قيود} few {{countText} عمليات بيع مكتملة بلا قيود} many {{countText} عملية بيع مكتملة بلا قيود} other {{countText} عملية بيع مكتملة بلا قيود}}",
+      "missingEntriesUnknown": "بعض المبيعات المكتملة بلا قيود"
+    },
+    "unpostedPurchases": {
+      "allPosted": "جميع المشتريات المقدمة لها قيودها",
+      "missingEntries": "{count, plural, =0 {كل المشتريات المقدمة لها قيودها} one {عملية شراء واحدة مقدمة بلا قيود} two {عمليتا شراء مقدمتان بلا قيود} few {{countText} عمليات شراء مقدمة بلا قيود} many {{countText} عملية شراء مقدمة بلا قيود} other {{countText} عملية شراء مقدمة بلاقيود}}",
+      "missingEntriesUnknown": "بعض المشتريات المقدمة بلا قيود"
+    },
+    "systemAccountConfiguration": {
+      "configured": "جميع حسابات النظام المطلوبة معدّة",
+      "missingAccounts": "{count, plural, =0 {كل حسابات النظام المطلوبة معدّة} one {حساب نظام مطلوب واحد غير معدّ} two {حسابا نظام مطلوبان غير معدّين} few {{countText} حسابات نظام مطلوبة غير معدّة} many {{countText} حساب نظام مطلوبًا غير معدّ} other {{countText} حساب نظام مطلوب غير معدّ}}",
+      "noSettings": "لم يتم العثور على إعدادات المحاسبة. شغّل معالج الإعداد."
+    },
+    "costCenterCoverageSales": {
+      "coverage": "{percent}% من المبيعات المكتملة لها مركز تكلفة ({assigned}/{total})",
+      "coverageUnknown": "بعض المبيعات المكتملة بلا مركز تكلفة"
+    },
+    "orphanedGlEntries": {
+      "noOrphans": "لم يتم العثور على قيود دفتر الأستاذ اليتيمة",
+      "orphansFound": "{count, plural, =0 {لا يشير أي قيد إلى مستند محذوف} one {قيد واحد يشير إلى مستند محذوف} two {قيدان يشيران إلى مستندين محذوفين} few {{countText} قيود تشير إلى مستندات محذوفة} many {{countText} قيدًا يشير إلى مستندات محذوفة} other {{countText} قيد يشير إلى مستندات محذوفة}}"
+    }
+  },
+  "checkFailed": "تعذّر تنفيذ الفحص",
+  "details": {
+    "totalDebits": "إجمالي المدين",
+    "totalCredits": "إجمالي الدائن",
+    "imbalance": "الفرق",
+    "accountNumber": "رقم الحساب",
+    "accountName": "اسم الحساب",
+    "runningBalance": "الرصيد الجاري",
+    "calculatedBalance": "الرصيد المحتسب",
+    "drift": "الفرق",
+    "autoPostSales": "ترحيل المبيعات تلقائيًا",
+    "autoPostPurchases": "ترحيل المشتريات تلقائيًا",
+    "enabled": "مفعّل",
+    "disabled": "غير مفعّل",
+    "missingAccounts": "الحسابات المفقودة",
+    "entriesMissing": "مستندات بلا قيود",
+    "none": "لا شيء",
+    "coveragePercent": "تغطية مراكز التكلفة",
+    "assignedSales": "المبيعات المكتملة التي لها مركز تكلفة",
+    "totalSales": "المبيعات المكتملة",
+    "voucherType": "نوع المستند",
+    "entryCount": "القيود",
+    "driftTitle": "الحسابات ذات الانحراف في الرصيد",
+    "orphansTitle": "قيود مستندات محذوفة",
+    "unavailable": "تفاصيل النتيجة غير متاحة",
+    "showDetails": "إظهار تفاصيل {name}",
+    "hideDetails": "إخفاء تفاصيل {name}"
+  },
+  "accounts": {
+    "cash": "النقد",
+    "bank": "البنك",
+    "receivable": "المدينون",
+    "payable": "الدائنون",
+    "income": "الإيرادات",
+    "cogs": "تكلفة البضاعة المباعة",
+    "stock": "المخزون",
+    "tax": "الضريبة"
+  },
+  "voucherTypes": {
+    "sale": "بيع",
+    "purchase": "شراء"
+  }
+}

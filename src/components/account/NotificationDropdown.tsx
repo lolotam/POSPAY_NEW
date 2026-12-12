@@ -16,6 +16,7 @@ import {
   Loader2,
   ExternalLink,
 } from 'lucide-react'
+import { useRelativeTime } from './relative-time'
 
 interface Notification {
   id: string
@@ -48,33 +49,12 @@ const notificationColors: Record<string, { bg: string; icon: string }> = {
 export function NotificationDropdown() {
   const router = useRouter()
   const t = useTranslations('account')
+  const relativeTime = useRelativeTime()
   const [isOpen, setIsOpen] = useState(false)
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
-
-  /** The time of the notification, in the language of the user. */
-  const formatRelativeTime = (date: string) => {
-    const d = new Date(date)
-    const now = new Date()
-    const diff = now.getTime() - d.getTime()
-
-    if (diff < 60000) return t('common.time.justNow')
-    if (diff < 3600000) {
-      const count = Math.floor(diff / 60000)
-      return t('common.time.minutesAgo', { count, countText: String(count) })
-    }
-    if (diff < 86400000) {
-      const count = Math.floor(diff / 3600000)
-      return t('common.time.hoursAgo', { count, countText: String(count) })
-    }
-    if (diff < 604800000) {
-      const count = Math.floor(diff / 86400000)
-      return t('common.time.daysAgo', { count, countText: String(count) })
-    }
-    return d.toLocaleDateString()
-  }
 
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
@@ -160,6 +140,10 @@ export function NotificationDropdown() {
       // Silently fail
     }
   }
+
+  // The moment the distances are measured from. The list reads it again on
+  // every render, so the times stay in step with the wall clock.
+  const now = new Date()
 
   const handleNotificationClick = async (notification: Notification) => {
     if (!notification.isRead) {
@@ -249,7 +233,7 @@ export function NotificationDropdown() {
                           {notification.message}
                         </p>
                         <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                          {formatRelativeTime(notification.createdAt)}
+                          {relativeTime(notification.createdAt, now)}
                         </p>
                       </div>
                       {notification.link && (

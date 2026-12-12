@@ -1,4 +1,5 @@
 import type { ResendConfig, SendEmailResult } from '../../types'
+import { PROVIDER_FAILURE_TEXT } from '../../delivery'
 
 /**
  * Resend Email Provider
@@ -48,18 +49,22 @@ export async function sendWithResend(
       }
     }
 
-    // Error handling
-    const errorMessage = data.message || data.error || 'Failed to send email'
+    // The answer of the provider stays in the diagnostics. The sentence that
+    // leaves the product is the safe one of the public outcome.
+    const providerError = data.message || data.error || 'Failed to send email'
 
     return {
       success: false,
-      errorMessage,
-      providerResponse: data,
+      errorMessage: PROVIDER_FAILURE_TEXT.email,
+      issue: { code: 'EMAIL_DELIVERY_FAILED' },
+      providerResponse: { ...data, providerError: String(providerError) },
     }
   } catch (error) {
+    // The message of the exception stays in the diagnostics.
     return {
       success: false,
-      errorMessage: error instanceof Error ? error.message : 'Failed to send email via Resend',
+      errorMessage: PROVIDER_FAILURE_TEXT.email,
+      issue: { code: 'EMAIL_DELIVERY_FAILED' },
       providerResponse: {
         error: String(error),
       },

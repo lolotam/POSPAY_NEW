@@ -4,22 +4,27 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useTranslations } from 'next-intl'
 import {
   Check, Lock, ShieldCheck, LogIn, X,
 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { Logo } from '@/components/ui/logo'
 import { MockDashboard } from '@/components/landing/mockups/MockDashboard'
 import { MockBrowserFrame } from '@/components/landing/mockups/MockBrowserFrame'
 import { DEFAULT_GCC_COUNTRY, detectCountryFromTimezone, resolveGccCountry } from '@/lib/utils/countries'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { ProgressSteps } from './_components/ProgressSteps'
 import { StepCountry } from './_components/StepCountry'
 import { StepPersonalInfo } from './_components/StepPersonalInfo'
 import { StepEmailVerification } from './_components/StepEmailVerification'
 import { StepPassword } from './_components/StepPassword'
 
-const stepLabels = ['Country', 'Details', 'Verify', 'Password']
-
 export default function RegisterClient() {
+  const t = useTranslations('auth')
+  const { describe, describeStatus } = useErrorDisplay()
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -58,7 +63,7 @@ export default function RegisterClient() {
     try {
       const res = await fetch('/api/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           fullName: formData.fullName,
           email: formData.email,
@@ -70,22 +75,40 @@ export default function RegisterClient() {
         }),
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => null)
 
       if (!res.ok) {
-        throw new Error(data.error || 'Registration failed')
+        const descriptor = resolveErrorDescriptor(data)
+        setError(descriptor ? describe(descriptor) : describeStatus(res.status))
+        setLoading(false)
+        return
       }
 
       router.push('/login?registered=true')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed')
+    } catch {
+      setError(t('register.failed'))
+      setLoading(false)
     } finally {
       setLoading(false)
     }
   }
 
+  const stepLabels = [
+    t('register.steps.country'),
+    t('register.steps.details'),
+    t('register.steps.verify'),
+    t('register.steps.password'),
+  ]
+
+  const benefits = [
+    t('register.benefits.allFeatures'),
+    t('register.benefits.unlimitedUsers'),
+    t('register.benefits.aiAnalytics'),
+    t('register.benefits.security'),
+  ]
+
   return (
-    <div className="min-h-screen flex">
+    <div className="min-h-dvh flex">
       {/* Left side — Image + gradient hero panel */}
       <div className="hidden lg:flex lg:w-[55%] relative overflow-hidden">
         {/* Background image */}
@@ -111,16 +134,18 @@ export default function RegisterClient() {
         {/* Content */}
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
           <div>
-            <Logo variant="full" size={44} onDark subtitle="Point of Sale System" />
+            <Logo variant="full" size={44} onDark subtitle={t('common.pointOfSaleSystem')} />
           </div>
 
           <div>
             <h2 className="text-4xl xl:text-5xl font-extrabold leading-tight text-white mb-4 tracking-tight">
-              Start your business<br />
-              journey <span className="bg-gradient-to-r from-amber-300 to-emerald-300 bg-clip-text text-transparent">today.</span>
+              {t('register.heroTitleLead')}{' '}
+              <span className="bg-gradient-to-r from-amber-300 to-emerald-300 bg-clip-text text-transparent">
+                {t('register.heroTitleAccent')}
+              </span>
             </h2>
             <p className="text-lg text-emerald-200 mb-10 max-w-md">
-              Create your account and add your first business in minutes. Your first month is free.
+              {t('register.heroBody')}
             </p>
 
             {/* App mockup preview */}
@@ -134,12 +159,7 @@ export default function RegisterClient() {
 
             {/* Benefits list */}
             <div className="space-y-3">
-              {[
-                'All features included on every plan',
-                'Unlimited users — no per-user fees',
-                'AI-powered analytics & predictions',
-                'Enterprise-grade security',
-              ].map((benefit) => (
+              {benefits.map((benefit) => (
                 <div key={benefit} className="flex items-center gap-3">
                   <div className="w-7 h-7 bg-white/15 backdrop-blur-sm rounded flex items-center justify-center border border-white/20 flex-shrink-0">
                     <Check size={14} className="text-emerald-300" />
@@ -153,8 +173,8 @@ export default function RegisterClient() {
           <div className="flex items-center gap-3">
             <ShieldCheck size={20} className="text-emerald-300 flex-shrink-0" />
             <div>
-              <p className="text-sm text-emerald-200">Trusted by businesses everywhere</p>
-              <p className="text-base font-bold text-white">First Month Free, Then Subscribe</p>
+              <p className="text-sm text-emerald-200">{t('register.trustLine')}</p>
+              <p className="text-base font-bold text-white">{t('register.trustTitle')}</p>
             </div>
           </div>
         </div>
@@ -163,36 +183,39 @@ export default function RegisterClient() {
       {/* Right side — Form panel */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-[#09090b]">
         {/* Subtle orbs */}
-        <div className="absolute -top-24 -right-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-32 -left-32 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl" />
+        <div className="absolute -top-24 -end-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl" />
+        <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl" />
 
         <div className="w-full max-w-md relative z-10">
           {/* Mobile logo */}
           <div className="lg:hidden flex items-center justify-center mb-8">
-            <Logo variant="full" size={44} onDark subtitle="Point of Sale System" />
+            <Logo variant="full" size={44} onDark subtitle={t('common.pointOfSaleSystem')} />
           </div>
 
           {/* Logged-in banner */}
           {loggedInUser && !bannerDismissed && (
             <div className="mb-4 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-md relative">
-              <button
+              <Button
+                type="button"
                 onClick={() => setBannerDismissed(true)}
-                className="absolute top-2 right-2 p-1 text-emerald-500 hover:text-emerald-300 transition-colors"
+                aria-label={t('common.close')}
+                data-variant="ghost"
+                className="absolute top-2 end-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-emerald-500 hover:text-emerald-300 transition-colors"
               >
                 <X size={16} />
-              </button>
+              </Button>
               <p className="text-emerald-300 text-sm font-medium mb-2">
-                You&apos;re signed in as <strong>{loggedInUser.fullName || loggedInUser.email}</strong>
+                {t('register.signedInAs', { name: loggedInUser.fullName || loggedInUser.email || '' })}
               </p>
               <Link
                 href="/account"
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-600 to-emerald-500 text-white text-sm font-medium rounded hover:from-emerald-700 hover:to-emerald-600 transition-all shadow-sm"
               >
-                <LogIn size={16} />
-                Go to My Account
+                <LogIn size={16} className="rtl:-scale-x-100" />
+                {t('register.goToAccount')}
               </Link>
               <p className="text-emerald-400 text-xs mt-2">
-                Or continue below to create a new account
+                {t('register.orContinue')}
               </p>
             </div>
           )}
@@ -244,9 +267,9 @@ export default function RegisterClient() {
 
             <div className="mt-5 text-center">
               <p className="text-zinc-400">
-                Already have an account?{' '}
-                <Link href="/login" className="text-emerald-400 hover:underline font-semibold">
-                  Sign in
+                {t('register.alreadyHaveAccount')}{' '}
+                <Link href="/login" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-semibold">
+                  {t('register.signIn')}
                 </Link>
               </p>
             </div>
@@ -254,7 +277,7 @@ export default function RegisterClient() {
 
           <div className="mt-6 flex items-center justify-center gap-2 text-zinc-500">
             <Lock size={14} />
-            <span className="text-xs">Secure &amp; encrypted &middot; Enterprise security</span>
+            <span className="text-xs">{t('common.secureBadge')}</span>
           </div>
         </div>
       </div>

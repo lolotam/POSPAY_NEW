@@ -1,0 +1,467 @@
+{
+  "wizard": {
+    "title": "Company Setup Wizard",
+    "loading": "Loading setup wizard...",
+    "companyFallback": "Your Company",
+    "invitesFailed": "Setup complete, but invitation emails failed for: {emails}. You can resend invitations from Settings.",
+    "back": "Back",
+    "continue": "Continue",
+    "complete": "Complete Setup",
+    "settingUp": "Setting Up...",
+    "reset": "Reset setup",
+    "resetTitle": "Reset setup",
+    "resetBody": "Are you sure you want to reset the setup? All progress will be lost.",
+    "resetConfirm": "Reset",
+    "resetCancel": "Cancel",
+    "companyReady": "Your company is ready!",
+    "redirecting": "Redirecting to your dashboard...",
+    "toggleAi": "AI Assistant",
+    "closeAi": "Close AI Assistant",
+    "mute": "Mute sounds",
+    "unmute": "Unmute sounds",
+    "stepOf": "Step {current} of {total}",
+    "stepAria": "Step {number}: {label}",
+    "validation": {
+      "fiscalYearRequired": "Fiscal year start date is required.",
+      "warehouseRequired": "At least one warehouse with a name is required.",
+      "costCenterRequired": "At least one cost center with a name is required.",
+      "invalidEmail": "Invalid email address: {email}",
+      "loadFailed": "Failed to load setup progress. Please refresh the page."
+    }
+  },
+  "steps": {
+    "business": {
+      "label": "Business Profile",
+      "title": "Business Profile"
+    },
+    "categories": {
+      "label": "Categories",
+      "title": "Categories & Services"
+    },
+    "warehouses": {
+      "label": "Warehouses",
+      "title": "Warehouses"
+    },
+    "accounting": {
+      "label": "Accounting",
+      "title": "Cost Centers & Bank Accounts"
+    },
+    "pos": {
+      "label": "POS & Payments",
+      "title": "POS & Payments"
+    },
+    "users": {
+      "label": "Users",
+      "title": "Users & Permissions"
+    },
+    "review": {
+      "label": "Review",
+      "title": "Review & Setup"
+    }
+  },
+  "businessTypes": {
+    "retail": "Retail Store",
+    "restaurant": "Restaurant",
+    "supermarket": "Supermarket",
+    "auto_service": "Auto Service",
+    "dealership": "Vehicle Dealership",
+    "salon": "Salon",
+    "generic": "Business"
+  },
+  "businessProfile": {
+    "title": "Business Profile",
+    "subtitle": "Configure the core settings for your business.",
+    "branding": {
+      "title": "Company Branding",
+      "subtitle": "Logo for invoices, receipts, and reports"
+    },
+    "fiscal": {
+      "title": "Fiscal Year",
+      "subtitle": "End date is auto-calculated (12 months)",
+      "startDate": "Start Date",
+      "period": "Period",
+      "ends": "Ends"
+    },
+    "accounting": {
+      "title": "Accounting Settings",
+      "subtitle": "Currency and chart of accounts configuration",
+      "currency": "Currency",
+      "currencyHint": "Set during company creation",
+      "timezone": "Timezone",
+      "coaTemplate": "Chart of Accounts Template",
+      "coaTemplateNumbered": "Numbered (Recommended)"
+    },
+    "coaPreview": {
+      "title": "Chart of Accounts Preview",
+      "accounts": "{count} accounts"
+    }
+  },
+  "categories": {
+"salon": {  "title": "Service Categories",
+  "subtitle": "Every new salon starts with these service categories. Add more if you need them.",
+  "addPlaceholder": "Add custom category...",
+  "addAria": "Add category",
+  "removeAria": "Remove {name}",
+  "categories": {
+    "hairServices": "Hair Services",
+    "colourTreatment": "Colour & Treatment",
+    "stylingBlowDry": "Styling & Blow-dry",
+    "nailCare": "Nail Care",
+    "skinFacial": "Skin & Facial"
+  }
+},
+    "heading": "{type} Setup",
+    "subtitle": "Configure defaults for your {type}.",
+    "retail": {
+      "title": "Product Categories",
+      "subtitle": "Select the categories you want to start with. You can add more later.",
+      "addPlaceholder": "Add custom category...",
+      "addAria": "Add category",
+      "removeAria": "Remove {name}",
+      "itemLabel": "categories",
+      "names": {
+        "electronics": "Electronics",
+        "clothingApparel": "Clothing & Apparel",
+        "foodBeverages": "Food & Beverages",
+        "healthBeauty": "Health & Beauty",
+        "homeGarden": "Home & Garden",
+        "sportsOutdoors": "Sports & Outdoors",
+        "booksStationery": "Books & Stationery",
+        "toysGames": "Toys & Games",
+        "accessories": "Accessories",
+        "general": "General"
+      }
+    },
+    "restaurant": {
+      "tables": "Number of Tables",
+      "areas": "Table Areas",
+      "addAreaPlaceholder": "Add area...",
+      "addAreaAria": "Add table area",
+      "removeAreaAria": "Remove {name}",
+      "distributionHint": "Tables will be distributed evenly across areas (e.g. T1-T4 in Main Hall, T5-T7 in Outdoor).",
+      "menuTitle": "Menu Categories",
+      "itemLabel": "menu categories",
+      "tablesSuggestion": "{count} tables",
+      "addPlaceholder": "Add custom category...",
+      "addAria": "Add custom category"
+    },
+    "supermarket": {
+      "title": "Department Categories",
+      "subtitle": "Select the departments you want to start with. You can add more later.",
+      "addPlaceholder": "Add custom department...",
+      "addAria": "Add custom department",
+      "removeAria": "Remove {name}",
+      "itemLabel": "departments"
+    },
+    "autoService": {
+      "groups": "Service Groups",
+      "services": "({count} services)",
+      "laborRate": "Default Labor Rate (per hour)",
+      "laborRateHint": "Applied to all service types. Override individually later.",
+      "parts": "Parts Categories",
+      "addPlaceholder": "Add custom category...",
+      "addAria": "Add custom category",
+      "removeAria": "Remove {name}",
+      "itemLabel": "parts categories",
+      "loading": "Loading service configuration..."
+    },
+    "dealership": {
+      "categories": "Vehicle & Parts Categories",
+      "subtitle": "Select the categories you want to start with. You can add more later.",
+      "addPlaceholder": "Add custom category...",
+      "addAria": "Add custom category",
+      "removeAria": "Remove {name}",
+      "enableServiceCenter": "Enable Service Center",
+      "itemLabel": "categories",
+      "serviceCenterHint": "Add work orders, appointments, and service management",
+      "groups": "Service Groups",
+      "services": "({count} services)",
+      "laborRate": "Default Labor Rate (per hour)"
+    }
+  },
+  "warehouses": {
+    "title": "Warehouses",
+    "subtitle": "Set up your storage locations. You can add up to 5 warehouses.",
+    "name": "Name",
+    "code": "Code",
+    "default": "Default",
+    "addWarehouse": "Add Warehouse",
+    "address": "Address",
+    "phone": "Phone",
+    "email": "Email",
+    "namePlaceholder": "e.g. Main Warehouse",
+    "codePlaceholder": "AUTO",
+    "addressPlaceholder": "Street address, city, etc.",
+    "phonePlaceholder": "+965 xxxx xxxx",
+    "emailPlaceholder": "warehouse@company.com",
+    "tip": "Warehouse address and contact details will appear on letterheads and printed documents.",
+    "setDefault": "Set as default warehouse",
+    "setDefaultTitle": "Set as default",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
+    "removeWarehouse": "Remove warehouse",
+    "removeWarehouseTitle": "Remove warehouse",
+    "itemLabel": "warehouse names"
+  },
+  "accounting": {
+    "title": "Accounting Setup",
+    "subtitle": "Configure cost centers and bank accounts for your business.",
+    "tabs": {
+      "costCenters": "Cost Centers",
+      "bankAccounts": "Bank Accounts"
+    },
+    "costCenters": {
+      "title": "Cost Centers",
+      "subtitle": "Organize expenses by department or location",
+      "namePlaceholder": "Cost center name",
+      "addCostCenter": "Add Cost Center",
+      "default": "Default",
+      "setDefault": "Set as default cost center",
+      "removeCostCenter": "Remove cost center",
+      "removeTitle": "Remove",
+      "itemLabel": "cost centers"
+    },
+    "bankAccounts": {
+      "title": "Bank Accounts",
+      "subtitle": "Connect your business bank accounts",
+      "accountNamePlaceholder": "Account name *",
+      "bankNamePlaceholder": "Bank name",
+      "accountNumberPlaceholder": "Account number",
+      "branchCodePlaceholder": "Branch code",
+      "addBankAccount": "Add Bank Account",
+      "default": "Default",
+      "setDefault": "Set as default bank account",
+      "removeBankAccount": "Remove bank account",
+      "removeTitle": "Remove"
+    },
+    "bankReminder": "Remember to configure your",
+    "bankReminderStrong": "Bank Accounts",
+    "modesOfPayment": {
+      "title": "Modes of Payment",
+      "description": "4 standard modes (Cash, Bank Transfer, Credit Card, Cheque) will be created automatically during setup, linked to your Chart of Accounts."
+    }
+  },
+  "pos": {
+    "title": "POS & Payments",
+    "subtitle": "Configure your point of sale and accepted payment methods.",
+    "paymentMethods": {
+      "title": "Payment Methods",
+      "subtitle": "Select which payment methods to accept",
+      "cash": "Cash",
+      "card": "Card",
+      "bank_transfer": "Bank Transfer"
+    },
+    "receiptFormat": {
+      "title": "Receipt Format",
+      "subtitle": "Printer paper size",
+      "thermal58": "58mm (Thermal)",
+      "thermal80": "80mm (Thermal)",
+      "fullPage": "A4 (Full page)"
+    },
+    "profile": {
+      "title": "POS Profile",
+      "subtitle": "Default profile configuration",
+      "name": "Profile Name",
+      "namePlaceholder": "Default POS",
+      "warehouse": "Warehouse",
+      "costCenter": "Cost Center"
+    },
+    "defaultSuffix": "(Default)"
+  },
+  "users": {
+    "title": "Users & Permissions",
+    "subtitle": "Invite team members by email and assign roles.",
+    "owner": {
+      "name": "You (Owner)",
+      "admin": "Admin",
+      "emailFallback": "Your email"
+    },
+    "team": {
+      "title": "Team Members",
+      "subtitle": "Add up to 10 team members",
+      "emailPlaceholder": "email@company.com",
+      "invite": "Invite",
+      "inviteTitle": "Send invite email",
+      "roleLabel": "Role",
+      "addMember": "Add Team Member",
+      "removeMember": "Remove team member",
+      "note": "Invitations are sent after setup. Existing users are added immediately. You can always add more users later from Settings.",
+      "invalidEmail": "Invalid email",
+      "valid": "Valid"
+    },
+    "roles": {
+      "system_manager": "System Manager",
+      "accounts_manager": "Accounts Manager",
+      "sales_manager": "Sales Manager",
+      "purchase_manager": "Purchase Manager",
+      "hr_manager": "HR Manager",
+      "stock_manager": "Stock Manager",
+      "pos_user": "POS User",
+      "report_user": "Report User"
+    }
+  },
+  "review": {
+    "title": "Review & Complete",
+    "subtitle": "Review your configuration before completing setup.",
+    "sections": {
+      "company": "Company Information",
+      "categories": "Categories & Services",
+      "fiscal": "Fiscal Year",
+      "warehouses": "Warehouses",
+      "costCenters": "Cost Centers",
+      "bankAccounts": "Bank Accounts",
+      "users": "Users & Permissions",
+      "pos": "POS & Payments"
+    },
+    "company": {
+      "name": "Company Name",
+      "businessType": "Business Type",
+      "coaTemplate": "COA Template",
+      "timezone": "Timezone",
+      "logoUploaded": "Logo uploaded",
+      "noLogo": "No logo",
+      "notSet": "Not set"
+    },
+    "categories": {
+      "selected": "Selected Categories",
+      "none": "No categories selected",
+      "tables": "Number of Tables",
+      "tableAreas": "Table Areas",
+      "serviceGroups": "Service Groups",
+      "laborRate": "Default Labor Rate"
+    },
+    "fiscal": {
+      "name": "Fiscal Year",
+      "startDate": "Start Date",
+      "endDate": "End Date",
+      "notConfigured": "Not configured"
+    },
+    "warehouses": {
+      "code": "Code",
+      "defaultSet": "Default set",
+      "noDefault": "No default",
+      "defaultCreated": "Default warehouse created during setup"
+    },
+    "costCenters": {
+      "default": "Default",
+      "defaultCreated": "Default cost center created during setup"
+    },
+    "bank": {
+      "account": "Account",
+      "branch": "Branch",
+      "none": "No bank accounts configured"
+    },
+    "users": {
+      "owner": "You (Owner)",
+      "role": "Role",
+      "invite": "Invite",
+      "includingYou": "(including you)",
+      "invitesToSend": "• Invites to send"
+    },
+    "pos": {
+      "profile": "POS Profile",
+      "receiptFormat": "Receipt Format",
+      "methods": "POS Payment Methods",
+      "modesNote": "4 standard modes of payment (Cash, Bank Transfer, Credit Card, Cheque) will be created automatically, linked to your Chart of Accounts."
+    },
+    "counts": {
+      "categories": "{count, plural, one {# category} other {# categories}}",
+      "warehouses": "{count, plural, one {# warehouse} other {# warehouses}}",
+      "costCenters": "{count, plural, one {# cost center} other {# cost centers}}",
+      "accounts": "{count, plural, one {# account} other {# accounts}}",
+      "users": "{count, plural, one {# user} other {# users}}",
+      "posMethods": "{count, plural, one {# POS method} other {# POS methods}}",
+      "serviceGroups": "{count, plural, one {# service group} other {# service groups}}",
+      "areas": "{count, plural, one {# area} other {# areas}}",
+      "tables": "{count, plural, one {# table} other {# tables}}"
+    },
+    "before": {
+      "title": "Before you complete",
+      "item1": "Once completed, you cannot modify settings through the wizard",
+      "item2": "Most settings can be changed later from the settings pages",
+      "item3": "Setup may take a few moments to create all data"
+    }
+  },
+  "ai": {
+    "chipLoading": "Loading suggestions...",
+    "chipSuggests": "AI suggests: {label}",
+    "chipApply": "Apply",
+    "chipDismiss": "Dismiss suggestion",
+    "bannerLoading": "Loading AI suggestions...",
+    "bannerSuggests": "AI suggests {count} {items}",
+    "bannerApplyAll": "Apply All",
+    "bannerDismiss": "Dismiss suggestion",
+    "tipLoading": "Loading tips...",
+    "notConfigured": "AI features are not configured. Please set up your business manually.",
+    "unableToHelp": "I'm unable to help right now. Please try again.",
+    "somethingWentWrong": "Something went wrong. Please try again.",
+    "assistant": {
+      "title": "AI Setup Assistant",
+      "greeting": "Hi! I'm your setup assistant. Ask me anything about configuring your business.",
+      "thinking": "Thinking...",
+      "placeholder": "Ask a question...",
+      "send": "Send message",
+      "close": "Close AI assistant",
+      "unavailable": "AI not available right now. Please try again later or continue with the setup.",
+      "noResponse": "I could not generate a response. Please try again.",
+      "suggestions": {
+        "business": [
+          "What tax rate should I use?",
+          "When does my fiscal year start?"
+        ],
+        "categories": [
+          "Suggest categories for my business"
+        ],
+        "warehouses": [
+          "How should I name my warehouses?"
+        ],
+        "accounting": [
+          "What cost centers do I need?"
+        ],
+        "pos": [
+          "Which payment methods should I enable?"
+        ],
+        "users": [
+          "What roles should I assign to my team?"
+        ],
+        "review": [
+          "Review my setup before I complete it"
+        ]
+      }
+    }
+  },
+  "complete": {
+    "title": "Company Setup Complete",
+    "description": "Your company has been set up successfully.\nYou can start using your dashboard.",
+    "dashboard": "Go to Dashboard",
+    "allCompanies": "All Companies"
+  },
+  "page": {
+    "errorTitle": "Setup Error",
+    "errorMessage": "Unable to load setup wizard. Please check your database connection and try again.",
+      "unknownError": "Unknown error"
+  },
+  "defaults": {
+    "warehouseName": "Main Warehouse",
+    "costCenterName": "Main",
+    "posProfileName": "Default POS"
+  },
+  "seed": {
+    "letterHeadName": "Default",
+    "templatePrefix": "Default",
+    "footerThankYou": "Thank you for your business",
+    "documentTypes": {
+      "sales_invoice": "Sales Invoice",
+      "purchase_invoice": "Purchase Invoice",
+      "sales_order": "Sales Order",
+      "purchase_order": "Purchase Order",
+      "delivery_note": "Delivery Note",
+      "receipt": "Receipt / POS",
+      "work_order": "Work Order",
+      "estimate": "Estimate",
+      "salary_slip": "Salary Slip",
+      "journal_entry": "Journal Entry",
+      "payment_receipt": "Payment Receipt"
+    }
+  }
+}

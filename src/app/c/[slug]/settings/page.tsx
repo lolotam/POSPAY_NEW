@@ -9,9 +9,21 @@ import {
   ChevronDown, ChevronUp, ChevronRight, Users, Car, ClipboardList,
   Bell, FolderTree, Home, User, CreditCard, Warehouse, Monitor, Gift,
   Loader2, LogOut, DollarSign, ArrowLeftRight, Sparkles,
-  FileText, Bookmark, ShieldCheck, Image, Bot, Layers, Building2, Wallet,
+  FileText, Bookmark, ShieldCheck, Image, Bot, Layers, Building2, Wallet, Check,
 } from 'lucide-react'
 import Link from 'next/link'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { DocumentType, PaperSize, PrintSettings, DocumentPrintSettings, DEFAULT_PRINT_SETTINGS, PAPER_SIZES } from '@/lib/print/types'
 import { useDebounce } from '@/hooks/useDebounce'
 import { hasPermission } from '@/lib/auth/roles'
@@ -20,18 +32,26 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useMyScope } from '@/hooks/useMyScope'
 import { COMPANY_ONLY_SCREENS } from '@/lib/navigation/company-only'
 import { AIConsentModal } from '@/components/modals'
-import { SectionCard, Field, FieldGrid } from '@/components/ui/section-card'
+import { SectionCard, Field as InfoField, FieldGrid } from '@/components/ui/section-card'
 import { LogoUpload } from '@/components/ui/logo-upload'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { FormInput, FormField, FormSelect, FormCheckbox } from '@/components/ui/form-elements'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 
-const documentTypes: { key: DocumentType; label: string; description: string }[] = [
-  { key: 'receipt', label: 'Receipt', description: 'POS sales receipts' },
-  { key: 'work_order', label: 'Work Order', description: 'Service work orders' },
-  { key: 'estimate', label: 'Estimate', description: 'Insurance/direct estimates' },
-  { key: 'invoice', label: 'Invoice', description: 'Customer invoices' },
-]
+/**
+ * The words of every paper size of the print module. The sizes themselves come
+ * from the print module, so the settings screen never names a size that the
+ * module does not know.
+ */
+const PAPER_SIZE_LABEL_KEYS = {
+  thermal_58mm: 'index.print.paperSizes.thermal58mm',
+  thermal_80mm: 'index.print.paperSizes.thermal80mm',
+  a4: 'index.print.paperSizes.a4',
+  a5: 'index.print.paperSizes.a5',
+  letter: 'index.print.paperSizes.letter',
+  legal: 'index.print.paperSizes.legal',
+} as const satisfies Record<PaperSize, string>
 
 /** The screens a branch-limited person may not open (generated, R-C2). */
 const COMPANY_ONLY_PATHS = new Set(COMPANY_ONLY_SCREENS)
@@ -64,7 +84,8 @@ function SettingsNavCard({ href, icon, iconBg, title, description }: NavCardProp
 export default function SettingsPage() {
   const { data: session, update } = useSession()
   const { tenantSlug } = useCompany()
-  const tSettings = useTranslations('settings')
+  const t = useTranslations('settings')
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   // The branch scope of the person: a card that leads to a company-only
   // screen is offered only to a person known to be at company level, so
   // nothing company-only shows while the scope is being read or when the read
@@ -85,8 +106,6 @@ export default function SettingsPage() {
   const [savingPrintSettings, setSavingPrintSettings] = useState(false)
   const [expandedDoc, setExpandedDoc] = useState<DocumentType | null>(null)
   const printUpdatedAtRef = useRef<string | null>(null)
-
-
 
   // Fetch tenant settings (AI + Tax)
   useEffect(() => {
@@ -151,10 +170,11 @@ export default function SettingsPage() {
         if (res.status === 409) {
           pendingSettingsRef.current = null
           const data = await res.json().catch(() => ({}))
-          toast.error(data.error || 'Print settings were changed by someone else. Reload to see the latest settings.')
+          const descriptor = resolveErrorDescriptor(data)
+          toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
           const reloaded = await loadPrintSettings()
           if (!reloaded) {
-            toast.error('Could not reload print settings')
+            toast.error(t('index.toasts.printReloadFailed'))
           }
           return
         } else if (res.ok) {
@@ -163,19 +183,21 @@ export default function SettingsPage() {
             printUpdatedAtRef.current = nextUpdatedAt
           }
           if (!pendingSettingsRef.current) {
-            toast.success('Print settings saved')
+            toast.success(t('index.toasts.printSaved'))
           }
         } else {
-          toast.error('Failed to save print settings')
+          const data = await res.json().catch(() => null)
+          const descriptor = resolveErrorDescriptor(data)
+          toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
         }
       }
     } catch {
-      toast.error('Error saving print settings')
+      toast.error(describeNetwork())
     } finally {
       printSaveInFlightRef.current = false
       setSavingPrintSettings(false)
     }
-  }, [loadPrintSettings])
+  }, [describe, describeNetwork, describeStatus, loadPrintSettings, t])
 
   const debouncedSave = useDebounce(savePrintSettingsToServer, 800)
 
@@ -220,13 +242,14 @@ export default function SettingsPage() {
       if (res.ok) {
         setAiEnabled(enable)
         await update({ aiEnabled: enable })
-        toast.success(enable ? 'AI features enabled' : 'AI features disabled')
+        toast.success(enable ? t('index.toasts.aiEnabled') : t('index.toasts.aiDisabled'))
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update AI settings')
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch {
-      toast.error('Error updating AI settings')
+      toast.error(describeNetwork())
     } finally {
       setTogglingAI(false)
     }
@@ -246,13 +269,14 @@ export default function SettingsPage() {
         setAiConsentAcceptedAt(new Date().toISOString())
         setShowAIConsent(false)
         await update({ aiEnabled: true })
-        toast.success('AI features enabled')
+        toast.success(t('index.toasts.aiEnabled'))
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to enable AI')
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch {
-      toast.error('Error enabling AI features')
+      toast.error(describeNetwork())
     } finally {
       setTogglingAI(false)
     }
@@ -262,36 +286,48 @@ export default function SettingsPage() {
   const isDealership = session?.user?.businessType === 'dealership'
   const isVehicleBusiness = isAutoService || isDealership
 
+  // The paper sizes of the print settings. The label of every size is read
+  // here, so the paper sizes of the print module stay the source of the
+  // values and the settings namespace carries the words of the labels.
+  const paperSizeItems = useMemo(
+    () =>
+      (Object.keys(PAPER_SIZES) as PaperSize[]).map((value) => ({
+        value,
+        label: t(PAPER_SIZE_LABEL_KEYS[value]),
+      })),
+    [t],
+  )
+
   // Build nav cards data for filtering
   const allNavCards = useMemo(() => {
     const role = session?.user?.role || ''
     const cards: (NavCardProps & { visible: boolean })[] = [
-      { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Staff', description: 'Manage users and roles', visible: hasPermission(role, 'manageUsers') },
-      { href: `/c/${tenantSlug}/settings/role-permissions`, icon: <ShieldCheck size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: 'Role Permissions', description: 'Customize permissions per role', visible: role === 'owner' },
-      { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Commissions', description: 'Rates, payouts and tracking', visible: hasPermission(role, 'manageCommissions') },
-      { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Notifications', description: 'Email, SMS and alerts', visible: true },
-      { href: `/c/${tenantSlug}/settings/files`, icon: <FolderTree size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: 'File Manager', description: 'Upload and manage files', visible: true },
-      { href: `/c/${tenantSlug}/settings/import-export`, icon: <ArrowLeftRight size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Import / Export', description: 'Bulk data import and export', visible: true },
-      { href: `/c/${tenantSlug}/settings/activities`, icon: <Layers size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: tSettings('nav.activities'), description: tSettings('nav.activitiesDescription'), visible: hasPermission(role, 'manageTenant') },
-      { href: `/c/${tenantSlug}/settings/branches`, icon: <Building2 size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: tSettings('nav.branches'), description: tSettings('nav.branchesDescription'), visible: hasPermission(role, 'manageTenant') },
-      { href: `/c/${tenantSlug}/settings/payment-connectors`, icon: <Wallet size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: tSettings('nav.paymentConnectors'), description: tSettings('nav.paymentConnectorsDescription'), visible: role === 'owner' && hasPermission(role, 'managePaymentConnectors', session?.user?.tenantId, session?.user?.customRoleId) },
-      { href: `/c/${tenantSlug}/settings/warehouses`, icon: <Warehouse size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Warehouses', description: 'Manage inventory locations', visible: true },
-      { href: `/c/${tenantSlug}/settings/pos-profiles`, icon: <Monitor size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: 'POS Profiles', description: 'Configure POS terminals', visible: true },
-      { href: `/c/${tenantSlug}/settings/loyalty`, icon: <Gift size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: 'Loyalty Program', description: 'Points and rewards tiers', visible: true },
-      { href: `/c/${tenantSlug}/settings/gift-cards`, icon: <CreditCard size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: 'Gift Cards', description: 'Manage gift cards and balances', visible: true },
-      { href: `/c/${tenantSlug}/settings/vehicle-types`, icon: <Car size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Vehicle Types', description: 'Body types and diagrams', visible: isVehicleBusiness },
-      { href: `/c/${tenantSlug}/settings/inspection-templates`, icon: <ClipboardList size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Inspections', description: 'Vehicle inspection checklists', visible: isVehicleBusiness },
-      { href: `/c/${tenantSlug}/settings/ai-logs`, icon: <Sparkles size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'AI Intelligence', description: 'Error logs and AI analysis', visible: hasPermission(role, 'manageUsers') },
-      { href: `/c/${tenantSlug}/settings/letter-heads`, icon: <FileText size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: 'Letter Heads', description: 'Company branding for prints', visible: true },
-      { href: `/c/${tenantSlug}/settings/print-templates`, icon: <Bookmark size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Print Templates', description: 'Configure print layouts', visible: true },
-      { href: `/c/${tenantSlug}/settings/system-audit`, icon: <ShieldCheck size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'System Audit', description: 'Integrity checks and diagnostics', visible: hasPermission(role, 'manageSettings') },
+      { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.staff.title'), description: t('index.nav.staff.description'), visible: hasPermission(role, 'manageUsers') },
+      { href: `/c/${tenantSlug}/settings/role-permissions`, icon: <ShieldCheck size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: t('index.nav.rolePermissions.title'), description: t('index.nav.rolePermissions.description'), visible: role === 'owner' },
+      { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('index.nav.commissions.title'), description: t('index.nav.commissions.description'), visible: hasPermission(role, 'manageCommissions') },
+      { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.notifications.title'), description: t('index.nav.notifications.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/files`, icon: <FolderTree size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: t('index.nav.files.title'), description: t('index.nav.files.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/import-export`, icon: <ArrowLeftRight size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.importExport.title'), description: t('index.nav.importExport.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/activities`, icon: <Layers size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('nav.activities'), description: t('nav.activitiesDescription'), visible: hasPermission(role, 'manageTenant') },
+      { href: `/c/${tenantSlug}/settings/branches`, icon: <Building2 size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: t('nav.branches'), description: t('nav.branchesDescription'), visible: hasPermission(role, 'manageTenant') },
+      { href: `/c/${tenantSlug}/settings/payment-connectors`, icon: <Wallet size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('nav.paymentConnectors'), description: t('nav.paymentConnectorsDescription'), visible: role === 'owner' && hasPermission(role, 'managePaymentConnectors', session?.user?.tenantId, session?.user?.customRoleId) },
+      { href: `/c/${tenantSlug}/settings/warehouses`, icon: <Warehouse size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('index.nav.warehouses.title'), description: t('index.nav.warehouses.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/pos-profiles`, icon: <Monitor size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: t('index.nav.posProfiles.title'), description: t('index.nav.posProfiles.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/loyalty`, icon: <Gift size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: t('index.nav.loyalty.title'), description: t('index.nav.loyalty.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/gift-cards`, icon: <CreditCard size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: t('index.nav.giftCards.title'), description: t('index.nav.giftCards.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/vehicle-types`, icon: <Car size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.vehicleTypes.title'), description: t('index.nav.vehicleTypes.description'), visible: isVehicleBusiness },
+      { href: `/c/${tenantSlug}/settings/inspection-templates`, icon: <ClipboardList size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('index.nav.inspections.title'), description: t('index.nav.inspections.description'), visible: isVehicleBusiness },
+      { href: `/c/${tenantSlug}/settings/ai-logs`, icon: <Sparkles size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.aiIntelligence.title'), description: t('index.nav.aiIntelligence.description'), visible: hasPermission(role, 'manageUsers') },
+      { href: `/c/${tenantSlug}/settings/letter-heads`, icon: <FileText size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: t('index.nav.letterHeads.title'), description: t('index.nav.letterHeads.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/print-templates`, icon: <Bookmark size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.printTemplates.title'), description: t('index.nav.printTemplates.description'), visible: true },
+      { href: `/c/${tenantSlug}/settings/system-audit`, icon: <ShieldCheck size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.systemAudit.title'), description: t('index.nav.systemAudit.description'), visible: hasPermission(role, 'manageSettings') },
     ]
     return cards.filter((card) => {
       if (!card.visible) return false
       const screen = card.href.slice(`/c/${tenantSlug}`.length)
       return isCompanyScope || !COMPANY_ONLY_PATHS.has(screen)
     })
-  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, tSettings, isCompanyScope])
+  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, t, isCompanyScope])
 
   const filteredNavCards = useMemo(() => {
     if (!settingsSearch.trim()) return allNavCards
@@ -299,44 +335,52 @@ export default function SettingsPage() {
     return allNavCards.filter(c => c.title.toLowerCase().includes(q) || c.description.toLowerCase().includes(q))
   }, [allNavCards, settingsSearch])
 
+  const documentTypes = [
+    { key: 'receipt' as DocumentType, label: t('index.print.documents.receipt.label'), description: t('index.print.documents.receipt.description') },
+    { key: 'work_order' as DocumentType, label: t('index.print.documents.workOrder.label'), description: t('index.print.documents.workOrder.description') },
+    { key: 'estimate' as DocumentType, label: t('index.print.documents.estimate.label'), description: t('index.print.documents.estimate.description') },
+    { key: 'invoice' as DocumentType, label: t('index.print.documents.invoice.label'), description: t('index.print.documents.invoice.description') },
+  ]
+
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
-        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label="Home">
-          <Home size={14} />
+        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label={t('index.breadcrumb.home')}>
+          <Home size={14} aria-hidden="true" />
         </Link>
-        <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">Settings</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+        <span className="text-pp-fg font-medium">{t('index.breadcrumb.settings')}</span>
       </nav>
 
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-pp-fg">Settings</h1>
-          <p className="text-sm text-pp-fg-muted mt-1">Configure your business settings and preferences</p>
+          <h1 className="text-2xl font-bold text-pp-fg">{t('index.title')}</h1>
+          <p className="text-sm text-pp-fg-muted mt-1">{t('index.subtitle')}</p>
         </div>
         <div className="relative w-full sm:w-64">
-          <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" />
+          <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" aria-hidden="true" />
           <Input
             type="text"
-            placeholder="Search settings..."
+            aria-label={t('index.searchLabel')}
+            placeholder={t('index.searchPlaceholder')}
             value={settingsSearch}
-            onChange={(e) => setSettingsSearch(e.target.value)}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent transition-all"
+            onValueChange={(value) => setSettingsSearch(value)}
+            className={hierarchyStyles.input + ' h-auto min-h-[44px] xl:min-h-0 ps-9 pe-3 text-sm'}
           />
         </div>
       </div>
 
       {/* Navigation Cards Grid */}
-      <nav aria-label="Settings sections" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <nav aria-label={t('index.navAriaLabel')} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredNavCards.map((card) => (
           <SettingsNavCard key={card.href} {...card} />
         ))}
         {filteredNavCards.length === 0 && (
           <div className="col-span-full py-8 text-center text-pp-fg-muted">
-            <Search size={24} className="mx-auto mb-2 opacity-50" />
-            <p className="text-sm">No settings match &quot;{settingsSearch}&quot;</p>
+            <Search size={24} className="mx-auto mb-2 opacity-50" aria-hidden="true" />
+            <p className="text-sm">{t('index.noResults', { query: settingsSearch })}</p>
           </div>
         )}
       </nav>
@@ -344,17 +388,17 @@ export default function SettingsPage() {
       {/* Settings Sections - Two Column */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Account Info */}
-        <SectionCard title="Account Information" icon={<User size={16} />}>
+        <SectionCard title={t('index.account.title')} icon={<User size={16} />}>
           <FieldGrid columns={1}>
-            <Field label="Business Name" value={session?.user?.tenantName || '-'} />
-            <Field label="Business Code" value={session?.user?.tenantSlug || '-'} copyable />
-            <Field label="Your Name" value={session?.user?.name || '-'} />
-            <Field label="Email" value={session?.user?.email ? <bdi dir="ltr">{session.user.email}</bdi> : '-'} />
-            <Field
-              label="Role"
+            <InfoField label={t('index.account.businessName')} value={session?.user?.tenantName || '-'} />
+            <InfoField label={t('index.account.businessCode')} value={session?.user?.tenantSlug ? <bdi dir="ltr">{session.user.tenantSlug}</bdi> : '-'} copyable />
+            <InfoField label={t('index.account.yourName')} value={session?.user?.name || '-'} />
+            <InfoField label={t('index.account.email')} value={session?.user?.email ? <bdi dir="ltr">{session.user.email}</bdi> : '-'} />
+            <InfoField
+              label={t('index.account.role')}
               value={
                 <span className="capitalize bg-pp-info-soft text-pp-info px-2 py-0.5 rounded text-sm">
-                  {session?.user?.role}
+                  <bdi dir="ltr">{session?.user?.role}</bdi>
                 </span>
               }
             />
@@ -365,50 +409,57 @@ export default function SettingsPage() {
         <div className="space-y-6">
           {/* AI Features Toggle */}
           {hasPermission(session?.user?.role || '', 'manageSettings') && (
-            <SectionCard title="AI Features" icon={<Bot size={16} />}>
+            <SectionCard title={t('index.ai.title')} icon={<Bot size={16} />}>
               <div className="space-y-3">
-                <p className="text-sm text-pp-fg-soft">
-                  Enable AI-powered chat assistant, business insights, smart suggestions, and error analysis.
-                </p>
-                <FormCheckbox
-                  label="Enable AI Features"
-                  description={
-                    aiEnabled
-                      ? 'AI features are active for this company'
-                      : aiConsentAcceptedAt
-                      ? 'Previously enabled — no new consent required to re-enable'
-                      : 'You will need to accept the AI data processing terms'
-                  }
-                  checked={aiEnabled}
-                  onChange={() => handleAIToggle(!aiEnabled)}
-                  disabled={togglingAI}
-                />
+                <p className="text-sm text-pp-fg-soft">{t('index.ai.description')}</p>
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    checked={aiEnabled}
+                    onCheckedChange={() => handleAIToggle(!aiEnabled)}
+                    disabled={togglingAI}
+                    className={`mt-0.5 ${touchCheckbox}`}
+                  >
+                    <CheckboxIndicator className={touchCheckboxMark}>
+                      <Check size={12} className="size-[12px]" aria-hidden="true" />
+                    </CheckboxIndicator>
+                  </Checkbox>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium text-pp-fg-soft">{t('index.ai.enableLabel')}</span>
+                    <span className="text-xs text-pp-fg-muted">
+                      {aiEnabled
+                        ? t('index.ai.enabledDescription')
+                        : aiConsentAcceptedAt
+                        ? t('index.ai.previouslyEnabled')
+                        : t('index.ai.consentRequired')}
+                    </span>
+                  </div>
+                </div>
                 {togglingAI && (
                   <p className="text-xs text-pp-fg-muted flex items-center gap-1.5">
-                    <Loader2 size={12} className="animate-spin" />
-                    Updating...
+                    <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                    {t('index.ai.updating')}
                   </p>
                 )}
               </div>
             </SectionCard>
           )}
 
-          <SectionCard title="Subscription" icon={<CreditCard size={16} />}>
+          <SectionCard title={t('index.subscription.title')} icon={<CreditCard size={16} />}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="px-3 py-1 bg-pp-success-soft text-pp-success rounded-full text-sm font-medium">
-                  Free
+                  {t('index.subscription.free')}
                 </span>
                 <p className="text-sm text-pp-fg-muted mt-2">
-                  first month free, then subscribe
+                  {t('index.subscription.freeDescription')}
                 </p>
               </div>
               <Button
-                variant="default"
-                size="sm"
-                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                type="button"
+                data-variant="primary"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5"
               >
-                Upgrade
+                {t('index.subscription.upgrade')}
               </Button>
             </div>
           </SectionCard>
@@ -417,15 +468,15 @@ export default function SettingsPage() {
 
       {/* Print Settings - Full Width, Collapsible */}
       <SectionCard
-        title="Print Settings"
+        title={t('index.print.title')}
         icon={<Printer size={16} />}
         collapsible
         defaultCollapsed
         actions={
           savingPrintSettings ? (
             <span className="flex items-center gap-1.5 text-xs text-pp-fg-muted">
-              <Loader2 size={12} className="animate-spin" />
-              Saving...
+              <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+              {t('index.print.saving')}
             </span>
           ) : null
         }
@@ -447,6 +498,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => setExpandedDoc(isExpanded ? null : doc.key)}
+                    aria-expanded={isExpanded}
                     className="w-full min-h-[44px] flex items-center justify-between gap-3 p-4 hover:bg-pp-surface-2 transition-colors"
                   >
                     <div className="text-start min-w-0">
@@ -455,28 +507,53 @@ export default function SettingsPage() {
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
                       <span className="text-sm text-pp-fg-muted">
-                        {PAPER_SIZES[settings.paperSize].label}
+                        {paperSizeItems.find((item) => item.value === settings.paperSize)?.label}
                       </span>
-                      {isExpanded ? <ChevronUp size={20} className="text-pp-fg-muted" /> : <ChevronDown size={20} className="text-pp-fg-muted" />}
+                      {isExpanded ? <ChevronUp size={20} className="text-pp-fg-muted" aria-hidden="true" /> : <ChevronDown size={20} className="text-pp-fg-muted" aria-hidden="true" />}
                     </div>
                   </button>
 
                   {isExpanded && (
                     <div className="p-4 pt-3 border-t border-pp-border bg-pp-surface-2 space-y-4">
-                      <FormField label="Paper Size">
-                        <FormSelect
+                      <Field name={`print-${doc.key}-paper-size`} className={hierarchyStyles.field}>
+                        <FieldLabel className={hierarchyStyles.fieldLabel}>
+                          {t('index.print.paperSize')}
+                        </FieldLabel>
+                        <Select
+                          items={paperSizeItems}
                           value={settings.paperSize}
-                          onChange={(e) => updateDocumentSettings(doc.key, { paperSize: e.target.value as PaperSize })}
+                          onValueChange={(value) => {
+                            if (value) updateDocumentSettings(doc.key, { paperSize: value as PaperSize })
+                          }}
                           disabled={savingPrintSettings}
                         >
-                          {Object.entries(PAPER_SIZES).map(([key, { label }]) => (
-                            <option key={key} value={key}>{label}</option>
-                          ))}
-                        </FormSelect>
-                      </FormField>
+                          <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                            <SelectValue placeholder={t('index.print.paperSize')} />
+                            <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
+                          </SelectTrigger>
+                          <SelectContent className={hierarchyStyles.selectContent}>
+                            {paperSizeItems.map((item) => (
+                              <SelectItem
+                                key={item.value}
+                                value={item.value}
+                                label={item.label}
+                                className={hierarchyStyles.selectItem}
+                              >
+                                <span className="flex-1 truncate">{item.label}</span>
+                                <SelectItemIndicator className="text-pp-accent">
+                                  <Check className="size-4" aria-hidden="true" />
+                                </SelectItemIndicator>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
 
                       <div>
-                        <FormField label="Orientation">
+                        <Field name={`print-${doc.key}-orientation`} className={hierarchyStyles.field}>
+                          <FieldLabel className={hierarchyStyles.fieldLabel}>
+                            {t('index.print.orientation')}
+                          </FieldLabel>
                           <div className="flex gap-2">
                             <button
                               type="button"
@@ -488,7 +565,7 @@ export default function SettingsPage() {
                                   : 'border-pp-border-strong bg-pp-surface hover:bg-pp-surface-3 text-pp-fg-soft'
                               }`}
                             >
-                              Portrait
+                              {t('index.print.portrait')}
                             </button>
                             <button
                               type="button"
@@ -500,63 +577,75 @@ export default function SettingsPage() {
                                   : 'border-pp-border-strong bg-pp-surface hover:bg-pp-surface-3 text-pp-fg-soft'
                               }`}
                             >
-                              Landscape
+                              {t('index.print.landscape')}
                             </button>
                           </div>
-                        </FormField>
+                        </Field>
                       </div>
 
-                      <FormField label="Default Copies">
-                        <FormInput
+                      <Field name={`print-${doc.key}-copies`} className={hierarchyStyles.field}>
+                        <FieldLabel className={hierarchyStyles.fieldLabel}>
+                          {t('index.print.defaultCopies')}
+                        </FieldLabel>
+                        <Input
                           type="number"
-                          value={settings.copies}
-                          onChange={(e) => updateDocumentSettings(doc.key, { copies: Math.max(1, parseInt(e.target.value) || 1) })}
+                          value={String(settings.copies)}
+                          onValueChange={(value) => updateDocumentSettings(doc.key, { copies: Math.max(1, parseInt(value) || 1) })}
                           disabled={savingPrintSettings}
                           min={1}
-                          inputSize="sm"
-                          className="w-24"
+                          className={hierarchyStyles.input + ' w-24'}
                         />
-                      </FormField>
+                      </Field>
 
-                      <FormField label="Margins (mm)">
+                      <Field name={`print-${doc.key}-margins`} className={hierarchyStyles.field}>
+                        <FieldLabel className={hierarchyStyles.fieldLabel}>
+                          {t('index.print.margins')}
+                        </FieldLabel>
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                           {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
-                            <FormField key={side} label={side} labelClassName="text-xs capitalize">
-                              <FormInput
+                            <Field key={side} name={`print-${doc.key}-margin-${side}`} className={hierarchyStyles.field}>
+                              <FieldLabel className={hierarchyStyles.fieldDescription}>
+                                {t(`index.print.marginSides.${side}` as 'index.print.marginSides.top')}
+                              </FieldLabel>
+                              <Input
                                 type="number"
-                                value={settings.margins[side]}
-                                onChange={(e) => updateMargin(doc.key, side, parseInt(e.target.value) || 0)}
+                                value={String(settings.margins[side])}
+                                onValueChange={(value) => updateMargin(doc.key, side, parseInt(value) || 0)}
                                 disabled={savingPrintSettings}
                                 min={0}
-                                inputSize="sm"
+                                className={hierarchyStyles.input}
                               />
-                            </FormField>
+                            </Field>
                           ))}
                         </div>
-                      </FormField>
+                      </Field>
 
-                      <FormField label="Display Options">
+                      <Field name={`print-${doc.key}-display`} className={hierarchyStyles.field}>
+                        <FieldLabel className={hierarchyStyles.fieldLabel}>
+                          {t('index.print.displayOptions')}
+                        </FieldLabel>
                         <div className="space-y-2">
-                          <FormCheckbox
-                            label="Show Header"
-                            checked={settings.showHeader}
-                            onChange={(e) => updateDocumentSettings(doc.key, { showHeader: e.target.checked })}
-                            disabled={savingPrintSettings}
-                          />
-                          <FormCheckbox
-                            label="Show Footer"
-                            checked={settings.showFooter}
-                            onChange={(e) => updateDocumentSettings(doc.key, { showFooter: e.target.checked })}
-                            disabled={savingPrintSettings}
-                          />
-                          <FormCheckbox
-                            label="Show Logo"
-                            checked={settings.showLogo}
-                            onChange={(e) => updateDocumentSettings(doc.key, { showLogo: e.target.checked })}
-                            disabled={savingPrintSettings}
-                          />
+                          {([
+                            { key: 'showHeader', label: t('index.print.showHeader') },
+                            { key: 'showFooter', label: t('index.print.showFooter') },
+                            { key: 'showLogo', label: t('index.print.showLogo') },
+                          ] as const).map((option) => (
+                            <div key={option.key} className="flex items-center gap-2">
+                              <Checkbox
+                                checked={settings[option.key]}
+                                onCheckedChange={(checked) => updateDocumentSettings(doc.key, { [option.key]: checked === true })}
+                                disabled={savingPrintSettings}
+                                className={touchCheckbox}
+                              >
+                                <CheckboxIndicator className={touchCheckboxMark}>
+                                  <Check size={12} className="size-[12px]" aria-hidden="true" />
+                                </CheckboxIndicator>
+                              </Checkbox>
+                              <span className="text-sm text-pp-fg-soft">{option.label}</span>
+                            </div>
+                          ))}
                         </div>
-                      </FormField>
+                      </Field>
                     </div>
                   )}
                 </div>
@@ -568,24 +657,24 @@ export default function SettingsPage() {
 
       {/* Company Logo */}
       {/* eslint-disable-next-line jsx-a11y/alt-text */}
-      <SectionCard title="Company Logo" icon={<Image size={16} />}>
+      <SectionCard title={t('index.logo.title')} icon={<Image size={16} />}>
         <LogoUpload
           currentLogoUrl={session?.user?.logoUrl}
           onLogoUploaded={() => {
-            toast.success('Logo uploaded successfully!')
+            toast.success(t('index.toasts.logoUploaded'))
             // Refresh session to update logo URL
             update()
           }}
           onLogoRemoved={() => {
-            toast.success('Logo removed successfully!')
+            toast.success(t('index.toasts.logoRemoved'))
             // Refresh session to update logo URL
             update()
           }}
           maxSizeMB={2}
         />
         <p className="text-xs text-pp-fg-muted mt-3">
-          Your logo will appear on invoices, receipts, reports, and other printed documents.
-          Recommended: Square image, transparent background, at least 200×200 pixels.
+          {t('index.logo.help')}{' '}
+          {t('index.logo.recommended')}
         </p>
       </SectionCard>
 
@@ -593,21 +682,21 @@ export default function SettingsPage() {
       <div className="border border-pp-danger/30 rounded p-6 bg-pp-surface">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="font-medium text-pp-fg">Session</h3>
-            <p className="text-sm text-pp-fg-muted mt-1">Log out of your current session on this device</p>
+            <h3 className="font-medium text-pp-fg">{t('index.session.title')}</h3>
+            <p className="text-sm text-pp-fg-muted mt-1">{t('index.session.description')}</p>
           </div>
           <Button
-            variant="destructive"
-            size="sm"
-            leftIcon={<LogOut size={16} className="rtl:-scale-x-100" />}
-            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger text-pp-primary-fg hover:bg-pp-danger/90 active:bg-pp-danger/90 self-start sm:self-auto"
+            type="button"
+            data-variant="danger"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 self-start sm:self-auto gap-2"
             onClick={async () => {
               broadcastAuthEvent('logout', 'company')
               await signOut({ redirect: false })
               window.location.href = `/c/${tenantSlug}/login?logout=true`
             }}
           >
-            Logout
+            <LogOut size={16} className="rtl:-scale-x-100" aria-hidden="true" />
+            {t('index.session.logout')}
           </Button>
         </div>
       </div>

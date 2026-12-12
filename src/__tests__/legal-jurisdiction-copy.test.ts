@@ -25,16 +25,35 @@ const LEGAL_SOURCES = [
   'src/components/landing/legal/privacy.ar.ts',
 ]
 
+// The legal text of the register modal moved to the messages of the auth
+// namespace in station 2.6, so the copy it renders is checked there.
+const AUTH_MESSAGES_EN = 'messages/en/auth.json'
+const AUTH_MESSAGES_AR = 'messages/ar/auth.json'
+
 describe('the legal text names Kuwait, never Sri Lanka', () => {
   it.each(LEGAL_SOURCES)('%s mentions no Sri Lanka', (relativePath) => {
     expect(readSource(relativePath)).not.toMatch(/sri\s*lanka/i)
   })
 
-  it('the register legal modal names the State of Kuwait and its courts', () => {
-    const source = readSource('src/app/(auth)/register/_components/LegalModal.tsx')
+  it.each([AUTH_MESSAGES_EN, AUTH_MESSAGES_AR])('%s mentions no Sri Lanka', (relativePath) => {
+    const source = readSource(relativePath)
 
-    expect(source).toMatch(/laws of the State of Kuwait/i)
-    expect(source).toMatch(/courts of the State of Kuwait/i)
+    expect(source).not.toMatch(/sri\s*lanka/i)
+    expect(source).not.toMatch(/سري\s*لانكا/i)
+  })
+
+  it('the register legal modal names the State of Kuwait and its courts', () => {
+    // The copy of the modal lives in the messages of the auth namespace
+    // since station 2.6, in both languages.
+    const english = readSource(AUTH_MESSAGES_EN)
+
+    expect(english).toMatch(/laws of the State of Kuwait/i)
+    expect(english).toMatch(/courts of the State of Kuwait/i)
+
+    const arabic = readSource(AUTH_MESSAGES_AR)
+
+    expect(arabic).toMatch(/قوانين دولة الكويت/)
+    expect(arabic).toMatch(/محاكم دولة الكويت/)
   })
 
   it('the legal config names the State of Kuwait in both languages', () => {

@@ -13,6 +13,7 @@ import { registerSchema } from '@/lib/validation/schemas/auth'
 import { EMAIL_VERIFICATION_AUDIENCE } from '@/lib/auth/token-audience'
 import { DEFAULT_LOCALE, LOCALE_COOKIE, toAppLocale } from '@/i18n/config'
 import { isUniqueViolation } from '@/lib/branches/errors'
+import { errorResponse } from '@/lib/errors/response'
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,7 +22,11 @@ export async function POST(request: NextRequest) {
 
     const rateLimitResult = await checkRateLimit(ip, REGISTER_RATE_LIMIT)
     if (rateLimitResult.limited) {
-      return NextResponse.json({ error: 'Too many registration attempts. Please try again later.' }, { status: 429 })
+      return errorResponse(
+        request,
+        { error: 'Too many registration attempts. Please try again later.' },
+        { status: 429, issue: { code: 'RATE_LIMITED' } }
+      )
     }
 
     await recordRateLimitAttempt(ip, REGISTER_RATE_LIMIT)
@@ -33,9 +38,10 @@ export async function POST(request: NextRequest) {
 
     // Only the six GCC countries are accepted
     if (!isGccCountry(country)) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'This country is not supported', code: 'COUNTRY_NOT_SUPPORTED' },
-        { status: 400 }
+        { status: 400, issue: { code: 'COUNTRY_NOT_SUPPORTED' } }
       )
     }
 
@@ -50,14 +56,16 @@ export async function POST(request: NextRequest) {
 
     if (existingAccount) {
       if (existingAccount.email === email.toLowerCase()) {
-        return NextResponse.json(
+        return errorResponse(
+          request,
           { error: 'This email is already registered' },
-          { status: 400 }
+          { status: 400, issue: { code: 'EMAIL_ALREADY_REGISTERED' } }
         )
       }
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'This mobile number is already registered' },
-        { status: 400 }
+        { status: 400, issue: { code: 'MOBILE_ALREADY_REGISTERED' } }
       )
     }
 
@@ -130,22 +138,25 @@ export async function POST(request: NextRequest) {
 
     // Handle specific race condition errors
     if (message === 'DUPLICATE_EMAIL') {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'This email is already registered' },
-        { status: 400 }
+        { status: 400, issue: { code: 'EMAIL_ALREADY_REGISTERED' } }
       )
     }
     // A concurrent registration took the same phone after the duplicate check
     if (message === 'DUPLICATE_PHONE' || isUniqueViolation(error, 'accounts_phone_unique_idx')) {
-      return NextResponse.json(
+      return errorResponse(
+        request,
         { error: 'This mobile number is already registered' },
-        { status: 400 }
+        { status: 400, issue: { code: 'MOBILE_ALREADY_REGISTERED' } }
       )
     }
 
-    return NextResponse.json(
+    return errorResponse(
+      request,
       { error: 'Registration failed. Please try again.' },
-      { status: 500 }
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
     )
   }
 }

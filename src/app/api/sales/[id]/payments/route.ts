@@ -23,6 +23,7 @@ import { findLatestShiftOfCashier, findOpenShiftOfCashier } from '@/lib/branches
 import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
+import { errorResponse } from '@/lib/errors/response'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -42,10 +43,14 @@ export async function GET(
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
-    const paramsParsed = validateParams(await params, idParamSchema)
+    const paramsParsed = validateParams(await params, idParamSchema, request)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: saleId } = paramsParsed.data
 
@@ -65,7 +70,11 @@ export async function GET(
       // the parent is checked first and a hidden parent answers like a missing one.
       const scope = scopeOf(session)
       if (!sale || !visibleRow(scope, sale)) {
-        return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
+        return errorResponse(
+          request,
+          { error: 'Sale not found' },
+          { status: 404, issue: { code: 'SALE_NOT_FOUND' } }
+        )
       }
 
       // Get payments (RLS scopes to tenant)
@@ -313,7 +322,11 @@ export async function GET(
     if (refusal) return refusal
 
     logError('api/sales/[id]/payments', error)
-    return NextResponse.json({ error: 'Failed to fetch payments' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to fetch payments' },
+      { status: 500, issue: { code: 'INTERNAL_ERROR' } }
+    )
   }
 }
 
@@ -325,7 +338,11 @@ export async function POST(
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const permError = requirePermission(session, 'createSales')
@@ -337,7 +354,7 @@ export async function POST(
     if ('error' in parsedKey) return parsedKey.error
     const idempotencyKey = parsedKey.key
 
-    const paramsParsed = validateParams(await params, idParamSchema)
+    const paramsParsed = validateParams(await params, idParamSchema, request)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: saleId } = paramsParsed.data
 
@@ -414,7 +431,11 @@ export async function POST(
           const totalPayment = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
 
           if (totalPayment <= 0) {
-            return NextResponse.json({ error: 'Payment amount is required' }, { status: 400 })
+            return errorResponse(
+              request,
+              { error: 'Payment amount is required' },
+              { status: 400, issue: { code: 'SALE_PAYMENT_AMOUNT_REQUIRED' } }
+            )
           }
 
           // Owner decision B (2026-12-11): a cash collection taken later belongs
@@ -1030,32 +1051,64 @@ export async function POST(
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
-      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'User not found for this tenant. Please log out and log in again.' },
+        { status: 400, issue: { code: 'TENANT_USER_NOT_FOUND' } }
+      )
     }
     if (message === 'NOT_FOUND') {
-      return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
+      return errorResponse(
+        request,
+        { error: 'Sale not found' },
+        { status: 404, issue: { code: 'SALE_NOT_FOUND' } }
+      )
     }
     if (message === 'ALREADY_PAID') {
-      return NextResponse.json({ error: 'Sale is already fully paid' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Sale is already fully paid' },
+        { status: 400, issue: { code: 'SALE_ALREADY_PAID' } }
+      )
     }
     if (message === 'SALE_VOID') {
-      return NextResponse.json({ error: 'Cannot add payment to a voided sale' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Cannot add payment to a voided sale' },
+        { status: 400, issue: { code: 'SALE_VOIDED_CANNOT_TAKE_PAYMENT' } }
+      )
     }
     if (message.startsWith('OVERPAYMENT:')) {
       const remaining = message.replace('OVERPAYMENT:', '')
-      return NextResponse.json({
-        error: `Payment amount exceeds remaining balance. Remaining balance is ${remaining}. Reduce the payment amount or enable overpayment to credit.`,
-        code: 'OVERPAYMENT',
-        remainingBalance: remaining,
-      }, { status: 400 })
+      return errorResponse(
+        request,
+        {
+          error: `Payment amount exceeds remaining balance. Remaining balance is ${remaining}. Reduce the payment amount or enable overpayment to credit.`,
+          code: 'OVERPAYMENT',
+          remainingBalance: remaining,
+        },
+        { status: 400, issue: { code: 'OVERPAYMENT', params: { remaining } } }
+      )
     }
     if (message === 'CREDIT_REQUIRES_CUSTOMER') {
-      return NextResponse.json({ error: 'A customer is required to use or add store credit' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'A customer is required to use or add store credit' },
+        { status: 400, issue: { code: 'SALE_PAYMENT_REQUIRES_CUSTOMER' } }
+      )
     }
     if (message === 'Insufficient customer credit balance') {
-      return NextResponse.json({ error: message }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: message },
+        { status: 400, issue: { code: 'SALE_INSUFFICIENT_CREDIT' } }
+      )
     }
     logError('api/sales/[id]/payments', error)
-    return NextResponse.json({ error: 'Failed to add payment' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Failed to add payment' },
+      { status: 500, issue: { code: 'SALE_PAYMENT_FAILED' } }
+    )
   }
 }

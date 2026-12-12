@@ -183,7 +183,9 @@ describe('POST /api/register/send-otp per-IP DB rate limiting (PGlite)', () => {
     const otherIp = await sendOtpPost(makeRequest('203.0.113.21', validBody('ipb-fresh@example.com')))
     expect(otherIp.status).toBe(200)
     expect(mockSendOtpEmail).toHaveBeenCalledTimes(1)
-    expect(mockSendOtpEmail).toHaveBeenCalledWith('ipb-fresh@example.com', expect.any(String))
+    // The message is written in the language of the flow, and Arabic when
+    // the flow names no supported language.
+    expect(mockSendOtpEmail).toHaveBeenCalledWith('ipb-fresh@example.com', expect.any(String), 'ar')
   }, 120_000)
 
   it('invalid_bodies_count_toward_the_ip_limit_so_the_eleventh_valid_request_is_rejected', async () => {

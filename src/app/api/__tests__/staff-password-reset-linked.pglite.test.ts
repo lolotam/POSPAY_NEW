@@ -156,9 +156,15 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 const mockSendSystemEmail = jest.fn()
-jest.mock('@/lib/email/system-email', () => ({
-  sendSystemEmail: (...args: unknown[]) => mockSendSystemEmail(...args),
-}))
+// The composition of the message is real, so the assertions read the text and
+// the document of the product; only the transport is a double.
+jest.mock('@/lib/email/system-email', () => {
+  const actual = jest.requireActual('@/lib/email/system-email')
+  return {
+    ...actual,
+    sendSystemEmail: (...args: unknown[]) => mockSendSystemEmail(...args),
+  }
+})
 
 import { POST as staffResetPasswordPost } from '@/app/api/auth/staff-reset-password/route'
 import { POST as staffForgotPasswordPost } from '@/app/api/auth/staff-forgot-password/route'

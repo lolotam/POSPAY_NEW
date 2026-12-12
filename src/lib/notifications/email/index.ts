@@ -19,7 +19,8 @@ export async function sendEmail(
   if (!apiKey) {
     return {
       success: false,
-      errorMessage: 'Platform email not configured (RESEND_API_KEY missing)',
+      errorMessage: 'Platform email not configured',
+      issue: { code: 'EMAIL_DELIVERY_FAILED' },
     }
   }
 
@@ -33,6 +34,7 @@ export async function sendEmail(
     return {
       success: false,
       errorMessage: 'Tenant not found',
+      issue: { code: 'EMAIL_DELIVERY_FAILED' },
     }
   }
 

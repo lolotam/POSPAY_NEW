@@ -1,6 +1,7 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState, type ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
-import { renderWithIntl } from '@/test-utils/intl'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { quickPrint } from '@/hooks/usePrint'
 import { toast } from '@/components/ui/toast'
@@ -18,9 +19,26 @@ jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'user-1' } }, status: 'authenticated' }),
 }))
 
-jest.mock('@/hooks/usePrint', () => ({
-  quickPrint: jest.fn(async () => true),
-}))
+/**
+ * The real printer is used by the tests that read the document that is
+ * really printed: the mock of the module answers the arguments of the call
+ * only, and never writes a document.
+ */
+const mockRealPrint = { enabled: false }
+
+jest.mock('@/hooks/usePrint', () => {
+  const actual = jest.requireActual<typeof import('@/hooks/usePrint')>(
+    '@/hooks/usePrint',
+  )
+
+  return {
+    ...actual,
+    quickPrint: jest.fn(async (...args: Parameters<typeof actual.quickPrint>) => {
+      if (!mockRealPrint.enabled) return true
+      return actual.quickPrint(...args)
+    }),
+  }
+})
 
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
@@ -169,6 +187,33 @@ const LABELS = {
   },
 }
 
+/**
+ * The language of the screen, and the switch that changes it.
+ *
+ * The cashier can change the language of the register while the sale of the
+ * receipt is loaded, so the screen is rendered here with a language of its
+ * own that the test can change at any moment.
+ */
+let switchToArabic: (() => void) | null = null
+
+function LocaleHost({ initial, children }: { initial: 'en' | 'ar'; children: ReactNode }) {
+  const [locale, setLocale] = useState<'en' | 'ar'>(initial)
+
+  useEffect(() => {
+    switchToArabic = () => setLocale('ar')
+    return () => {
+      switchToArabic = null
+    }
+  }, [])
+
+  return (
+    <>
+      <span data-testid="locale-marker">{locale}</span>
+      <IntlTestProvider locale={locale}>{children}</IntlTestProvider>
+    </>
+  )
+}
+
 function makeShift(
   overrides: {
     printOnComplete?: boolean
@@ -307,6 +352,8 @@ describe('POS receipt i18n', () => {
       taxInclusive?: boolean
       sale?: ReceiptSale
       serials?: { id: string; serialNumber: string }[]
+      // Called when the sale of the receipt is read.
+      onSaleFetch?: () => void | Promise<void>
     } = {},
   ) {
     const salePayload = options.sale ?? SALE
@@ -348,7 +395,10 @@ describe('POS receipt i18n', () => {
       if (url === '/api/sales' && method === 'POST') {
         return ok({ id: salePayload.id, invoiceNo: salePayload.invoiceNo, total: salePayload.total })
       }
-      if (url.startsWith('/api/sales/')) return ok(salePayload)
+      if (url.startsWith('/api/sales/')) {
+        await options.onSaleFetch?.()
+        return ok(salePayload)
+      }
       return ok([])
     })
   }
@@ -397,7 +447,7 @@ describe('POS receipt i18n', () => {
 
     expect(print.documentType).toBe('receipt')
     expect(print.title).toBe('Receipt-INV-001')
-    expect(print.options).toEqual({ paperSize: 'thermal_80mm' })
+    expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'en' })
 
     // The fragment carries the language and the direction.
     expect(print.html).toContain('lang="en"')
@@ -436,7 +486,7 @@ describe('POS receipt i18n', () => {
     const print = lastPrintCall()
 
     expect(print.title).toBe('إيصال-INV-001')
-    expect(print.options).toEqual({ paperSize: 'thermal_80mm' })
+    expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'ar' })
 
     expect(print.html).toContain('lang="ar"')
     expect(print.html).toContain('dir="rtl"')
@@ -486,6 +536,44 @@ describe('POS receipt i18n', () => {
     await arabic.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
     expect(lastPrintCall().html).toContain(dateOf('ar'))
+  })
+
+  it('prints the receipt in the language the cashier had when the sale was loaded', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    mockApi(makeShift(), {
+      // The language of the screen changes while the sale of the receipt is
+      // read, and the screen reads itself again in the new language.
+      onSaleFetch: async () => {
+        switchToArabic?.()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      },
+    })
+
+    render(
+      <LocaleHost initial="en">
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>
+      </LocaleHost>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    // The screen changed its language, and the receipt kept the language it
+    // was composed in.
+    expect(screen.getByTestId('locale-marker')).toHaveTextContent('ar')
+
+    const print = lastPrintCall()
+    expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'en' })
+    expect(print.html).toContain('lang="en"')
+    expect(print.html).toContain('dir="ltr"')
+    expect(print.title).toBe('Receipt-INV-001')
   })
 
   it('keeps the tenant receipt footer', async () => {
@@ -625,7 +713,7 @@ describe('POS receipt i18n', () => {
     const user = await completeSale('ar', makeShift({ receiptPrintFormat }))
     await user.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
-    expect(lastPrintCall().options).toEqual({ paperSize: expectedPaperSize })
+    expect(lastPrintCall().options).toEqual({ paperSize: expectedPaperSize, locale: 'ar' })
   })
 
   it('submits raw tender code card in POST /api/sales when completing a sale in Arabic', async () => {
@@ -754,4 +842,135 @@ describe('POS receipt i18n', () => {
     expect(html).toContain('<span>المسترد:</span><span>KWD -10.000</span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
+
+  describe('the document that is printed', () => {
+    beforeAll(() => {
+      // jsdom knows no printer: the print of the frame is a no-op, so the
+      // document of the frame stays readable.
+      const descriptor = Object.getOwnPropertyDescriptor(
+        HTMLIFrameElement.prototype,
+        'contentWindow',
+      )!
+
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        get(this: HTMLIFrameElement) {
+          const frameWindow = descriptor.get!.call(this) as Window | null
+          if (frameWindow) {
+            try {
+              frameWindow.print = () => {}
+              frameWindow.focus = () => {}
+            } catch {
+              // The window of the frame keeps its own print.
+            }
+          }
+          return frameWindow
+        },
+      })
+    })
+
+    afterEach(() => {
+      mockRealPrint.enabled = false
+      jest.restoreAllMocks()
+    })
+
+    /**
+     * A sale that is loaded while the language of the screen changes.
+     */
+    async function saleInAnotherLanguage() {
+      const user = userEvent.setup({ delay: null })
+
+      mockApi(makeShift(), {
+        // The language of the screen changes while the sale of the receipt
+        // is read, and the screen reads itself again in the new language.
+        onSaleFetch: async () => {
+          switchToArabic?.()
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        },
+      })
+
+      render(
+        <LocaleHost initial="en">
+          <CompanyContextProvider value={KWD_COMPANY}>
+            <POSPage />
+          </CompanyContextProvider>
+        </LocaleHost>,
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'open-payment' }))
+      await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+      await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+      return user
+    }
+
+    it('carries the title, the language and the direction of the sale in the frame of the print', async () => {
+      mockRealPrint.enabled = true
+      await saleInAnotherLanguage()
+
+      // The frame of the print carries the document that is printed.
+      const frame = await waitFor(() => {
+        const found = document.querySelector('iframe')
+        expect(found).not.toBeNull()
+        return found as HTMLIFrameElement
+      })
+
+      const printed = frame.contentDocument
+      expect(printed).not.toBeNull()
+      expect(printed!.title).toBe('Receipt-INV-001')
+      expect(printed!.documentElement.getAttribute('lang')).toBe('en')
+      expect(printed!.documentElement.getAttribute('dir')).toBe('ltr')
+
+      // The labels of the receipt are the ones of the language of the sale.
+      expect(printed!.body.innerHTML).toContain('Receipt:')
+    })
+
+    it('carries the title, the language and the direction of the sale in the window of the print', async () => {
+      mockRealPrint.enabled = true
+
+      const written: string[] = []
+      const openSpy = jest.spyOn(window, 'open').mockImplementation(
+        () =>
+          ({
+            document: {
+              write: (html: string) => {
+                written.push(html)
+              },
+              close: () => {},
+            },
+          }) as unknown as Window,
+      )
+
+      // The frame of the print is not available: the print falls back to the
+      // window, and the window is what carries the document.
+      const createElement = document.createElement.bind(document)
+      jest
+        .spyOn(document, 'createElement')
+        .mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+          const element = createElement(tagName, options)
+          if (String(tagName).toLowerCase() === 'iframe') {
+            Object.defineProperty(element, 'contentDocument', {
+              configurable: true,
+              get: () => null,
+            })
+            Object.defineProperty(element, 'contentWindow', {
+              configurable: true,
+              get: () => null,
+            })
+          }
+          return element
+        }) as typeof document.createElement)
+
+      await saleInAnotherLanguage()
+
+      await waitFor(() => expect(written).toHaveLength(1))
+
+      expect(written[0]).toContain('<html lang="en" dir="ltr">')
+      expect(written[0]).toContain('<title>Receipt-INV-001</title>')
+      expect(written[0]).toContain('Receipt:')
+
+      openSpy.mockRestore()
+    })
+  });
 })

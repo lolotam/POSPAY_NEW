@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { PrintPreview } from '@/components/print/PrintPreview'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { toast } from '@/components/ui/toast'
 
@@ -16,6 +18,17 @@ const mockToastError = toast.error as jest.Mock
 
 const CONFLICT_MESSAGE =
   'Print settings were changed by someone else. Reload to see the latest settings.'
+
+/** The sentence the adapter shows for a conflict, in the two languages. */
+const CONFLICT_SENTENCE = {
+  en: 'This record was changed by someone else. Refresh and try again.',
+  ar: 'تم تعديل هذا السجل من مستخدم آخر. يرجى التحديث والمحاولة مرة أخرى.',
+}
+
+const SERVER_FAILURE_SENTENCE = {
+  en: 'Something went wrong on the server. Please try again.',
+  ar: 'حدث خطأ في الخادم. يرجى المحاولة مرة أخرى.',
+}
 
 function mockJsonResponse(
   body: unknown,
@@ -67,7 +80,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
 
-    render(
+    renderWithIntl(
       <PrintPreview
         isOpen={true}
         onClose={jest.fn()}
@@ -109,7 +122,7 @@ describe('PrintPreview optimistic concurrency', () => {
     expect(sentBody.receipt.copies).toBe(2)
   })
 
-  it('shows conflict toast and reloads settings on 409 without retrying PUT', async () => {
+  it('shows the conflict of the adapter and reloads settings on 409 without retrying PUT', async () => {
     const u0 = '2026-12-05T01:00:00.000Z'
     const u1 = '2026-12-05T01:05:00.000Z'
     const reloadedSettings = {
@@ -137,7 +150,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
 
-    render(
+    renderWithIntl(
       <PrintPreview
         isOpen={true}
         onClose={jest.fn()}
@@ -158,7 +171,9 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     await flushMicrotasks()
 
-    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_MESSAGE)
+    // The sentence of the server is never shown: the adapter shows its own.
+    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_SENTENCE.en)
+    expect(mockToastError).not.toHaveBeenCalledWith(CONFLICT_MESSAGE)
 
     // Reload GET ran after the 409 PUT, and no retry PUT was sent
     const putCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
@@ -175,6 +190,41 @@ describe('PrintPreview optimistic concurrency', () => {
     await flushMicrotasks()
     const putCallsAfter = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
     expect(putCallsAfter).toHaveLength(1)
+  })
+
+  it('shows the conflict of the adapter in Arabic', async () => {
+    const fetchMock = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (!init?.method || init.method === 'GET') {
+        return mockJsonResponse(DEFAULT_PRINT_SETTINGS, { status: 200 })
+      }
+      return mockJsonResponse({ error: CONFLICT_MESSAGE }, { status: 409 })
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    renderWithIntl(
+      <PrintPreview
+        isOpen={true}
+        onClose={jest.fn()}
+        documentType="receipt"
+        title="إيصال تجريبي"
+      >
+        <div>محتوى المعاينة</div>
+      </PrintPreview>,
+      { locale: 'ar' }
+    )
+
+    await flushMicrotasks()
+
+    fireEvent.click(screen.getByLabelText('إظهار أو إخفاء إعدادات الطباعة'))
+    fireEvent.click(screen.getByLabelText('زيادة عدد النسخ'))
+
+    await act(async () => {
+      jest.advanceTimersByTime(500)
+    })
+    await flushMicrotasks()
+
+    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_SENTENCE.ar)
+    expect(mockToastError).not.toHaveBeenCalledWith(CONFLICT_MESSAGE)
   })
 
   it('sends the updatedAt returned by a 200 save on the next autosave', async () => {
@@ -195,7 +245,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
 
-    render(
+    renderWithIntl(
       <PrintPreview
         isOpen={true}
         onClose={jest.fn()}
@@ -250,7 +300,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
 
-    render(
+    renderWithIntl(
       <PrintPreview
         isOpen={true}
         onClose={jest.fn()}
@@ -308,7 +358,7 @@ describe('PrintPreview optimistic concurrency', () => {
     expect(secondBody.expectedUpdatedAt).toBe(u1)
   })
 
-  it('drops any queued edit when the in-flight PUT returns 409, shows conflict toast, and reloads (T5)', async () => {
+  it('drops any queued edit when the in-flight PUT returns 409, shows the conflict of the adapter, and reloads (T5)', async () => {
     const u0 = '2026-12-05T01:00:00.000Z'
     const u1 = '2026-12-05T01:05:00.000Z'
     const reloadedSettings = {
@@ -337,7 +387,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
 
-    render(
+    renderWithIntl(
       <PrintPreview
         isOpen={true}
         onClose={jest.fn()}
@@ -373,7 +423,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     await flushMicrotasks()
 
-    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_MESSAGE)
+    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_SENTENCE.en)
     expect(getCount).toBe(2)
     expect(screen.getByLabelText('Copies')).toHaveValue(6)
 
@@ -385,7 +435,7 @@ describe('PrintPreview optimistic concurrency', () => {
     expect(putCount).toBe(1)
   })
 
-  it('shows reload failure toast and preserves the stale token when reload after 409 fails', async () => {
+  it('shows the failure of the reload and preserves the stale token when reload after 409 fails', async () => {
     const u0 = 'none'
     const u1 = '2026-12-05T01:05:00.000Z'
 
@@ -402,7 +452,7 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     global.fetch = fetchMock as unknown as typeof fetch
 
-    render(
+    renderWithIntl(
       <PrintPreview
         isOpen={true}
         onClose={jest.fn()}
@@ -423,8 +473,8 @@ describe('PrintPreview optimistic concurrency', () => {
     })
     await flushMicrotasks()
 
-    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_MESSAGE)
-    expect(mockToastError).toHaveBeenCalledWith('Could not reload print settings')
+    expect(mockToastError).toHaveBeenCalledWith(CONFLICT_SENTENCE.en)
+    expect(mockToastError).toHaveBeenCalledWith(SERVER_FAILURE_SENTENCE.en)
 
     // Next edit still sends the old 'none' token rather than overwriting
     fireEvent.click(screen.getByLabelText('Increase copies'))
@@ -437,5 +487,133 @@ describe('PrintPreview optimistic concurrency', () => {
     expect(putCalls).toHaveLength(2)
     expect(JSON.parse(putCalls[0][1]!.body as string).expectedUpdatedAt).toBe('none')
     expect(JSON.parse(putCalls[1][1]!.body as string).expectedUpdatedAt).toBe('none')
+  })
+})
+
+describe('the language of the printed document', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    global.fetch = jest.fn(async () =>
+      mockJsonResponse(DEFAULT_PRINT_SETTINGS, { status: 200 })
+    ) as unknown as typeof fetch
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('keeps the document and its title in the language the preview was opened in', async () => {
+    const { rerender } = render(
+      <IntlTestProvider locale="ar">
+        <PrintPreview
+          isOpen={false}
+          onClose={jest.fn()}
+          documentType="work_order"
+          title="أمر عمل WO-1"
+          locale="ar"
+        >
+          <div>محتوى المستند</div>
+        </PrintPreview>
+      </IntlTestProvider>
+    )
+
+    // The preview opens in Arabic.
+    rerender(
+      <IntlTestProvider locale="ar">
+        <PrintPreview
+          isOpen={true}
+          onClose={jest.fn()}
+          documentType="work_order"
+          title="أمر عمل WO-1"
+          locale="ar"
+        >
+          <div>محتوى المستند</div>
+        </PrintPreview>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    expect(screen.getByText(/معاينة الطباعة/)).toBeInTheDocument()
+    expect(screen.getByText(/أمر عمل WO-1/)).toBeInTheDocument()
+
+    // The page changes its language while the preview stays open.
+    rerender(
+      <IntlTestProvider locale="en">
+        <PrintPreview
+          isOpen={true}
+          onClose={jest.fn()}
+          documentType="work_order"
+          title="Work Order WO-1"
+          locale="ar"
+        >
+          <div>محتوى المستند</div>
+        </PrintPreview>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    // The document and its title keep the language of the open preview.
+    expect(screen.getByText(/معاينة الطباعة/)).toBeInTheDocument()
+    expect(screen.queryByText(/Print Preview/)).not.toBeInTheDocument()
+    expect(screen.getByText(/أمر عمل WO-1/)).toBeInTheDocument()
+    expect(screen.queryByText(/Work Order WO-1/)).not.toBeInTheDocument()
+  })
+
+  it('adopts the new language when the preview is closed and opened again', async () => {
+    const { rerender } = render(
+      <IntlTestProvider locale="ar">
+        <PrintPreview
+          isOpen={true}
+          onClose={jest.fn()}
+          documentType="work_order"
+          title="أمر عمل WO-1"
+          locale="ar"
+        >
+          <div>محتوى المستند</div>
+        </PrintPreview>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    expect(screen.getByText(/معاينة الطباعة/)).toBeInTheDocument()
+
+    // The preview closes and the page changes its language.
+    rerender(
+      <IntlTestProvider locale="en">
+        <PrintPreview
+          isOpen={false}
+          onClose={jest.fn()}
+          documentType="work_order"
+          title="Work Order WO-1"
+          locale="en"
+        >
+          <div>محتوى المستند</div>
+        </PrintPreview>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    expect(screen.queryByText(/معاينة الطباعة/)).not.toBeInTheDocument()
+
+    // The preview opens again in the new language.
+    rerender(
+      <IntlTestProvider locale="en">
+        <PrintPreview
+          isOpen={true}
+          onClose={jest.fn()}
+          documentType="work_order"
+          title="Work Order WO-1"
+          locale="en"
+        >
+          <div>محتوى المستند</div>
+        </PrintPreview>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    expect(screen.getByText(/Print Preview/)).toBeInTheDocument()
+    expect(screen.getByText(/Work Order WO-1/)).toBeInTheDocument()
   })
 })

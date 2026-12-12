@@ -4,11 +4,14 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
+import { useLocale, useTranslations } from 'next-intl'
 import { X } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { translateDynamic } from '@/components/notifications/translation-keys'
+import { useFailureText } from '@/components/notifications/failure-text'
 
 interface SmsLog {
   id: string
@@ -25,6 +28,12 @@ interface SmsLog {
   senderName: string | null
 }
 
+/** The date formats of the log, by the language of the screen. */
+const DATE_TAGS: Record<string, string> = {
+  ar: 'ar-KW-u-nu-latn',
+  en: 'en-GB',
+}
+
 interface PaginationInfo {
   page: number
   pageSize: number
@@ -32,14 +41,10 @@ interface PaginationInfo {
   totalPages: number
 }
 
-const statusLabels: Record<string, string> = {
-  sent: 'Sent',
-  delivered: 'Delivered',
-  pending: 'Pending',
-  failed: 'Failed',
-}
-
 function SmsLogPageInner() {
+  const t = useTranslations('notificationSettings')
+  const tNav = useTranslations('nav')
+  const locale = useLocale()
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
   const [logs, setLogs] = useState<SmsLog[]>([])
@@ -53,6 +58,9 @@ function SmsLogPageInner() {
     totalPages: 0,
   })
   const [selectedLog, setSelectedLog] = useState<SmsLog | null>(null)
+  // The sentence of a stored failure: the record keeps what it kept, and
+  // the dialog shows the sentence of the public outcome.
+  const failureText = useFailureText()
 
   const fetchLogs = useCallback(async () => {
     setLoading(true)
@@ -88,7 +96,9 @@ function SmsLogPageInner() {
 
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return '-'
-    return new Date(dateStr).toLocaleString('en-GB', {
+    // The English date keeps the order of the day and the month that the log
+    // always used.
+    return new Date(dateStr).toLocaleString(DATE_TAGS[locale] ?? DATE_TAGS.en, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -106,55 +116,57 @@ function SmsLogPageInner() {
       failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-        {status.charAt(0).toUpperCase() + status.slice(1)}
+      <span className={`px-2 py-1 rounded-full text-sm font-medium ${styles[status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+        {translateDynamic(t, `smsLog.statusLabels.${status}`, status)}
       </span>
     )
   }
 
   return (
     <ListPageLayout
-      module="Settings"
+      module={tNav('settings')}
       moduleHref="/settings"
-      title="SMS Log"
+      title={t('smsLog.title')}
       actionContent={
         <div className="flex flex-wrap gap-2">
           <Link
             href={`${basePath}/settings/notifications/sms`}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 transition-colors"
           >
-            SMS Settings
+            {t('smsLog.smsSettings')}
           </Link>
           <Link
             href={`${basePath}/settings/notifications/sms-center`}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 transition-colors"
           >
-            SMS Center
+            {t('smsLog.smsCenter')}
           </Link>
         </div>
       }
       search={search}
       setSearch={handleSearch}
       onRefresh={fetchLogs}
-      searchPlaceholder="Search by phone, name, or message..."
+      searchPlaceholder={t('smsLog.searchPlaceholder')}
       filterContent={
         <>
           <select
+            aria-label={t('smsLog.status')}
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
           >
-            <option value="">All Statuses</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
+            <option value="">{t('smsLog.allStatuses')}</option>
+            <option value="sent">{t('smsLog.statusLabels.sent')}</option>
+            <option value="delivered">{t('smsLog.statusLabels.delivered')}</option>
+            <option value="pending">{t('smsLog.statusLabels.pending')}</option>
+            <option value="failed">{t('smsLog.statusLabels.failed')}</option>
           </select>
           {statusFilter && (
             <button
               type="button"
               onClick={() => setStatusFilter('')}
-              aria-label="Clear status filter"
-              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
+              aria-label={t('smsLog.clearStatus')}
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-sm text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
               <X size={14} />
             </button>
@@ -163,30 +175,30 @@ function SmsLogPageInner() {
       }
     >
       <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
-        <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">List of SMS logs</caption>
+        <table className="w-full text-sm">
+          <caption className="sr-only">{t('smsLog.caption')}</caption>
           <thead className="bg-pp-surface-2 border-b border-pp-border">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Sent On</th>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Sender</th>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Receiver</th>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Message</th>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">SMS</th>
-              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Message ID</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.sentOn')}</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.sender')}</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.receiver')}</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.message')}</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.sms')}</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">{t('smsLog.messageId')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-pp-border">
             {loading ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                  Loading...
+                  {t('smsLog.loading')}
                 </td>
               </tr>
             ) : logs.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search || statusFilter ? 'No SMS logs match your filters' : 'No SMS logs found'}
+                  {search || statusFilter ? t('smsLog.noMatch') : t('smsLog.empty')}
                 </td>
               </tr>
             ) : (
@@ -202,7 +214,7 @@ function SmsLogPageInner() {
                   <td className="px-4 py-3">
                     <div className="text-pp-fg"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                     {log.recipientName && (
-                      <div className="text-xs text-pp-fg-muted">{log.recipientName}</div>
+                      <div className="text-sm text-pp-fg-muted">{log.recipientName}</div>
                     )}
                   </td>
                   <td className="px-4 py-3 max-w-[300px] text-pp-fg">
@@ -211,7 +223,7 @@ function SmsLogPageInner() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-center text-pp-fg-soft">{log.segments || 1}</td>
-                  <td className="px-4 py-3 text-xs text-pp-fg-muted">
+                  <td className="px-4 py-3 text-sm text-pp-fg-muted">
                     {log.providerMessageId ? <bdi dir="ltr">{log.providerMessageId}</bdi> : '-'}
                   </td>
                 </tr>
@@ -235,7 +247,7 @@ function SmsLogPageInner() {
       <Modal
         isOpen={!!selectedLog}
         onClose={() => setSelectedLog(null)}
-        title="SMS Details"
+        title={t('smsLog.detailsTitle')}
         size="md"
         closeOnBackdrop
         footer={
@@ -244,9 +256,9 @@ function SmsLogPageInner() {
               type="button"
               variant="outline"
               onClick={() => setSelectedLog(null)}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
             >
-              Close
+              {t('common.close')}
             </Button>
           </div>
         }
@@ -254,22 +266,22 @@ function SmsLogPageInner() {
         {selectedLog && (
           <div className="space-y-4">
             <div className="flex justify-between items-center gap-2">
-              <span className="text-pp-fg-muted">Status</span>
+              <span className="text-pp-fg-muted">{t('smsLog.status')}</span>
               {getStatusBadge(selectedLog.status)}
             </div>
 
             <div className="flex justify-between items-center gap-2">
-              <span className="text-pp-fg-muted">Sent On</span>
+              <span className="text-pp-fg-muted">{t('smsLog.sentOn')}</span>
               <span className="text-pp-fg">{formatDate(selectedLog.sentAt || selectedLog.createdAt)}</span>
             </div>
 
             <div className="flex justify-between items-center gap-2">
-              <span className="text-pp-fg-muted">Sender</span>
+              <span className="text-pp-fg-muted">{t('smsLog.sender')}</span>
               <span className="text-pp-fg">{selectedLog.senderName || '-'}</span>
             </div>
 
             <div className="flex justify-between items-center gap-2">
-              <span className="text-pp-fg-muted">Receiver</span>
+              <span className="text-pp-fg-muted">{t('smsLog.receiver')}</span>
               <span className="text-pp-fg">
                 <bdi dir="ltr">{selectedLog.recipientContact}</bdi>
                 {selectedLog.recipientName && ` (${selectedLog.recipientName})`}
@@ -277,19 +289,19 @@ function SmsLogPageInner() {
             </div>
 
             <div className="flex justify-between items-center gap-2">
-              <span className="text-pp-fg-muted">SMS Segments</span>
+              <span className="text-pp-fg-muted">{t('smsLog.segments')}</span>
               <span className="text-pp-fg">{selectedLog.segments || 1}</span>
             </div>
 
             <div className="flex justify-between items-center gap-2">
-              <span className="text-pp-fg-muted">Message ID</span>
-              <span className="text-xs text-pp-fg-soft">
+              <span className="text-pp-fg-muted">{t('smsLog.messageId')}</span>
+              <span className="text-sm text-pp-fg-soft">
                 {selectedLog.providerMessageId ? <bdi dir="ltr">{selectedLog.providerMessageId}</bdi> : '-'}
               </span>
             </div>
 
             <div>
-              <span className="text-pp-fg-muted block mb-2">Message</span>
+              <span className="text-pp-fg-muted block mb-2">{t('smsLog.message')}</span>
               <div className="bg-pp-surface-2 p-3 rounded-md text-sm text-pp-fg whitespace-pre-wrap">
                 {selectedLog.content}
               </div>
@@ -297,9 +309,9 @@ function SmsLogPageInner() {
 
             {selectedLog.errorMessage && (
               <div>
-                <span className="text-pp-danger block mb-2">Error</span>
+                <span className="text-pp-danger block mb-2">{t('smsLog.error')}</span>
                 <div className="bg-pp-danger-soft p-3 rounded-md text-sm text-pp-danger">
-                  {selectedLog.errorMessage}
+                  {failureText(selectedLog.errorMessage)}
                 </div>
               </div>
             )}

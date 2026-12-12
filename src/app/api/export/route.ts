@@ -11,6 +11,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { branchFilter, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { errorResponse } from '@/lib/errors/response'
 
 const MAX_EXPORT_ROWS = 5000
 
@@ -219,7 +220,11 @@ export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return errorResponse(
+        request,
+        { error: 'Unauthorized' },
+        { status: 401, issue: { code: 'UNAUTHORIZED' } }
+      )
     }
 
     const { searchParams } = new URL(request.url)
@@ -242,12 +247,23 @@ export async function GET(request: NextRequest) {
     const entityType = searchParams.get('entityType') // activity log entity type
 
     if (!entityName) {
-      return NextResponse.json({ error: 'Entity parameter is required' }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: 'Entity parameter is required' },
+        { status: 400, issue: { code: 'EXPORT_ENTITY_REQUIRED' } }
+      )
     }
 
     const entityConfig = getEntityConfig(entityName)
     if (!entityConfig) {
-      return NextResponse.json({ error: `Unknown entity: ${entityName}` }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: `Unknown entity: ${entityName}` },
+        {
+          status: 400,
+          issue: { code: 'EXPORT_ENTITY_UNKNOWN', params: { entity: entityName } },
+        }
+      )
     }
 
     // Check permission
@@ -256,7 +272,14 @@ export async function GET(request: NextRequest) {
 
     const queryConfig = getEntityQuery(entityName)
     if (!queryConfig) {
-      return NextResponse.json({ error: `Export not supported for: ${entityName}` }, { status: 400 })
+      return errorResponse(
+        request,
+        { error: `Export not supported for: ${entityName}` },
+        {
+          status: 400,
+          issue: { code: 'EXPORT_ENTITY_NOT_SUPPORTED', params: { entity: entityName } },
+        }
+      )
     }
 
     // Station 1.9b (B8): the scope of the dataset decides the filter of the
@@ -671,6 +694,10 @@ export async function GET(request: NextRequest) {
     if (refusal) return refusal
 
     logError('api/export', error)
-    return NextResponse.json({ error: 'Export failed' }, { status: 500 })
+    return errorResponse(
+      request,
+      { error: 'Export failed' },
+      { status: 500, issue: { code: 'EXPORT_FAILED' } }
+    )
   }
 }

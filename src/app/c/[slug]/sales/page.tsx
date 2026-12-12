@@ -19,6 +19,10 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { SalesDashboard } from '@/components/pos'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { Input } from '@/components/ui/input'
 
 interface SaleItem {
   id: string
@@ -130,6 +134,7 @@ function hasBalanceDue(sale: Sale, currency: string): boolean {
 
 export default function SalesPage() {
   const t = useTranslations('sales')
+  const { describe, describeNetwork } = useErrorDisplay()
   const { currency: currencyCode } = useCurrency()
   const router = useRouter()
   const { tenantSlug, businessType } = useCompany()
@@ -275,7 +280,7 @@ export default function SalesPage() {
     try {
       const res = await fetch(`/api/sales/${paymentModal.sale.id}/payments`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           amount: effectiveCashAmount,
           method: paymentData.method,
@@ -291,12 +296,23 @@ export default function SalesPage() {
         setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
-        const error = await res.json()
-        setAlertModal({ open: true, title: t('salesList.paymentError'), message: error.error || t('salesList.failedToAddPayment'), variant: 'error' })
+        const body = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(body)
+        setAlertModal({
+          open: true,
+          title: t('salesList.paymentError'),
+          message: descriptor ? describe(descriptor) : t('salesList.failedToAddPayment'),
+          variant: 'error',
+        })
       }
     } catch (error) {
       console.error('Error adding payment:', error)
-      setAlertModal({ open: true, title: t('salesList.paymentError'), message: t('salesList.failedToAddPayment'), variant: 'error' })
+      setAlertModal({
+        open: true,
+        title: t('salesList.paymentError'),
+        message: describeNetwork(),
+        variant: 'error',
+      })
     } finally {
       setProcessing(false)
     }
@@ -318,7 +334,7 @@ export default function SalesPage() {
     try {
       const res = await fetch(`/api/sales/${voidingSaleId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({ voidReason: reason }),
       })
       if (res.ok) {
@@ -327,17 +343,20 @@ export default function SalesPage() {
         setAlertModal({ open: true, title: t('salesList.voidedTitle'), message: t('salesList.voidedMessage', { invoiceNo: voidingSaleNo }), variant: 'success' })
         fetchSales()
       } else {
-        const data = await res.json()
+        const data = await res.json().catch(() => null)
         // Station 3.4 (decision D5): a sale with an active return is never
         // voided: the mistake is fixed with another return. The answer of the
         // server says so, and the screen says it in the language of the user.
-        const message = data.code === 'SALE_HAS_ACTIVE_RETURN'
+        const descriptor = resolveErrorDescriptor(data)
+        const message = descriptor?.code === 'SALE_HAS_ACTIVE_RETURN'
           ? t('salesList.voidBlockedByReturn')
-          : (data.error || t('salesList.failedToVoidSale'))
+          : descriptor
+            ? describe(descriptor)
+            : t('salesList.failedToVoidSale')
         setAlertModal({ open: true, title: t('salesList.error'), message, variant: 'error' })
       }
     } catch {
-      setAlertModal({ open: true, title: t('salesList.error'), message: t('salesList.failedToVoidSale'), variant: 'error' })
+      setAlertModal({ open: true, title: t('salesList.error'), message: describeNetwork(), variant: 'error' })
     } finally {
       setProcessing(false)
     }
@@ -744,7 +763,7 @@ export default function SalesPage() {
                     {creditUsed > 0 && (
                       <div className="mt-2 pt-2 border-t border-pp-success">
                         <label className="block text-sm font-medium text-pp-success mb-1">{t('salesList.creditAmountToUse')}</label>
-                        <input
+                        <Input
                           type="number"
                           step={moneyInputStep(currencyCode)}
                           min="0"
@@ -826,7 +845,7 @@ export default function SalesPage() {
                     {t('salesList.amountLabel', { method: paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer') })}
                     {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> {t('salesList.maxAmount', { currency: currencyCode, amount: displayMoney(remainingAfterCredit, currencyCode) })}</span>}
                   </label>
-                  <input
+                  <Input
                     type="number"
                     value={paymentData.amount}
                     max={paymentData.method !== 'cash' ? remainingAfterCredit : undefined}
@@ -883,7 +902,7 @@ export default function SalesPage() {
                     <label className="block text-sm font-medium mb-1">
                       {paymentData.method === 'card' ? t('salesList.referenceLast4') : t('salesList.referenceTransaction')}
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={paymentData.reference}
                       onChange={(e) => setPaymentData(prev => ({ ...prev, reference: e.target.value }))}

@@ -19,13 +19,20 @@ import type enAccounting from '../../messages/en/accounting.json'
 import type enAccountingDocs from '../../messages/en/accountingDocs.json'
 import type enStaff from '../../messages/en/staff.json'
 import type enCommissions from '../../messages/en/commissions.json'
+import type enAuth from '../../messages/en/auth.json'
+import type enOnboarding from '../../messages/en/onboarding.json'
+import type enPrint from '../../messages/en/print.json'
+import type enNotificationSettings from '../../messages/en/notificationSettings.json'
+import type enCommunications from '../../messages/en/communications.json'
+import type enErrors from '../../messages/en/errors.json'
+import type enAuditChecks from '../../messages/en/auditChecks.json'
 
 /**
  * The namespaces of the app; one JSON file per namespace per language in
  * `messages/<locale>/`. A station adds its namespace here and to
  * `AppMessages`, and nowhere else.
  */
-export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account'] as const
+export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account', 'auth', 'onboarding', 'print', 'notificationSettings', 'communications', 'errors', 'auditChecks'] as const
 export type Namespace = (typeof NAMESPACES)[number]
 
 /** The English files are the type source, so a missing key fails `tsc`. */
@@ -50,6 +57,13 @@ export interface AppMessages {
   accountingDocs: typeof enAccountingDocs
   staff: typeof enStaff
   commissions: typeof enCommissions
+  auth: typeof enAuth
+  onboarding: typeof enOnboarding
+  print: typeof enPrint
+  notificationSettings: typeof enNotificationSettings
+  communications: typeof enCommunications
+  errors: typeof enErrors
+  auditChecks: typeof enAuditChecks
 }
 
 export async function loadMessages(locale: AppLocale): Promise<AppMessages> {

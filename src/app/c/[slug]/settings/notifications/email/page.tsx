@@ -1,11 +1,13 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Card } from '@/components/ui/card'
 import { Mail, CheckCircle } from 'lucide-react'
 import { PLATFORM_DOMAIN } from '@/lib/config/contact'
 
 export default function EmailSettingsPage() {
+  const t = useTranslations('notificationSettings')
   const router = useRouter()
 
   return (
@@ -14,7 +16,7 @@ export default function EmailSettingsPage() {
         <button
           type="button"
           onClick={() => router.back()}
-          aria-label="Go back"
+          aria-label={t('common.back')}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded text-pp-fg-muted hover:text-pp-fg"
         >
           <svg className="w-6 h-6 rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -22,8 +24,8 @@ export default function EmailSettingsPage() {
           </svg>
         </button>
         <div>
-          <h1 className="text-2xl font-semibold text-pp-fg">Email Notifications</h1>
-          <p className="text-pp-fg-muted">Email notifications are handled automatically by the platform</p>
+          <h1 className="text-2xl font-semibold text-pp-fg">{t('email.title')}</h1>
+          <p className="text-pp-fg-muted">{t('email.subtitle')}</p>
         </div>
       </div>
 
@@ -33,45 +35,47 @@ export default function EmailSettingsPage() {
             <CheckCircle className="w-5 h-5 text-pp-success" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="font-semibold text-pp-fg">Platform Email is Active</h3>
+            <h3 className="font-semibold text-pp-fg">{t('email.activeTitle')}</h3>
             <p className="text-sm text-pp-fg-soft mt-1">
-              All notification emails are sent automatically from your company address. No configuration is needed.
+              {t('email.activeBody')}
             </p>
           </div>
         </div>
       </Card>
 
       <Card className="p-4 sm:p-6 space-y-4 bg-pp-surface border-pp-border">
-        <h3 className="font-medium text-pp-fg">How it works</h3>
+        <h3 className="font-medium text-pp-fg">{t('email.howItWorks')}</h3>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="p-4 bg-pp-surface-2 rounded">
             <div className="flex items-center gap-2 mb-2">
               <Mail className="w-4 h-4 text-pp-info" aria-hidden="true" />
-              <h4 className="font-medium text-sm text-pp-fg">From Address</h4>
+              <h4 className="font-medium text-sm text-pp-fg">{t('email.fromAddress')}</h4>
             </div>
             <p className="text-xs text-pp-fg-soft">
-              Emails are sent from <strong className="text-pp-fg"><bdi dir="ltr">{`your-company@${PLATFORM_DOMAIN}`}</bdi></strong> using your company slug.
+              {t('email.fromAddressLead')}{' '}
+              <strong className="text-pp-fg"><bdi dir="ltr">{`your-company@${PLATFORM_DOMAIN}`}</bdi></strong>{' '}
+              {t('email.fromAddressTrail')}
             </p>
           </div>
 
           <div className="p-4 bg-pp-surface-2 rounded">
             <div className="flex items-center gap-2 mb-2">
               <Mail className="w-4 h-4 text-pp-info" aria-hidden="true" />
-              <h4 className="font-medium text-sm text-pp-fg">Reply-To</h4>
+              <h4 className="font-medium text-sm text-pp-fg">{t('email.replyTo')}</h4>
             </div>
             <p className="text-xs text-pp-fg-soft">
-              Customer replies go to your company email address registered in your profile.
+              {t('email.replyToBody')}
             </p>
           </div>
 
           <div className="p-4 bg-pp-surface-2 rounded">
             <div className="flex items-center gap-2 mb-2">
               <Mail className="w-4 h-4 text-pp-info" aria-hidden="true" />
-              <h4 className="font-medium text-sm text-pp-fg">Auto-Triggers</h4>
+              <h4 className="font-medium text-sm text-pp-fg">{t('email.autoTriggers')}</h4>
             </div>
             <p className="text-xs text-pp-fg-soft">
-              Set up notification templates to automatically email customers on events like appointments or work orders.
+              {t('email.autoTriggersBody')}
             </p>
           </div>
         </div>

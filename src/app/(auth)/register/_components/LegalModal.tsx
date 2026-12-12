@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import { X } from 'lucide-react'
 import {
   Dialog,
@@ -18,6 +19,7 @@ interface LegalModalProps {
 }
 
 export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
+  const t = useTranslations('auth')
   const contentRef = useRef<HTMLDivElement>(null)
 
   // The dialog mounts its content afresh on every open, so the scroll
@@ -44,11 +46,11 @@ export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 flex-shrink-0">
           <DialogTitle className="m-0 text-lg font-bold text-white">
-            {type === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
+            {type === 'terms' ? t('legal.terms.title') : t('legal.privacy.title')}
           </DialogTitle>
           <DialogClose
-            aria-label="Close"
-            className="h-auto p-1.5 border-0 bg-transparent rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+            aria-label={t('common.close')}
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 border-0 bg-transparent rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
           >
             <X size={20} />
           </DialogClose>
@@ -61,8 +63,8 @@ export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-white/10 flex-shrink-0">
-          <DialogClose className="w-full h-auto py-2.5 px-4 border-0 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-md transition-colors text-sm">
-            Close
+          <DialogClose className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 px-4 border-0 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-md transition-colors text-sm">
+            {t('common.close')}
           </DialogClose>
         </div>
       </DialogContent>
@@ -70,297 +72,146 @@ export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
   )
 }
 
+/** One clause of the legal text: a title, a paragraph or a list. */
+function Clause({
+  title,
+  body,
+  items,
+}: {
+  title: string
+  body?: React.ReactNode
+  items?: string[]
+}) {
+  return (
+    <section>
+      <h3 className="text-base font-semibold text-white mt-6 mb-2">{title}</h3>
+      {body ? <p>{body}</p> : null}
+      {items ? (
+        <ul className="list-disc ps-5 space-y-1.5">
+          {items.map((item: string) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  )
+}
+
 function TermsContent() {
+  const t = useTranslations('auth')
+
   return (
     <div className="prose max-w-none text-zinc-400 space-y-5 text-sm">
-      <p className="text-xs text-zinc-500">Last updated: February 14, 2026</p>
+      <p className="text-xs text-zinc-500">{t('legal.terms.lastUpdated')}</p>
 
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">1. Acceptance of Terms</h3>
-        <p>By creating an account or using PosPay System, you agree to be bound by these Terms of Service and our Privacy Policy. If you do not agree to these terms, do not use our services.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">2. Service Description</h3>
-        <p>PosPay System is a multi-tenant cloud-based business management platform providing Point of Sale, inventory management, accounting, HR, restaurant management, auto service management, and AI-powered analytics for retail, restaurant, supermarket, and auto service businesses.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">3. Free Trial</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Your first company (business) per account gets a <span className="text-white font-medium">one-month free trial</span> with all features included; one free trial per account</li>
-          <li>File storage is capped: the same file storage cap that applies to the plan applies during the trial, and it can be raised through support</li>
-          <li>No credit card is required to start</li>
-          <li>When the trial ends the company is locked until payment or reactivation by the platform administrator; its data is kept</li>
-          <li>All features, unlimited users, and unlimited locations are included on every plan</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">4. Paid Plans & Pricing</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Additional companies require a paid subscription (Starter, Professional, or custom plans)</li>
-          <li>Plans differ <span className="text-white font-medium">only in storage capacity</span> — all features are identical across all plans</li>
-          <li>Prices are listed and charged in KWD (Kuwaiti dinar); conversions to your local currency are shown for reference only</li>
-          <li><span className="text-white font-medium">Subscription Pricing:</span> Each payment covers its paid period, and renewals are charged at the plan price in effect at renewal</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">5. Payment & Billing</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Payments are processed securely through our licensed payment provider (MyFatoorah), supporting KNET and major credit and debit cards</li>
-          <li>Bank transfer payments are accepted with receipt verification and admin approval</li>
-          <li>Annual subscriptions are billed upfront for the full year</li>
-          <li>Each company is paid for separately, per year</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">6. Subscription Cancellation & Renewal</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>You may cancel your subscription at any time; service continues until the end of your billing period</li>
-          <li>Expired and unrenewed subscriptions enter a 3-day grace period, then are locked</li>
-          <li>When a free trial ends the company is locked; its data is kept, and access returns after payment or when the platform administrator reactivates it</li>
-          <li>You will receive a warning before your free trial ends</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">7. Account Registration & Security</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>You must provide accurate information during registration</li>
-          <li>You must be at least 18 years old to create an account</li>
-          <li>One account per person; each account is identified by a unique email and phone number</li>
-          <li>You are responsible for maintaining the confidentiality of your login credentials</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">8. Data Ownership & Portability</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>You retain <span className="text-white font-medium">full ownership</span> of all business data you enter</li>
-          <li>We do not claim any intellectual property rights over your content</li>
-          <li>You may export your data at any time through the platform&apos;s export features</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">9. AI-Powered Features</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>AI features process your business data through third-party AI providers to generate insights</li>
-          <li>AI-generated responses are for informational purposes only</li>
-          <li>You may use the platform without AI features if you prefer</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">10. Storage Limits</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>File storage has a defined limit; database size is not capped</li>
-          <li>At 100% of the file storage cap, file uploads are paused while everything else keeps working</li>
-          <li>Need more file storage? Contact support and we will arrange it — no data is lost</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">11. Acceptable Use</h3>
-        <p className="mb-2">You agree not to:</p>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Use the platform for any illegal purposes</li>
-          <li>Attempt to access other businesses&apos; data or bypass security controls</li>
-          <li>Reverse engineer, decompile, or extract the source code</li>
-          <li>Interfere with or disrupt the platform&apos;s services</li>
-          <li>Upload malicious files, viruses, or harmful content</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">12. Intellectual Property</h3>
-        <p>PosPay System, its brand, design, code, and documentation are our intellectual property. You are granted a non-exclusive, non-transferable license to use the platform for your business operations.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">13. Service Availability</h3>
-        <p>We strive to maintain high availability but do not guarantee uninterrupted service. We are not liable for losses due to temporary interruptions or force majeure events.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">14. Limitation of Liability</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>PosPay System is provided &quot;as is&quot; without warranties of any kind</li>
-          {/* D6-6: the cap is the fees paid in the last 12 months. Final wording pending lawyer review. */}
-          <li>Total liability is limited to the fees you paid in the preceding 12 months</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">15. Company Deletion & Account Termination</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Company owners may delete their company at any time (requires password confirmation)</li>
-          <li>Deletion permanently removes all company data</li>
-          <li>Remaining subscription time is credited to your account wallet</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">16. Changes to Terms</h3>
-        <p>We may update these terms from time to time. Material changes will be communicated via email at least 30 days in advance.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">17. Governing Law</h3>
-        <p>These terms are governed by the laws of the State of Kuwait. Any disputes shall be subject to the exclusive jurisdiction of the courts of the State of Kuwait.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">18. Contact</h3>
-        <p>For questions about these terms, email <span className="text-emerald-400">{CONTACT_EMAILS.support}</span>.</p>
-      </section>
+      <Clause title={t('legal.terms.acceptance.title')} body={t('legal.terms.acceptance.body')} />
+      <Clause title={t('legal.terms.service.title')} body={t('legal.terms.service.body')} />
+      <Clause title={t('legal.terms.trial.title')} items={t.raw('legal.terms.trial.items')} />
+      <Clause title={t('legal.terms.pricing.title')} items={t.raw('legal.terms.pricing.items')} />
+      <Clause title={t('legal.terms.payment.title')} items={t.raw('legal.terms.payment.items')} />
+      <Clause title={t('legal.terms.cancellation.title')} items={t.raw('legal.terms.cancellation.items')} />
+      <Clause title={t('legal.terms.registration.title')} items={t.raw('legal.terms.registration.items')} />
+      <Clause title={t('legal.terms.ownership.title')} items={t.raw('legal.terms.ownership.items')} />
+      <Clause title={t('legal.terms.ai.title')} items={t.raw('legal.terms.ai.items')} />
+      <Clause title={t('legal.terms.storage.title')} items={t.raw('legal.terms.storage.items')} />
+      <Clause
+        title={t('legal.terms.acceptableUse.title')}
+        body={t('legal.terms.acceptableUse.lead')}
+        items={t.raw('legal.terms.acceptableUse.items')}
+      />
+      <Clause title={t('legal.terms.ip.title')} body={t('legal.terms.ip.body')} />
+      <Clause title={t('legal.terms.availability.title')} body={t('legal.terms.availability.body')} />
+      <Clause title={t('legal.terms.liability.title')} items={t.raw('legal.terms.liability.items')} />
+      <Clause title={t('legal.terms.termination.title')} items={t.raw('legal.terms.termination.items')} />
+      <Clause title={t('legal.terms.changes.title')} body={t('legal.terms.changes.body')} />
+      <Clause title={t('legal.terms.law.title')} body={t('legal.terms.law.body')} />
+      <Clause
+        title={t('legal.terms.contact.title')}
+        body={t.rich('legal.terms.contact.body', {
+          email: CONTACT_EMAILS.support,
+          mail: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+        })}
+      />
     </div>
   )
 }
 
 function PrivacyContent() {
+  const t = useTranslations('auth')
+
   return (
     <div className="prose max-w-none text-zinc-400 space-y-5 text-sm">
-      <p className="text-xs text-zinc-500">Last updated: February 14, 2026</p>
+      <p className="text-xs text-zinc-500">{t('legal.privacy.lastUpdated')}</p>
 
       <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">1. Information We Collect</h3>
+        <h3 className="text-base font-semibold text-white mt-6 mb-2">{t('legal.privacy.collected.title')}</h3>
 
-        <h4 className="text-sm font-medium text-zinc-300 mt-4 mb-1.5">Account Information</h4>
-        <ul className="list-disc pl-5 space-y-1">
-          <li>Full name, email address, phone number, country</li>
-          <li>Password (stored using industry-standard one-way hashing)</li>
-          <li>Google account ID (if you use Google Sign-In)</li>
-          <li>Terms acceptance timestamp</li>
+        <h4 className="text-sm font-medium text-zinc-300 mt-4 mb-1.5">{t('legal.privacy.collected.accountTitle')}</h4>
+        <ul className="list-disc ps-5 space-y-1">
+          {t.raw('legal.privacy.collected.accountItems').map((item: string) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
 
-        <h4 className="text-sm font-medium text-zinc-300 mt-4 mb-1.5">Business Data</h4>
-        <ul className="list-disc pl-5 space-y-1">
-          <li>Company details (name, address, business type, tax settings)</li>
-          <li>Customer records, products and inventory, financial data</li>
-          <li>Employee and HR data, vehicles, work orders, appointments</li>
-          <li>Restaurant data, uploaded files (logos, photos, documents)</li>
+        <h4 className="text-sm font-medium text-zinc-300 mt-4 mb-1.5">{t('legal.privacy.collected.businessTitle')}</h4>
+        <ul className="list-disc ps-5 space-y-1">
+          {t.raw('legal.privacy.collected.businessItems').map((item: string) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
 
-        <h4 className="text-sm font-medium text-zinc-300 mt-4 mb-1.5">Automatically Collected</h4>
-        <ul className="list-disc pl-5 space-y-1">
-          <li>IP address (used only for GeoIP currency detection; not stored)</li>
-          <li>Device type and browser information</li>
-          <li>Login timestamps and activity logs</li>
+        <h4 className="text-sm font-medium text-zinc-300 mt-4 mb-1.5">{t('legal.privacy.collected.automaticTitle')}</h4>
+        <ul className="list-disc ps-5 space-y-1">
+          {t.raw('legal.privacy.collected.automaticItems').map((item: string) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </section>
 
       <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">2. How We Use Your Information</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li><span className="text-zinc-300">Provide services:</span> Process transactions, manage inventory, generate reports</li>
-          <li><span className="text-zinc-300">AI features:</span> Analyze data for chat-based insights and anomaly detection</li>
-          <li><span className="text-zinc-300">Communications:</span> Send OTP codes, invitation emails, and business notifications</li>
-          <li><span className="text-zinc-300">Security:</span> Detect unauthorized access and enforce Row Level Security</li>
+        <h3 className="text-base font-semibold text-white mt-6 mb-2">{t('legal.privacy.usage.title')}</h3>
+        <ul className="list-disc ps-5 space-y-1.5">
+          {t.raw('legal.privacy.usage.items').map((item: string) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
         <div className="mt-3 p-3 rounded bg-white/5 border border-white/10">
-          <p className="text-xs text-zinc-300 font-medium mb-1.5">We do NOT:</p>
-          <ul className="list-disc pl-5 space-y-1 text-xs">
-            <li>Sell your data to third parties</li>
-            <li>Use your data for advertising</li>
-            <li>Share your data with other tenants</li>
-            <li>Use your data to train AI models</li>
+          <p className="text-xs text-zinc-300 font-medium mb-1.5">{t('legal.privacy.usage.notTitle')}</p>
+          <ul className="list-disc ps-5 space-y-1 text-xs">
+            {t.raw('legal.privacy.usage.notItems').map((item: string) => (
+              <li key={item}>{item}</li>
+            ))}
           </ul>
         </div>
       </section>
 
+      <Clause title={t('legal.privacy.storage.title')} items={t.raw('legal.privacy.storage.items')} />
+
       <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">3. Data Storage & Security</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li><span className="text-zinc-300">Encryption:</span> All data encrypted in transit (TLS) and at rest</li>
-          <li><span className="text-zinc-300">Row Level Security:</span> Database-level tenant isolation across all tables</li>
-          <li><span className="text-zinc-300">File Storage:</span> Encrypted cloud storage with per-tenant access controls</li>
-          <li><span className="text-zinc-300">Authentication:</span> Secure token-based sessions and password hashing</li>
+        <h3 className="text-base font-semibold text-white mt-6 mb-2">{t('legal.privacy.thirdParty.title')}</h3>
+        <p className="mb-2">{t('legal.privacy.thirdParty.lead')}</p>
+        <ul className="list-disc ps-5 space-y-1.5">
+          {t.raw('legal.privacy.thirdParty.items').map((item: string) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </section>
 
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">4. Third-Party Services</h3>
-        <p className="mb-2">We share minimum necessary data with:</p>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li><span className="text-zinc-300">AI Providers</span> — business metrics for generating responses only</li>
-          <li><span className="text-zinc-300">MyFatoorah</span> — billing name, email, subscription amount</li>
-          <li><span className="text-zinc-300">Email Service</span> — email addresses and notification content</li>
-          <li><span className="text-zinc-300">Cloud Storage</span> — uploaded files</li>
-          <li><span className="text-zinc-300">GeoIP Service</span> — IP address for currency display only</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">5. AI Data Processing</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Aggregated business metrics are sent to AI providers for natural language responses</li>
-          <li>Your data is NOT used to train AI models</li>
-          <li>AI features are optional — the platform works fully without them</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">6. Cookies</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li><span className="text-zinc-300">Essential:</span> Authentication sessions and preferences (required)</li>
-          <li><span className="text-zinc-300">Analytics:</span> Usage patterns (opt-out available)</li>
-          <li>We do not use marketing or advertising cookies</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">7. Email & SMS Communications</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>System emails: OTP verification, staff invitations</li>
-          <li>Business notifications: appointments, work orders, receipts (configurable)</li>
-          <li>We do not send unsolicited marketing emails</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">8. Data Retention</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Data retained while your account is active</li>
-          <li>Company deletion permanently removes all associated data</li>
-          <li>Locked companies are not deleted automatically; their data is kept until access returns after payment or reactivation by the platform administrator, or until you delete the company</li>
-          <li>Backups may retain deleted data for up to 30 days</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">9. Your Rights</h3>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li><span className="text-zinc-300">Access</span> your data at any time through the platform</li>
-          <li><span className="text-zinc-300">Correct</span> inaccurate information via account settings</li>
-          <li><span className="text-zinc-300">Export</span> your data in Excel, CSV, or print formats</li>
-          <li><span className="text-zinc-300">Delete</span> your company and all associated data</li>
-          <li><span className="text-zinc-300">Opt out</span> of non-essential notifications</li>
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">10. Children&apos;s Privacy</h3>
-        <p>PosPay System is intended for users aged 18 and above. We do not knowingly collect information from children under 18.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">11. International Data Processing</h3>
-        <p>Your data may be processed in jurisdictions outside your country of residence. We ensure adequate data protection measures are in place.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">12. Changes to This Policy</h3>
-        <p>Material changes will be communicated via email at least 30 days in advance. Continued use after changes constitutes acceptance.</p>
-      </section>
-
-      <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">13. Contact</h3>
-        <p>For questions about this policy, email <span className="text-emerald-400">{CONTACT_EMAILS.support}</span>.</p>
-      </section>
+      <Clause title={t('legal.privacy.ai.title')} items={t.raw('legal.privacy.ai.items')} />
+      <Clause title={t('legal.privacy.cookies.title')} items={t.raw('legal.privacy.cookies.items')} />
+      <Clause title={t('legal.privacy.communications.title')} items={t.raw('legal.privacy.communications.items')} />
+      <Clause title={t('legal.privacy.retention.title')} items={t.raw('legal.privacy.retention.items')} />
+      <Clause title={t('legal.privacy.rights.title')} items={t.raw('legal.privacy.rights.items')} />
+      <Clause title={t('legal.privacy.children.title')} body={t('legal.privacy.children.body')} />
+      <Clause title={t('legal.privacy.international.title')} body={t('legal.privacy.international.body')} />
+      <Clause title={t('legal.privacy.changes.title')} body={t('legal.privacy.changes.body')} />
+      <Clause
+        title={t('legal.privacy.contact.title')}
+        body={t.rich('legal.privacy.contact.body', {
+          email: CONTACT_EMAILS.support,
+          mail: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+        })}
+      />
     </div>
   )
 }

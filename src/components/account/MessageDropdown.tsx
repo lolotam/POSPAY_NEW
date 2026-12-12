@@ -5,6 +5,7 @@ import { useRealtimeData } from '@/hooks'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { MessageSquare, Plus, Loader2, ExternalLink } from 'lucide-react'
+import { useRelativeTime } from './relative-time'
 
 interface Conversation {
   id: string
@@ -18,33 +19,12 @@ interface Conversation {
 export function MessageDropdown() {
   const router = useRouter()
   const t = useTranslations('account')
+  const relativeTime = useRelativeTime()
   const [isOpen, setIsOpen] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
-
-  /** The time of the last message, in the language of the user. */
-  const formatRelativeTime = (date: string) => {
-    const d = new Date(date)
-    const now = new Date()
-    const diff = now.getTime() - d.getTime()
-
-    if (diff < 60000) return t('common.time.justNow')
-    if (diff < 3600000) {
-      const count = Math.floor(diff / 60000)
-      return t('common.time.minutesAgo', { count, countText: String(count) })
-    }
-    if (diff < 86400000) {
-      const count = Math.floor(diff / 3600000)
-      return t('common.time.hoursAgo', { count, countText: String(count) })
-    }
-    if (diff < 604800000) {
-      const count = Math.floor(diff / 86400000)
-      return t('common.time.daysAgo', { count, countText: String(count) })
-    }
-    return d.toLocaleDateString()
-  }
 
   // Poll unread count every 30s
   const fetchUnreadCount = useCallback(async () => {
@@ -97,6 +77,10 @@ export function MessageDropdown() {
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [isOpen])
+
+  // The moment the distances are measured from. The list reads it again on
+  // every render, so the times stay in step with the wall clock.
+  const now = new Date()
 
   const handleConversationClick = (conversation: Conversation) => {
     setIsOpen(false)
@@ -190,7 +174,7 @@ export function MessageDropdown() {
                         </p>
                       )}
                       <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                        {formatRelativeTime(conversation.lastMessageAt)}
+                        {relativeTime(conversation.lastMessageAt, now)}
                       </p>
                     </div>
                     <ExternalLink className="w-3.5 h-3.5 text-gray-300 dark:text-gray-600 flex-shrink-0 mt-1 rtl:-scale-x-100" />

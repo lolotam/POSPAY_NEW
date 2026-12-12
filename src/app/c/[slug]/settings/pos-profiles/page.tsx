@@ -1,11 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useRealtimeData } from '@/hooks/useRealtimeData'
-import { useTerminology } from '@/hooks'
-import { ConfirmModal } from '@/components/ui/confirm-modal'
-import { Button } from '@/components/ui/button'
-import { toast } from '@/components/ui/toast'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import {
   Store,
   Plus,
@@ -17,9 +15,18 @@ import {
   Star,
   CreditCard,
   Warehouse,
+  Check,
 } from 'lucide-react'
+import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { useTerminology } from '@/hooks'
+import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { toast } from '@/components/ui/toast'
 import { POSProfileFormModal } from '@/components/modals/POSProfileFormModal'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { cn } from '@/lib/utils'
 
 interface PaymentMethod {
   id: string
@@ -75,8 +82,29 @@ interface POSProfile {
   users: ProfileUser[]
 }
 
+/**
+ * The sentence of a failed request. The routes of this screen keep their
+ * legacy bodies, so the adapter reads the outcome of the body and the page
+ * never shows the English sentence of the server.
+ */
+function useApiError() {
+  const { describe, describeStatus, describeNetwork } = useErrorDisplay()
+
+  const messageFor = useCallback(
+    (body: unknown, status: number): string => {
+      const descriptor = resolveErrorDescriptor(body)
+      return descriptor ? describe(descriptor) : describeStatus(status)
+    },
+    [describe, describeStatus],
+  )
+
+  return { messageFor, describeNetwork }
+}
+
 export default function POSProfilesPage() {
-  const t = useTerminology()
+  const t = useTranslations('settings')
+  const terminology = useTerminology()
+  const { messageFor, describeNetwork } = useApiError()
   const [profiles, setProfiles] = useState<POSProfile[]>([])
   const [loading, setLoading] = useState(true)
   const [showInactive, setShowInactive] = useState(false)
@@ -97,15 +125,16 @@ export default function POSProfilesPage() {
         // but returns { profiles: [...] } when user has no profile assignments
         setProfiles(Array.isArray(data) ? data : (data?.profiles || []))
       } else {
-        toast.error('Failed to load POS profiles')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch (err) {
       console.error('Error fetching profiles:', err)
-      toast.error('Failed to load POS profiles')
+      toast.error(describeNetwork())
     } finally {
       setLoading(false)
     }
-  }, [showInactive])
+  }, [showInactive, messageFor, describeNetwork])
 
   useRealtimeData(fetchProfiles, { entityType: 'pos-profile', refreshOnMount: false })
 
@@ -135,14 +164,18 @@ export default function POSProfilesPage() {
       })
 
       if (res.ok) {
-        toast.success(profile.status === 'active' ? 'Profile deactivated' : 'Profile activated')
+        toast.success(
+          profile.status === 'active'
+            ? t('posProfiles.toasts.deactivated')
+            : t('posProfiles.toasts.activated'),
+        )
         fetchProfiles()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to update profile')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error updating profile')
+      toast.error(describeNetwork())
     }
   }
 
@@ -156,14 +189,14 @@ export default function POSProfilesPage() {
       })
 
       if (res.ok) {
-        toast.success('Profile deleted')
+        toast.success(t('posProfiles.toasts.deleted'))
         fetchProfiles()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to delete profile')
+        const body = await res.json().catch(() => null)
+        toast.error(messageFor(body, res.status))
       }
     } catch {
-      toast.error('Error deleting profile')
+      toast.error(describeNetwork())
     } finally {
       setDeletingId(null)
     }
@@ -173,54 +206,69 @@ export default function POSProfilesPage() {
 
   return (
     <ListPageLayout
-      module={t.sellingModule}
+      module={terminology.sellingModule}
       moduleHref="/selling"
-      title="POS Profile"
+      title={t('posProfiles.title')}
       actionContent={
         <div className="flex flex-wrap items-center gap-3">
           <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded border-pp-border-strong accent-pp-accent"
-            />
-            Show inactive
+              onCheckedChange={(checked) => setShowInactive(checked === true)}
+              className={hierarchyStyles.checkbox}
+            >
+              <CheckboxIndicator>
+                <Check className="size-3.5" aria-hidden="true" />
+              </CheckboxIndicator>
+            </Checkbox>
+            {t('common.showInactive')}
           </label>
           <Button
             type="button"
+            data-variant="primary"
+            pendingAnnouncement=""
             onClick={() => setShowModal(true)}
-            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
+            className={hierarchyStyles.primaryButton}
           >
-            <Plus size={16} />
-            Add Profile
+            <Plus size={16} aria-hidden="true" />
+            {t('posProfiles.add')}
           </Button>
         </div>
       }
       onRefresh={fetchProfiles}
     >
       {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
+        <div
+          className="flex items-center justify-center py-12"
+          role="status"
+          aria-label={t('posProfiles.loading')}
+        >
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" aria-hidden="true" />
         </div>
       ) : profiles.length === 0 ? (
         <div className="bg-pp-surface-2 border border-pp-border-strong border-dashed rounded-md p-8 text-center">
-          <Store size={32} className="mx-auto mb-3 text-pp-fg-muted" />
-          <p className="text-pp-fg-muted">No POS profiles yet</p>
+          <Store size={32} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
+          <p className="text-pp-fg-muted">{t('posProfiles.emptyTitle')}</p>
           <p className="text-sm text-pp-fg-muted mt-1">
-            Create your first POS profile to configure point of sale settings
+            {t('posProfiles.emptyDescription')}
           </p>
           <Button
             type="button"
+            data-variant="primary"
+            pendingAnnouncement=""
             onClick={() => setShowModal(true)}
-            className="mt-4 h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            className={cn(hierarchyStyles.primaryButton, 'mt-4')}
           >
-            Create Profile
+            {t('posProfiles.create')}
           </Button>
         </div>
       ) : (
         <div className="grid gap-3 p-4">
-          {profiles.map((profile) => (
+          {profiles.map((profile) => {
+            const userCount = profile.users?.length || 0
+            const paymentMethodCount = profile.paymentMethods?.length || 0
+
+            return (
             <div
               key={profile.id}
               className={`bg-pp-surface border border-pp-border rounded-md p-4 ${
@@ -232,7 +280,7 @@ export default function POSProfilesPage() {
                   <div className={`w-12 h-12 shrink-0 rounded flex items-center justify-center ${
                     profile.isDefault ? 'bg-pp-accent-soft' : 'bg-pp-surface-2'
                   }`}>
-                    <Store size={24} className={profile.isDefault ? 'text-pp-accent' : 'text-pp-fg-muted'} />
+                    <Store size={24} className={profile.isDefault ? 'text-pp-accent' : 'text-pp-fg-muted'} aria-hidden="true" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -244,30 +292,36 @@ export default function POSProfilesPage() {
                       )}
                       {profile.isDefault && (
                         <span className="flex items-center gap-1 text-xs bg-pp-accent-soft text-pp-accent-soft-fg px-2 py-0.5 rounded">
-                          <Star size={12} />
-                          Default
+                          <Star size={12} aria-hidden="true" />
+                          {t('common.default')}
                         </span>
                       )}
                       {profile.status !== 'active' && (
                         <span className="text-xs bg-pp-danger-soft text-pp-danger px-2 py-0.5 rounded">
-                          Inactive
+                          {t('common.inactive')}
                         </span>
                       )}
                     </div>
                     {profile.warehouse && (
                       <div className="flex items-center gap-1 text-sm text-pp-fg-muted mt-1">
-                        <Warehouse size={14} className="shrink-0" />
+                        <Warehouse size={14} className="shrink-0" aria-hidden="true" />
                         <span className="truncate">{profile.warehouse.name}</span>
                       </div>
                     )}
                     <div className="flex items-center gap-4 mt-2 text-xs text-pp-fg-muted">
                       <span className="flex items-center gap-1">
-                        <Users size={12} />
-                        {profile.users?.length || 0} users
+                        <Users size={12} aria-hidden="true" />
+                        {t('posProfiles.usersCount', {
+                          count: userCount,
+                          countText: String(userCount),
+                        })}
                       </span>
                       <span className="flex items-center gap-1">
-                        <CreditCard size={12} />
-                        {profile.paymentMethods?.length || 0} payment methods
+                        <CreditCard size={12} aria-hidden="true" />
+                        {t('posProfiles.paymentMethodsCount', {
+                          count: paymentMethodCount,
+                          countText: String(paymentMethodCount),
+                        })}
                       </span>
                     </div>
                   </div>
@@ -277,10 +331,10 @@ export default function POSProfilesPage() {
                     type="button"
                     onClick={() => handleEdit(profile)}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
-                    title="Edit"
-                    aria-label="Edit"
+                    title={t('posProfiles.actions.edit')}
+                    aria-label={t('posProfiles.actions.edit')}
                   >
-                    <Edit2 size={18} />
+                    <Edit2 size={18} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -290,15 +344,16 @@ export default function POSProfilesPage() {
                         ? 'text-pp-fg-muted hover:bg-pp-surface-2'
                         : 'text-pp-success hover:bg-pp-success-soft'
                     }`}
-                    title={profile.status === 'active' ? 'Deactivate' : 'Activate'}
-                    aria-label={profile.status === 'active' ? 'Deactivate' : 'Activate'}
+                    title={profile.status === 'active' ? t('posProfiles.actions.deactivate') : t('posProfiles.actions.activate')}
+                    aria-label={profile.status === 'active' ? t('posProfiles.actions.deactivate') : t('posProfiles.actions.activate')}
                   >
-                    {profile.status === 'active' ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {profile.status === 'active' ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                   </button>
                 </div>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -320,9 +375,11 @@ export default function POSProfilesPage() {
           setDeletingId(null)
         }}
         onConfirm={handleDelete}
-        title="Delete POS Profile"
-        message={`Are you sure you want to delete "${profileToDelete?.name}"? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('posProfiles.confirmDelete.title')}
+        message={t('posProfiles.confirmDelete.message', {
+          name: profileToDelete?.name ?? '',
+        })}
+        confirmText={t('posProfiles.confirmDelete.confirm')}
         variant="danger"
       />
     </ListPageLayout>
