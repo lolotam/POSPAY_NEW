@@ -4,9 +4,11 @@
 
 **Created**: 2026-12-12
 
-**Status**: Draft
+**Status**: Draft revised after analysis round 1.
 
-**Input**: Let a dine-in restaurant divide one running table bill into several independently payable parts. Guests can pay for their own items or share the bill equally. Each settled part has its own invoice and receipt. The original bill retains every item, adjustment and kitchen instruction exactly once. The table stays occupied until all parts are settled and the order completes. Payments, returns, shift cash and reports must reconcile exactly. This is a heavy-tier station because it changes financial settlement.
+**Input**: Divide one saved dine-in restaurant bill into independently payable parts. Preserve one restaurant order, table and kitchen history. Issue a separate invoice and receipt for each settled part. Reconcile payments, outstanding allocations, returns, stock, shifts and accounting exactly.
+
+**Delivery**: One integrated heavy PR.
 
 ## Clarifications
 
@@ -21,319 +23,294 @@
 - D1: On-account settlement of a part? → B (owner (card), 2026-12-12, relayed by PM): today's rules apply unchanged; a customer with no configured credit limit is unlimited. 5.1 reuses the existing credit check and adds no new rule. Concurrency locking of the limit check is a general payments fix, not part of 5.1.
 - D2: Loyalty redemption and earning per part? → A (PM, 2026-12-12; correctness fix): keep the existing pre-tip redemption maximum and minimum; an excessive redemption is rejected, never silently trimmed; earning and reversal use exact integer arithmetic, and a reversal is computed on cumulative returns minus earlier reversals.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
-### User Story 1 - Split a table bill by item and pay separately (Priority: P1)
+### User Story 1 - Split by item and pay separately (Priority P1)
 
-As a cashier, I want to move items and quantities between bill parts so each guest can pay for what they ordered and receive a separate invoice.
+A cashier assigns items and quantities to guests. Each guest receives an independent invoice.
 
-**Why this priority**: Today a cashier can accept several tenders against one invoice. Guests who need separate invoices cannot settle their own items independently.
+**Independent test**: Split a burger, salad and three teas on T7. Pay separately through POS and Orders. Compare invoices, receipts, kitchen work and table state.
 
-**Independent Test**: Open a table with a burger, a salad and three teas. Divide the items between two parts. Pay each part separately. Compare the invoices, receipts, table state and kitchen work with the original bill.
+**Acceptance scenarios**
 
-**Acceptance Scenarios**:
+1. A KWD 3.000 burger, KWD 1.500 salad and three KWD 0.250 teas total KWD 5.250. Moving the salad and two teas to part 2 produces KWD 3.250 and KWD 2.000.
+2. Burgers with different modifiers and notes retain their own accepted prices and instructions.
+3. Paying part 2 first by card issues one KWD 2.000 invoice. T7 remains occupied with KWD 3.250 outstanding.
+4. Paying part 1 with KWD 1.000 cash and KWD 2.250 card issues one invoice with both tenders. The original order completes against its two invoices.
+5. Previously submitted kitchen quantities remain unchanged.
+6. Ordinary checkout still accepts multiple tenders against one invoice.
 
-1. **Given** table T7 has a burger worth KWD 3.000, a salad worth KWD 1.500 and three teas worth KWD 0.250 each, **When** the cashier moves the salad and two teas to a second part, **Then** part 1 contains the burger and one tea worth KWD 3.250, part 2 contains the salad and two teas worth KWD 2.000, and the bill remains KWD 5.250.
-2. **Given** two burgers have different modifiers and preparation notes, **When** the cashier moves one burger to another part, **Then** each burger retains its original price, modifiers and notes.
-3. **Given** the split is confirmed, **When** the cashier pays part 2 first by card, **Then** one invoice for KWD 2.000 is issued, part 1 remains outstanding for KWD 3.250 and T7 stays occupied.
-4. **Given** only part 1 remains outstanding, **When** the cashier pays KWD 1.000 in cash and KWD 2.250 by card, **Then** part 1 receives one invoice with both tenders and the order completes against its two invoices.
-5. **Given** the original items have already been sent to the kitchen, **When** the cashier splits the bill and settles its parts, **Then** no item is sent again and no preparation instruction is withdrawn.
-6. **Given** the cashier chooses ordinary checkout without splitting, **When** the cashier accepts cash and card, **Then** the existing single-invoice checkout remains available.
+### User Story 2 - Divide equally (Priority P1)
 
----
+A cashier divides a shared meal without assigning individual dishes or entering rounding differences.
 
-### User Story 2 - Divide the bill equally (Priority: P1)
+**Independent test**: Divide KWD 10.000 into three parts. Settle in reverse order. Compare quantities, components and payments.
 
-As a cashier, I want to divide a table bill equally among a chosen number of guests, including shared dishes that cannot be divided into whole units.
+**Acceptance scenarios**
 
-**Why this priority**: Guests often share a meal without assigning individual dishes. The cashier needs an exact division without calculating or entering the difference manually.
+1. The preview shows KWD 3.334, 3.333 and 3.333 in ascending part order.
+2. Paying part 3 first leaves the extra fils with part 1.
+3. Each invoice identifies its exact share of a shared dish. Combined quantity equals one dish.
+4. AED 10.00 produces AED 3.34, 3.33 and 3.33.
+5. Discounts, taxes and tips reconcile. Payable amounts differ by at most one minor unit.
+6. KWD 0.002 cannot fund three equal paying parts. Explain the refusal.
 
-**Independent Test**: Divide a KWD 10.000 bill containing a shared dish into three parts. Settle them in reverse order. Verify the invoices, component amounts, item quantities and combined payment.
+### User Story 3 - Preserve financial components (Priority P1)
 
-**Acceptance Scenarios**:
+A restaurant owner needs the accepted bill to reconcile exactly across separate invoices.
 
-1. **Given** a KWD 10.000 bill, **When** the cashier requests three equal parts, **Then** the preview shows KWD 3.334, KWD 3.333 and KWD 3.333 in part-number order.
-2. **Given** the same confirmed split, **When** part 3 is paid first, **Then** its amount remains KWD 3.333 and the extra fils stays with part 1.
-3. **Given** one shared dish and three equal parts, **When** all three invoices are issued, **Then** each identifies its share of the dish and the combined quantity sold is exactly one dish.
-4. **Given** an AED 10.00 bill, **When** it is divided equally into three parts, **Then** the amounts are AED 3.34, AED 3.33 and AED 3.33.
-5. **Given** a bill with discounts, tax and a tip, **When** the cashier divides it equally, **Then** the payable amounts differ by at most one minor unit and every component reconciles to the original bill.
-6. **Given** a bill worth KWD 0.002, **When** the cashier requests three equal paying parts, **Then** the system refuses the split and explains that there are fewer payable minor units than parts.
+**Independent test**: Divide two discounted taxable items with an original tip. Compare every component.
 
----
+**Acceptance scenarios**
 
-### User Story 3 - Preserve discounts, tax and tips across invoices (Priority: P1)
+1. Items worth KWD 6.000 and 4.000 with KWD 1.000 header discount, 5% exclusive tax and KWD 0.500 tip produce discounts of 0.600 and 0.400, taxes of 0.270 and 0.180, tips of 0.300 and 0.200, and totals of 5.970 and 3.980.
+2. An exempt item receives none of another item's tax.
+3. Included tax reconciles without increasing the payable amount again.
+4. Display sorting cannot move a one-fils discount remainder.
+5. Explicit settlement of a non-empty zero-value part produces an invoice and receipt without a payment or drawer movement.
+6. Adding KWD 0.100 while paying part 2 changes its invoice to KWD 4.080. The original allocation remains KWD 3.980.
 
-As a restaurant owner, I want the same total revenue, discount, tax and tip whether the guests pay together or separately.
+### User Story 4 - Correct and recover a split (Priority P1)
 
-**Why this priority**: Independent calculations for each invoice can charge guests too much or too little and produce incorrect tax and sales reports.
+A cashier corrects an unpaid allocation and resumes a partly settled table safely across devices.
 
-**Independent Test**: Prepare a bill with two items, an order discount, exclusive tax and a tip. Record the accepted amounts. Split it by item and compare each component across the invoices.
+**Independent test**: Undo a three-part split, confirm another, settle one part and recover the remaining obligations on another device.
 
-**Acceptance Scenarios**:
+**Acceptance scenarios**
 
-1. **Given** items worth KWD 6.000 and KWD 4.000, a header discount of KWD 1.000, exclusive tax of 5% on both discounted items and a tip of KWD 0.500, **When** each item becomes a separate part, **Then** the discounts are KWD 0.600 and KWD 0.400, the taxes are KWD 0.270 and KWD 0.180, the tips are KWD 0.300 and KWD 0.200, and the parts total KWD 5.970 and KWD 3.980.
-2. **Given** one taxable item and one exempt item, **When** they move to different parts, **Then** the exempt item carries no tax and the taxable item retains its applicable tax.
-3. **Given** a tax-inclusive item, **When** its quantity is divided between parts, **Then** the combined included tax equals the original included tax and is never added to the payable amount again.
-4. **Given** a discount worth KWD 0.001 shared by three equally eligible lines, **When** their display order changes, **Then** the same line retains the extra discount fils.
-5. **Given** a part contains only fully discounted items and has no other payable amount, **When** the cashier confirms its settlement, **Then** it receives a zero-value invoice and receipt without a payment or drawer movement.
+1. Before settlement and without payment protection, the cashier can move quantities and recalculate the allocation.
+2. Undo restores the accepted running bill and kitchen history without financial effects.
+3. Another authorized cashier sees all current parts, issued invoices and remaining obligations.
+4. After settlement, ordinary editing, undo, new items, cancellation and whole-bill collection are refused.
+5. A user with `manageRestaurantOrders`, `createSales` and `manageSales` can merge two unpaid parts and divide their balance again. Issued evidence remains unchanged.
+6. The same authorized user can redistribute a single remaining unpaid part directly.
+7. Two devices attempting the same settlement recover one invoice.
+8. Interrupted completion after the last invoice leaves a paid bill awaiting recovery without another collection.
+9. An uncertain physical collection remains protected until verified. A fully compensated partial approval can be released through authorized review.
 
----
+### User Story 5 - Reconcile shifts (Priority P1)
 
-### User Story 4 - Correct an unpaid split and resume a partly paid bill (Priority: P1)
+A supervisor needs drawer and closing figures to reflect actual money kept by each shift.
 
-As a cashier, I want to correct a split before collection and resume the remaining parts safely after another guest has paid.
+**Independent test**: Compare mixed payments, change, later collections and refunds across two shifts.
 
-**Why this priority**: A table may stay open across devices, cashiers and shifts. An accidental change must never invalidate an issued invoice or collect the same amount twice.
+**Acceptance scenarios**
 
-**Independent Test**: Create a three-part bill. Undo it, confirm a new split, pay one part, reopen the table on another device and finish the outstanding parts.
+1. KWD 20.000 opening cash plus KWD 5.000 received less KWD 1.750 change gives KWD 23.250.
+2. Another KWD 0.500 cash and KWD 1.500 card gives KWD 23.750 expected cash and KWD 1.500 card.
+3. An unpaid part appears in the outstanding table balance and contributes no drawer money.
+4. A permitted shift close preserves unpaid parts. A later collection belongs to its collecting shift.
+5. A cash collection or refund without an applicable open shift fails without financial effects.
+6. A later collection against a completed order updates only the selected invoice's financial history.
 
-**Acceptance Scenarios**:
+### User Story 6 - Print and return a part (Priority P2)
 
-1. **Given** a confirmed split with no settlement or unresolved payment attempt, **When** the cashier moves a quantity between parts, **Then** every affected amount is recalculated and the original bill total is unchanged.
-2. **Given** no part has been settled, **When** the cashier undoes the split, **Then** the original running bill is restored with its accepted quantities, prices, adjustments and kitchen state. No invoice is issued.
-3. **Given** one of three parts has been settled, **When** another authorized cashier opens the running bill, **Then** the cashier sees all three parts, the settled invoice, the two outstanding amounts and the remaining balance.
-4. **Given** one part is settled, **When** the cashier tries to move an item, undo the split, cancel the order or collect the entire original bill, **Then** the action is refused and all confirmed amounts remain unchanged.
-5. **Given** one of three equal parts is settled, **When** a user with `manageSales` merges the two unpaid parts and splits the remaining balance in two, **Then** the settled invoice is unchanged, the two new parts sum exactly to the remaining balance and the action is audited.
-5. **Given** two devices display the same unpaid part, **When** both attempt to settle it, **Then** only one settlement succeeds and both devices recover the same invoice.
-6. **Given** the last payment succeeded but order completion was interrupted, **When** the cashier reopens the table, **Then** the bill is shown as paid and awaiting completion. Recovery uses the issued invoices without collecting money again.
+A cashier finds, prints and refunds one guest's invoice independently.
 
----
+**Independent test**: Reprint after table reuse. Return part of one invoice. Inspect the other invoice, kitchen, stock, drawer and reports.
 
-### User Story 5 - Reconcile separate payments with the shift (Priority: P1)
+**Acceptance scenarios**
 
-As a shift supervisor, I want the drawer and payment summary to reflect exactly what each cashier collected from the table.
-
-**Why this priority**: Several invoices and several tenders create more opportunities to count the same cash twice or assign it to the wrong shift.
-
-**Independent Test**: Settle two parts with cash and card. Give change on one part. Compare the shift screen, closing figures and sales report. Repeat with an outstanding part carried into another shift.
-
-**Acceptance Scenarios**:
-
-1. **Given** an opening cash balance of KWD 20.000 and a part worth KWD 3.250, **When** the cashier receives KWD 5.000 in cash and gives KWD 1.750 change, **Then** expected cash becomes KWD 23.250.
-2. **Given** a second part worth KWD 2.000, **When** the cashier accepts KWD 0.500 in cash and KWD 1.500 by card, **Then** expected cash becomes KWD 23.750 and the card collection is KWD 1.500.
-3. **Given** one part remains unpaid at shift close, **When** the supervisor reviews the shift, **Then** the outstanding table and balance are visible and the unpaid amount contributes nothing to expected cash.
-4. **Given** the existing shift-close policy permits closure with an outstanding part, **When** another cashier collects that part during a later shift, **Then** the collection belongs to the later shift and the earlier closing figures remain unchanged.
-5. **Given** no applicable shift is open, **When** a cashier attempts a cash settlement or cash refund, **Then** the action is refused without changing the bill or drawer.
-
----
-
-### User Story 6 - Print and return an individual part (Priority: P2)
-
-As a cashier, I want to find, print and refund one guest's invoice without changing what the other guests paid.
-
-**Why this priority**: Separate invoices must remain independently traceable after checkout, including when a guest returns before the other guests have paid.
-
-**Independent Test**: Settle two parts using different tenders. Reprint one invoice after the table is reused. Process a partial return against it and inspect the remaining invoice, kitchen, stock and shift figures.
-
-**Acceptance Scenarios**:
-
-1. **Given** part 2 of 3 on T7 has been settled, **When** the cashier prints its receipt, **Then** it identifies T7, the original order, part 2 of 3 and its own invoice number. It shows only that part's sale details and tenders.
-2. **Given** the menu price, tax settings or table assignment later change, **When** the cashier reprints the invoice, **Then** the receipt shows the original saved values and a translated COPY marking.
-3. **Given** part 1 contains two teas and part 2 contains one tea, **When** the cashier returns one tea against part 1, **Then** only part 1's remaining returnable quantity and refundable amount decrease.
-4. **Given** a guest paid KWD 1.000 in cash and KWD 2.250 by card, **When** the cashier requests a KWD 1.500 cash refund against that invoice, **Then** the system refuses the excess cash refund.
-5. **Given** part 1 is refunded while part 2 is unpaid, **When** the cashier reopens the table, **Then** part 1 retains its invoice and refund history, part 2 retains its amount, and no kitchen work is repeated.
-6. **Given** a completed table with three invoices, **When** the owner reviews sales and restaurant orders, **Then** the reports show one restaurant order, three sales and any linked returns without counting the original bill as another sale.
-
----
+1. A receipt identifies T7, the original order, issue-time part number and count, and invoice number. It contains only that part's details.
+2. Reprinting after menu, tax or table changes uses saved values and translated COPY marking.
+3. Returning one of two teas affects only its original invoice.
+4. An invoice paid KWD 1.000 cash and KWD 2.250 card cannot refund KWD 1.500 cash.
+5. Returning an issued part leaves other parts outstanding as before. No kitchen work repeats.
+6. Three issued invoices produce three original sales and one restaurant order. Linked returns remain separate.
 
 ### Edge Cases
 
-- **Remainder cents or fils.** Equal shares use stable part numbers. Payment order, display sorting and reopening cannot move the remainder.
-- **A fully discounted part.** Retain its original lines and discount. Collect only any remaining permitted charges. A zero balance requires explicit settlement without a tender.
-- **A zero-value part.** A genuine free item can belong to a part. An empty part cannot be confirmed. An entirely free bill can be split by item. Equal division requires a positive payable amount for each part.
-- **One remaining minor unit.** Allocate it once. Never round it away or charge it to several parts.
-- **A quantity exceeds the available quantity.** Refuse the move. Preserve the last confirmed allocation.
-- **An item is partly sent to the kitchen.** Moving its billing quantity does not change its sent or unsent quantities, batch membership or preparation status.
-- **A split contains unsent items.** The first successful part settlement submits all outstanding kitchen quantities under station 5.0. A failed submission prevents that settlement.
-- **Another device edits the bill during payment.** Accept only an action based on the current confirmed bill and split. Refuse the conflicting action and show the latest state.
-- **Payment succeeds but the response is lost.** Recover the existing invoice before allowing another attempt. Leave an unknown outcome visibly unresolved.
-- **A refund follows a part payment.** Limit the return to that invoice. Preserve the allocations and settlement status of every other part.
-- **The whole bill is cancelled after one part is paid.** Refuse cancellation, including after a refund. Use authorized sale returns for issued invoices.
-- **The shift closes with unpaid parts.** Apply the existing open-bill shift-close policy. Preserve the outstanding parts and their table. Never create a payment to balance the shift.
-- **The bill changes before the first payment.** Require the cashier to undo the split before changing the underlying order, customer or financial adjustments. Recalculate from the newly accepted bill.
-- **An electronic payment is pending.** Prevent replacement payment, split changes and cancellation until the outcome is known.
-- **A table is reused.** An old invoice, retry or refund cannot change the new running bill or release its table.
-- **Connectivity is lost.** Preserve confirmed server results. Disable split changes and new split settlements until the current bill and any pending payment are verified online.
+- Free items retain their quantities and adjustments. Empty parts are invalid.
+- A completely free bill permits item division and explicit zero settlement.
+- One remaining minor unit is allocated exactly once.
+- Excessive, duplicate, withdrawn and unrelated quantities are refused.
+- Billing changes preserve partly submitted kitchen quantities and batch membership.
+- Failed automatic submission rolls back settlement.
+- Lost payment responses require recovery before another collection.
+- Unknown external outcomes block conflicting mutations.
+- A refund never permits cancellation of an already issued bill.
+- Table reuse cannot redirect old completion, payment or return actions.
+- An inherited tax component with zero remaining taxable basis retains its source identity.
+- A financial share may have zero physical posting quantity.
+- First settlement of such a share protects its indivisible stock against competing issuance.
+- A disconnected device preserves confirmed results and unresolved evidence.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
 #### Eligibility and split modes
 
-- **FR-001**: The system MUST allow an authorized cashier to split a saved, unpaid dine-in restaurant bill with an assigned table and at least one billable line.
-- **FR-002**: The system MUST support splitting by item and equal division into a chosen whole number of parts greater than one. Split by seat is out of the pilot (Clarifications Q1).
-- **FR-003**: The system MUST keep all parts on the original restaurant order and table. A split MUST NOT create another restaurant order, table assignment or kitchen order.
-- **FR-004**: The cashier MUST be able to move a whole line or an available positive quantity to another part. The quantity MUST respect the original item's permitted quantity precision.
-- **FR-005**: Each allocated quantity MUST retain its source line, accepted modifier-inclusive price, modifiers, notes and applicable financial treatment. Identical items with different instructions MUST remain distinguishable.
-- **FR-006**: The confirmed allocation MUST contain every billable quantity exactly once. The system MUST refuse missing quantities, duplicate quantities, excessive quantities, voided quantities, empty parts and references to unrelated lines.
-- **FR-007**: Equal division MUST support shared items regardless of whether their physical quantities divide evenly. Each invoice MUST identify its financial share of the original quantity. The combined shares MUST represent the exact original quantity without rounding physical quantities into extra or missing units.
-- **FR-008**: Before confirmation, the cashier MUST see the table, original order number, split mode, numbered parts, allocated items or shares, adjustments, total of each part and combined total.
-- **FR-009**: Confirming a split MUST save the complete allocation together. A failed confirmation MUST leave the last confirmed bill unchanged. Confirmation alone MUST create no sale, payment, stock movement or ledger posting.
-- **FR-010**: Each confirmed part MUST have a stable identity and a visible number within the bill. Its number MUST remain unchanged after the first settlement.
+- **FR-001**: Allow authorized splitting of a saved unpaid dine-in bill with a valid assigned table and positive billable quantities.
+- **FR-002**: Support item division, including shared items, and equal division into at least two parts. Exclude seats.
+- **FR-003**: Preserve one original order, table assignment and kitchen history.
+- **FR-004**: Allow whole lines and positive available quantities at the permitted source precision. Preserve inherited exact fractions.
+- **FR-005**: Retain source identity, accepted modifier-inclusive price, modifiers, instructions, performers and financial treatment.
+- **FR-006**: Cover every billable quantity exactly once. Reject omissions, duplicates, excessive quantities, voided quantities, empty parts and unrelated references.
+- **FR-007**: Represent equal financial shares exactly. Combined quantities must equal the original billable quantities.
+- **FR-008**: Preview the table, order number, mode, numbered parts, items, exact shares, adjustments, individual totals and combined total.
+- **FR-009**: Save the complete confirmed allocation atomically. Failure preserves the last confirmed state. Confirmation creates no financial, inventory or kitchen effect.
+- **FR-010**: Give every confirmed part a stable UUID and visible number. Preserve retained identities and numbers. Never renumber issued parts. Retire replaced unpaid identities. Assign fresh UUIDs and available numbers in ascending order to new parts. Preserve issue-time numbers and counts.
 
 #### Exact amounts and apportionment
 
-- **FR-011**: The server MUST calculate the accepted original bill and every part from the confirmed restaurant order and its authorized adjustments. It MUST reject conflicting client totals, line contents, quantities, adjustments and payment amounts.
-- **FR-012**: Money MUST follow constitution II and K1. Use exact integer minor units for calculations and scale 3 for stored money. KWD, BHD and OMR use three decimal places. SAR, AED and QAR use two. Floating-point money is prohibited.
-- **FR-013**: The original bill MUST use station 5.0's accepted ring-time prices, discount allocation and tax calculation. Round half-up per original line to the currency's minor unit. Splitting MUST NOT reprice the order or independently round the same original charge several times.
-- **FR-014**: For every confirmed split, the sum of the parts MUST equal the original bill for gross subtotal, each discount, each tax component, included tax, exclusive tax, tip, applicable service charge and total payable. No part may have a negative payable amount.
-- **FR-015**: For proportional allocation, the system MUST calculate each exact share using the eligible weights. Assign whole minor units first by rounding down. Distribute the remaining units one at a time to the largest fractional remainders. Break ties by ascending part number, then stable source-line identity where needed. Never allocate to an ineligible recipient or exceed the amount available to discount.
-- **FR-016**: An item split MUST preserve the accepted header-discount allocation to eligible original lines. When a line is divided, allocate its gross amount and discount across its assigned quantities proportionally. Keep each discount within its allocated gross amount. Allocate the accepted bill tip in proportion to each part's discounted subtotal. Allocation is automatic; the cashier cannot assign either amount manually. A tip added while paying a part belongs to that part only (Clarifications Q2).
-- **FR-017**: A fixed or percentage header discount MUST be applied once to the original bill. Preserve its accepted amount, type and reason. No part may apply the original fixed amount again or recalculate a percentage independently.
-- **FR-018**: Each original line's rounded tax components MUST follow that line. For a divided line, allocate each component proportionally to the corresponding discounted taxable shares using FR-015. Preserve exemptions and tax rates. Included tax remains inside the price. Only exclusive tax increases the payable amount.
-- **FR-019**: A positive tip MUST be allocated once. If all discounted subtotal weights are zero, use the eligible original gross subtotals. If those are also zero, divide the tip equally among the non-empty parts.
-- **FR-020**: When station 5.2 supplies an accepted service charge, its item-split shares MUST follow the eligible discounted subtotals used for that charge. Its tax MUST follow its accepted tax treatment. Equal splits MUST include it in the equal allocation. Station 5.1 MUST NOT introduce or calculate a new service charge.
-- **FR-021**: Equal division MUST assign each part the whole-number quotient of the original payable minor units divided by the number of parts. Assign one additional minor unit to each of the first remaining parts in ascending number order. (Clarifications Q3.)
-- **FR-022**: Equal division MUST preserve both the target payable amounts from FR-021 and the original component totals. Allocate the discounted amounts excluding included tax, included tax, exclusive tax, tip and applicable charge as separate non-negative contributions. Divide each contribution equally and distribute its remaining units to consecutive parts, continuing from the next part after the previous remainder. Use stable source-line and component order. Allocate discounts separately and restore each gross share from its discounted share and discount. Never add included tax twice.
-- **FR-023**: Equal division MUST refuse a number of parts greater than the positive payable minor units. Item splitting MUST permit a non-empty zero-value part. An authorized cashier MUST explicitly settle it without a fabricated tender, change or drawer movement.
-- **FR-024**: The confirmed allocation MUST remain reproducible after reopening, changing devices, changing payment order or changing the menu. Any permitted recalculation before settlement MUST use the same remainder rules.
+- **FR-011**: Calculate amounts on the server from accepted order evidence. Reject contradictory client amounts, quantities, contents and adjustments.
+- **FR-012**: Follow constitution II. Use integer minor units and scale 3 storage. KWD, BHD and OMR use three decimals. SAR, AED and QAR use two. Prohibit floating-point money.
+- **FR-013**: Reuse station 5.0's accepted ring-time prices, discount allocation and half-up original-line tax calculation. Never reprice a split.
+- **FR-014**: Conserve gross, every discount, each included and exclusive tax component, original tip, applicable accepted charge and total payable. Keep every payable amount nonnegative.
+- **FR-015**: For proportional division, use exact eligible weights. Allocate floors, then largest fractional remainders. Break ties by ascending part number and stable source identity. Respect eligibility and capacity.
+- **FR-016**: Allocate item-split adjustments automatically under Q2. No manual assignment is permitted.
 
-#### Editing, undo and concurrent actions
+  The header discount follows the accepted allocation to original lines, a divided line's gross and discount are shared by assigned quantity within gross capacity, the pre-split tip is proportional to each part's discounted subtotal, and a tip added while paying a part belongs to that part.
 
-- **FR-025**: Before the first settlement, the cashier MUST be able to change item allocations, change the number of parts, switch split mode or undo the split, provided no payment outcome is unresolved.
-- **FR-026**: Undo MUST restore the original unsplit bill with its confirmed lines, amounts, customer, table, assigned server and kitchen history. It MUST retain the split audit history and create no financial effect.
-- **FR-027**: An underlying order change, customer change, price change, discount change or tip change MUST require undoing the unpaid split first. Existing authorization and kitchen correction rules apply to the subsequent order change.
-- **FR-028**: After the first part is settled, the system MUST freeze that part, its invoice and the original bill's lines. It MUST refuse new items, whole-bill cancellation and changes to settled parts. Authorized staff (`manageSales`) MAY merge all unpaid parts back into one remaining balance and split that balance again by item or equally; the remaining balance MUST stay exact and every issued invoice unchanged (Clarifications Q4).
-- **FR-029**: A settled zero-value part or an authorized on-account invoice MUST count as a settlement for locking and completion.
-- **FR-030**: Every split change and settlement MUST check the current confirmed bill, allocation and payment state. Conflicting actions MUST NOT silently overwrite an accepted change. The cashier MUST see the latest confirmed state before retrying.
-- **FR-031**: Authorized devices MUST receive confirmed split changes, settlements and completion through the existing running-bill behaviour. Reopening MUST restore the same parts, invoice references, paid amounts and outstanding balance.
-- **FR-032**: A declined or definitively failed payment MUST leave the affected part unpaid. An unresolved payment MUST remain visible and block conflicting settlement or editing until verified.
+- **FR-017**: Apply fixed and percentage header discounts once. Retain accepted amount, type and reason.
+- **FR-018**: Preserve each tax component's source, exemption, rate, account and treatment. Item division uses eligible discounted taxable weights under FR-015. Cap included tax by remaining discounted capacity. Equal division uses FR-022. Redistribution uses only inherited components. For inherited item division, use exact remaining source quantities when positive exclusive tax has zero eligible discounted weight. If included-tax capacity fails, divide inherited net and included contributions by exact source quantities and reconstruct gross. Never add included tax twice.
+- **FR-019**: For proportional original-tip allocation, use eligible gross subtotals when all discounted weights are zero. If gross weights are also zero, divide equally among non-empty parts. Equal division follows FR-022.
+- **FR-020**: Preserve an accepted service charge when supplied. Item shares follow its eligible discounted subtotals and accepted tax treatment. Equal division includes its payable components. Introduce no charge calculation or setting.
+- **FR-021**: For equal division, assign the quotient of payable minor units and award one extra unit to each of the first remainder parts in ascending order.
+- **FR-022**: Process discounted net excluding included tax, included tax, exclusive tax, applicable accepted charge and original tip as nonnegative contributions in stable source and component order. Use one continuous remainder cursor. Divide discounts separately and reconstruct gross.
+- **FR-023**: Refuse equal division when payable minor units are fewer than parts. Require explicit settlement of every non-empty zero-value item part without a fabricated payment, change or cash movement.
+- **FR-024**: Preserve reproducible allocations across devices, reopening, display order, payment order and menu changes. Apply the same rules to every permitted recalculation.
 
-#### Part settlement and table completion
+#### Editing, undo and concurrency
 
-- **FR-033**: Each settled part MUST produce exactly one independent sale with its own invoice number and receipt. A split bill MUST NOT produce an additional whole-bill sale. Station 5.0's single-sale limit continues to apply to unsplit bills and applies separately to each confirmed part of a split bill.
-- **FR-034**: The cashier MUST be able to select and settle any outstanding part first. Each part MUST support the existing eligible payment methods and multiple tenders within the same invoice.
-- **FR-035**: The system MUST apply existing customer, profile, tender, balance, credit-limit and authorization rules separately to each part. On-account, gift-card and loyalty-point settlement are permitted per part under their existing rules (Clarifications Q5).
-- **FR-036**: When permitted, on-account settlement MUST identify the authorized customer and record only that part's receivable. It MUST NOT record uncollected money as cash. A later payment MUST remain linked to that invoice.
-- **FR-037**: Gift-card and store-credit use MUST reduce the applicable balance only by the value accepted for that part. Loyalty redemption MUST reduce only that part's amount due. Existing earning and redemption rules MUST apply once to the eligible amounts of each invoice. The same balance or points MUST NOT be spent twice.
-- **FR-038**: The system MUST keep the original allocated amounts distinguishable from subsequent part-specific loyalty redemption, credit use, payments and change. The sum of the invoice amounts plus any separately applied loyalty reductions MUST reconcile to the original allocated bill.
-- **FR-039**: A part MUST settle only when its full amount is covered by valid tenders, permitted credit or authorized reductions. Tender change MUST follow existing rules. Credited overpayment MUST go to Customer Advances and MUST NOT reduce another part's balance automatically.
-- **FR-040**: Repeating a successful settlement MUST return the original invoice. A different attempt against an already settled part MUST NOT create another sale, payment, balance change, drawer movement, inventory deduction or ledger posting.
-- **FR-041**: POS checkout and settlement from Orders MUST recognize the same split and outstanding balance. Neither path may collect the original whole bill or automatically settle other parts.
-- **FR-042**: The table MUST remain occupied while any part is outstanding. The running bill MUST show the original total, settled parts, outstanding parts and remaining amount to settle. A receivable already accepted on account MUST NOT appear as an unsettled table part.
-- **FR-043**: The final successful part settlement MUST allow the original restaurant order to complete once. If completion is interrupted, the bill MUST remain paid and awaiting completion under station 5.0. Recovery MUST use the existing part invoices.
-- **FR-044**: Sale posting, tracked stock consumption and recipe consumption MUST preserve their existing financial and completion responsibilities. Across all parts, the original billable quantities MUST affect stock and cost exactly once. Equal financial shares MUST NOT multiply physical stock consumption.
+- **FR-025**: Before settlement, permit replacement, quantity changes, count changes, mode changes and undo when no payment is protected.
+- **FR-026**: Undo restores accepted lines, customer, server, adjustments, table and kitchen history. Preserve allocation audit history.
+- **FR-027**: Require undo before underlying order, customer, price, discount or tip changes. Preserve existing authorization and kitchen correction rules.
+- **FR-028**: First settlement permanently freezes original bill contents and issued allocations and invoices. Refuse new items, cancellation and whole-bill settlement. With all three permissions in FR-064, allow merging all unpaid parts into one balance and dividing it again. Allow direct redistribution of a single remaining unpaid part. Preserve all unpaid quantities, components, inventory obligations and saved costs.
+- **FR-029**: An explicit zero-value invoice and an authorized on-account invoice count as settlements.
+- **FR-030**: Validate current state under lock. Require exact order versions for ordinary split mutations and part settlement. Apply the revision and invoice admission exceptions in the contracts. Reject conflicting actions without silently overwriting confirmed results.
+- **FR-031**: Recover the same allocation, invoices, original obligations and outstanding amounts on authorized devices. Preserve station 5.0's live-update and reconciliation targets.
+- **FR-032**: A definitive failure leaves the part unpaid. Protect uncertain or partly approved physical collections. Release only after verified completion, verified absence of retained money or authorized evidence of complete compensation. A compensated attempt creates no invoice, payment or financial reversal in PosPay.
+
+#### Settlement and completion
+
+- **FR-033**: Issue exactly one original sale, invoice and receipt per settled part. Never issue a whole-bill sale for a split order. Preserve unsplit uniqueness.
+- **FR-034**: Allow settlement in any part order with eligible single or multiple tenders. Enforce the limits in the split contract.
+- **FR-035**: Apply existing customer, profile, credit, gift-card, store-credit, balance, loyalty and authorization rules separately to each part.
+- **FR-036**: Record only the selected invoice's authorized receivable. Accept an eligible customer without a configured limit under existing rules. Never invent cash. Permit later collections against the issued invoice, including after restaurant completion.
+- **FR-037**: Debit accepted gift-card and store-credit amounts once. Apply loyalty to the selected invoice. Preserve minimum redemption and the pre-tip maximum. Reject excess. Use exact earning and cumulative reversal.
+- **FR-038**: Keep original allocations, original tips, added tips, loyalty reductions, tender payments, store credit, receivables and change distinct. Let `P` be original payable, `A` allocated payable, `V` issued invoice amount, `L` accepted loyalty reduction and `H` added tip. Require all three equations.
+
+  ```text
+  sum(all current A) = P
+  sum(issued V) + sum(issued L) + sum(unpaid A) = P + sum(issued H)
+  sum(all V) + sum(all L) = P + sum(all H) after full settlement
+  ```
+
+  Linked returns affect net financial reporting separately. They never recreate an unpaid allocation.
+
+- **FR-039**: Require full coverage by authorized tenders, credit or reductions. Preserve existing change rules. Send eligible credited excess to Customer Advances. Never apply it automatically to another part.
+- **FR-040**: Recover a successful attempt's original result. Reject duplicate settlement without another invoice, payment, balance change, drawer movement, stock movement or posting.
+- **FR-041**: POS and Orders share allocation and settlement rules. Both require explicit part selection. Neither collects the entire split automatically.
+- **FR-042**: Keep the table occupied until completion. Show original total, issued parts and unpaid allocations, including zero-value parts. Accepted receivables count as issued obligations.
+- **FR-043**: Complete the original order once after every current part has an invoice. Recover interrupted completion without another collection.
+- **FR-044**: Preserve tracked-stock, cost and recipe responsibilities. Reserve an indivisible unit or serial at first settlement of any share, including a zero-tick share. Prevent competing issuance. Consume the reserved unit once through its assigned posting share. Preserve reservations through redistribution. Restore stock only through eligible physical returns.
 
 #### Kitchen integrity
 
-- **FR-045**: Creating, editing, confirming or undoing a split MUST NOT submit, retract, duplicate, serve, close or otherwise change kitchen work. Billing allocations MUST remain independent of kitchen batch allocations.
-- **FR-046**: At the first part settlement, all remaining unsent quantities on the original order MUST follow station 5.0 FR-031. A failed automatic send MUST leave no new invoice, payment, cash movement or kitchen batch.
-- **FR-047**: A partial settlement MUST NOT close the bill's kitchen lines or mark the entire order paid. Subsequent part settlements MUST NOT resend submitted quantities.
-- **FR-048**: The final settlement MUST apply station 5.0's dine-in kitchen departure rules to the original bill. Preserve the existing visibility rule for a batch automatically submitted during settlement. A split MUST NOT create separate kitchen tickets for the financial parts.
-- **FR-049**: Billing shares, receipt printing and financial returns MUST NOT change preparation history or generate new preparation instructions.
+- **FR-045**: Allocation operations never submit, retract, duplicate, serve or close kitchen work.
+- **FR-046**: First successful settlement submits all remaining original quantities under station 5.0 FR-031. Failure rolls back the batch and financial transaction.
+- **FR-047**: Intermediate settlement preserves kitchen visibility and unpaid status. Never resend submitted quantities.
+- **FR-048**: Final settlement applies station 5.0's dine-in departure rules. Preserve the first automatic batch's visibility until eligible departure.
+- **FR-049**: Receipts, billing shares and returns never generate preparation instructions or alter preparation history.
 
 #### Shift cash, returns and reporting
 
-- **FR-050**: Every cash collection and cash refund MUST require an applicable open shift. Each cash movement MUST be counted once in the drawer and posted once in the ledger.
-- **FR-051**: Expected amounts by method MUST follow owner rule F3. Use the actual money kept by each shift, including applicable later collections and refunds. Deduct change from cash. Exclude unpaid amounts, voided movements and duplicate invoice-header amounts.
-- **FR-052**: The shift screen and shift close MUST agree to the minor unit. A part collected in another shift MUST affect the collecting shift. Closing a shift MUST NOT settle outstanding parts, release their table or erase their confirmed allocation.
-- **FR-053**: A partly settled table MUST appear as one outstanding restaurant bill under the existing open-bill shift-close policy. Its outstanding amount MUST equal the sum of unsettled parts.
-- **FR-054**: Authorized staff MUST be able to initiate a return against a specific issued part invoice, including while other parts remain unpaid. The return MUST use the invoice's saved quantities, allocated prices, discounts, tax and remaining refundable amounts.
-- **FR-055**: An item return MUST be limited to the original part's remaining returnable quantity. An equal-share return MUST be limited to that invoice's remaining financial share. Combined returns MUST NOT exceed the original quantities or restore physical stock more than once.
-- **FR-056**: Refunds MUST preserve existing tender, receivable, store-credit and drawer limits. A refund to any method MUST NOT exceed the net amount received by that method on the selected invoice, less earlier refunds against it. Cash refunds MUST fit the available drawer cash.
-- **FR-057**: A return MUST retain the original invoice and its settlement history. It MUST NOT reopen a settled part, move its balance to another guest, alter another invoice or permit cancellation of a partly settled bill.
-- **FR-058**: Sales reports MUST count one sale per issued part invoice. Restaurant order and table reports MUST count one original order. Revenue, discounts, tax, tips, applicable charges, tender totals and returns MUST reconcile without an additional whole-bill sale.
-- **FR-059**: Authorized staff MUST be able to trace a restaurant bill to all its invoices, payments and returns, and each invoice back to its original bill and table.
+- **FR-050**: Every cash collection and cash refund requires an applicable open shift. Count each cash movement once in the drawer. Post it at most once in the ledger and exactly once when `autoPostSales` is on. Use `postIfEnabled`. An enabled required posting failure aborts the financial operation.
+- **FR-051**: Apply F3 to actual money kept by method. Include eligible later collections and refunds. Deduct change once. Exclude unpaid amounts, voids and duplicate headers.
+- **FR-052**: Shift detail and close agree to the minor unit. Attribute collections to the collecting opening. Preserve outstanding allocations and table ownership across permitted closure.
+- **FR-053**: Apply B8 to one outstanding restaurant bill. Its remaining amount equals unpaid original allocations.
+- **FR-054**: Permit authorized invoice-specific returns while other parts remain unpaid. Use saved quantities, components, prices and entitlements.
+- **FR-055**: Cap returns by the selected invoice's remaining exact quantity or financial share. Never restore more physical stock than issued.
+- **FR-056**: Preserve receivable, store-credit and tender limits. Cap each method by eligible net receipts less prior consumption. Require sufficient drawer cash for every positive cash refund.
+- **FR-057**: Preserve original invoices and settlement history after returns. Never reopen a part or alter another obligation.
+- **FR-058**: Count one original sale per issued invoice and one restaurant order per bill. Reconcile components, collections, receivables and returns independently.
+- **FR-059**: Provide authorized navigation between each order, its invoices, payments and returns, and back to the original order and table.
 
 #### Receipts
 
-- **FR-060**: Each settled part MUST have an independently printable receipt from its saved sale. The receipt MUST identify the original order, table, part number, total number of parts and unique invoice number.
-- **FR-061**: An item-split receipt MUST show only that part's quantities, items, modifiers, notes and amounts. An equal-split receipt MUST identify the financial share of the original items without implying that the guest purchased the full original quantities.
-- **FR-062**: Each receipt MUST show its saved adjustments, applicable tax breakdown, tip, applicable service charge, loyalty reduction, total, tenders, permitted credit and positive change. It MUST NOT show another guest's payment details.
-- **FR-063**: Receipt printing and reprinting MUST follow station 5.3. Use saved sale values without recalculating amounts. Preserve Arabic and English browser printing, supported paper sizes and the translated COPY marking. A failed payment MUST NOT produce a sale receipt.
+- **FR-060**: Print each invoice independently. Show original order, table, issue-time part number and count, and unique invoice number.
+- **FR-061**: Item receipts show their assigned quantities and instructions. Equal receipts show exact shares and original quantity context.
+- **FR-062**: Use saved discounts, taxes, tips, applicable charges, loyalty reductions, totals, authorized tenders, credit and positive change. Exclude other guests' payment details.
+- **FR-063**: Preserve station 5.3 browser printing, supported sizes, translations and explicit COPY marking. Failed settlement produces no sale receipt.
 
 #### Permissions, isolation and audit
 
-- **FR-064**: Creating, changing and undoing an unpaid split MUST require the user's existing restaurant-order management permission. Settlement and returns MUST additionally require their existing financial permissions. Splitting MUST NOT grant discount, price-change, cancellation, credit or refund authority.
-- **FR-065**: Every bill, part, part line, payment, invoice and return MUST belong to the same tenant and branch as the original bill. Every supplied reference MUST be validated against the authenticated tenant, company, business, branch and user permissions.
-- **FR-066**: Users MUST NOT discover, view, change, settle, print, refund or receive updates for a split outside their authorized scope. Cross-tenant and cross-branch references MUST be refused without disclosing unrelated records.
-- **FR-067**: The audit history MUST record split creation, mode, allocations, changes, undo, settlement, payment recovery, completion and linked returns. Each entry MUST identify the responsible user, time, bill, affected parts, relevant amounts, shift when applicable and resulting invoice or return reference.
-- **FR-068**: Allocation changes MUST retain the previous and new quantities and amounts. Undo MUST retain the original split history. A retry MUST NOT appear as a second successful financial action.
+- **FR-064**: Require `manageRestaurantOrders` and `createSales` together for preview, confirmation, replacement, undo and part settlement. Require both plus `manageSales` for post-settlement merge and redistribution, including their previews. Apply existing financial controls. Require `processReturns` and applicable original invoice and restaurant authority for returns. Splitting grants no additional authority.
+- **FR-065**: Validate every resource against its authenticated tenant, company, business, original branch, financial parent and effective user scope.
+- **FR-066**: Conceal inaccessible records and prevent unauthorized operations, replay, printing, reports and live updates.
+- **FR-067**: Audit creation, allocation changes, undo, protection, evidence, review, settlement, recovery, completion, later collections and returns. Record user, time, order, affected parts, amounts, applicable opening and financial references.
+- **FR-068**: Preserve previous and new allocation evidence, retired identities and successful operation history. Replay creates no duplicate success.
 
-#### Connectivity, language and responsive behaviour
+#### Connectivity and presentation
 
-- **FR-069**: Split creation, editing, undo and settlement MUST require connectivity. A known split bill MUST NOT be converted into an offline unsplit sale or issued an offline part receipt.
-- **FR-070**: On reconnection, the cashier MUST recover the current confirmed split and verify unresolved payments before collecting more money. A conflicting offline action MUST follow the existing reconciliation rules without overwriting a confirmed split.
-- **FR-071**: Every changed screen, confirmation, error, receipt and report MUST support Arabic RTL and English LTR. All new text MUST be translated.
-- **FR-072**: Every changed screen MUST work at 390, 820, 1024 and 1440 px in both languages without horizontal page scrolling. Touch targets MUST measure at least 44 × 44 px below 1024 px.
-- **FR-073**: On phones, tabular lists MUST keep every column, use a smaller font and scroll horizontally inside their own container when necessary. They MUST never become cards.
-- **FR-074**: Numbers MUST use Latin digits. Dates MUST be Gregorian. Dates and times MUST follow the tenant's display and time-zone settings.
+- **FR-069**: Require connectivity for split operations and part receipts. Never convert a known split to an offline unsplit sale.
+- **FR-070**: Recover confirmed state and unresolved payments on reconnection. Preserve conflicting offline evidence without overwriting the split.
+- **FR-071**: Support translated Arabic RTL and English LTR on every changed screen, message, receipt and report.
+- **FR-072**: Support 390, 820, 1024 and 1440 px without horizontal page overflow. Require 44 × 44 px targets below 1024 px.
+- **FR-073**: Keep every phone-table column with smaller text and internal horizontal scrolling. Never replace tables with cards.
+- **FR-074**: Use Latin digits, Gregorian dates and tenant display, clock and time-zone preferences.
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
-- **Bill**: The original running dine-in restaurant order. It identifies the tenant, branch, table, order number, assigned server, customer when present, accepted lines, currency, adjustments, totals, kitchen work and settlement state. It owns one confirmed split at a time.
-- **Bill part**: An independently payable allocation of the bill. It has a stable identity, visible part number, split mode, allocated amounts, outstanding or settled state and at most one issued sale invoice. Its invoice retains its own payment and return history.
-- **Part line**: The share of an original bill line assigned to one part. It identifies the source line, allocated quantity or exact financial share, accepted price, modifiers, notes, discount, tax components and payable contribution. It does not create kitchen work.
-- **Part payment**: An accepted tender or payment against one part invoice. It identifies the amount, currency, method, applicable customer or payment reference, collecting user, shift and time. Its net collected value accounts for change and linked refunds. An authorized receivable remains distinguishable from money received.
+- **Bill**. The original dine-in order owns one current allocation and its original financial and operational evidence.
+- **Bill part**. An independently payable allocation with a stable identity, number, mode, financial components and at most one original invoice.
+- **Part line**. An exact source share with accepted components, finite posting quantity, saved cost and applicable physical assignment.
+- **Part payment**. An authorized collection against one invoice with method, amount, change, financial history and opening attribution.
+- **Protected attempt**. One immutable financial preparation with revisioned physical evidence and a recorded disposition.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
-### Measurable Outcomes
-
-- **SC-001**: Across 60 table bills covering all six supported GCC currencies, including 30 item splits and 30 equal splits, the combined invoice allocations match the original accepted bill to the minor unit for every financial component. The difference is zero in every case.
-- **SC-002**: Across 30 equal splits with indivisible amounts and two to ten parts, the largest and smallest payable shares differ by at most one minor unit. Reopening and reversing payment order change zero allocations.
-- **SC-003**: Across 30 item splits containing partial quantities, shared lines, different modifiers and free items, 100% of the original billable quantities are accounted for exactly once. No voided quantity is invoiced.
-- **SC-004**: Across 20 split changes and undo operations before collection, every restored bill matches its original accepted items, amounts and kitchen history. Zero financial movements are created.
-- **SC-005**: Across 30 tables settled in different part orders, every settled part produces exactly one invoice. Every table remains occupied until completion. No table produces an additional whole-bill sale.
-- **SC-006**: Across 20 interrupted payments, retries and competing actions from two devices, zero invoices, payments, balance changes, ledger postings, stock deductions or confirmed edits are duplicated or silently overwritten.
-- **SC-007**: Across 20 bills containing sent, unsent and partly sent quantities, splitting produces zero kitchen submissions or withdrawals. Successful settlement submits each outstanding quantity once. In 10 failed automatic submissions, no new financial or kitchen effect remains.
-- **SC-008**: Across 20 shifts covering change, mixed tenders, multiple invoices, unpaid parts, later collections and refunds, the shift screen and closing figures agree with actual money kept by method. The difference is zero minor units.
-- **SC-009**: Across 20 returns, including partial returns, repeated returns and equal-share returns, no invoice exceeds its remaining quantity or refundable amount by tender. No unrelated invoice or outstanding part changes.
-- **SC-010**: Across 30 original receipts and 30 reprints, every invoice number, order, table, part number and displayed monetary amount matches the saved sale. Every explicit reprint carries the translated COPY marking.
-- **SC-011**: For a rehearsal of 20 tables producing 60 part invoices, restaurant reporting shows 20 orders and sales reporting shows 60 original sales. All financial totals reconcile after linked returns.
-- **SC-012**: Tests with two tenants, two branches per tenant and different staff permissions demonstrate zero unauthorized reads, changes, payments, receipts, returns or live updates.
-- **SC-013**: All changed screens pass the eight combinations of Arabic and English at 390, 820, 1024 and 1440 px. No page scrolls horizontally. Every applicable touch target meets the 44 × 44 px minimum.
-- **SC-014**: In 10 connectivity interruptions involving confirmed splits or pending payments, zero offline split invoices or duplicate collections are created. Every confirmed allocation is recoverable after reconnection.
+| ID | Measurable outcome |
+|---|---|
+| SC-001 | 60 bills across six GCC currencies, including 30 item and 30 equal splits. Zero component differences. |
+| SC-002 | At least 30 indivisible equal splits across counts 2–10. Maximum difference one minor unit. Reopening and reverse payment change zero allocations. Separately test all 45 nonzero remainder classes. |
+| SC-003 | 30 item splits with partial quantities, modifiers, shared and free items. Exact coverage and zero voided quantities. |
+| SC-004 | 20 edits and undo operations. Exact restoration and zero financial movements. |
+| SC-005 | 30 settlement sequences. One invoice per settled part. No additional bill sale or premature release. |
+| SC-006 | 20 interrupted or competing operations. One accepted outcome per exclusive resource. Zero duplicate effects or lost confirmed edits. Nonfinancial winners create zero financial effects. |
+| SC-007 | 20 kitchen configurations and 10 failed submissions. Exact submission and rollback. Meet station 5.0's 2-second normal, 20-second recovery and applicable 60-second late-commit targets. |
+| SC-008 | 20 shifts. Zero difference between actual money kept, shift detail and closing figures. |
+| SC-009 | 20 returns. No quantity, financial, stock, cost or tender overrun. |
+| SC-010 | 30 original receipts and 30 reprints. Exact saved evidence and translated COPY on every explicit reprint. |
+| SC-011 | 20 orders and 60 original invoices. Exact independent aggregates after returns. |
+| SC-012 | Two tenants, two branches each and differentiated permissions. Zero unauthorized operations or disclosures. |
+| SC-013 | Eight language and viewport combinations per changed screen. All responsive requirements pass. |
+| SC-014 | 10 connectivity interruptions. Zero offline split invoices or duplicate collections. Every confirmed allocation recoverable. |
+| SC-015 | Accept up to 50 current parts and 2,000 expanded lines within writer limits. Meet the query, memory and p95 thresholds in quickstart §5. Reject excess before expansion. |
 
 ## Assumptions
 
-- Splitting and undoing a split before any payment need the existing checkout permission (`createSales`). Merging or re-splitting unpaid parts after a payment (if Q4 allows it) needs `manageSales`. Every split, undo, merge and re-split is audited. (PM, 2026-12-12.)
-- Bill split is online only. An offline device (stations 5.6/5.7) cannot split a bill; a bill split before the outage keeps its parts, and paying a part offline is out of scope for the pilot. (PM, 2026-12-12.)
+- The recorded decisions are final. No product question remains open.
+- Ordinary split authority means `manageRestaurantOrders` and `createSales` together. Q4 also requires `manageSales`.
+- All split operations are online. Existing eligible unsplit offline behaviour remains unchanged.
+- Guests can group items manually. Seat assignment is excluded.
+- The accepted customer and tax treatment apply to every part.
+- The first settlement freezes original bill contents and issued allocations. Only authorized Q4 operations can repartition unpaid allocations.
+- Further ordering requires a separate eligible order after completion.
+- An authorized receivable settles the restaurant obligation. Collection may occur later.
+- Existing invoice-linked return and shift-close policies remain in force.
+- The acceptance samples supplement the restaurant pilot rehearsal.
 
-- The pilot starts with item and equal splits. Guest or seat assignment remains an open product decision. Cashiers can group items for individual guests manually.
-- Each part becomes a separate sale with its own invoice number. Multiple tenders on a single invoice remain available for both ordinary checkout and part checkout.
-- Cashiers who can manage restaurant orders may create and undo unpaid splits. No additional manager approval is assumed. Existing financial permissions remain mandatory.
-- Unless clarified otherwise, the first numbered parts receive equal-split remainder units. Part numbering is independent of payment order.
-- Header discounts follow station 5.0's eligible line allocation. Tips use discounted subtotal weights. Cashiers do not manually redistribute these adjustments.
-- The bill's accepted customer and tax treatment apply to every part. Assigning different customers or tax exemptions to individual parts is outside the pilot.
-- All part allocations lock after the first settlement. A paid guest's invoice must remain reproducible. Further ordering requires a separate eligible restaurant order after the original bill completes.
-- An unpaid split may be undone before changing the original order. An issued zero-value invoice also locks the split.
-- Eligible on-account settlement, gift cards, store credit and loyalty redemption remain available per part under existing financial rules, pending clarification. Loyalty redemption is a part-specific reduction applied after allocation.
-- A part is settled when its full obligation is accepted, including an authorized receivable. Settlement does not imply that every amount has been collected in cash.
-- A fully discounted non-empty part receives a zero-value invoice. Equal division requires at least one payable minor unit per part.
-- The first successful part settlement is the automatic submission point for outstanding kitchen work. The final part settlement is the point at which the bill's kitchen settlement rules apply.
-- An item split assigns actual billable quantities. An equal split assigns exact financial shares. Equal division does not require physical portions or a change to kitchen quantities.
-- Returns use the existing invoice-linked return policy, including its treatment of credit, loyalty, tips and refundable tenders. This station introduces no new entitlement to a refund.
-- The existing shift-close policy determines whether a shift may close with outstanding restaurant bills. A split does not create a separate closing policy.
-- Split operations are online-only. Existing offline support for eligible unsplit orders remains unchanged.
-- The sample sizes in the success criteria are acceptance thresholds for this station. They do not replace the full restaurant pilot rehearsal.
-- The behaviours attached to open questions are proposed defaults. Every open question must be resolved before planning.
+### Dependencies
 
-### Dependencies / Out of scope
+- Merged station 5.0 implementation, including B9, tracked-product and GL parity, passing comparison and linked-tip recovery.
+- The three general payments fixes covering credit-limit concurrency, loyalty correctness and later noncash collection attribution. Verify their merged evidence separately.
+- Shared `postIfEnabled` on `main`.
+- Existing tender, balance, inventory, invoice, return, F3 and B8 behaviour.
+- Station 5.3 saved-sale printing and stations 5.6/5.7 unsplit recovery contracts.
+- Constitution 1.1.1 and the heavy delivery pipeline.
 
-**Dependencies**
+### Out of scope
 
-- **Station 5.0 — Order-to-kitchen integrity.** Its specification is merged. Its implementation must land before station 5.1. Reuse its planned restaurant bill service, accepted amounts, running bills, kitchen batches, settlement recovery and table completion rules. Extend the single-sale restriction only for confirmed split bills.
-- **Station 5.3 — Kitchen ticket printing and receipt output.** Preserve browser receipt printing from saved sale values. The part identity and allocated amounts must remain available to receipt printing and reprinting.
-- **Stations 5.6 and 5.7 — Offline POS.** Preserve their existing payment recovery, offline receipt and conflict rules for unsplit bills. Their single-sale assumption must remain confined to eligible unsplit offline orders.
-- Existing exact money calculations, tax rules, tender validation, loyalty, gift-card balances, customer credit, invoice numbering, returns and inventory accounting.
-- Existing shift controls, owner rule F3 and the payments lead's open-bill shift-close policy B8. Both settlement entry points depend on the payment parity required by station 5.0.
-- Existing restaurant permissions, tenant and branch isolation, audit history, duplicate-payment protection and running-bill updates.
-- Constitution 1.1.0 applies throughout. Financial regressions require tests that reproduce the incorrect amount before correction. Persistent tenant behaviour requires isolated two-tenant tests. Real concurrency testing follows constitution III.
-- Heavy-tier validation, independent review and migration rules apply. Include only behaviour with a present-day restaurant caller under constitution VII.
-
-**Out of scope**
-
-- **Station 5.2** — Introducing service charges, configuring their rates or changing discount and tip policy.
-- **Station 5.4** — Kitchen stations, routing, courses and scheduled preparation.
-- Offline split creation, editing, settlement, part receipts and independent offline reconciliation of parts.
-- Splitting a bill across different tables, transferring parts to another table or combining separate restaurant orders.
-- Merging tables or bills after any part has been settled.
-- Changes to floor maps, table grouping, reservations or staff-transfer policy.
-- Splitting takeaway, delivery or non-restaurant sales.
-- Arbitrary cashier-entered invoice amounts unrelated to item allocations or equal shares.
-- Different customers, independent tax treatment or new loyalty programs for individual parts.
-- New payment methods, refund policies, invoice numbering schemes or shift-close policies.
-- A separate kitchen workflow, configurable allocation policies, unused extension points or settings without a current caller.
-- Historical data cleanup and the complete restaurant pilot rehearsal.
+- Seat allocation, service-charge creation, kitchen routing and scheduled preparation.
+- Offline split operations or independent offline part reconciliation.
+- Cross-table splits, separate-order combinations and post-settlement table merging.
+- Floor maps, reservations and staff-transfer policy changes.
+- Takeaway, delivery and non-restaurant splits.
+- Arbitrary cashier-entered part totals.
+- Different customers or tax policies per part.
+- New tender, loyalty, refund, numbering or shift-close policies.
+- General payments fixes owned by the payments lead.
+- Historical cleanup, unused extension points and the complete pilot rehearsal.

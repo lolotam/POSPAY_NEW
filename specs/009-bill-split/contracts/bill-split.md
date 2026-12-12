@@ -4,53 +4,49 @@
 
 Extend the [station 5.0 restaurant order contract](../../002-order-to-kitchen-integrity/contracts/restaurant-orders.md).
 
-The owner confirmed item and equal division and authorized unpaid redistribution on 2026-12-12.
+Use [data-model.md](../data-model.md) and the [settlement contract](settlement-and-returns.md).
 
 ## 1. Common rules
 
-Resolve the authenticated company, active membership, tenant user, restaurant business and effective permissions.
+Resolve authenticated company, active membership, tenant user, restaurant business and effective permissions.
 
-Use `withAuthTenant` or `withAuthTenantTransaction` where applicable.
-
-Keep every tenant operation inside its tenant context.
-
-Use station 5.0's branch resolution and existing `scopeOf`, `branchFilter`, `visibleRow`, `assertRowFoundInScope` and `requireBranchAccess` helpers.
+Use `withAuthTenant` or `withAuthTenantTransaction` as applicable. Retain explicit tenant predicates and existing branch scope helpers.
 
 | Operation | Required authority |
 |---|---|
-| Read running bill | Existing restaurant-order visibility and branch access. |
-| Preview, confirm, replace or undo | `manageRestaurantOrders` and `createSales`. |
-| Operational close | Existing authorized restaurant management access. |
-| Merge or redistribute after settlement | Ordinary split authority plus `manageSales`. |
-| Part settlement | `manageRestaurantOrders`, `createSales` and existing financial controls. |
-| Terminal preparation | Authority for the intended financial operation. |
-| Uncertain terminal resolution | `manageSales`, original branch access and applicable financial authority. |
-| Return | `processReturns`, applicable restaurant and original invoice authority. |
-| Receipt | Existing authorized sale-detail and receipt access. |
-| Report | Existing applicable reporting permission. |
+| Running bill read | Existing restaurant visibility and branch access |
+| Preview, confirmation, replacement and undo | `manageRestaurantOrders` and `createSales` |
+| Operational close | Existing authorized restaurant management access |
+| Q4 preview, merge and redistribution | `manageRestaurantOrders`, `createSales` and `manageSales` |
+| Part settlement | `manageRestaurantOrders`, `createSales` and existing financial controls |
+| Later collection | `createSales`, invoice visibility, original branch and applicable financial controls |
+| Terminal preparation | Authority for the intended financial operation |
+| Evidence append | Authorized original operator or authorized resolver |
+| Uncertain terminal resolution | `manageSales`, original branch and applicable financial authority |
+| Return | `processReturns`, applicable restaurant and invoice authority |
+| Receipt and report | Existing applicable visibility and financial permissions |
 
-Use effective permissions, including custom role and module overrides.
-
-Splitting grants no additional discount, price, credit, cancellation, refund or table administration authority.
+Apply effective custom role and module overrides.
 
 Preserve `requireCompanyScreen` for applicable table directory operations.
+
+Splitting grants no extra discount, price, credit, refund, cancellation or table authority.
 
 ### Input validation
 
 Use `validateParams`, `validateSearchParams` and `validateBody`.
 
-- Require valid UUIDs and exact version timestamps.
-- Use decimal strings for money and integer strings for rational quantities.
-- Reject unexpected financial overrides.
-- Check every foreign reference against its tenant, original branch and parent.
-- Derive accepted customer, currency, prices, adjustments and taxes from stored evidence.
-- Reject duplicated or unrelated source assignments.
+Require valid UUIDs, exact version evidence and strict discriminated requests.
+
+Use decimal strings for money and decimal integer strings for rational quantities.
+
+Reject unexpected financial overrides and unrelated references. Derive accepted customer, prices, currency, taxes and adjustments from stored evidence.
 
 ### Idempotency
 
-Require a UUID `Idempotency-Key` for new split mutations.
+Require a UUID `Idempotency-Key` for mutations. Preview is read-only.
 
-| Operation | Proposed scope |
+| Operation | Scope |
 |---|---|
 | Confirm or replace | `restaurant.split.save` |
 | Undo | `restaurant.split.undo` |
@@ -60,44 +56,63 @@ Require a UUID `Idempotency-Key` for new split mutations.
 | Append terminal evidence | `restaurant.split.evidence` |
 | Resolve terminal review | `restaurant.split.resolve` |
 
-Reuse station 1.10.
+Reuse station 1.10. Hash the method, endpoint, route resources, operation and complete validated request.
 
-Hash the method, endpoint, route resources, operation and complete validated request.
+Authorize current membership, operation and recorded branch before replay.
 
-Authorize the current user, membership, operation and recorded branch before replay.
+Return authorized recorded success with `Idempotent-Replay: true` before mutable admission checks. Preserve 422 for changed evidence and 503 for work in progress.
 
-Return an authorized recorded success with `Idempotent-Replay: true` before applying current version, opening, stock or balance checks.
+Roll back failed mutations and their reservations.
 
-Changed evidence under the same key returns 422. An in-progress request retains the existing 503 response.
+### Version admission
 
-For a new mutation, lock the original restaurant order and compare `expectedUpdatedAt` exactly. Reject earlier and future versions.
+| Command | Required evidence |
+|---|---|
+| Allocation preview and ordinary split mutations | Exact `expectedUpdatedAt` |
+| Operational close | Exact `expectedUpdatedAt` |
+| New POS or Orders part settlement | Exact `expectedUpdatedAt` |
+| Part terminal preparation | Original `expectedUpdatedAt` |
+| Protected part settlement | Protected version as `expectedUpdatedAt`, attempt identity and digest |
+| `record_terminal_evidence` | `attemptKey` and `expectedAttemptRevision`. Omit `expectedUpdatedAt` |
+| `resolve_terminal_payment` | `attemptKey`, `expectedAttemptRevision` and `decisionId`. Omit `expectedUpdatedAt` |
+| Later collection and its preparation | Original invoice and reviewed outstanding evidence under settlement §8. No client order version or selected part |
+| Protected later collection | Invoice evidence, attempt identity, digest and server verification of stored protected version |
 
-Roll back failed operations and their reservations.
+For ordinary mutations, lock the original order and compare the exact version. Reject stale and future timestamps.
+
+For revision-based commands, lock the order and active attempt. Match tenant, branch, operation, original resource, attempt key and exact revision. Compare the locked order version to the immutable protected version. Reject mismatches without clearing protection.
+
+Evidence append advances only the attempt revision. Release or successful finalization advances the order version transactionally.
+
+For later collections, derive the order and part through the invoice. Follow the independent admission in [settlement §8](settlement-and-returns.md#8-later-collections).
 
 ## 2. Eligibility
 
-Require:
+### Initial allocation and ordinary editing
 
-- Connected authenticated operation.
-- Saved dine-in restaurant order.
-- Valid table assignment and ownership.
-- `open` or unpaid `closed` status.
-- At least one positive billable original line.
-- No existing original invoice for initial confirmation.
-- No conflicting payment protection.
-- An accepted original financial projection in a supported currency.
+Require a connected authorized operation, saved dine-in order, matching original table, `open` or unpaid `closed` status, positive billable lines and accepted GCC financial projection.
 
-Q1-A permits item and equal allocation only.
+Require no original invoice for initial confirmation, replacement and undo.
 
-Exclude retained zero-quantity history, voided quantities, takeaway, delivery, generic holds and non-restaurant sales.
+Exclude withdrawn quantities, retained zero-quantity history, takeaway, delivery, generic holds and non-restaurant sales.
 
-Reopening a confirmed split does not create a new order or reclaim the table.
+Refuse conflicting payment protection.
+
+### Other operations
+
+A partly settled order permits Q4 operations and settlement of outstanding parts. It retains its original table until completion.
+
+An issued invoice permits authorized later collections, terminal review, returns, receipts and reporting after restaurant completion.
+
+These invoice operations do not require an open restaurant order or current ownership of the old table.
+
+Reopening evidence never reclaims a reused table.
 
 ## 3. Read current allocation
 
 `GET /api/restaurant-orders/{id}`
 
-Extend station 5.0's authorized order detail.
+Extend the authorized station 5.0 detail.
 
 ```json
 {
@@ -143,26 +158,21 @@ Extend station 5.0's authorized order detail.
 }
 ```
 
-Include authorized:
+Include authorized source identities, accepted prices, modifiers, instructions, performers, exact quantities, original quantity context and financial components.
 
-- Source identities, names, modifier-inclusive prices, modifiers, notes and performers.
-- Exact allocated quantities and original quantity context.
-- Gross, discount, included tax, exclusive tax and original tip.
-- Invoice amount, additional tip, loyalty, collected money, remaining receivable and returns.
-- Current pending verification and recovery actions.
-- Effective permitted actions.
+Include invoice amounts, added tips, loyalty, authorized collections, receivables, returns, pending verification and effective actions.
 
-Return `split: null` for an unsplit bill.
+Return `split: null` for an unsplit order.
 
-Supported split states are `unpaid`, `partly_settled`, `paid_awaiting_completion` and `completed`.
+Supported states are `unpaid`, `partly_settled`, `paid_awaiting_completion` and `completed`.
 
-Payment verification is a separate protection. A protected attempt does not establish settlement.
+Payment protection is independent of settlement.
 
 ## 4. Running bills
 
 `GET /api/restaurant-orders?running=true`
 
-Extend the station 5.0 projection.
+Return one row per original order.
 
 ```json
 {
@@ -175,13 +185,11 @@ Extend the station 5.0 projection.
 }
 ```
 
-Return one row per original order.
+Preserve branch filters, authorization, pagination and station 5.0 status rules.
 
-Preserve authorization, branch filters, pagination and applicable status rules.
+Include partially settled and paid-awaiting-completion bills.
 
-Include partly settled and paid-awaiting-completion orders.
-
-A zero remaining amount does not prove that all parts are settled. Keep outstanding zero-value parts visible.
+A zero outstanding amount does not prove complete settlement. Retain outstanding zero-value parts.
 
 ## 5. Preview and expansion limits
 
@@ -227,11 +235,11 @@ Use `action: "preview"`.
 }
 ```
 
-A retained part can supply its existing ID during replacement.
+A retained unpaid part can supply its existing UUID during replacement.
 
-Validate source ownership, exact quantity coverage and non-empty parts.
+Require complete source coverage and non-empty parts.
 
-For an inherited residual fraction, accept the canonical `quantityShare` from the current projection. Reject unsupported arbitrary subdivision.
+For inherited residuals accept the projected canonical `quantityShare` in place of `quantity`. Reject arbitrary unsupported subdivision.
 
 ### Equal request
 
@@ -244,37 +252,49 @@ For an inherited residual fraction, accept the canonical `quantityShare` from th
 }
 ```
 
-Require an integer count of at least two. Initial numbering starts at one.
+Require an integer count of at least two and one payable minor unit per recipient.
 
-Require at least one payable minor unit per equal part.
+Initial numbering starts at one.
+
+Only `item` and `equal` are cashier-selected modes. The server creates `remaining` during a merge.
 
 ### Technical limits
 
-Apply these initial server limits:
+| Dimension | Maximum |
+|---|---:|
+| Positive original source lines | 200 |
+| Current parts including issued parts | 50 |
+| Current expanded allocation lines including issued lines | 2,000 |
+| Lines on one resulting invoice | 200 |
+| Payment tenders per invoice | 20 |
+| Refund tenders per return | 20 |
+| Decimal digits per reduced rational integer | 128 |
 
-- Fifty current parts, including settled parts.
-- Two thousand current allocation lines, including settled lines.
-- One hundred twenty-eight decimal digits per rational integer.
-- Existing applicable financial writer limits for cart lines and tenders.
-
-Count before expansion.
+Count before expansion. Use checked integer arithmetic.
 
 ```text
-equalExpandedLines = retainedSettledLines
+equalExpandedLines = retainedIssuedLines
                    + remainingSourceCount × requestedPartCount
+
+itemExpandedLines = retainedIssuedLines
+                  + submittedSourceAssignments
 ```
 
-For item allocation, count submitted source assignments and retained settled lines.
+For merge, count retained issued lines and distinct unpaid sources.
 
-Reject overflow and excessive expansion before constructing the matrix.
+Validate each individual resulting invoice against the writer's cart limit. Validate known tender arrays when supplied and again at financial admission.
 
-Apply the same limits to preview, confirmation, replacement and redistribution.
+A preview without tender selection creates no tender requirement. Reject 21 tenders at settlement or preparation.
 
-Measure the boundaries locally and record the PM's final technical values.
+Apply the same allocation limits during preview, confirmation, replacement, merge and redistribution.
+
+Reject excessive arrays, identifiers and rational lengths before expensive processing. Stop before matrix construction on dimensional overflow.
+
+Follow the query, memory and latency budgets in [plan.md](../plan.md#performance-targets).
 
 ### Preview response
 
-Return 200 with current version and complete calculated allocation.
+Return 200 with the current version and complete calculated projection.
 
 ```json
 {
@@ -293,29 +313,21 @@ Return 200 with current version and complete calculated allocation.
 }
 ```
 
-The digest is illustrative. The actual response includes the complete source and component detail.
+The digest is illustrative. Return full source and component details.
 
 ### Canonical digest
 
 Generate a SHA-256 digest over a canonical server projection.
 
-Include:
+Include the format identifier, intended operation, tenant, branch, order, table, customer, version, currency, accepted source evidence, prices, instructions, modifiers, performers, discounts, exemptions, taxes, original tip and accepted charges.
 
-- Digest format identifier and intended operation.
-- Tenant, branch, order, customer, assigned table and exact order version.
-- Mode, original source identities, positive quantities and accepted prices.
-- Modifiers, instructions and performer evidence.
-- Currency, accepted discount input and reason, exemption and tax components.
-- Original tip and applicable accepted charges.
-- Ordered existing part identities and numbers.
-- Exact shares, posting ticks, applicable frozen costs and each allocated component.
-- Settled identities and residual input for redistribution.
+Include ordered retained identities, part numbers, exact financial quantities, finite ticks, established costs, physical reservation ownership, issued evidence and residual inputs.
 
-Use canonical integer strings, normalized decimal strings and deterministic field and array ordering.
+Use normalized decimal and integer strings and deterministic ordering.
 
 Exclude transient preview UUIDs and presentation-only text.
 
-Preview creates no reservation, allocation, payment, audit mutation or kitchen action.
+Preview creates no allocation, financial reservation, payment, audit mutation or kitchen action.
 
 ## 6. Confirm and replace
 
@@ -333,21 +345,19 @@ Use `action: "confirm"` or `action: "replace"`.
 }
 ```
 
-An item request includes the full previewed assignment.
+An item request includes the complete previewed assignment.
 
-Rebuild the canonical projection under the restaurant parent lock. Require matching version and digest.
+Reconstruct the allocation under the parent lock. Recheck all limits, original evidence, version and digest.
 
-Reject a changed component even if all payable amounts still match.
+Reject changed components even if the total still matches.
 
-Reject contradictory financial evidence.
+Save all parts and lines together. Preserve retained identities and numbers. Retire removed unpaid identities. Generate fresh server UUIDs for new parts.
 
-Persist all accepted parts and lines together. Retain eligible existing identities. Generate server UUIDs for new parts.
+Write before and after evidence, advance the version and complete idempotency transactionally.
 
-Record before and after allocations, advance the order version and complete idempotency transactionally.
+Return 200 with the full confirmed order and allocation.
 
-Return 200 with the full confirmed order and split.
-
-No invoice, payment, receivable, balance movement, inventory, GL or kitchen effect is permitted.
+No invoice, payment, receivable, balance, inventory reservation, GL or kitchen effect is permitted.
 
 ## 7. Undo
 
@@ -360,23 +370,23 @@ No invoice, payment, receivable, balance movement, inventory, GL or kitchen effe
 }
 ```
 
-Require a confirmed allocation without an issued part invoice or unresolved attempt.
+Require a confirmed allocation without an issued invoice or active protection.
 
-Remove the current allocation and clear split metadata.
+Clear the current allocation and split metadata. Retire removed UUIDs.
 
-Preserve the original customer, server, table, accepted lines, adjustments and preparation history.
+Preserve original customer, server, table, adjustments, instructions and kitchen history.
 
-Retain full previous allocation evidence through `logActivityTx`.
+Retain complete allocation audit evidence.
 
 Return 200 with the updated version and `split: null`.
 
-A subsequent underlying change requires its own authorized restaurant operation.
+Any subsequent underlying change requires its own authorized operation.
 
 ## 8. Q4 remaining balance
 
-Q4-A was decided by the owner on 2026-12-12.
+Require `manageRestaurantOrders`, `createSales` and `manageSales`. Require at least one issued invoice and no active protection.
 
-Require ordinary split authority, `manageSales`, at least one issued invoice and no protected collection.
+Apply these requirements to previews and mutations.
 
 ### Merge multiple unpaid parts
 
@@ -392,19 +402,19 @@ Preview with `action: "preview"` and `operation: "merge_unpaid"`.
 }
 ```
 
-Require at least two unpaid parts.
+Require two or more unpaid parts.
 
-Merge every unpaid allocation into one `remaining` balance.
+Merge every unpaid allocation into one server-created `remaining` part.
 
-Sum exact source quantities, remaining inventory ticks, saved costs and financial components.
+Sum exact residual quantities, components, ticks and saved costs. Retain outstanding reservation ownership.
 
-Preserve paid parts and their invoices.
+Retire all replaced unpaid UUIDs. Assign one fresh UUID and the smallest available positive number.
 
-Return 200 with the confirmed current split.
+The merged balance may be settled directly.
 
 ### Direct redistribution
 
-When exactly one unpaid part remains, permit direct redistribution without a merge.
+When exactly one unpaid part remains, permit its direct redistribution without a preliminary merge.
 
 This includes an ordinary remaining part and a previously merged balance.
 
@@ -420,15 +430,15 @@ Preview with `operation: "resplit_unpaid"` and the requested item or equal alloc
 }
 ```
 
-Require current version and digest covering the entire residual input.
+Require the current version and a digest covering the complete residual.
 
-Apply the [residual allocation rules](../data-model.md#11-editing-and-q4-redistribution), including zero-basis fallback.
+Apply [data-model.md §11](../data-model.md#11-editing-and-q4-redistribution).
 
-Keep settled UUIDs and numbers. Assign replacement numbers from available positions in ascending order.
+Retire the replaced unpaid UUID. Assign fresh UUIDs and available positive numbers in ascending order.
 
-Return 200 with the confirmed projection.
+Issued UUIDs, numbers, financial components, physical assignments and receipt snapshots never change.
 
-Audit merge and redistribution independently.
+Return 200 with the confirmed projection. Audit merge and redistribution separately.
 
 ## 9. Operational close and mutation guards
 
@@ -441,76 +451,71 @@ Audit merge and redistribution independently.
 }
 ```
 
-Allow an authorized operational close of an open unpaid or partly settled split without conflicting payment protection.
+Allow authorized closure of an open unpaid or partly settled split without conflicting protection.
 
-Preserve all part identities, allocations, previous invoices, remaining obligations, customer, table, instructions and kitchen quantities.
+Preserve all allocations, invoices, obligations, customer, table, instructions and kitchen quantities.
 
 Return 200 with `status: "closed"` and the new version.
 
-Do not collect money, submit kitchen work or release the table.
+Do not collect money, submit work or release the table.
 
-Apply locked split guards to:
-
-- Restaurant header changes and cancellation.
-- Item addition, modification and removal.
-- Original order deletion.
-- Unsplit POS and Orders settlement.
-- Conflicting table ownership and grouping operations.
-- Generic Hold and Recall.
-- Conflicting offline commands.
+Apply locked guards to restaurant header, item and cancellation operations, order deletion, whole-bill settlement, table ownership, grouping, Hold, Recall and conflicting offline intake.
 
 Require undo before underlying changes to an unpaid split.
 
-After the first settlement, reject new items, underlying financial changes, cancellation, whole-bill settlement and conflicting table changes.
+After first settlement refuse new items, changes to original contents, cancellation, conflicting table changes and whole-bill collection.
 
-Preserve authorized kitchen preparation progress. Prevent conflicting commands from changing protected financial evidence.
+Preserve authorized kitchen progress. Do not let unrelated edits invalidate protected financial evidence.
 
 ## 10. Errors
 
-| HTTP | Reason | Behaviour |
+| HTTP | Reason | Result |
 |---|---|---|
-| 400 | `INVALID_SPLIT` | Invalid shape, unsupported mode or missing evidence. |
-| 400 | `INVALID_ALLOCATION` | Invalid quantity, coverage or precision. |
-| 400 | `EMPTY_PART` | No positive source allocation. |
-| 400 | `INSUFFICIENT_MINOR_UNITS` | Too many equal paying parts. |
-| 400 | `SPLIT_LIMIT_EXCEEDED` | Part, expansion or fraction limit exceeded. |
-| 400 | `BILL_TOTAL_MISMATCH` | Contradictory financial evidence. |
-| 401 | Existing authentication response | Preserve unresolved attempts. |
-| 403 | `FORBIDDEN` | Missing effective authority. |
-| 404 | `NOT_FOUND` | Missing or concealed resource. |
-| 409 | `STALE_BILL` | Reload current authorized state. |
-| 409 | `PREVIEW_CHANGED` | Recalculate and review the preview. |
-| 409 | `SPLIT_REQUIRED` | Whole-bill collection refused. |
-| 409 | `UNDO_SPLIT_FIRST` | Underlying change requires unpaid undo. |
-| 409 | `SPLIT_FROZEN` | Issued invoice or prohibited transition. |
-| 409 | `PAYMENT_VERIFICATION_PENDING` | Protected operation exists. |
-| 422 | Existing idempotency mismatch | Same key with changed evidence. |
-| 503 | Existing request-in-progress response | Retry the identical command. |
+| 400 | `INVALID_SPLIT` | Invalid shape, mode or missing evidence |
+| 400 | `INVALID_ALLOCATION` | Invalid source quantity, coverage or precision |
+| 400 | `EMPTY_PART` | No positive allocation |
+| 400 | `INSUFFICIENT_MINOR_UNITS` | Too many equal paying parts |
+| 400 | `SPLIT_LIMIT_EXCEEDED` | Part, source, line, tender or fraction bound exceeded |
+| 400 | `BILL_TOTAL_MISMATCH` | Contradictory financial evidence |
+| 401 | Existing authentication response | Preserve unresolved attempts |
+| 403 | `FORBIDDEN` | Missing effective authority |
+| 404 | `NOT_FOUND` | Missing or concealed resource |
+| 409 | `STALE_BILL` | Reload authorized state |
+| 409 | `STALE_ATTEMPT` | Reload current attempt evidence |
+| 409 | `PREVIEW_CHANGED` | Review a fresh preview |
+| 409 | `SPLIT_REQUIRED` | Whole-bill collection refused |
+| 409 | `UNDO_SPLIT_FIRST` | Undo required before underlying change |
+| 409 | `SPLIT_FROZEN` | Issued evidence or prohibited transition |
+| 409 | `PAYMENT_VERIFICATION_PENDING` | Protected financial operation exists |
+| 422 | Existing idempotency mismatch | Changed request under the same key |
+| 503 | Existing in-progress response | Retry the identical command |
 
-Map every new reason to translated client text.
-
-Return current state only when the actor may access it.
+Translate every new reason. Return current evidence only to authorized users.
 
 ## 11. Live updates and reconnect
 
-Publish authorized change identities after commit.
+Publish authorized identities after commit. Include order identity, version and permitted affected part identities.
 
-Include order identity and version. Include affected part identities where permitted.
+Never broadcast unrestricted payment, terminal or customer evidence.
 
-Never broadcast unrestricted payment, terminal or customer financial evidence.
+Refresh detail, running list and table state through authorized reads.
 
-Refresh the selected order, running list and table state through authorized reads.
+Preserve 15-second reconciliation and full active reload within 60 seconds.
 
-Preserve station 5.0's 15-second reconciliation and full active reload within 60 seconds.
+Measure ordinary connected kitchen visibility, departure and table release within 2 seconds. Recover lost notifications within 20 seconds.
 
-After a disconnect:
+For a lost send response measure from server commit. Apply station 5.0's 60-second late-commit exception when the transaction commits beyond the reconciliation overlap.
 
-1. Restore the original pending request.
-2. Load the current authorized bill and allocation.
-3. Recover existing financial results before checking new payment eligibility.
+Recover departed batch identities without showing them again as active work.
+
+After disconnect:
+
+1. Restore the original pending operation and request.
+2. Load authorized current allocation and invoice evidence.
+3. Recover recorded success before new admission.
 4. Resolve protected attempts or display verification requirements.
-5. Require review of a changed allocation before another collection.
+5. Require review of changed allocations before another collection.
 
-Never enqueue split operations or produce offline split receipts.
+Never enqueue split operations or print offline part receipts.
 
-Refuse conflicting offline unsplit intake against a confirmed split. Preserve the queued evidence for authorized reconciliation.
+Refuse conflicting offline unsplit intake and preserve its evidence for reconciliation.

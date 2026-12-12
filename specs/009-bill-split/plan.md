@@ -1,91 +1,94 @@
 # Implementation Plan: Restaurant bill split (station 5.1)
 
-**Branch**: `spec/5-1-bill-split` | **Date**: 2026-12-12 | **Spec**: [Feature specification](spec.md)
-
-**Input**: Feature specification from `/specs/009-bill-split/spec.md`
-
-**Status**: Revised after independent critique and final owner decisions.
+**Branch**: `spec/5-1-bill-split`  
+**Date**: 2026-12-12  
+**Spec**: [Feature specification](spec.md)  
+**Status**: Revised after analysis round 1.
 
 ## Summary
 
-Divide a saved dine-in restaurant bill into independently payable parts. Preserve one restaurant order, one table assignment and one kitchen history.
+Divide a saved dine-in bill into independently payable item or equal parts.
 
-Store confirmed allocations in two tenant-owned tables. Create one normal sale and invoice for each settled part. Reuse existing payment, customer credit, inventory, return and accounting responsibilities.
+Keep the original restaurant order, table, accepted components and kitchen history. Add two tenant-owned allocation tables. Extend the existing financial records.
 
-Extend station 5.0's planned restaurant bill and kitchen services. POS and Orders use the same allocation and settlement rules.
+Use the station 5.0 bill and kitchen services after their implementation merges. Both POS and Orders consume the same confirmed allocation.
 
-Calculate allocations in integer minor units. Preserve exact rational quantities and allocate finite inventory quantities separately.
+Issue one original invoice per settled part. Preserve ordinary checkout. Allow authorized redistribution of unpaid allocations. Protect physical terminal collection before terminal use.
 
-Support item and equal division. Permit authorized redistribution of the unpaid balance after settlement starts, including direct redistribution of a single remaining part. Issued invoices remain immutable.
+Use exact monetary and quantity calculations. Reserve indivisible inventory at first settlement of any share. Preserve financial and operational history independently.
 
-Apply every existing eligible tender under today's financial rules. An eligible customer with no configured credit limit is unlimited.
-
-Protect standalone terminal collection before terminal use. Recover uncertain outcomes without another charge.
-
-Submit outstanding kitchen work at the first successful settlement. Apply dine-in departure at final settlement. Complete the original order once.
-
-Keep split operations online-only. Print browser receipts from saved invoice evidence.
-
-**Delivery.** One integrated heavy PR, as decided by the owner on 2026-12-12.
-
-**Implementation dependencies.** Start after station 5.0 merges and the shared `postIfEnabled` helper lands on `main`. Neither dependency is present in the inspected checkout.
+Deliver one integrated heavy PR.
 
 ## Technical Context
 
 | Area | Design |
 |---|---|
-| Language/Version | TypeScript 5, Next.js 16 App Router, React 19, Node.js |
-| Primary Dependencies | Drizzle ORM, Zod, NextAuth, `@/lib/money`, existing financial helpers, station 1.10 idempotency, next-intl, ui-sdk and existing realtime infrastructure |
-| Storage | PostgreSQL 18. Two allocation tables and targeted extensions to restaurant orders, sales, sale items and payments. |
-| Testing | Jest, migrated PGlite, React Testing Library, Playwright and dedicated K2 concurrency tests |
-| Target Platform | Connected restaurant POS, Orders, kitchen display, shift detail and close, sales history, returns, reports and browser receipts |
-| Project Type | Existing Next.js application and custom `server.ts` |
-| Performance Goals | Preserve station 5.0's connected reconciliation targets. Load each accepted bill in bounded queries. Reject oversized expansions before allocation. |
-| Constraints | Six GCC currencies, scale 3 storage, bigint minor-unit calculations, exact rational shares, one original invoice per settled part, online only |
-| Scale/Scope | SC-001–014. Initial technical limits of 50 active parts and 2,000 expanded allocation lines per order, subject to measurement. One integrated heavy PR. |
+| Language and platform | TypeScript 5, Next.js 16 App Router, React 19 and Node.js |
+| Dependencies | Drizzle ORM, Zod, existing authentication, `@/lib/money`, financial helpers, station 1.10 idempotency, next-intl and ui-sdk |
+| Storage | PostgreSQL 18. Two allocation tables and targeted existing-table extensions |
+| Testing | Jest, migrated PGlite, React Testing Library, Playwright and K2 concurrency tests |
+| Screens | POS, Orders, kitchen, running bills, shift detail and close, returns, sales history, reports and browser receipts |
+| Precision | GCC currencies, integer minor units, scale 3 storage and reduced rational quantities |
+| Scale | 50 current parts, 2,000 current allocation lines, 200 original sources, 200 invoice lines, 20 tenders and 128 digits per rational integer |
+| Connectivity | Online split operations. Preserve eligible unsplit offline behaviour |
+| Delivery | One integrated heavy PR with independent package evidence |
+
+### Performance targets
+
+These are proposed station acceptance limits. They are not measured results.
+
+Use the fixture and measurement procedure in [quickstart §5](quickstart.md#5-item-split-and-confirmation).
+
+| Operation | Maximum SQL statements per request | Maximum p95 | Maximum additional process RSS |
+|---|---:|---:|---:|
+| Preview | 32 | 750 ms | 128 MiB |
+| Confirmation | 48 | 1,500 ms | 128 MiB |
+| Oversized rejection | 16 | 250 ms | 32 MiB |
+
+Count all application-issued statements through the request database connection, including authorization, transaction control and validation. Count batched statements individually. Exclude internal PostgreSQL trigger execution from statement counting.
+
+Reject excessive dimensions before constructing an allocation matrix. Use batched reads and writes. Avoid per-part and per-line queries.
+
+Preserve station 5.0's 2-second normal visibility, 20-second recovery and applicable 60-second late-commit limits.
 
 ## Constitution Check
 
-Checked before research and after design against [constitution 1.1.0](../../.specify/memory/constitution.md) and the approved C2 clarification for 1.1.1.
+Governing document: [constitution 1.1.1](../../.specify/memory/constitution.md).
 
-The amendment PR is pending merge. The owner approved the clarification on 2026-12-12.
-
-These are design assessments. Implementation and runtime verification remain outstanding.
+The following results are design assessments. Runtime evidence remains required.
 
 | Principle | Before research | After design |
 |---|---|---|
-| I. Tenant isolation | PASS. Require tenant transactions, explicit qualification and two-tenant tests. | PASS by design. Composite financial ancestry, restrictive RLS, qualified statements, scoped recovery and concealed foreign references. |
-| II. Money correctness | PASS. Apply K1 and approved C2. | PASS by design. Exact component conservation, cumulative refunds, existing balance protections, F3, Customer Advances and shared posting. |
-| III. Test-backed delivery | PASS. PGlite by default. K2 only for genuine races. | PASS by design. Independent tests cover counter ordering, shared inventory, payment protection, concurrent settlement, refunds and opening closure. |
-| IV. Migration discipline | PASS. One PM-numbered migration. | PASS by design. Transaction-compatible migration, advancing journal timestamp, no historical allocation backfill and unchanged tenant deletion service. |
-| V. Arabic-first, responsive UI | PASS. Existing design system and ui-sdk. | PASS by design. Eight language and viewport combinations, complete scrolling phone tables and accessible controls. |
-| VI. Production and secret safety | PASS. Local disposable verification only. | PASS. No production operation, deployment or secret handling. |
-| VII. Spec-driven delivery | PASS. Product decisions are recorded. | PASS by design. One owner-approved integrated PR, independently tested internal packages, heavy review and no unused extension framework. |
+| I. Tenant isolation | Require tenant transactions and explicit qualification | Composite ancestry, restrictive RLS, scoped reads and two-tenant tests |
+| II. Money correctness | Apply K1 and conditional posting | Exact components, cumulative returns, actual money kept, Customer Advances and shared posting |
+| III. Test-backed delivery | Require independent failing tests and passing parity baselines | Migrated PGlite by default. Disposable PostgreSQL only for genuine K2 races |
+| IV. Migration discipline | One PM-numbered migration | Transaction-compatible migration, advancing journal timestamp and preserved history |
+| V. Arabic-first UI | Apply the existing design system | Eight responsive combinations, ui-sdk and complete scrolling phone tables |
+| VI. Production and secret safety | Isolated verification | No implementation-time production access, deployment or secret handling |
+| VII. Spec-driven delivery | Resolve product decisions before implementation | One integrated PR, six packages, independent review and no unused structures |
 
-K1, K2 and K3 are approved constitutional rules.
-
-C2 clarifies principle II as **posted at most once, exactly once when auto-post is on**. Use the shared `postIfEnabled` operation once available.
+Count cash once. Post at most once and exactly once when `autoPostSales` is on. Use the shared `postIfEnabled` operation.
 
 ### Final decisions
 
+All product decisions below were recorded on 2026-12-12.
+
 | Decision | Authority | Rule |
 |---|---|---|
-| Q1 — A | Owner (card), 2026-12-12, relayed by PM | Item allocation, including shared items, and equal division. No seat splitting. |
-| Q2 — A | PM, 2026-12-12 | Preserve accepted eligible discounts. Apportion the original tip proportionally. Additional tips belong only to the selected invoice. |
-| Q3 — A | PM, 2026-12-12 | Assign equal-split remainder units to the first parts in ascending order. |
-| Q4 — A | Owner (card), 2026-12-12, relayed by PM | `manageSales` may merge all unpaid parts and redistribute them. One remaining unpaid part may be redistributed directly. |
-| Q5 | Owner (card), 2026-12-12, relayed by PM | Every existing eligible tender applies separately to each part under its existing rules. |
-| D1 — B | Owner (card), 2026-12-12, relayed by PM | Reuse today's credit check unchanged. A customer with no configured limit is unlimited. |
-| D2 — A | PM, 2026-12-12 | Preserve redemption minimum and pre-tip ceiling. Reject excess. Earn using exact scaled integers and reverse cumulatively. |
-| Permissions and connectivity | PM, 2026-12-12 | Existing restaurant authority plus `createSales` for unpaid split operations. Require `manageSales` for Q4. Online only. |
-| Standalone terminal protection | Technical design, 2026-12-12 | Protect the complete financial intent before terminal use. Require verified reconciliation after uncertainty. |
-| Later noncash attribution | PM, 2026-12-12 | Stamp the applicable collecting opening. Explicitly identify genuinely unassigned collections. Limit the correction to split invoices. |
-| C2 | Owner-approved, 2026-12-12 | Shared conditional posting rule. Constitution 1.1.1 amendment PR pending merge. |
-| Delivery | Owner, 2026-12-12 | One integrated feature PR. |
+| Q1-A | Owner | Item and equal division. No seats |
+| Q2-A | PM | Apply the recorded decision through FR-016. Preserve accepted line discounts and proportional original tips |
+| Q3-A | PM | Award equal remainder units to the first numbered parts |
+| Q4-A | Owner | Merge all unpaid parts and divide again. Permit direct division of a single unpaid part |
+| Q5 | Owner | Preserve all existing eligible settlement tenders |
+| D1-B | Owner | Preserve ordinary credit eligibility. No configured limit means unlimited |
+| D2-A | PM | Preserve redemption minimum and pre-tip maximum. Reject excess. Use exact earning and cumulative reversal |
+| Permissions | PM | `manageRestaurantOrders` and `createSales`. Add `manageSales` for Q4 |
+| Connectivity | PM | Online split operations |
+| Later collections | PM | Use collecting-opening attribution and preserve genuinely unassigned noncash evidence |
+| C2 | Owner | Constitution 1.1.1 conditional posting |
+| Delivery | Owner | One integrated feature PR |
 
-Concurrency locking of the existing credit-limit check belongs to the general payments ticket.
-
-The general correction for later noncash attribution outside split invoices also belongs to payments.
+Terminal protection, reservation mechanics and performance budgets are technical design decisions.
 
 ### Open questions
 
@@ -93,7 +96,7 @@ None.
 
 ## Project Structure
 
-### Documentation (this feature)
+### Documentation
 
 ```text
 specs/009-bill-split/
@@ -108,220 +111,202 @@ specs/009-bill-split/
 └── tasks.md
 ```
 
-### Source Code (repository root)
+### Source code
 
-Planned paths belong to station 5.0. New paths are proposed for 5.1. Verify the actual merged dependency paths before implementation.
+Paths for station 5.0 and the shared posting helper are dependencies. Confirm their actual merged locations before implementation. New 5.1 files are proposed.
 
 | Area | Files and responsibilities |
 |---|---|
-| Schema and migration | `src/lib/db/schema.ts`, `drizzle/NNNN_restaurant_bill_split.sql`, `drizzle/meta/_journal.json`. Allocation ownership, financial ancestry, terminal evidence, rational returns and collection attribution. |
-| Tenancy | `src/lib/db/{tenant-context,with-auth-tenant}.ts`, `src/lib/branches/{scope,operations,inserts,scope-coverage}.ts`. Register scoped operations and relationships. |
-| Validation | `src/lib/validation/helpers.ts`, `src/lib/validation/schemas/{restaurant,sales}.ts`. Strict split variants before generic monetary coercion. |
-| Accepted bill | Planned `src/lib/pos/restaurant-bill.ts`. Frozen accepted projection, current allocation, version, operational close, invoice links and remaining obligations. |
-| Allocation | New `src/lib/pos/restaurant-bill-split.ts`. Pure allocation, exact fractions, preview digest input, component conservation, redistribution and posting quantities. |
-| Money and tax | `src/lib/money/{money,index,currencies}.ts`, `src/lib/utils/{tax-template,tax-recalculate}.ts`. Reuse station 5.0's accepted exact result. |
-| Split commands | New `src/app/api/restaurant-orders/[id]/split/route.ts`. Preview, confirmation, changes, undo, redistribution and terminal protection. |
-| Order protection | `src/app/api/restaurant-orders/route.ts`, `[id]/route.ts`, `[id]/items/route.ts`, `[id]/items/[itemId]/route.ts` and planned `[id]/send/route.ts`. |
-| Table protection | `src/app/api/restaurant-tables/[id]/route.ts`, `merge/route.ts`, `merge/[id]/route.ts`. Prevent conflicting ownership and grouping changes. |
-| Kitchen | Planned `src/lib/pos/restaurant-kitchen.ts`. Transaction-bound first submission and final departure. |
-| Financial integration | `src/app/api/sales/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts`, `src/app/api/sales/[id]/route.ts`, `src/app/api/sales/[id]/payments/route.ts`. Existing settlement, credit checks and replay. |
-| Tender and return calculations | `src/lib/sales/{tenders,return-amount,refund-consumption,payment-order,outstanding}.ts`. Eligibility, existing invoice obligations, exact returns and refund limits. |
-| Refund visibility | `src/app/api/refunds/route.ts`. Explicit tenant and branch predicates on rows, counts and original invoice lookups. |
-| Accounting | `src/lib/accounting/auto-post.ts` and pending shared `src/lib/accounting/post-if-enabled.ts`. Existing posting functions and exact financial inputs. |
-| Shift | `src/lib/pos/{open-shift,shift-drawer-cash}.ts`, `src/lib/utils/pos-calculations.ts`, opening detail and close routes, `src/components/pos/ShiftCloseModal.tsx`. |
-| Recovery | `src/lib/idempotency/server.ts`, `src/lib/pos/checkout-intent.ts`, `src/lib/utils/activity-log.ts`, `src/lib/effects/scope.ts`, `src/lib/websocket/broadcast.ts`, `src/hooks/useRealtimeData.ts`. |
-| POS | `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/{CartPanel,POSPaymentModal,PendingAttemptDialog,TableSelector}.tsx`, planned `RunningBillsModal.tsx`, new `src/components/pos/BillSplitPanel.tsx`. |
-| Orders | `src/components/restaurant/OrderDetailDrawer.tsx`, `src/app/c/[slug]/restaurant/orders/page.tsx`. Shared allocation and financial controls. |
-| Receipts | `printReceiptForSale`, authorized sale detail and station 5.3's saved-sale browser receipt implementation. |
-| Reports | `src/lib/reports/{sales,business-specific}.ts`, `src/app/api/reports/table-turnover/route.ts` and applicable sales and payment report routes. |
-| Translations | Paired `messages/{ar,en}/{restaurant,pos,posCheckout,sales,print,reports,errors}.json`. |
-| Tests | Existing POS, sales, migration, billing and route test directories. Browser workflows under `e2e/tests/ui-workflows/`. |
+| Schema | `src/lib/db/schema.ts`, `drizzle/NNNN_restaurant_bill_split.sql`, `drizzle/meta/_journal.json`. Allocation ownership, exact shares, financial ancestry and terminal evidence |
+| Tenancy | `src/lib/db/{tenant-context,with-auth-tenant}.ts`, `src/lib/branches/{scope,operations,inserts,scope-coverage}.ts` |
+| Validation | `src/lib/validation/helpers.ts`, `src/lib/validation/schemas/{restaurant,sales}.ts`. Strict split inputs before generic coercion |
+| Accepted bill | Planned `src/lib/pos/restaurant-bill.ts`. Frozen evidence, versions, current allocation and completion |
+| Allocation | New `src/lib/pos/restaurant-bill-split.ts`. Exact arithmetic, bounded expansion, digest, ticks, cost and residuals |
+| Money | `src/lib/money/{money,index,currencies}.ts` and accepted station 5.0 tax outputs |
+| Split commands | New `src/app/api/restaurant-orders/[id]/split/route.ts` |
+| Order guards | Restaurant header, item, send, table, grouping, held-sale and offline intake handlers |
+| Kitchen | Planned `src/lib/pos/restaurant-kitchen.ts`. Transactional submission and departure |
+| Settlement | `src/app/api/sales/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts` |
+| Invoice operations | `src/app/api/sales/[id]/route.ts`, `src/app/api/sales/[id]/payments/route.ts`, `src/app/api/refunds/route.ts` |
+| Tender and returns | `src/lib/sales/{tenders,return-amount,refund-consumption,payment-order,outstanding,return-replay}.ts` |
+| Inventory | Financial stock writers and `src/lib/inventory/serial-numbers.ts`. Locked reservation, issuance and eligible restoration |
+| Accounting | `src/lib/accounting/auto-post.ts` and prerequisite `src/lib/accounting/post-if-enabled.ts` |
+| Shift | `src/lib/pos/{open-shift,shift-drawer-cash}.ts`, `src/lib/utils/pos-calculations.ts`, opening and summary routes |
+| Recovery | `src/lib/idempotency/server.ts`, `src/lib/pos/checkout-intent.ts`, `src/lib/utils/activity-log.ts` |
+| Realtime | `src/lib/effects/scope.ts`, `src/lib/websocket/{broadcast,events,server}.ts`, `src/hooks/useRealtimeData.ts` |
+| POS | `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/{CartPanel,POSPaymentModal,PendingAttemptDialog,TableSelector}.tsx`, planned `RunningBillsModal.tsx`, new `BillSplitPanel.tsx` |
+| Orders | `src/components/restaurant/OrderDetailDrawer.tsx`, `src/app/c/[slug]/restaurant/orders/page.tsx` |
+| Receipts | `printReceiptForSale`, sale detail and station 5.3 browser output |
+| Reports | `src/lib/reports/{sales,business-specific}.ts` and affected reporting routes |
+| Translations | Paired `messages/{ar,en}/{restaurant,pos,posCheckout,sales,print,reports,errors}.json` |
+| Tests | Existing database, billing, sales, POS and route test directories. Browser workflows under `e2e/tests/ui-workflows/` |
 
-**Structure Decision**: Keep the existing application, restaurant parent and financial writers. Add two allocation tables. Extend existing payment evidence and transactional activity records. Preserve the existing credit policy.
+Keep the existing application and financial writers. Reuse transactional activity history. Add no workflow engine or additional settings.
 
-### Dependencies
+## Dependencies
 
-| Dependency | Required result |
+Implementation remains on HOLD until the following required baseline checks pass.
+
+| Dependency | Required evidence |
 |---|---|
-| [Station 5.0](../002-order-to-kitchen-integrity/plan.md) | Merged accepted bill calculation, versioned commands, running bills, table ownership, submission and financial recovery. |
-| Payments B9 and fixes (a) and (b) | Merged POS and Orders tender parity, tracked-product and GL comparison, linked-tip recovery. Repeat the comparison with split invoices. |
-| Financial lock hierarchy | Payments and restaurant leads confirm consistent ordering for ordinary sales, returns, both settlement writers and triggered kitchen writes. |
-| Shared posting helper | Whichever of layaway, 3.5 or 4.6 lands first supplies `postIfEnabled`. Verify its merged contract and reuse it. |
-| C2 amendment | Approved 1.1.1 clarification. Amendment PR pending merge. |
-| B8 | Preserve the existing open-bill shift-close policy. Supply one outstanding balance per original bill. |
-| [Station 5.3](../004-kitchen-ticket-printing/contracts/documents.md) | Browser printing from authorized saved sale values and translated COPY behaviour. |
-| [Stations 5.6/5.7](../006-offline-pos/contracts/settlement-and-kitchen.md) | Preserve unsplit offline intake, payment protection and conflicting action review. |
-| Station 5.2 | Preserve accepted charge components when supplied. No new service-charge calculation or setting. |
+| Station 5.0 | Merged bill and kitchen services, accepted amounts, versions, running bills, table ownership, submission, invoice snapshots and recovery |
+| 5.0 G1 | Merged B9 tender parity, fix (a) for tracked stock and GL with passing POS-versus-drawer comparison, and fix (b) for linked-tip recovery |
+| Payments ticket for credit-limit concurrency | Merged ordinary credit admission and concurrency regression evidence. Preserve D1-B |
+| Payments ticket for loyalty correctness | Merged minimum, pre-tip maximum, excessive redemption refusal, exact earning and cumulative reversal evidence |
+| Payments ticket for later noncash attribution | Merged collecting-opening correction and passing ordinary later-collection regression evidence |
+| Shared posting helper | `postIfEnabled` available on `main`. Verify enabled, disabled and missing-result behaviour |
+| Financial locks | Confirm the merged opening, parent, customer, gift-card, counter, usage and inventory ordering |
+| B8 | Preserve the existing open-bill shift-close policy |
 
-### Internal work packages and delivery
+Record actual ticket identifiers and merged revisions from the integration base. Do not infer them from feature documentation.
 
-Deliver **one integrated heavy PR**.
+Additional integration contracts:
 
-Each package has independent tests and review evidence. Package completion is an internal checkpoint.
+- [Station 5.3](../004-kitchen-ticket-printing/contracts/documents.md) governs browser printing.
+- [Stations 5.6/5.7](../006-offline-pos/contracts/settlement-and-kitchen.md) govern unsplit offline intake and conflict preservation.
+- Station 5.2 supplies any accepted service charge. This station introduces no charge configuration or calculation.
 
-| Package | Scope | Required evidence |
+## Internal work packages
+
+| Package | Scope | Independent evidence |
 |---|---|---|
-| A. Schema and isolation | Migration, relationships, RLS, lifecycle and projections. | Two tenants, four branches, invalid ancestry, populated upgrade and deletion isolation. |
-| B. Exact allocation | Item and equal allocation, limits, digest, rational quantities, cost and Q4. | Six currencies, conservation, residual tax fallback and repeated redistribution. |
-| C. Financial admission | Existing tender and credit eligibility, D2, terminal protection and recovery. | Ordinary checkout parity, unlimited unconfigured customer, exact loyalty and uncertain mixed terminal payments. |
-| D. Settlement | Counter ordering, submission, financial writer integration, inventory, GL and completion. | POS and Orders parity, rollback, competing checkout, shared-stock returns and completion recovery. |
-| E. Returns and reconciliation | Exact return shares, tender caps, drawer checks, later collections and reports. | Monotone refunds, zero-tick shares, collecting openings, closing snapshots and linked invoice totals. |
-| F. User workflow | POS, Orders, manager actions, recovery, receipts, translations and responsive behaviour. | Eight responsive combinations, receipt comparisons, reconnect and manager review. |
+| A | Schema and isolation | Upgrade, RLS, financial ancestry and tenant deletion |
+| B | Allocation | Six currencies, conservation, digest, bounds, editing and Q4 |
+| C | Financial admission | Existing credit parity, loyalty, tenders, protection, compensation and replay |
+| D | Settlement | Counter ordering, kitchen, stock reservation, issuance, GL and completion |
+| E | Returns and reconciliation | Exact returns, collecting openings, F3, B8 and reporting |
+| F | User workflow | POS, Orders, receipts, recovery, translations and responsive layout |
 
-Write failing financial regression tests before correcting production behaviour.
+Each package is an internal checkpoint. Integrate all six before release. Introduce no temporary writer, intermediate release or feature flag.
 
-Integrate all six packages before release. Do not introduce an intermediate release, temporary writer or feature flag.
+## Financial design
 
-### Financial design
+Follow [data-model.md](data-model.md).
 
-Use the [data model](data-model.md) as the authority for component allocation, quantity conservation and settlement equations.
+1. Freeze the accepted original allocation at confirmation.
+2. Use assigned quantities and eligible weights for item division.
+3. Use one continuous payable-component cursor for equal division.
+4. Redistribute only saved unpaid components and physical obligations.
+5. Bind every preview to the complete reviewed allocation.
+6. Apply existing customer, credit and tender admission separately per invoice.
+7. Preserve inherited payment corrections. Add failing tests for missing split integration.
+8. Resolve authorized replay before mutable admission.
+9. Reserve the document counter before usage-triggering kitchen inserts and inventory locks.
+10. Reserve indivisible inventory at first settlement of any share.
+11. Freeze source cost once and preserve it through redistribution and returns.
+12. Use cumulative nonnegative return contributions and exact residuals.
+13. Use `postIfEnabled` for each applicable posting.
+14. Preserve original allocations separately from loyalty, tips, collections and returns.
 
-Both settlement paths consume the same accepted allocation. Both preserve existing profile, customer, credit and tender admission.
+A protected terminal attempt uses an independent evidence revision. Later collections derive the part from the issued invoice. Both exceptions have explicit validation in the settlement contract.
 
-An authorized receivable settles its restaurant part. Its remaining debt belongs to the invoice.
-
-Reuse today's on-account eligibility. Preserve ordinary configured-limit behaviour and unlimited treatment when no limit is configured.
-
-Preserve existing locks for actual balance changes, gift-card redemption, loyalty operations, stock and payment serialization.
-
-Reserve the transactional invoice counter before storage-triggering kitchen inserts and inventory locks.
-
-Persist exact financial quantities, finite stock quantities and allocated costs separately.
-
-Use cumulative nonnegative component calculations for returns. Preserve the final eligible residual.
-
-Use `postIfEnabled` for every applicable financial posting. The underlying posting functions remain in `auto-post.ts`.
-
-### Cashier workflow
+## Cashier workflow
 
 1. Open an eligible saved dine-in order.
-2. Choose Split bill and select item or equal mode.
-3. Move available quantities or enter the equal part count.
-4. Review the server preview, table, order, numbered parts, quantities, adjustments and combined total.
-5. Confirm the preview digest. Re-preview after any change.
-6. Select any unpaid part. Show its permitted reductions, additional tip and payment controls.
-7. Prepare standalone terminal collection before terminal use.
-8. After settlement, offer the invoice receipt and retain the outstanding parts.
-9. Before settlement, permit editing and undo.
-10. After settlement, permit authorized merge and redistribution, including direct redistribution of a single remaining unpaid part.
-11. Show uncertain, protected, stale and paid-awaiting-completion states separately.
+2. Select item or equal division.
+3. Move quantities or choose a count.
+4. Review the server preview and confirm its digest.
+5. Select any unpaid part.
+6. Apply eligible reductions and additional tip.
+7. Prepare physical terminal collection before terminal use.
+8. Recover an uncertain attempt before another collection.
+9. Print the accepted invoice and retain outstanding parts.
+10. Permit replacement or undo before settlement.
+11. Permit authorized Q4 operations after settlement.
+12. Complete once every current part has an invoice.
 
-Orders uses the same panel. New Orders collections require a closed order. Permit operational close of an open partially settled bill without changing its allocation or kitchen history.
+Orders requires operational closure before a new collection. Closing an open partly settled order preserves all existing allocations and kitchen history.
 
-An unresolved terminal outcome must expose recovery and manager review. Never offer a replacement charge.
+## Responsive UI
 
-### Responsive UI
+Follow `AGENTS.md`, the installed `ui-sdk` skill and [DESIGN_SYSTEM.md](../../docs/pospay/DESIGN_SYSTEM.md).
 
-Follow `AGENTS.md`, `CLAUDE.md` and [DESIGN_SYSTEM.md](../../docs/pospay/DESIGN_SYSTEM.md#responsive).
+Read `node_modules/@ui-sdk/react/docs/llms.txt`. Inspect `core.md` and `rendering.md` before creating components.
 
-Before implementing UI, read the installed `ui-sdk` skill and `node_modules/@ui-sdk/react/docs/llms.txt`. Inspect the applicable headings in `core.md` and read `rendering.md` for new components.
-
-Use ui-sdk where supported. Convert touched handwritten controls while preserving their props and exports. Leave unrelated screens unchanged.
+Use ui-sdk where supported. Preserve existing props and exports.
 
 | Width | Layout |
 |---|---|
-| 390 px | Full-width sheet, one-column controls and complete internally scrolling allocation table. |
-| 820 px | Inline-end overlay with accessible source and destination areas. |
-| 1024 px | Tablet comparison and payment summary. |
-| 1440 px | Side-by-side allocation and part summary with complete tables. |
+| 390 px | Full-width sheet and complete internally scrolling table |
+| 820 px | Inline-end overlay with accessible source and destination controls |
+| 1024 px | Tablet comparison and payment summary |
+| 1440 px | Side-by-side allocation and summary |
 
-Require at least 44 × 44 px targets below 1024 px. Preserve the larger tablet hit areas.
+Require keyboard access, focus restoration, translated states and adequate touch targets. Below 768 px use 12 px table cells and 11 px headers. Preserve every column.
 
-Below 768 px, use 12 px table cells and 11 px headers. Keep every column, prevent wrapping and contain horizontal scrolling inside the table. Never replace tables with cards.
+## Test strategy
 
-Provide keyboard-accessible movement and quantity controls.
+Use migrated PGlite through `createMigratedPglite` and `pgliteAsPool`. Test restricted roles with two tenants and four branches.
 
-Check Arabic RTL and English LTR. Translate every new state, error, receipt and report label. Use Latin digits, Gregorian dates and tenant display preferences.
+Use disposable local PostgreSQL only for genuine independent-connection races under K2. Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`.
 
-### Test strategy
+Test inherited fixes on the merged baseline. Preserve their original regression evidence. New split integration must fail before implementation.
 
-| Coverage | Required verification |
+| Coverage | Acceptance |
 |---|---|
-| Allocation | SC-001–003. Sixty bills across six currencies. Exact component, quantity and payable conservation. |
-| Editing | SC-004. Twenty edits and undo operations. Single remaining-part redistribution and immutable paid invoices. |
-| Settlement | SC-005. Thirty tables. Both entry points in both orders, zero invoices, existing on-account rules and interrupted completion. |
-| Recovery and concurrency | SC-006. Twenty interruptions or conflicts. Counter order, shared stock, competing settlement, terminal protection and replay after shift closure. |
-| Kitchen | SC-007. Twenty submitted, unsent and partly submitted configurations. Ten automatic submission failures. |
-| Shift and GL | SC-008. Twenty shifts. Later cash, card, KNET, unassigned collections, change, advances, refunds and posting dispositions. |
-| Returns | SC-009. Twenty returns. One-third increments, zero posting ticks, automatic cash shares, loyalty reversal and final residuals. |
-| Receipts | SC-010. Thirty originals and thirty reprints from saved evidence. |
-| Reporting | SC-011. Twenty orders and sixty original invoices with exact quantities and linked returns. |
-| Isolation | SC-012. Two tenants and two branches each. Include unrelated invoices in the same branch. |
-| UI and connectivity | SC-013–014. Eight responsive combinations and ten interruptions. |
+| Allocation | SC-001–003 and SC-015 |
+| Editing and Q4 | SC-004 |
+| Settlement and recovery | SC-005–006 |
+| Kitchen and live visibility | SC-007 |
+| Shift and accounting | SC-008 |
+| Returns | SC-009 |
+| Receipts | SC-010 |
+| Reporting | SC-011 |
+| Isolation | SC-012 |
+| UI and connectivity | SC-013–014 |
 
-Use `createMigratedPglite` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts`.
+## Functional traceability
 
-Exercise real SQL under restricted roles. Use K2 `*.pg.test.ts` only for genuine independent-connection races.
-
-Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`. Verify blocking and actual committed outcomes.
-
-### Functional traceability
-
-| Requirement | Component |
+| Requirements | Implementation |
 |---|---|
-| FR-001–003 | Restaurant eligibility, original order ownership and item/equal mode selection. |
-| FR-004–007 | `restaurant-bill-split.ts`, source validation and exact rational shares. |
-| FR-008–010 | `BillSplitPanel.tsx`, bounded preview, digest and atomic allocation persistence. |
-| FR-011–013 | Planned `restaurant-bill.ts`, accepted prices, exact money and station 5.0 tax projection. |
-| FR-014–018 | Capacity-aware item allocation and accepted discount and tax evidence. |
-| FR-019–020 | Original tip fallback and applicable accepted charge preservation. |
-| FR-021–024 | Continuous equal remainder cursor, zero-value settlement and reproducible allocations. |
-| FR-025–029 | Versioned editing, undo, Q4 operations and issued-part freeze. |
-| FR-030–032 | Parent locking, station 1.10 replay, terminal protection and running-bill recovery. |
-| FR-033–035 | Both settlement writers, original-sale uniqueness, normal invoice counter and existing tender eligibility. |
-| FR-036–039 | Existing on-account check under D1-B, D2 loyalty, `planTenders`, store credit, gift cards and Customer Advances. |
-| FR-040–041 | Authorized replay before mutable checks, operational close and settlement parity. |
-| FR-042–044 | Running state, `runPostSaleSteps`, completion, allocated cost, stock and recipes. |
-| FR-045–049 | Planned `restaurant-kitchen.ts`, automatic batch identity and final departure. |
-| FR-050–053 | `open-shift.ts`, `shift-drawer-cash.ts`, `computeShiftKeptByMethod`, collecting opening, B8 and shared posting. |
-| FR-054–057 | Cumulative returns, original-line ancestry, refund channels and mandatory cash guard. |
-| FR-058–059 | Sales reporting, rational quantities, `getTableTurnover` and financial history. |
-| FR-060–063 | Saved projections, `printReceiptForSale` and station 5.3 browser printing. |
-| FR-064–066 | Effective permissions, tenant predicates, financial ancestry, RLS and authorized delivery. |
-| FR-067–068 | `logActivityTx`, allocation changes, immutable terminal evidence and financial audit. |
-| FR-069–070 | Online-only commands, reconnect verification and offline conflict preservation. |
-| FR-071–074 | Translations, ui-sdk, responsive verification and tenant formatting. |
+| FR-001–010 | Eligibility, exact source allocation, preview, digest, limits and identity lifecycle |
+| FR-011–024 | Accepted money, capacity-aware apportionment, equal cursor and inherited components |
+| FR-025–032 | Editing, undo, Q4, locking and protected terminal recovery |
+| FR-033–041 | Settlement writers, tender admission, receivables, replay and invoice uniqueness |
+| FR-042–049 | Running state, reservation, stock, recipe completion and kitchen integrity |
+| FR-050–053 | Shift attribution, F3, B8 and conditional posting |
+| FR-054–059 | Exact returns, refund limits, reports and financial history |
+| FR-060–063 | Saved invoice evidence and browser printing |
+| FR-064–068 | Effective permissions, tenant scope, financial ancestry and transactional audit |
+| FR-069–074 | Online recovery, translations and responsive presentation |
 
-### Risks
+## Risks
 
 | Risk | Control |
 |---|---|
-| Counter and storage-trigger deadlock | Shared counter-before-usage-before-inventory hierarchy and real races. |
-| Equal totals conceal changed components | Canonical server digest over the complete reviewed allocation. |
-| Oversized allocation | Check active part, expanded line and fraction limits before expansion. |
-| Zero-basis residual tax disappears | Preserve source identity and use exact remaining source quantities. |
-| Partial return produces a negative increment | Allocate cumulative nonnegative contributions and reconstruct gross. |
-| On-account behaviour differs from ordinary checkout | Exercise the existing writer with equivalent customer and financial inputs. |
-| Unknown terminal outcome permits another charge | Durable preparation, protected version and evidence-based resolution. |
-| Later collection bypasses a balance operation | Shared capability checks and explicit rejection of unsupported later-payment methods. |
-| Cash refund bypasses opening admission | Check the final server-derived cash amount against a locked readable drawer. |
-| Positive cost disappears on a free invoice | Post saved allocated cost independently of invoice price. |
-| Quantity reporting loses a financial share | Use rational original and returned quantities. |
-| Recovery changes a closed shift | Preserve submitted snapshots and separate approved late activity. |
-| Cross-branch financial links survive tenant-only checks | Composite financial ancestry and deferred validation. |
+| Counter and usage deadlock | Shared lock hierarchy and independent-connection races |
+| Changed components with unchanged totals | Canonical preview digest |
+| Oversized allocation | Preflight dimensions, writer limits and measured budgets |
+| Lost residual tax | Source-preserving exact quantity fallback |
+| Negative return increment | Cumulative nonnegative contributions |
+| Competing indivisible issuance | First-share reservation and locked availability |
+| Duplicate physical charge | Immutable preparation and revisioned evidence |
+| Stranded partial approval | Verified complete compensation and audited release |
+| Incorrect later collection | Invoice-derived admission and locked outstanding evidence |
+| Missing cost on free invoice | Saved cost and applicable cost-only voucher |
+| Changed historical closing | Separate reviewed late activity |
+| Unrelated financial links | Composite ancestry and deferred checks |
 
-### Delivery gates
+## Delivery gates
 
-Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md), constitution 1.1.0 and approved C2.
-
-1. Run `/speckit-analyze` against the final decisions and revised artifacts.
-2. Verify merged 5.0, payments prerequisites, shared posting helper and lock ordering.
-3. Preserve independent test authorship across packages A–F.
-4. Run the [quickstart](quickstart.md), applicable Playwright workflows and dedicated K2 suite.
+1. Rerun `/speckit-analyze` against all revised artifacts.
+2. Verify all implementation prerequisites.
+3. Preserve independent test authorship across packages.
+4. Run [quickstart.md](quickstart.md), workflow discovery, applicable browser tests and the K2 suite.
 5. Run `npx tsc --noEmit --incremental false -p .`.
 6. Run `npx eslint .` with zero errors.
 7. Run `npm run validate:migrations`.
 8. Run `npx jest --ci`.
-9. Rerun load-sensitive failures independently and disclose results.
-10. Record code, test, documentation and security guard findings.
-11. Apply K3. MiniMax implementation receives Codex sol read-only review and independent debate outside the MiniMax family. Codex implementation receives M4 review.
+9. Rerun load-sensitive failures independently. Disclose both results.
+10. Apply the four guard lenses and [PIPELINE.md](../../docs/pospay/PIPELINE.md).
+11. Apply K3. MiniMax implementation receives independent Codex sol read-only review and a non-MiniMax debate. Codex implementation receives M4 review.
 12. Limit local review to three rounds without further owner authorization.
-13. The lead commits and opens the single feature PR. Implementers never commit or push.
-14. The PM assigns the migration number, requests GitHub Codex review and merges after findings and CI are resolved.
-15. Push only to `pospay`. Ops performs the required read-only post-merge checks.
+13. The lead commits and opens one integrated PR through `pospay`. Implementers never commit or push.
+14. The PM assigns the migration number, requests GitHub Codex review and merges after CI and review disposition.
+15. Ops performs the required read-only post-merge checks.
 
 ## Complexity Tracking
 
 No constitutional deviations.
 
-The two allocation tables support current cashier, settlement and return requirements. The owner decisions are recorded. No provisional product rule remains.
+Two allocation tables support current financial callers. Inventory reservations, terminal evidence and receipt snapshots serve existing workflows. No speculative settings or separate release mechanism are required.

@@ -8,37 +8,43 @@ Use the [split contract](bill-split.md) and [data model](../data-model.md).
 
 ## 1. Shared financial entry
 
-Apply the same financial admission sequence to POS, Orders and applicable later collections.
+1. Authenticate the company, user and membership.
+2. Validate the operation-specific request and resources.
+3. Check effective authority and original branch visibility.
+4. Resolve authorized station 1.10 replay before mutable admission.
+5. Resolve the applicable opening, register, warehouse, profile and financial eligibility.
+6. Acquire locks in [data-model.md §14](../data-model.md#14-lifecycle-and-transaction-boundaries) order.
+7. Apply the operation-specific admission below.
+8. Reconstruct the accepted financial evidence.
+9. Apply applicable tender, customer, balance and loyalty rules.
+10. Commit financial effects, audit and idempotency atomically.
+11. Publish authorized effects after commit.
 
-1. Authenticate the current company, user and membership.
-2. Validate request shape and original resources.
-3. Check effective operation authority and original branch visibility.
-4. Resolve authorized station 1.10 replay before mutable admission checks.
-5. For a new write, validate the current opening, register, warehouse, profile and existing financial eligibility.
-6. Acquire the applicable locks from [data-model.md §14](../data-model.md#14-lifecycle-and-transaction-boundaries).
-7. Verify the order version, selected part, original invoice and payment protection.
-8. Reconstruct the accepted allocation and financial evidence.
-9. Apply the common tender rule, existing credit check and D2 loyalty rules.
-10. Perform the financial operation, accounting, audit and idempotency completion atomically.
-11. Publish deferred effects after commit.
+| Operation | Admission |
+|---|---|
+| New POS settlement | Exact order version and selected unpaid part on an eligible open or closed split |
+| New Orders settlement | Exact order version and selected unpaid part on a closed split |
+| Protected part settlement | Protected order version, original financial key, selected part and matching intent |
+| Terminal evidence or review | Attempt revision and locked stored protected version under §5 |
+| Later collection | Issued invoice and locked outstanding evidence under §8 |
+| Return | Original invoice and current return entitlement under §10 |
+| Linked completion | Verified current invoice relationships under §7 |
 
-A committed operation must remain recoverable after opening closure, stock changes or customer balance changes.
+The evidence and later-collection operations are explicit exceptions to ordinary selected-part and order-version requests.
 
-Recheck current authorization before releasing a recorded result.
-
-A split requires an explicit selected part. Reject whole-bill fallback.
+Recheck current authorization before replay. Recover committed success after shift closure, stock changes or customer balance changes.
 
 ## 2. POS settlement
 
 `POST /api/sales`
 
-**Permission.** `createSales`, `manageRestaurantOrders`, original branch access and applicable financial authority.
+Require `createSales`, `manageRestaurantOrders`, original branch access and applicable financial controls.
 
-**Idempotency.** Preserve `sale.create` and `hashRequest('POST /api/sales', {}, ...)`. Include complete split evidence in current fingerprints. Preserve historical unsplit fingerprints.
+Preserve `sale.create`, the existing method and route fingerprint, and historical unsplit fingerprints. Include complete split evidence in new request hashes.
 
 ### Request
 
-Use a strict split variant of the existing sale request.
+Use a strict split variant.
 
 ```json
 {
@@ -79,9 +85,7 @@ Use a strict split variant of the existing sale request.
 }
 ```
 
-Preserve applicable accepted customer, modifiers, notes, performers, tax, loyalty, cost-centre and tender evidence.
-
-For an exact fractional line, use:
+For an exact fractional line, replace `quantity` with `quantityShare`.
 
 ```json
 {
@@ -97,13 +101,15 @@ For an exact fractional line, use:
 }
 ```
 
-Never accept a client-selected inventory posting quantity.
+Require exactly one quantity representation. Reject client-selected posting quantities.
 
-`tipAmount` is the original allocated tip. `additionalTipAmount` is the authorized guest-added tip.
+Preserve accepted customer, modifiers, notes, performers, taxes, loyalty, cost centre and applicable tender evidence.
 
-Reject missing, duplicated or substituted lines, changed source instructions, altered adjustments, different quantities and monetary discrepancies.
+`tipAmount` is the allocated original tip. `additionalTipAmount` belongs only to this invoice.
 
-Protected settlement requires the saved intent and protected version defined in section 5.
+Reject missing, duplicated or substituted lines, changed instructions, altered adjustments and financial discrepancies.
+
+Enforce 200 cart lines and 20 payment tenders.
 
 ### Response
 
@@ -127,19 +133,19 @@ Return 200 with the existing top-level sale ID and confirmed part state.
 }
 ```
 
-`completionRequired` is true only when every current part has an invoice and operational completion remains outstanding.
+`completionRequired` is true only when every current part has an original invoice and operational completion remains outstanding.
 
 ## 3. Orders settlement
 
 `PUT /api/restaurant-orders/{id}`
 
-Require `manageRestaurantOrders`, `createSales` and the merged B9 financial authorization.
+Require `manageRestaurantOrders`, `createSales` and merged B9 authorization.
 
-A new Orders collection requires a closed order with an unpaid part.
+A new collection requires a closed order and selected unpaid part.
 
-If POS previously settled a part while the original order remained open, first use the [operational close](bill-split.md#9-operational-close-and-mutation-guards).
+After POS settlement on an open order, use [operational close](bill-split.md#9-operational-close-and-mutation-guards) before a new Orders collection.
 
-Use the actual merged B9 tender structure with the part identity and version.
+Use the merged B9 tender structure.
 
 ```json
 {
@@ -155,100 +161,82 @@ Use the actual merged B9 tender structure with the part identity and version.
 }
 ```
 
-`status: "completed"` invokes the existing Orders settlement operation.
+`status: "completed"` invokes the settlement operation. A partial settlement leaves the order closed.
 
-A partial settlement leaves the restaurant order closed.
+Reconstruct financial contents from the locked allocation. Reject cart and price overrides.
 
-Reconstruct all financial contents from the locked allocation. Reject cart and price overrides.
+Apply the same tender limits, credit, loyalty, inventory, protection and settlement rules as POS.
 
-Apply the same tender, existing credit, loyalty and settlement rules as POS.
+Return 200 with the updated order, accepted invoice, remaining obligations and completion state.
 
-Return 200 with the updated restaurant order, accepted invoice identity, remaining balance and completion state.
+The final Orders settlement may complete the order in its transaction.
 
-The final Orders settlement may complete the original order in its existing transaction.
-
-Resolve successful replay before requiring the current order to be closed.
+Resolve replay before checking current order status.
 
 ## 4. Shared tender and reduction rule
 
-Q5 and D1-B were decided by the owner on 2026-12-12.
+Apply one operation-aware eligibility rule.
 
-Every existing eligible tender remains available separately to each part under today's rules.
-
-Apply one operation-aware eligibility rule to both settlement writers and later split-invoice collections.
-
-| Method or reduction | POS and Orders settlement | Later collection |
+| Method or reduction | Part settlement | Later collection |
 |---|---|---|
-| Cash | Eligible with applicable open shift. | Eligible with applicable collecting opening. |
-| Card | Eligible with required terminal protection. | Eligible with required terminal protection. |
-| KNET | Eligible with required terminal protection. | Eligible with required terminal protection. |
-| Bank transfer | Existing authorization and evidence. | Existing authorization and evidence. |
-| Gift card | Eligible with validated card and atomic redemption. | Refuse until atomic card redemption is supported by this operation. |
-| On-account `credit` tender | Existing customer and credit rules. | Refuse creation of further debt as collection. |
-| Store credit through `creditAmount` | Existing balance-backed operation. | Existing balance-backed operation. |
-| Loyalty points | Eligible under D2. | Refuse new invoice redemption. |
-| Additional tip | Existing pre-issue profile permission. | Refuse on an issued invoice. |
-| Provider-page `online` | Never manually recorded. | Never manually recorded. |
+| Cash | Applicable open shift | Applicable collecting opening |
+| Card | Protected terminal collection | Protected terminal collection |
+| KNET | Protected terminal collection | Protected terminal collection |
+| Bank transfer | Existing authorization and evidence | Existing authorization and evidence |
+| Gift card | Validated card and atomic redemption | Refuse without an atomic later-card operation |
+| On-account `credit` | Existing customer and credit rules | Refuse as money |
+| Store credit through `creditAmount` | Balance-backed operation | Balance-backed operation |
+| Loyalty | D2 | Refuse new redemption |
+| Additional tip | Authorized pre-issue operation | Refuse |
+| Provider-page `online` | Never manually recorded | Never manually recorded |
 
-Apply existing profile restrictions, tender-specific requirements and permissions.
+Preserve profile restrictions, method evidence and existing permissions.
 
 Use `planTenders` where applicable.
 
-Require full obligation coverage. Reject unsupported noncash excess, prohibited change with on-account settlement and arbitrary uncovered amounts.
+Require full coverage for part settlement. Allow valid partial later collection against outstanding debt.
 
-Keep cash tendered, applied amount and change distinct.
+Reject unsupported noncash excess, prohibited change with receivables and arbitrary uncovered settlement amounts.
 
-Preserve ordinary restrictions on credited overpayment and mixed tenders. Use existing advance-account validation for eligible credited excess.
+Keep gross tender, applied amount and cash change distinct. Preserve advance validation and mixed-tender restrictions.
 
-Never apply another guest's excess to a different part automatically.
-
-Store-credit-only settlement uses `creditAmount` without a fabricated monetary tender.
+Store-credit-only operations use `creditAmount` without fabricated money.
 
 ### D1. On-account
 
-Require the existing eligible named customer and financial authority.
+Require an eligible named customer and applicable financial authority.
 
-Use today's credit check exactly as it applies to ordinary checkout.
+Reuse ordinary credit admission and merged concurrency protection. Preserve unlimited treatment without a configured limit.
 
-An eligible customer with no configured credit limit is unlimited.
+A KWD 3.250 invoice accepted fully on account creates a KWD 3.250 obligation and no monetary payment.
 
-For a configured limit, preserve the existing outcome and validation semantics. Return the existing financial error on refusal.
-
-Do not introduce a positive-limit requirement, replacement calculation or additional credit-specific locking rule.
-
-Record only this part's receivable. A KWD 3.250 invoice accepted fully on account creates a KWD 3.250 invoice obligation and no monetary collection.
-
-A financial sale may remain `pending` or `partial`. Its restaurant part is settled when the full obligation has been accepted.
-
-A later collection remains linked to the issued invoice. It never reopens the restaurant part.
+Financial invoice status may remain `pending` or `partial`. The restaurant part is settled when its complete obligation is accepted.
 
 ### D2. Loyalty
 
-Apply the [exact D2 calculation](../data-model.md#d2-loyalty).
+Apply [data-model.md §12](../data-model.md#12-settlement-credit-and-loyalty).
 
-Revalidate the active program, tier, rates, minimum redemption, available protected points and pre-tip maximum.
+Revalidate the active program, tier, exact rates, minimum, locked points and pre-tip maximum.
 
-Reject excessive redemption. Neither original nor additional tip increases the redemption ceiling.
+Reject excessive redemption. Neither tip increases the ceiling.
 
-Use scaled integers for earning. Preserve accepted invoice-linked point evidence and applicable tier behaviour.
+Use exact scaled integer earning and cumulative reversal through the merged payment behaviour.
 
 ### Zero invoice
 
-Require `confirmZero: true` for a non-empty zero-value part.
+Require `confirmZero: true`, a non-empty allocation, zero amount due, no monetary tender and no change.
 
-Require zero amount due, no monetary tender and no change.
-
-Create the original invoice and receipt. Preserve applicable inventory and cost posting even when monetary revenue is zero.
+Create the original invoice and receipt. Preserve stock reservation, actual issuance and applicable cost posting.
 
 ## 5. Standalone terminal protection
 
-This contract covers existing physical card and KNET terminal collection.
+Cover physical card and KNET collection for `pos_settlement`, `orders_settlement` and `later_collection`.
 
 ### Prepare
 
 `POST /api/restaurant-orders/{id}/split`
 
-Use `action: "protect_payment"` before instructing the cashier to operate a terminal.
+Use `action: "protect_payment"` before terminal instructions.
 
 ```json
 {
@@ -277,31 +265,32 @@ Use `action: "protect_payment"` before instructing the cashier to operate a term
 }
 ```
 
-Supported operations are `pos_settlement`, `orders_settlement` and `later_collection`.
+For later collection, use `operation: "later_collection"`, `saleId`, `expectedOutstanding`, currency and the complete proposed collection. Derive the part and order under §8. Omit `restaurantBillPartId` and `expectedUpdatedAt`.
 
-For later collection, require the original invoice identity and reviewed outstanding evidence.
+Verify the route order matches the invoice-derived order. Permit completed orders.
 
-Store the complete validated financial preparation defined in [data-model.md §3](../data-model.md#3-bill-parts).
+Record every ordered tender, applicable gift-card identity, reduction, extra tip, receivable, cash, change and advance disposition.
 
-Include every ordered tender, applicable gift-card reference, reductions, extra tip, receivable, cash, change and advance disposition.
-
-Use a separate preparation command key. `attemptKey` identifies the eventual financial operation.
+Use separate preparation and financial idempotency keys. `attemptKey` identifies the eventual financial operation.
 
 ### Protected version
 
-Under the applicable opening and restaurant locks:
+Under applicable opening, order, part and invoice locks:
 
-1. Verify the submitted original version.
-2. Ensure no conflicting active attempt or invoice exists.
-3. Build the immutable financial intent from the complete server projection.
-4. Advance the order version once.
-5. Store both original and protected versions.
-6. Return the protected version, digest and terminal legs.
+1. Validate operation-specific admission.
+2. Check that no conflicting protection exists.
+3. For settlement require an unpaid part. For later collection require the issued invoice and matching outstanding evidence.
+4. Construct the immutable preparation.
+5. Save the original order version.
+6. Advance the order version once and save the protected version.
+7. Set `attemptRevision` to 1.
+8. Return the protected evidence.
 
 ```json
 {
   "state": "prepared",
   "attemptKey": "90000000-0000-4000-8000-000000000001",
+  "attemptRevision": 1,
   "protectedUpdatedAt": "2026-12-12T12:10:16.000Z",
   "intentDigest": "516b84a456bfb70733d98d90fdad538d7e9a4902cbf19f3f5cc45d4c43b9d451",
   "terminalLegs": [
@@ -316,24 +305,35 @@ Under the applicable opening and restaurant locks:
 }
 ```
 
-The financial request uses `protectedUpdatedAt`.
+A protected POS or Orders financial request supplies the protected version as `expectedUpdatedAt`.
 
-Verify immutable contents independently of the version transition.
-
-Appending terminal evidence advances the independent attempt revision. It never changes the protected financial version.
+Protected later collection relies on the stored protected version and locked invoice evidence.
 
 ### Physical collection
 
-After durable preparation:
+Display the exact amount and method for each prepared terminal leg.
 
-1. Display the exact method and amount for the selected terminal leg.
-2. The cashier operates the terminal.
-3. Record its outcome and actual reference.
-4. Preserve exact actual amount, approval code if shown, terminal, business date and capture time.
-5. Do not operate another terminal leg while the current outcome is uncertain.
-6. Confirm any other physical money received against the original plan.
+Record its actual outcome, amount, reference, terminal, business date, currency, capture time and applicable approval code.
 
-Never retry a physical terminal charge automatically.
+Do not operate another terminal leg while an outcome is uncertain.
+
+Record any received cash against the original plan.
+
+Never retry a physical charge automatically. Never hold an open database transaction during terminal interaction.
+
+### Revision-based commands
+
+`record_terminal_evidence` and `resolve_terminal_payment` omit `expectedUpdatedAt`.
+
+Require a command-specific idempotency key, `attemptKey` and exact `expectedAttemptRevision`.
+
+After authorized replay resolution, lock the original order and active attempt. Verify tenant, branch, underlying operation, immutable digest, protected order version, current revision and selected or derived financial ancestry.
+
+Reject stale revisions with `STALE_ATTEMPT`. Reject changed protected evidence without clearing protection.
+
+An accepted evidence change increments the revision once. Evidence append leaves the protected order version unchanged.
+
+A release or successful finalization clears both pending fields and advances the order version atomically.
 
 ### Append evidence
 
@@ -357,51 +357,37 @@ Never retry a physical terminal charge automatically.
 
 Require the authorized original operator or authorized resolver.
 
-Match every immutable leg fact. Append the evidence and transactional audit.
+Match immutable leg identities. Preserve any amount discrepancy as review evidence. Never modify the prepared terms.
 
-Return the resulting attempt revision and state.
+Return the resulting revision and state.
 
-An immediate confirmed approval permits finalization of the exact prepared operation.
+A confirmed matching approval permits exact finalization. A definitive decline permits release only after verifying that every physical leg is resolved and no money was retained.
 
-A definitive decline permits release only when all other physical legs have known dispositions and no accepted money remains.
-
-An interruption, discrepancy or partial physical collection requires review.
+Interruption, discrepancy or partial approval requires review.
 
 ### Finalize
 
-Submit the prepared operation through its original POS, Orders or later-collection endpoint.
+Submit through the original POS, Orders or later-payment endpoint.
 
-Require:
+Require the original financial `Idempotency-Key`, matching `attemptKey`, `intentDigest`, protected version validation, complete unchanged terms and verified results for every applicable leg.
 
-- Original financial `Idempotency-Key`.
-- Matching attempt identity and immutable intent digest.
-- Saved protected version.
-- Complete unchanged financial contents.
-- Verified evidence for each applicable terminal leg.
+Revalidate current authorization, balances, applicable credit, invoice outstanding and stock.
 
-Terminal reference fields are appended evidence. They cannot change prepared amounts or tender selection.
+Record each verified terminal reference uniquely.
 
-Revalidate applicable existing balances, credit eligibility, stock and authorization.
+Commit the original financial operation once and clear protection in the same transaction.
 
-Do not operate the terminal again.
+A failed financial admission after physical approval retains protection and evidence.
 
-Create the financial result once. Assign terminal references uniquely to payment rows.
+### Manager review
 
-Clear protection within the successful financial transaction.
+Expose pending state through authorized order and invoice reads.
 
-If financial admission fails after physical money was accepted, retain protection and verification evidence.
+Block conflicting collection, replacement, cancellation, redistribution and changes to the protected financial obligation.
 
-### Uncertain outcomes
+Require `manageSales`, original branch access and applicable financial authority.
 
-Expose pending status through authorized running-bill and invoice reads.
-
-Block conflicting settlement, replacement collection, cancellation, editing and redistribution.
-
-An authorized manager reconciles the terminal's transaction or settlement report.
-
-Require evidence identifying terminal, business date, method, reference, actual amount, currency and outcome.
-
-An absent report entry does not prove a decline.
+Reconcile physical transaction or settlement reports. An absent entry is insufficient evidence of decline.
 
 `POST /api/restaurant-orders/{id}/split`
 
@@ -429,101 +415,148 @@ An absent report entry does not prove a decline.
 }
 ```
 
-Require `manageSales`, original branch access and applicable financial authority.
-
-Verify every prepared terminal leg and any received cash. Record the manager separately from the original operator.
-
 | Decision | Consequence |
 |---|---|
-| `verified_approved` | Finalize the exact prepared operation through the existing financial writer. |
-| `verified_declined` | Clear protection only after verifying no received money remains. |
-| `review_required` | Append evidence and retain protection. |
+| `verified_approved` | Finalize the complete original operation through its financial writer |
+| `verified_declined` | Release only when no approved or received money remains and no approval requires compensation |
+| `verified_compensated` | Record complete external restitution and release without a PosPay financial operation |
+| `review_required` | Append evidence and retain protection |
 
-Use the decision ID and command key for replay.
+Record the resolver separately from the original operator. Preserve decision identity and command replay.
 
-Associate manager-completed financial results with the original financial attempt. A subsequent authorized retry by the original operator must recover the same result.
+A manager-completed financial result belongs to the original financial attempt. Its authorized retry recovers the same result.
 
-Never silently rewrite a partly approved plan. Retain protection until its complete original collection or an evidenced financial disposition is established.
+### Compensated partial approval
+
+Use `verified_compensated` when the original prepared plan cannot be completed and all accepted physical value has been restored externally.
+
+Require the following additional evidence for every approved terminal leg.
+
+- Original terminal, business date, method, approval reference, amount and currency.
+- Linked external void, reversal or refund reference.
+- Confirmed final compensation status, amount, currency and completion time.
+- Source report reference and explicit relationship to the original approval.
+
+Include confirmed outcomes for all other legs. Account for every cash amount received and returned.
+
+Example for the approved KNET leg where the cash leg was never received:
+
+```json
+{
+  "action": "resolve_terminal_payment",
+  "attemptKey": "90000000-0000-4000-8000-000000000001",
+  "expectedAttemptRevision": 3,
+  "decisionId": "91000000-0000-4000-8000-000000000002",
+  "decision": "verified_compensated",
+  "evidenceReference": "TERM01 reconciliation report 2026-12-12",
+  "reason": "The approved KNET leg was reversed in full",
+  "terminalResults": [
+    {
+      "legIndex": 1,
+      "terminalId": "TERM01",
+      "businessDate": "2026-12-12",
+      "method": "knet",
+      "reference": "000042",
+      "amount": "2.500",
+      "currency": "KWD",
+      "result": "approved",
+      "compensation": {
+        "kind": "reversal",
+        "reference": "000043",
+        "originalReference": "000042",
+        "amount": "2.500",
+        "currency": "KWD",
+        "status": "confirmed",
+        "completedAt": "2026-12-12T15:20:00+03:00"
+      }
+    }
+  ],
+  "cashReceived": "0.000",
+  "cashReturned": "0.000"
+}
+```
+
+Verify compensation separately per approval. Reject duplicate evidence, mismatched amounts, wrong references, pending reversals and unresolved legs.
+
+Require exact equality of received and restored amounts by method and currency. Never offset one tender's shortage against another.
+
+Require absence of a committed financial result for the attempt. If a result exists, recover it and use the existing authorized return process.
+
+Persist the immutable manager disposition and evidence, increment the revision, clear protection and advance the order version in one transaction.
+
+Return `state: "compensated"` with the decision identity and current order version.
+
+The original part remains unpaid or the existing invoice retains its prior outstanding amount.
+
+Create no PosPay invoice, payment, refund, drawer movement, stock movement, balance adjustment or voucher.
+
+A duplicate decision returns its recorded result. The compensated financial key cannot create a subsequent charge. A new collection requires a fresh key and current admission.
 
 ### Closed opening
 
-Block ordinary shift closure for known unresolved financial work associated with that opening.
+Block ordinary closure while known unresolved financial work belongs to the opening.
 
-If the original opening already closed, reject ordinary finalization.
+If the opening already closed, reject ordinary finalization.
 
-Require manager-reviewed:
+Require manager-reviewed original opening and submitted closure IDs, protected intent, terminal report, already-counted cash, separately received cash, evidence reference, reason and decision ID.
 
-- Original opening and submitted closing IDs.
-- Protected financial intent and terminal report.
-- Cash already counted and cash received separately.
-- Evidence reference, reason and decision ID.
+Apply [M1 late reconciliation](../../006-offline-pos/contracts/review-and-recovery.md).
 
-Apply the M1 late-reconciliation semantics from [station 5.6/5.7](../../006-offline-pos/contracts/review-and-recovery.md).
+For noncash-only operations require zero physical cash fields.
 
-For a noncash-only operation, both physical cash fields must be zero.
+Preserve original attribution. Record approved late activity separately. Never reopen the shift, modify submitted figures or assign historical money to a different opening.
 
-Preserve original opening attribution. Record approved late activity separately.
-
-Never reopen the original shift, change submitted expected amounts, cash counts or variance, or assign historical money to a different cashier's opening.
-
-Complete the applicable online reconciliation path before shipping. An uncertain attempt must have a reachable authorized recovery workflow.
+Compensation must also preserve closed snapshots and retain external restitution evidence.
 
 ## 6. Financial transaction and accounting
 
-Use the existing transactional sale writer or its merged station 5.0 equivalent.
+Use the merged transactional sale writer.
 
-Follow the [financial lock hierarchy](../data-model.md#14-lifecycle-and-transaction-boundaries).
+For each new part sale:
 
-For a new part sale:
+1. Resolve replay and lock the applicable opening and parent.
+2. Validate selected part, accepted allocation and financial evidence.
+3. Preserve customer and gift-card ordering.
+4. Reserve `INV` through `nextCounterNumber`.
+5. Submit outstanding original quantities on first settlement.
+6. Establish usage ownership before inventory locks.
+7. Insert the sale and lock applicable inventory.
+8. Reserve indivisible sources at first affected settlement. Verify existing reservation ownership on later settlement.
+9. Establish or reuse source cost.
+10. Write financial lines, actual stock assignments, payments, balances, loyalty and accounting.
+11. Associate the original invoice with the part.
+12. Advance the version and apply departure and applicable completion.
+13. Complete audit and idempotency transactionally.
 
-1. Resolve replay.
-2. Lock the applicable opening and financial parent.
-3. Validate the selected part and financial evidence.
-4. Preserve existing customer operations and ordered gift-card locking.
-5. Reserve `INV` through `nextCounterNumber`.
-6. Submit all outstanding original quantities on first settlement.
-7. Insert the sale and establish the usage lock before inventory.
-8. Lock affected inventory and establish or reuse saved cost.
-9. Write lines, payments, balances, loyalty, inventory and accounting.
-10. Associate the original invoice with the selected part.
-11. Advance the order version and apply applicable departure and completion.
-12. Complete audit and idempotency transactionally.
+Follow [data-model.md §§10 and 14](../data-model.md#10-quantity-inventory-and-cost).
 
-Reserve the counter before storage-triggering kitchen inserts and inventory locks.
+A zero-tick share can reserve outstanding indivisible stock without physically issuing it. Reject competing sales of the reserved unit or serial.
 
-Failed submission rolls back the counter, batch, sale and every associated financial effect.
+Consume reservations only through assigned physical posting. Preserve reservations through Q4.
 
-Use assigned finite posting quantities and saved cost.
+A failed transaction rolls back the counter, kitchen work, new reservations and all financial effects.
 
 ### Accounting
 
-C2 was approved by the owner on 2026-12-12. The constitution 1.1.1 amendment PR is pending merge.
+Use `postIfEnabled` from the merged `src/lib/accounting/post-if-enabled.ts`.
 
-Use `postIfEnabled` from `src/lib/accounting/post-if-enabled.ts` after the shared implementation lands.
+Keep underlying posting functions in `src/lib/accounting/auto-post.ts`.
 
-The underlying posting functions remain in `src/lib/accounting/auto-post.ts`.
+Apply the shared operation to applicable sales, returns, monetary refunds, later collections, store-credit applications and specialized gift-card and advance postings.
 
-Apply the shared operation to each applicable:
+Preserve existing voucher ownership. Never duplicate effects already included in a sale voucher.
 
-- Original part sale.
-- Return and monetary refund.
-- Later monetary collection.
-- Store-credit application.
-- Existing specialized gift-card and advance posting.
+Supply saved allocated cost to `postSaleToGL` for original and reversed costs.
 
-Preserve existing voucher ownership. Do not duplicate tender or gift-card effects already included in a sale voucher.
+A zero-price tracked invoice can require a cost-only voucher.
 
-Supply saved allocated cost to `postSaleToGL` for sales and returns.
+Count every cash movement once in its drawer. Post at most once and exactly once when `autoPostSales` is on.
 
-A zero-price tracked sale with positive cost requires the applicable cost-only voucher. Do not fabricate revenue or cash.
+With auto-post off, preserve the business result without automatic GL entries.
 
-Post at most once and exactly once when auto-post is on.
+An enabled missing required result, missing component or failed voucher aborts the financial operation. Preserve the shared helper's `PostingRequiredError` behaviour.
 
-An enabled missing required result, missing required posting component or failed voucher aborts the corresponding operation.
-
-When disabled, preserve the shared helper's disposition.
-
-Do not introduce another posting policy.
+Successful replay never posts again.
 
 ## 7. Kitchen and completion
 
@@ -531,30 +564,23 @@ Do not introduce another posting policy.
 
 Submit all outstanding positive original quantities once through station 5.0's transaction-bound operation.
 
-Preserve the automatic batch ID. If nothing remains outstanding, create no batch.
+Store the automatic batch identity. Create no batch when nothing remains.
 
-Keep earlier preparation visible. The entire order remains financially incomplete.
+### Intermediate settlement
 
-### Intermediate settlements
-
-Record the selected part's financial effects.
-
-Do not resubmit quantities, depart earlier work, consume recipes or release the table.
+Keep earlier preparation visible. Do not resend, consume recipes, depart existing work or release the table.
 
 ### Final settlement
 
-Verify every original part invoice.
+Verify every current original invoice.
 
-Apply station 5.0's dine-in departure rule:
+Apply station 5.0's dine-in departure rule. Earlier eligible batches depart without fabricated service. Preserve the first-settlement automatic batch until bumped or fully served.
 
-- Earlier dine-in batches leave without fabricated service.
-- The stored first-settlement automatic batch remains eligible until bumped or fully served.
-- Preserve existing departure times.
-- Never generate another automatic batch.
+Preserve previous departure times.
 
 ### Linked completion
 
-Extend `runPostSaleSteps` to complete only after all parts are invoiced.
+Extend `runPostSaleSteps` to complete only after every part is invoiced.
 
 `PUT /api/restaurant-orders/{id}`
 
@@ -568,114 +594,102 @@ Extend `runPostSaleSteps` to complete only after all parts are invoiced.
 }
 ```
 
-Require the existing linked-completion authority and replay rules.
+Apply existing linked-completion authority and replay.
 
-Verify the provided part and sale association, followed by every current invoice relationship.
+Verify the provided association and every current original invoice relationship.
 
-Reject completion while any part, including a zero-value part, remains uninvoiced.
+Reject completion while any part remains uninvoiced, including zero-value parts.
 
-Linked-only completion requires no payment or collection opening.
+Completion-only recovery needs no new payment or collection opening.
 
-Consume original positive recipe quantities atomically. A failed required completion effect leaves the bill recoverable without another collection.
+Consume original positive recipe quantities once. A failed required completion effect preserves recoverability.
 
-Release only a table whose current ownership matches the original order. Apply station 5.0 FR-035a.
+Release only a matching original table assignment under station 5.0 FR-035a.
 
-Return 200 with the completed order and verified invoice references.
-
-Repeated completion performs no additional financial, inventory, kitchen or table action.
+Return 200 with the completed order and verified invoices. Replay produces no new effect.
 
 ## 8. Later collections
 
 `POST /api/sales/{id}/payments`
 
-Preserve `payment.create`, `createSales`, original invoice visibility and existing financial controls.
+Preserve `payment.create`, `createSales`, original invoice visibility and applicable financial controls.
 
-Require the original bill branch and the operation-aware eligibility rule in section 4.
+### Independent admission
+
+This operation is invoice-based.
+
+Require an authorized original nonvoid split invoice, valid original branch, positive collectible outstanding and a permitted collection method.
+
+The restaurant order may be open, closed, paid awaiting completion or completed. Current table ownership is irrelevant.
+
+Derive the original order, part and customer through the invoice. Verify their complete ancestry under lock.
+
+Do not require `restaurantBillPartId` or `expectedUpdatedAt` from the client. Reject supplied conflicting resource overrides.
+
+Return `expectedOutstanding` evidence through the authorized invoice read. It is the exact reviewed outstanding amount at currency precision.
+
+For a new collection, lock the applicable opening before the financial parent. Lock the original order where required by protection, then the invoice and relevant financial history.
+
+Recalculate current outstanding through `readSalePaymentAllocations` and `saleOutstanding` or their merged equivalents.
+
+Compare the exact reviewed outstanding amount. Reject changes with `STALE_INVOICE`. Validate current invoice status, eligible credits, prior payments, returns, balances and protection independently.
+
+### Request
 
 ```json
 {
   "method": "cash",
   "amount": "1.500",
   "creditAmount": "0.000",
+  "expectedOutstanding": "3.250",
   "addOverpaymentToCredit": false
 }
 ```
 
-Validate exact monetary strings before coercion.
+Validate decimal strings before coercion.
 
-Permit eligible cash, card, KNET and bank transfer. Require terminal protection where applicable.
+For protected card or KNET collection, include `attemptKey`, `intentDigest` and verified terminal references. Confirm the original invoice, reviewed outstanding, matching prepared terms and stored protected order version.
 
-For a store-credit-only collection, omit the monetary method and use zero money with positive `creditAmount`.
+For store-credit-only collection, omit the monetary method. Use zero monetary amount and positive `creditAmount`.
 
-Reject:
+Reject unsupported `gift_card`, monetary `credit`, manual `online`, new loyalty redemption, extra tips, positive money without an eligible method, unbacked store credit and wrong-branch operations.
 
-- `method: "gift_card"` without an atomic later-card redemption operation.
-- `method: "credit"` as money.
-- Manually recorded `online`.
-- New loyalty redemption or additional tip.
-- Positive monetary amount without an eligible method.
-- Unbacked store credit.
-- A different operation branch.
-
-A refusal preserves invoice outstanding, payment records, customer balances, accounting and drawer figures.
-
-Calculate current invoice outstanding using the existing payment allocation helpers.
+A refusal preserves outstanding, payments, balances, accounting and drawer figures.
 
 ### Opening attribution
 
-For later split-invoice money:
+Use the merged collecting-opening correction.
 
 1. Resolve the collector's applicable opening in the invoice branch.
-2. Lock that opening before the financial parent when available.
-3. Require an open applicable opening for cash.
-4. Stamp eligible card, KNET and bank transfer receipts with the applicable collecting opening.
-5. For eligible noncash collection without an opening, persist `pos_opening_entry_id = null` and `split_collection_unassigned = true`.
-6. Preserve the existing store-credit exclusion from drawer money.
+2. Lock the opening before the financial parent when available.
+3. Require an applicable open shift for cash.
+4. Stamp eligible card, KNET and bank transfer receipts with their collecting opening.
+5. For eligible noncash collection without an opening, persist a null opening and `split_collection_unassigned = true`.
+6. Preserve store-credit exclusion from drawer money.
 
-The drawer projection distinguishes:
-
-- Explicit opening pointers, attributed to their collector.
-- Explicitly unassigned split collections, attributed to no opening.
-- Historical null rows, retaining the existing invoice-opening fallback.
-- Closed snapshots, preserving their original cutoff.
+Explicit pointers belong to the collector. Explicitly unassigned collections belong to no opening. Historical null rows retain existing fallback. Submitted snapshots retain their cutoff.
 
 Include unassigned collections in authorized financial reports.
 
-The general correction for non-split later-payment attribution remains a separate payments ticket.
-
-Return the updated financial obligation. Never change the restaurant part's settlement state.
+Return the updated invoice obligation. Preserve restaurant settlement, original allocation and every other part.
 
 ## 9. Shift and drawer
 
 Use `loadShiftDrawerEntry`, `computeShiftDrawerSummary` and `computeShiftKeptByMethod`.
 
-For each method:
-
 ```text
-expected = opening balance + actual money kept
+expected by method = opening balance + actual money kept
 ```
 
-Preserve:
+Preserve gross payments, applied amounts, cash change, credited advances, eligible negative return rows, refund fallback, historical header behaviour and closing cutoffs.
 
-- Gross payment amounts.
-- Cash change deducted once.
-- Accepted credited advances.
-- Applicable negative return payment rows.
-- Refund fallback where appropriate.
-- Existing legacy header and pin behaviour.
-- Collection and closing cutoffs.
+Exclude voids, store credit, receivables and provider-page payments from drawer money.
 
-Exclude voided records, store credit, receivables and provider-page payments from drawer money.
+Never add original restaurant totals or allocation totals to payment amounts.
 
-Never add the original restaurant amount or allocated totals directly.
+Show one outstanding table under B8. Its balance equals unpaid original allocations. Preserve unsettled zero-value parts.
 
-Apply section 8's collection attribution.
-
-Present one outstanding table under B8. Its balance equals the sum of current unpaid original allocations.
-
-Keep an unsettled zero-value part visible.
-
-A permitted shift close preserves the original order, unpaid allocations, issued invoices and table ownership.
+Permitted closing cannot settle allocations or release the table.
 
 ## 10. Returns and refunds
 
@@ -683,11 +697,15 @@ A permitted shift close preserves the original order, unpaid allocations, issued
 
 Use `isReturn: true`, `returnAgainst` and `sale.return`.
 
-Require `processReturns`, authorized restaurant and original invoice access, and the original branch.
+Require `processReturns`, applicable restaurant authority, original invoice visibility and original branch access.
 
-Do not apply the generic cross-branch exception to a split invoice.
+Do not apply a generic cross-branch exception.
 
-### Request
+### Request variants
+
+Require `originalSaleItemId` and exactly one quantity representation per line.
+
+**Ordinary quantity**
 
 ```json
 {
@@ -706,7 +724,9 @@ Do not apply the generic cross-branch exception to a split invoice.
 }
 ```
 
-For an exact financial share:
+Require a strictly negative exact decimal string at the permitted ordinary source precision. Normalize its absolute value to a positive reduced rational quantity.
+
+**Exact financial share**
 
 ```json
 {
@@ -718,103 +738,95 @@ For an exact financial share:
 }
 ```
 
-Use the positive exact original source quantity being returned. The return writer determines the financial and stock signs.
+Require positive, reduced decimal integer strings within 128 digits. The rational quantity is already an unsigned returned magnitude.
 
-Require the original sale item identity. Never infer it from menu price or item name.
+Reject both variants together, missing quantities, zero, wrong signs, invalid precision, noncanonical fractions and duplicate claims.
+
+The server determines the financial reversal and signed finite posting quantity. A zero-tick line still uses its exact financial quantity.
+
+Limit each return to 200 cart lines and 20 refund tenders.
 
 ### Calculation
 
 1. Resolve authorized replay.
-2. Resolve and lock the candidate refund opening before the original invoice.
-3. Lock the original financial records with the existing return hierarchy.
-4. Load original allocations, exact earlier returns and refundable payment evidence.
-5. Verify tenant, branch, original invoice, item and allocation relationships.
-6. Reject excessive and duplicate claims.
-7. Extend `computeReturnAmount` with the [cumulative component algorithm](../data-model.md#13-partial-and-final-returns).
+2. Lock the candidate refund opening before the original invoice.
+3. Lock the financial parent and return history.
+4. Load original allocations and exact prior return quantities.
+5. Verify tenant, branch, invoice, original item and allocation ancestry.
+6. Reject excessive or duplicate claims.
+7. Apply [data-model.md §13](../data-model.md#13-partial-and-final-returns).
 8. Calculate incremental loyalty reduction, final eligible tips and earned-point reversal.
 9. Determine existing receivable, store-credit and tender dispositions.
-10. Validate the final refund shares and applicable drawer.
+10. Validate final refund amounts and drawer admission.
 11. Reserve `RTN` before triggered writes and inventory.
-12. Persist exact returned quantities, financial reversals, applicable stock, accounting and audit together.
+12. Persist exact quantities, reversals, actual eligible stock, accounting and audit atomically.
 
-A zero monetary increment may consume an eligible exact quantity. Preserve the return evidence without fabricating payment.
+Zero monetary increments may consume eligible quantity. Never fabricate payment or release unissued reservations.
 
 ### Tender caps
 
 Use `computeRefundedByMethod`, `computeTenderChannels`, `computeReturnRefundPlan`, `computeStoreCreditRefundPlan`, `splitRefundByTender` and `validateRefundSplit`.
 
-For every eligible method:
-
 ```text
 available = eligible net received on the invoice
-          - earlier consumption of that refundable channel
+          - prior consumption of that refundable channel
 ```
 
-Preserve original tender ordering, applied amounts, change, credited excess, later collections and existing restrictions.
+Preserve tender order, applied amounts, change, credited excess, later collections and existing restrictions.
 
 Uncollected debt, Customer Advances and store credit cannot increase refundable cash.
 
-A KWD 1.000 cash and KWD 2.250 card invoice cannot refund KWD 1.500 in cash.
-
 ### Mandatory cash guard
 
-The existing sale cash admission check treats returns as zero cash.
+After calculating final refund shares, sum every positive cash refund.
 
-After the server determines the final refund allocation, sum every positive cash refund share.
+Require a previously locked applicable open shift of the authorized cashier in the original branch.
 
-Require:
+Require readable drawer evidence and sufficient available cash through `loadShiftDrawerEntry` and `computeShiftDrawerSummary`.
 
-1. The candidate opening was locked before the invoice.
-2. It is an applicable open shift of the authorized cashier in the original branch.
-3. `loadShiftDrawerEntry` returns a readable entry.
-4. `computeShiftDrawerSummary` supplies the available drawer before this return.
-5. Available drawer cash covers the refund.
+Apply to explicit, mixed, automatic and single-method fallback cash.
 
-Abort on missing, closed, unreadable or insufficient drawer.
+Abort on missing, closed, foreign, unreadable or insufficient drawer.
 
-Enforce this rule for explicit cash, automatic proportional allocation, mixed refund and single-method fallback.
-
-Never acquire an opening after locking the original invoice. If cash becomes necessary and no candidate opening was available, abort.
-
-A purely noncash refund follows existing financial policy.
+Never acquire a new opening after locking the invoice. Pure noncash refunds follow existing policy.
 
 ### Response
 
-Return the accepted return sale ID, original invoice ID, refund distribution and authorized remaining exact quantities.
+Return the accepted return sale, original invoice, refund distribution and remaining exact quantities.
 
 `refunds.sale_id` identifies the return sale. `refunds.original_sale_id` identifies the original invoice.
 
-Preserve the original invoice and settlement association, other invoices, table state and kitchen history.
-
-Reject direct voiding of issued split invoices.
+Preserve original settlement, other invoices, kitchen history and table state. Refuse direct voiding.
 
 ## 11. Financial errors
 
 | HTTP | Reason | Required result |
 |---|---|---|
-| 400 | Invalid money, quantity or financial evidence | No accepted financial effect. |
-| 400 | `UNSUPPORTED_SPLIT_TENDER` | Preserve obligation and balances. |
-| 400 | Existing customer or credit validation error | Preserve ordinary financial admission behaviour. |
-| 400 | `LOYALTY_REDEMPTION_INVALID` | Refuse below-minimum or excessive redemption. |
-| 400 | Invalid return quantity or refund amount | Preserve remaining entitlement. |
-| 401 | Authentication required | Preserve original pending evidence. |
-| 403 | Missing current authority | No sensitive disclosure. |
-| 404 | Concealed original or related record | No foreign details. |
-| 409 | `STALE_BILL` | Reload authorized current state. |
-| 409 | `ORDER_CLOSE_REQUIRED` | Require operational close before a new Orders collection. |
-| 409 | `PART_ALREADY_SETTLED` | Recover the original authorized invoice. |
-| 409 | `PAYMENT_VERIFICATION_PENDING` | Preserve collection protection. |
-| 409 | `PAYMENT_INTENT_MISMATCH` | Reject changed financial intent. |
-| 409 | `TERMINAL_REVIEW_REQUIRED` | Preserve evidence and prevent replacement collection. |
-| 409 | `LATE_RECONCILIATION_REQUIRED` | Require approved closed-opening reconciliation. |
-| 409 | `PARTS_OUTSTANDING` | Refuse order completion. |
-| 409 | `SPLIT_INVOICE_IMMUTABLE` | Refuse conflicting original invoice mutation. |
-| 422 | Existing key mismatch | Reject changed request. |
-| 503 | Existing in-progress response | Retry the identical operation. |
+| 400 | Invalid money, quantity or financial evidence | No financial effect |
+| 400 | `UNSUPPORTED_SPLIT_TENDER` | Preserve obligations and balances |
+| 400 | Existing customer or credit validation | Preserve ordinary admission |
+| 400 | `LOYALTY_REDEMPTION_INVALID` | Reject invalid redemption |
+| 400 | Invalid return quantity or refund | Preserve entitlement |
+| 401 | Authentication required | Preserve pending evidence |
+| 403 | Insufficient authority | No sensitive disclosure |
+| 404 | Concealed financial resource | No foreign evidence |
+| 409 | `STALE_BILL` | Reload authorized order |
+| 409 | `STALE_ATTEMPT` | Reload protected evidence |
+| 409 | `STALE_INVOICE` | Reload current invoice outstanding |
+| 409 | `ORDER_CLOSE_REQUIRED` | Close before a new Orders collection |
+| 409 | `PART_ALREADY_SETTLED` | Recover authorized original invoice |
+| 409 | `PAYMENT_VERIFICATION_PENDING` | Preserve protection |
+| 409 | `PAYMENT_INTENT_MISMATCH` | Refuse changed protected terms |
+| 409 | `TERMINAL_REVIEW_REQUIRED` | Retain unresolved evidence |
+| 409 | `LATE_RECONCILIATION_REQUIRED` | Require approved closed-opening review |
+| 409 | `PARTS_OUTSTANDING` | Refuse completion |
+| 409 | `SPLIT_INVOICE_IMMUTABLE` | Refuse conflicting financial mutation |
+| 422 | Existing key mismatch | Reject changed request |
+| 503 | Existing request in progress | Retry identical request |
 
-Preserve more specific shared opening, credit, drawer, stock, balance and accounting errors.
+Preserve applicable shared opening, credit, stock, balance, drawer and accounting errors.
 
-Financial failures roll back the entire current transaction. Retain any pre-existing protection for potentially received external money.
+Roll back the current failed transaction. Preserve earlier protection for potentially accepted external value.
 
 ## 12. Receipts
 
@@ -822,62 +834,43 @@ Financial failures roll back the entire current transaction. Retain any pre-exis
 
 Require current tenant and original branch visibility.
 
-Load the authorized original sale before related evidence.
+Load the authorized original sale before related evidence. Preserve payment visibility restrictions.
 
-Preserve existing payment visibility restrictions.
+Include original order, table, server, issue-time part identity, count, mode, invoice, original date, currency, exact quantities, accepted instructions, prices, discounts, tax, original and additional tips, charges, loyalty, total, authorized credit and remaining receivable.
 
-Include:
+Use `paymentRowsInTenderOrder`. Preserve gross `amount`. Exclude voids and legacy header pins.
 
-- Original saved order number, table and applicable server.
-- Part identity, issue-time number, count and mode.
-- Invoice number, original date and currency.
-- Accepted quantities or exact financial shares.
-- Item names, accepted prices, modifiers, notes and performers.
-- Discounts, tax components, allocated tip, additional tip and applicable charges.
-- Loyalty reduction, total, permitted credit and remaining receivable.
-- Authorized original tenders, positive change and separately identified later collections.
+Use saved checkout tender identities to distinguish later collections. Never infer membership from timestamps.
 
-Use `paymentRowsInTenderOrder`. Preserve saved gross `amount`. Exclude voided rows and legacy header pins.
+Keep zero-tick financial shares visible.
 
-Keep later collections distinct using saved checkout identities. Never infer original tender membership from timestamps.
+Do not disclose internal reservation evidence on customer receipts.
 
-Preserve positive financial shares with zero posting quantities.
-
-Follow station 5.3 browser printing with `thermal_58mm`, `thermal_80mm` and `a4`.
+Follow station 5.3 browser printing for `thermal_58mm`, `thermal_80mm` and `a4`.
 
 Capture locale before asynchronous loading. Escape user-controlled text. Mark explicit reprints with translated COPY.
 
-An uncertain terminal acknowledgement is not a sale receipt. A failed settlement produces no invoice receipt.
+A terminal acknowledgement is not a receipt. Failed settlement produces no sale receipt.
 
 ## 13. Reporting
 
-Count one restaurant order regardless of invoice count.
+Count one original restaurant order regardless of invoice count.
 
-Preserve `getTableTurnover` operational counts. Aggregate invoices, payments and linked returns independently before joining them to the original order.
+Preserve `getTableTurnover` operational counts. Aggregate original invoices, payment activity and returns independently before joining them to an order.
 
-Count each nonvoid original part invoice once. Count returns separately.
+Use exact rational financial quantities. Keep stock reports on actual finite movements.
 
-Use exact rational shares for financial quantity reporting. Sum fractions exactly and reduce them before formatting.
-
-Preserve zero-tick financial lines. Inventory reports use actual finite stock movements.
-
-Present accepted original value, issued obligations, guest-added tips, loyalty reductions, unpaid allocation, returns and net financial value independently.
-
-For a completed bill:
+Report original accepted value, outstanding allocations, issued obligations, additional tips, loyalty reductions, collections, returns and net financial value separately.
 
 ```text
-original accepted payable
-+ additional part tips
-- part loyalty reductions
-= total original invoice amounts
+issued invoices + issued loyalty reductions + unpaid allocations
+    = original accepted payable + issued additional tips
 ```
 
-Apply linked returns to calculate net issued financial value.
+After complete settlement the unpaid term is zero.
 
-For incomplete settlement, preserve the remaining original allocations.
+Subtract linked returns separately for net issued financial value.
 
-Keep order, invoice, collection and return dates independently traceable.
+Preserve original order, invoice, collection and return dates. Show approved late activity separately from submitted closing figures.
 
-Preserve submitted closing figures and separate approved late activity.
-
-Authorized order detail links to all original invoices, collections and returns. Authorized invoice detail links to the original order, part and issue-time table.
+Provide authorized navigation between original orders, parts, invoices, collections and returns.
