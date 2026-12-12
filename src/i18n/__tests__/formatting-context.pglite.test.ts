@@ -6,20 +6,18 @@
  * Two tenants with different preferences, permitted and forbidden branch ids,
  * invalid document and event zones, branch and tenant zone candidates, null
  * inheritance and the unauthorized foreign-tenant lookups. The settings are
- * read through the production wrappers with explicit tenant predicates, and
- * the settings reads of one row and of a hundred rows are counted.
+ * read through the production loaders with explicit tenant predicates, and
+ * the statements of the database are counted for one row and for a hundred
+ * rows.
  */
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
-let privilegedDb: ReturnType<typeof drizzle<typeof schema>>
-let testPool: ReturnType<typeof pgliteAsPool> & {
-  query: (
-    queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
-    values?: unknown[]
-  ) => Promise<unknown>
-}
+let testPool: ReturnType<typeof pgliteAsPool>
+
+/** The statements the application sent to the database. */
+let statements = 0
 
 function getTestPool() {
   if (!testPool) {
@@ -35,12 +33,13 @@ jest.mock('@/lib/db/pool', () => ({
 }))
 
 import { and, eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import type { Pool } from 'pg'
-import * as schema from '@/lib/db/schema'
-import { branches, tenants } from '@/lib/db/schema'
+import { branches } from '@/lib/db/schema'
 import { __resetAppRoleCheckForTests, withTenant } from '@/lib/db/tenant-context'
 import { systemTenant } from '@/lib/db/system-tenant'
+import {
+  loadCompanyMembership,
+  loadCompanyTenant,
+} from '@/lib/company/screen-context'
 import { createFormatting, resolveTimeZone, type FormattingContext } from '../formatting'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
@@ -58,6 +57,11 @@ const BRANCH_A_INVALID = '44444444-4444-4444-8444-444444444443'
 /** The branch of the second tenant. */
 const BRANCH_B = '44444444-4444-4444-8444-444444444444'
 
+/** The owner of the first tenant. */
+const USER_A = '55555555-5555-4555-8555-555555555551'
+/** The owner of the second tenant. */
+const USER_B = '55555555-5555-4555-8555-555555555552'
+
 interface Settings {
   dateFormat: string
   timeFormat: string
@@ -65,29 +69,35 @@ interface Settings {
   currency: string
 }
 
+const originalAppRole = process.env.DATABASE_APP_ROLE
+
 describe('Station 2.7: the formatting context of a tenant (PGlite)', () => {
-  const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
     pglite = await createMigratedPglite()
+
+    // The pool of the application, over the same session, counting the
+    // statements that reach the database.
     const basePool = pgliteAsPool(pglite)
     testPool = {
       ...basePool,
-      async query(queryOrText, values) {
+      async connect() {
         const client = await basePool.connect()
-        try {
-          return await client.query(queryOrText, values)
-        } finally {
-          client.release()
+        return {
+          async query(
+            queryOrText: string | { text: string; values?: unknown[] },
+            values?: unknown[],
+          ) {
+            statements += 1
+            return client.query(queryOrText, values)
+          },
+          release: () => client.release(),
         }
       },
     }
 
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
-
-    // The privileged connection of the application, over the same pool.
-    privilegedDb = drizzle(testPool as unknown as Pool, { schema })
 
     await pglite.query(
       `INSERT INTO tenants (id, name, slug, email, business_type, date_format, time_format, timezone, currency)
@@ -120,34 +130,25 @@ describe('Station 2.7: the formatting context of a tenant (PGlite)', () => {
         ACT_B,
       ],
     )
-  }, 240_000)
 
-  afterAll(async () => {
-    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
-    else process.env.DATABASE_APP_ROLE = originalAppRole
-    __resetAppRoleCheckForTests()
-    if (pglite) await pglite.close()
-  })
+    await pglite.query(
+      `INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, is_active)
+       VALUES ($1, $3, 'owner-a@example.com', 'hash', 'Owner A', 'owner', true),
+              ($2, $4, 'owner-b@example.com', 'hash', 'Owner B', 'owner', true)`,
+      [USER_A, USER_B, TENANT_A, TENANT_B],
+    )
+  }, 240_000)
 
   /** The settings of the tenant, read with an explicit tenant predicate. */
   async function readTenantSettings(tenantId: string): Promise<Settings> {
-    const [row] = await privilegedDb
-      .select({
-        dateFormat: tenants.dateFormat,
-        timeFormat: tenants.timeFormat,
-        timeZone: tenants.timezone,
-        currency: tenants.currency,
-      })
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-
-    if (!row) throw new Error(`the tenant ${tenantId} does not exist`)
+    const tenant = await loadCompanyTenant({ tenantId, slug: tenantId === TENANT_A ? 'tenant-a' : 'tenant-b' })
+    if (!tenant) throw new Error(`the tenant ${tenantId} does not exist`)
 
     return {
-      dateFormat: row.dateFormat,
-      timeFormat: row.timeFormat,
-      timeZone: row.timeZone,
-      currency: row.currency,
+      dateFormat: tenant.dateFormat,
+      timeFormat: tenant.timeFormat,
+      timeZone: tenant.timezone,
+      currency: tenant.currency,
     }
   }
 
@@ -238,10 +239,7 @@ describe('Station 2.7: the formatting context of a tenant (PGlite)', () => {
   })
 
   it('reads the settings once for one row and once for a hundred rows', async () => {
-    let settingsReads = 0
-
     const loadSettings = async (): Promise<Settings> => {
-      settingsReads += 1
       const settings = await readTenantSettings(TENANT_A)
       const branchZone = await readBranchTimeZone(TENANT_A, BRANCH_A)
       return {
@@ -263,21 +261,97 @@ describe('Station 2.7: the formatting context of a tenant (PGlite)', () => {
       referenceTime: new Date('2026-01-02T09:00:00Z'),
     })
 
+    statements = 0
     const oneSettings = await loadSettings()
     const one = createFormatting(contextOf(oneSettings))
     const oneOutput = Array.from({ length: 1 }, () => one.formatDateTime('2026-01-01T21:05:00Z'))
-    const oneReads = settingsReads
+    const oneStatements = statements
 
+    statements = 0
     const manySettings = await loadSettings()
     const many = createFormatting(contextOf(manySettings))
     const manyOutput = Array.from({ length: 100 }, () => many.formatDateTime('2026-01-01T21:05:00Z'))
-    const manyReads = settingsReads - oneReads
+    const manyStatements = statements
 
-    expect(manyReads).toBe(oneReads)
+    expect(manyStatements).toBe(oneStatements)
     // The zone of the branch wins over the zone of the tenant: 21:05Z is
     // 01:05 in Dubai.
     expect(oneOutput[0]).toBe('02/01/2026 01:05')
     expect(manyOutput[0]).toBe(oneOutput[0])
     expect(manyOutput).toHaveLength(100)
   })
+})
+
+describe('Station 2.7: the screen context of a company (PGlite)', () => {
+  it('reads the tenant of the session and not the tenant of the slug alone', async () => {
+    const tenant = await loadCompanyTenant({ tenantId: TENANT_A, slug: 'tenant-a' })
+
+    expect(tenant?.id).toBe(TENANT_A)
+    expect(tenant?.slug).toBe('tenant-a')
+  })
+
+  it('never shows the tenant of another slug', async () => {
+    await expect(loadCompanyTenant({ tenantId: TENANT_A, slug: 'tenant-b' })).resolves.toBeNull()
+    await expect(loadCompanyTenant({ tenantId: TENANT_B, slug: 'tenant-a' })).resolves.toBeNull()
+  })
+
+  it('reads the membership of the session inside the tenant of the session', async () => {
+    const member = await loadCompanyMembership({ tenantId: TENANT_A, userId: USER_A })
+    expect(member?.role).toBe('owner')
+
+    const other = await loadCompanyMembership({ tenantId: TENANT_B, userId: USER_B })
+    expect(other?.role).toBe('owner')
+  })
+
+  it('never shows the membership of another tenant', async () => {
+    await expect(loadCompanyMembership({ tenantId: TENANT_A, userId: USER_B })).resolves.toBeNull()
+    await expect(loadCompanyMembership({ tenantId: TENANT_B, userId: USER_A })).resolves.toBeNull()
+  })
+
+  it('hands the date and the clock over as they are stored', async () => {
+    const tenant = await loadCompanyTenant({ tenantId: TENANT_A, slug: 'tenant-a' })
+
+    expect(tenant?.dateFormat).toBe('DD/MM/YYYY')
+    expect(tenant?.timeFormat).toBe('24h')
+  })
+
+  it('sends the same number of statements for one row and for a hundred rows', async () => {
+    const contextOf = (tenant: {
+      dateFormat: string
+      timeFormat: string
+      timezone: string
+      currency: string
+    }): FormattingContext => ({
+      locale: 'en',
+      channel: 'screen',
+      dateFormat: tenant.dateFormat as FormattingContext['dateFormat'],
+      timeFormat: tenant.timeFormat as FormattingContext['timeFormat'],
+      timeZone: tenant.timezone,
+      currency: tenant.currency,
+      referenceTime: new Date('2026-01-02T09:00:00Z'),
+    })
+
+    // The layout reads the settings once, and the rows of the list are
+    // written with them.
+    statements = 0
+    const oneTenant = await loadCompanyTenant({ tenantId: TENANT_A, slug: 'tenant-a' })
+    const one = createFormatting(contextOf(oneTenant!))
+    Array.from({ length: 1 }, () => one.formatDateTime('2026-01-01T21:05:00Z'))
+    const oneStatements = statements
+
+    statements = 0
+    const manyTenant = await loadCompanyTenant({ tenantId: TENANT_A, slug: 'tenant-a' })
+    const many = createFormatting(contextOf(manyTenant!))
+    Array.from({ length: 100 }, () => many.formatDateTime('2026-01-01T21:05:00Z'))
+    const manyStatements = statements
+
+    expect(manyStatements).toBe(oneStatements)
+  })
+})
+
+afterAll(async () => {
+  if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+  else process.env.DATABASE_APP_ROLE = originalAppRole
+  __resetAppRoleCheckForTests()
+  if (pglite) await pglite.close()
 })

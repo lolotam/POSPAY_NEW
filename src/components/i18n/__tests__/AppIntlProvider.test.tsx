@@ -2,6 +2,7 @@ import React from 'react'
 import { cookies } from 'next/headers'
 import { getLocale, getMessages } from 'next-intl/server'
 import { getSignedInAccountLanguage } from '@/i18n/account-language'
+import { getServerFormatting } from '@/i18n/formatting-server'
 import { AppIntlProvider } from '../AppIntlProvider'
 import { AppLocale } from '../AppLocale'
 import { FormattingClockProvider } from '../FormattingClockProvider'
@@ -126,5 +127,57 @@ describe('AppIntlProvider: the locale and the clock of the request', () => {
 
     expect(clocks).toHaveLength(1)
     expect(clocks[0].props.referenceTime).toBe(clockOf(tree))
+  })
+
+  it('shares its clock with the server adapter of the same request', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-02T09:00:00Z'))
+    try {
+      const tree = await AppIntlProvider({ children: React.createElement('div') })
+      const clock = clockOf(tree) as Date
+
+      // The clock of the request does not move while the request runs.
+      jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
+
+      const server = await getServerFormatting({ dateFormat: 'DD/MM/YYYY', timeFormat: '24h' })
+
+      expect(server.context.referenceTime.getTime()).toBe(clock.getTime())
+      expect(server.context.referenceTime.getTime()).toBe(
+        new Date('2026-01-02T09:00:00Z').getTime(),
+      )
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('measures two groups of settings from the same instant', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-02T09:00:00Z'))
+    try {
+      locale.mockResolvedValue('en')
+      const tree = await AppIntlProvider({ children: React.createElement('div') })
+      const clock = clockOf(tree) as Date
+
+      // The two groups of settings are read in the same request, and the
+      // request has one clock.
+      jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
+      const threeMinutesAgo = new Date(clock.getTime() - 180_000).toISOString()
+
+      const first = await getServerFormatting({ dateFormat: 'DD/MM/YYYY', timeFormat: '24h' })
+      const second = await getServerFormatting({ dateFormat: 'YYYY-MM-DD', timeFormat: '12h' })
+
+      expect(first.context.referenceTime.getTime()).toBe(clock.getTime())
+      expect(second.context.referenceTime.getTime()).toBe(clock.getTime())
+      expect(first.formatRelativeTime(threeMinutesAgo)).toBe('3 minutes ago')
+      expect(second.formatRelativeTime(threeMinutesAgo)).toBe('3 minutes ago')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('renews the clock of the request for every new rendering', async () => {
+    const first = clockOf(await AppIntlProvider({ children: React.createElement('div') })) as Date
+    const second = clockOf(await AppIntlProvider({ children: React.createElement('div') })) as Date
+
+    expect(second.getTime()).toBeGreaterThanOrEqual(first.getTime())
+    expect(second).not.toBe(first)
   })
 })

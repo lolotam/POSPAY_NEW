@@ -108,6 +108,10 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   'src/app/api/c/[slug]/setup/step/[stepIndex]/route.ts',
   // The setup layout reads the company of the slug, before any session exists.
   'src/app/c/[slug]/layout.tsx',
+  // The screen context of a company reads the row of the tenant of the
+  // session and the row of the person in that company. Neither row carries a
+  // branch scope, and the reads are bound to the tenant of the session.
+  'src/lib/company/screen-context.ts',
   // The staff password reset runs on the tenant of the token or of the payload.
   'src/app/api/auth/staff-forgot-password/route.ts',
   'src/app/api/auth/staff-reset-password/route.ts',

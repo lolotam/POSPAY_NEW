@@ -65,6 +65,15 @@ const CHANNEL_RULES = [
 /** The PM3 exclusion of the station. */
 const PM3 = ['lib/dealership/import-currencies.ts']
 
+/**
+ * The expressions of the PM3 exclusion.
+ *
+ * PM3 leaves the non-GCC dealership import money untouched, and every caller
+ * of it with it: the call sites of these expressions are exclusions too, and
+ * not work for the station.
+ */
+const PM3_EXPRESSIONS = ['formatImportMoney']
+
 function channelOf(file) {
   for (const rule of CHANNEL_RULES) {
     if (rule[0].test(file)) return rule[1]
@@ -142,7 +151,9 @@ for (const file of walk(SRC)) {
           type: known,
           channel: channelOf(relative),
           test: /__tests__|\.test\.|\.spec\./.test(relative),
-          pm3: PM3.some((excluded) => relative.startsWith(excluded)),
+          pm3:
+            PM3.some((excluded) => relative.startsWith(excluded)) ||
+            PM3_EXPRESSIONS.includes(expression),
         })
       }
     }

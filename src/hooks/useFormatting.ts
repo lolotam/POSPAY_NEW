@@ -34,9 +34,9 @@ export interface UseFormattingOptions {
    * the tenant: the zone of a selected branch, for instance.
    */
   timeZone?: string | null
-  /** The date pattern of the tenant. */
+  /** The date pattern of the tenant, as it is stored. */
   dateFormat?: string | null
-  /** The clock of the tenant. */
+  /** The clock of the tenant, as it is stored. */
   timeFormat?: string | null
   /** The operating currency of the tenant. */
   currency?: string | null
@@ -63,23 +63,34 @@ export function useFormatting(options?: UseFormattingOptions): Formatting {
   const dateFormat = options?.dateFormat ?? company?.dateFormat ?? null
   const timeFormat = options?.timeFormat ?? company?.timeFormat ?? null
   const currency = options?.currency ?? company?.currency ?? null
-  const timeZone = resolveTimeZone({
-    documentTimeZone: options?.timeZone ?? null,
-    tenantTimeZone: company?.timezone ?? null,
-  })
+
+  // The zone is resolved once for the screen: the validation of a zone is
+  // not free, and a hundred rows share one answer.
+  const timeZone = useMemo(
+    () =>
+      resolveTimeZone({
+        documentTimeZone: options?.timeZone ?? null,
+        tenantTimeZone: company?.timezone ?? null,
+      }),
+    [options?.timeZone, company?.timezone],
+  )
+
   const referenceMs = referenceTime.getTime()
+  const appLocale = toAppLocale(locale) ?? DEFAULT_LOCALE
 
   return useMemo(
     () =>
       createFormatting({
-        locale: toAppLocale(locale) ?? DEFAULT_LOCALE,
+        locale: appLocale,
         channel,
-        dateFormat: resolveDateFormat(dateFormat, toAppLocale(locale) ?? DEFAULT_LOCALE),
+        // The setting is handed over as it is stored: an empty or an unknown
+        // value is not a choice, and the language decides (decision D4).
+        dateFormat: resolveDateFormat(dateFormat, appLocale),
         timeFormat: resolveTimeFormat(timeFormat),
         timeZone,
         currency,
         referenceTime: new Date(referenceMs),
       }),
-    [locale, channel, dateFormat, timeFormat, timeZone, currency, referenceMs],
+    [appLocale, channel, dateFormat, timeFormat, timeZone, currency, referenceMs],
   )
 }

@@ -16,13 +16,13 @@ Regenerate it with `node scripts/inventory-call-sites.js docs/pospay/STATION_2_7
 | `fDate` | 18 |
 | `fDateTime` | 10 |
 | `formatDate` | 129 |
-| `formatDateTime` | 37 |
+| `formatDateTime` | 44 |
 | `formatDistance` | 1 |
 | `formatDistanceToNow` | 3 |
 | `formatImportMoney` | 7 |
 | `formatMoney` | 44 |
 | `formatMoneyPlain` | 23 |
-| `formatRelativeTime` | 19 |
+| `formatRelativeTime` | 31 |
 | `formatTime` | 19 |
 | `moneyText` | 448 |
 | `toFixed` | 223 |
@@ -31,7 +31,7 @@ Regenerate it with `node scripts/inventory-call-sites.js docs/pospay/STATION_2_7
 | `toLocaleTimeString` | 34 |
 | `useDateFormat` | 9 |
 
-| **Total** | **2051** |
+| **Total** | **2070** |
 
 ## The register
 
@@ -1027,7 +1027,7 @@ Regenerate it with `node scripts/inventory-call-sites.js docs/pospay/STATION_2_7
 | `app/c/[slug]/dealership/financing/page.tsx` | 167 | `toLocaleString` | FinancingOptionsPage | number | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/financing/page.tsx` | 167 | `toLocaleString` | FinancingOptionsPage | number | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/financing/page.tsx` | 169 | `toLocaleString` | FinancingOptionsPage | number | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/[id]/page.tsx` | 324 | `formatImportMoney` | OverviewTab | money | screen | planned: 2.7 adoption |
+| `app/c/[slug]/dealership/imports/[id]/page.tsx` | 324 | `formatImportMoney` | OverviewTab | money | screen | PM3 exclusion — untouched |
 | `app/c/[slug]/dealership/imports/[id]/page.tsx` | 343 | `formatMoney` | OverviewTab | money | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/imports/[id]/page.tsx` | 403 | `formatMoney` | OverviewTab | money | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/imports/[id]/page.tsx` | 418 | `formatMoney` | OverviewTab | money | screen | planned: 2.7 adoption |
@@ -1042,13 +1042,13 @@ Regenerate it with `node scripts/inventory-call-sites.js docs/pospay/STATION_2_7
 | `app/c/[slug]/dealership/imports/[id]/page.tsx` | 506 | `toLocaleString` | OverviewTab | number | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/imports/[id]/page.tsx` | 507 | `toLocaleString` | OverviewTab | number | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/imports/[id]/page.tsx` | 620 | `toLocaleDateString` | DocumentsTab | date | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/[id]/page.tsx` | 751 | `formatImportMoney` | ValueCard | money | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/new/page.tsx` | 847 | `formatImportMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
+| `app/c/[slug]/dealership/imports/[id]/page.tsx` | 751 | `formatImportMoney` | ValueCard | money | screen | PM3 exclusion — untouched |
+| `app/c/[slug]/dealership/imports/new/page.tsx` | 847 | `formatImportMoney` | NewImportPageInner | money | screen | PM3 exclusion — untouched |
 | `app/c/[slug]/dealership/imports/new/page.tsx` | 854 | `formatMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
-| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
+| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | PM3 exclusion — untouched |
+| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | PM3 exclusion — untouched |
+| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | PM3 exclusion — untouched |
+| `app/c/[slug]/dealership/imports/new/page.tsx` | 859 | `formatImportMoney` | NewImportPageInner | money | screen | PM3 exclusion — untouched |
 | `app/c/[slug]/dealership/imports/new/page.tsx` | 884 | `formatMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/imports/new/page.tsx` | 893 | `formatMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
 | `app/c/[slug]/dealership/imports/new/page.tsx` | 899 | `formatMoney` | NewImportPageInner | money | screen | planned: 2.7 adoption |
@@ -1586,6 +1586,8 @@ Regenerate it with `node scripts/inventory-call-sites.js docs/pospay/STATION_2_7
 | `components/files/FileDetailPanel.tsx` | 730 | `formatDateTime` | FileDetailPanel | date-time | screen | planned: 2.7 adoption |
 | `components/files/FileUploadModal.tsx` | 356 | `toFixed` | formatSize | number | screen | planned: 2.7 adoption |
 | `components/files/FileUploadModal.tsx` | 357 | `toFixed` | formatSize | number | screen | planned: 2.7 adoption |
+| `components/i18n/__tests__/AppIntlProvider.test.tsx` | 169 | `formatRelativeTime` | module | relative | screen | test |
+| `components/i18n/__tests__/AppIntlProvider.test.tsx` | 170 | `formatRelativeTime` | module | relative | screen | test |
 | `components/import-export/ExportDialog.tsx` | 233 | `toLocaleString` | ExportDialog | number | screen | planned: 2.7 adoption |
 | `components/import-export/ExportDialog.tsx` | 234 | `toLocaleString` | ExportDialog | number | screen | planned: 2.7 adoption |
 | `components/import-export/ExportDialog.tsx` | 243 | `toLocaleString` | ExportDialog | number | screen | planned: 2.7 adoption |
@@ -1852,35 +1854,52 @@ Regenerate it with `node scripts/inventory-call-sites.js docs/pospay/STATION_2_7
 | `hooks/__tests__/useCurrency.test.tsx` | 35 | `fCurrency` | module | money | screen | test |
 | `hooks/__tests__/useCurrency.test.tsx` | 41 | `fCurrency` | module | money | screen | test |
 | `hooks/__tests__/useCurrency.test.tsx` | 42 | `fCurrency` | module | money | screen | test |
-| `hooks/__tests__/useFormatting.test.tsx` | 53 | `formatRelativeTime` | Probe | relative | screen | test |
-| `hooks/__tests__/useFormatting.test.tsx` | 54 | `formatDateTime` | Probe | date-time | screen | test |
+| `hooks/__tests__/useFormatting.test.tsx` | 52 | `formatRelativeTime` | Probe | relative | screen | test |
+| `hooks/__tests__/useFormatting.test.tsx` | 53 | `formatDateTime` | Probe | date-time | screen | test |
 | `hooks/useCurrency.ts` | 18 | `Intl.NumberFormat` | groupDecimal | number | screen | planned: 2.7 adoption |
 | `hooks/useCurrency.ts` | 62 | `formatMoney` | useCurrency | money | screen | planned: 2.7 adoption |
+| `i18n/__fixtures__/hydration-probe.ts` | 24 | `formatRelativeTime` | module | relative | other | planned: 2.7 adoption |
+| `i18n/__fixtures__/hydration-probe.ts` | 25 | `formatRelativeTime` | module | relative | other | planned: 2.7 adoption |
+| `i18n/__fixtures__/hydration-probe.ts` | 26 | `formatDateTime` | module | date-time | other | planned: 2.7 adoption |
 | `i18n/__tests__/config.test.ts` | 25 | `Intl.NumberFormat` | module | number | other | test |
 | `i18n/__tests__/config.test.ts` | 26 | `Intl.NumberFormat` | module | number | other | test |
-| `i18n/__tests__/formatting-context.pglite.test.ts` | 268 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-context.pglite.test.ts` | 267 | `formatDateTime` | module | date-time | other | test |
 | `i18n/__tests__/formatting-context.pglite.test.ts` | 273 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 120 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 121 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 138 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 139 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 157 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 158 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 167 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting-performance.test.ts` | 168 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 186 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting.test.ts` | 190 | `formatDateTime` | module | date-time | other | test |
-| `i18n/__tests__/formatting.test.ts` | 282 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 286 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 290 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 294 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 298 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 302 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 307 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/__tests__/formatting.test.ts` | 311 | `formatRelativeTime` | module | relative | other | test |
-| `i18n/formatting.ts` | 240 | `Intl.NumberFormat` | numberFormatter | number | other | planned: 2.7 adoption |
-| `i18n/formatting.ts` | 251 | `Intl.DateTimeFormat` | dateFormatter | date-time | other | planned: 2.7 adoption |
-| `i18n/formatting.ts` | 260 | `Intl.RelativeTimeFormat` | relativeFormatter | relative | other | planned: 2.7 adoption |
+| `i18n/__tests__/formatting-context.pglite.test.ts` | 339 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-context.pglite.test.ts` | 345 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-hydration.test.tsx` | 44 | `formatRelativeTime` | Screen | relative | other | test |
+| `i18n/__tests__/formatting-hydration.test.tsx` | 45 | `formatRelativeTime` | Screen | relative | other | test |
+| `i18n/__tests__/formatting-hydration.test.tsx` | 46 | `formatDateTime` | Screen | date-time | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 150 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 151 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 166 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 167 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 185 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 186 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 195 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 196 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 241 | `formatDateTime` | Screen | date-time | other | test |
+| `i18n/__tests__/formatting-performance.test.tsx` | 241 | `formatRelativeTime` | Screen | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 142 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 143 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 273 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting.test.ts` | 277 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting.test.ts` | 380 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 384 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 388 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 392 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 396 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 400 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 405 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 409 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 413 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 446 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting.test.ts` | 447 | `formatDateTime` | module | date-time | other | test |
+| `i18n/__tests__/formatting.test.ts` | 449 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/__tests__/formatting.test.ts` | 450 | `formatRelativeTime` | module | relative | other | test |
+| `i18n/formatting.ts` | 439 | `Intl.NumberFormat` | numberFormatter | number | other | planned: 2.7 adoption |
+| `i18n/formatting.ts` | 450 | `Intl.DateTimeFormat` | dateFormatter | date-time | other | planned: 2.7 adoption |
+| `i18n/formatting.ts` | 459 | `Intl.RelativeTimeFormat` | relativeFormatter | relative | other | planned: 2.7 adoption |
 | `lib/accounting/auto-post.ts` | 303 | `moneyText` | postSaleToGL | money | service | planned: 2.7 adoption |
 | `lib/accounting/auto-post.ts` | 324 | `moneyText` | postSaleToGL | money | service | planned: 2.7 adoption |
 | `lib/accounting/auto-post.ts` | 325 | `moneyText` | postSaleToGL | money | service | planned: 2.7 adoption |

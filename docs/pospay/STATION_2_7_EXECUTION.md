@@ -252,6 +252,121 @@ equal, and a warm operation builds no new formatter. The PGlite suite reads the 
 of two tenants through the production wrapper with explicit tenant predicates; the branch
 of the other tenant stays invisible.
 
+## Phase 2 — the review round (2.7a, round 1)
+
+The review of the head `5e68efb2` (read-only) found nine issues: seven of priority P2 and
+two of priority P3. The round closes with the fix of all of them, with an assertion of its
+own for every defect and the full Jest gate on the result.
+
+### The findings and their fixes
+
+| # | The finding | The fix | The evidence |
+|---|---|---|---|
+| P2-1 | The request had more than one clock: the provider and the server adapter each built their own, so at the minute boundary one part of a screen read `now` and another `1 minute ago`. | `src/i18n/formatting-clock.ts` holds one epoch per request (the cache of React scopes it to the request). `AppIntlProvider` renews it when the rendering starts and hands it to the screen; `getServerFormatting` reads that epoch instead of building a `new Date()` of its own. | `AppIntlProvider.test.tsx`: the epoch of the adapter is the epoch of the provider, and two groups of settings are measured from it. The clock of the request does not move while the request runs: the test moves the clock of the runtime five minutes forward and the epoch stays. |
+| P2-2 | The parsing of a timestamp changed with the device, and accepted a day the calendar does not know (`2023-02-29` became the first of March). | One strict parser, `parseInstant` in `src/i18n/formatting.ts`: the text carries `Z` or an offset, every component of the date and of the time is checked before the moment is built, and the instants and the relative times share it. | `formatting.test.ts`: `2023-02-29T12:30:00Z` is refused, an instant without a zone is refused, an offset is read. `formatting-hydration.test.tsx`: the same screen under `UTC` and under `Asia/Kuwait`, a real hydration without a difference, and the same answer in two processes with two zones of the host. |
+| P2-3 | The settings of the layout were not bound to the tenant of the session, and the isolation test did not run the production path. | `src/lib/company/screen-context.ts` is the production loader: the tenant is read with `id = session.user.tenantId` and `slug = slug` inside the tenant transaction, and the membership with `users.tenantId = session.user.tenantId`. The layout keeps its guards of the slug and of the membership. | `formatting-context.pglite.test.ts` runs the production loader with two tenants: the tenant of another slug is null, the membership of another tenant is null. `layout-tenant-binding.test.tsx`: the layout calls the loader with the tenant of the session. |
+| P2-4 | An empty date setting took the language fallback away: the layout passed `DD/MM/YYYY` as if it were a choice. | The layout hands the setting over as it is stored, and `resolveDateFormat` and `resolveTimeFormat` let the language decide (D4). | `layout-tenant-binding.test.tsx`: the context of the screen carries the stored value, and the language decides. `useFormatting.test.tsx`: the same from the client adapter. |
+| P2-5 | Equivalent numeric inputs gave different results: `1.2345` with two digits was `1.2345` as a text and `1.23` as a number, a blank was a zero, and `+9007199254740993` lost a digit. | The numeric input is checked before it is converted, a signed whole text is read with `BigInt`, the precision of the quantity is applied to the texts and to the numbers alike, and the value keeps its own precision when no precision is asked for. | `formatting.test.ts`: the blank is `-`, the signed whole text keeps every digit, and the precision of the text and of the number is the same. |
+| P2-6 | The performance test measured the factory and not the adapter, and the zone of the screen was validated for every row. | The validation of a zone is kept (`KNOWN_ZONES` in `src/i18n/formatting.ts`), and the client adapter resolves the zone once for the screen. The measurement runs through the production path. | `formatting-performance.test.tsx`: one row and a hundred rows build the same formatters, and a hundred rows validate the zone once (100 before the fix). `formatting-context.pglite.test.ts`: the statements of the database are the same for one row and for a hundred rows. |
+| P2-7 | The evidence of the regressions was a missing module, and the full Jest gate was not recorded. | Every defect has an assertion of its own, and the full suite is recorded below. | The fail-before run below: 21 assertions fail, one for every defect, and no missing module. |
+| P3-8 | The register of the call sites sent the later parts to change the excluded call sites. | The call sites of `formatImportMoney` carry the exclusion of PM3, and the register is refreshed from the head. | `station-call-sites.test.ts`: every row of `formatImportMoney` carries `PM3 exclusion`. The register: `docs/pospay/STATION_2_7_CALL_SITES.md`. |
+| P3-9 | The years from `0001` to `0099` were shown with two digits, and the long form showed the twentieth century. | The year is written with four digits, and the long form builds its date with `setUTCFullYear`. | `formatting.test.ts`: `0099-01-02` is `02/01/0099`, and the long form never says `1999`. |
+
+### The fail-before evidence
+
+The sources of the round were put back to the reviewed head `5e68efb2`, the new tests
+stayed, and the eight suites of the station ran:
+
+```sh
+npx jest --ci --runInBand --no-color --runTestsByPath \
+  src/i18n/__tests__/formatting.test.ts \
+  src/i18n/__tests__/formatting-hydration.test.tsx \
+  src/i18n/__tests__/formatting-performance.test.tsx \
+  src/i18n/__tests__/formatting-context.pglite.test.ts \
+  src/i18n/__tests__/station-call-sites.test.ts \
+  src/hooks/__tests__/useFormatting.test.tsx \
+  src/components/i18n/__tests__/AppIntlProvider.test.tsx \
+  "src/app/c/[slug]/__tests__/layout-tenant-binding.test.tsx"
+```
+
+```text
+Test Suites: 7 failed, 1 passed, 8 total
+Tests:       21 failed, 98 passed, 119 total
+```
+
+The 21 failures are assertions of behaviour, and not a missing module:
+
+```text
+● the call-site register of the station › marks every call of the PM3 exclusion as untouched
+● Station 2.7: the screen context of a company (PGlite) › never shows the tenant of another slug
+● Station 2.7: the screen context of a company (PGlite) › never shows the membership of another tenant
+● the hydration of the formatting layer › refuses a moment without a zone in every zone of the host
+● the hydration of the formatting layer › reads the same values in two processes with two zones of the host
+● the formatting performance through the client adapter › validates the zone of the screen once and not once per row
+● the company layout and the identity of the tenant › reads the tenant of the session and not the slug alone
+● the company layout and the identity of the tenant › reads the membership inside the tenant of the session
+● the company layout and the identity of the tenant › hands the date and the clock over as they are stored
+● the company layout and the identity of the tenant › lets the language decide when the stored setting is not a choice
+● the Gregorian civil date › writes the years before 1000 with their four digits
+● the Gregorian civil date › writes the long form of a year before 1000 without the twentieth century
+● the strict instant › refuses a day the calendar does not know
+● the strict instant › measures a relative time only from an instant
+● integer grouping › keeps every digit of a signed whole text
+● integer grouping › never writes a blank as a zero
+● quantity precision › applies the precision to a text and to a number alike
+● quantity precision › keeps the precision of the value when no precision is asked for
+● relative time › refuses a moment that carries no zone
+● AppIntlProvider: the locale and the clock of the request › shares its clock with the server adapter of the same request
+● AppIntlProvider: the locale and the clock of the request › measures two groups of settings from the same instant
+```
+
+The values that were wrong before the fix:
+
+```text
+Expected: "02/01/0099"             Received: "02/01/99"
+Expected: "-"                      Received: "01/03/2023 3:30 PM"
+Expected: "9,007,199,254,740,993" Received: "9,007,199,254,740,992"
+Expected: "-"                      Received: "0"
+Expected: "1.23"                   Received: "1.2345"
+Expected: 1 (the validations)      Received: 100
+```
+
+The layout of the defect of the tenant is the same in the two tenants of the PGlite suite:
+the row of the tenant of the other slug came back, and the membership of the other tenant
+came back as well.
+
+### What the round touched besides the findings
+
+| File | Why |
+|---|---|
+| `src/lib/branches/scope-coverage.ts` | The new production loader runs a tenant transaction for the system, so it is registered in `SYSTEM_PATH_ALLOWLIST`. The ratchet of station 1.9a (`src/__tests__/branch-scope-ratchet.test.ts`) asks for it. |
+| `src/i18n/__fixtures__/hydration-probe.ts` | The probe of the hydration test: it prints what the production module reads, so the test can run it in two processes with two zones of the host. |
+| `docs/pospay/STATION_2_7_CALL_SITES.md` | The register of the call sites, refreshed from the head of the round. |
+
+The zone of the branch is still read by the suite of PGlite and not by the production
+loader: the loading of the zone of the selected branch belongs to T116, as the plan says.
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the changed files and `scripts/inventory-call-sites.js` | PASS, 0 problems |
+| Migrations | `npm run validate:migrations` | PASS, 159 files, 0000 to 0158, no duplicate |
+| The eight suites of the station | `npx jest --ci --runInBand` on the suites of the station | PASS, 8 suites, 119 tests |
+| The full suite of the repository | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, 614 suites of 618 (4 skipped), 7,465 tests of 7,475 (8 skipped, 2 todo), 1,241 s |
+
+```text
+Test Suites: 4 skipped, 614 passed, 614 of 618 total
+Tests:       8 skipped, 2 todo, 7465 passed, 7475 total
+Snapshots:   0 total
+Time:        1241.87 s
+Ran all test suites.
+```
+
+No schema file and no journal file changed by this round either: `src/lib/db/schema.ts` and
+`drizzle/meta/_journal.json` carry no diff of it.
+
 ## The gates
 
 | Gate | Command | Result |
@@ -261,6 +376,8 @@ of the other tenant stays invisible.
 | Migrations | `npm run validate:migrations` | PASS, 159 files, 0000 to 0158, no duplicate |
 | Unit tests | `npx jest --ci --maxWorkers=4 --testTimeout=60000` (the new and the affected suites) | PASS, 35 suites, 260 tests |
 | Foundation checkpoint | the six suites of the plan | PASS, 6 suites, 90 tests |
+| Review round checkpoint | the eight suites of the station (2.7a, round 1) | PASS, 8 suites, 119 tests |
+| Full suite of the round | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, 614 suites (4 skipped), 7,465 tests (8 skipped, 2 todo) |
 
 No schema file and no journal file changed: `src/lib/db/schema.ts` and
 `drizzle/meta/_journal.json` carry no diff of this station.

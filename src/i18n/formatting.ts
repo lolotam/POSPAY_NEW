@@ -8,8 +8,9 @@
  * value reads the same on the screen, on a receipt and in a message.
  *
  * The module reaches for nothing but the Intl API and the zone validator of
- * the branches, so the client bundle and the server build share it. It keeps
- * no global state: every formatter belongs to the context that built it.
+ * the branches, so the client bundle and the server build share it. Every
+ * formatter belongs to the context that built it; the only shared state is
+ * the memo of the zone validation, which is a pure function of its input.
  */
 
 import { intlLocaleOf, type AppLocale } from './config'
@@ -90,6 +91,9 @@ export function isTenantTimeFormat(value: unknown): value is TenantTimeFormat {
 /**
  * The date pattern of a presentation: the tenant pattern when it is one of
  * the five, the convention of the language otherwise.
+ *
+ * An empty or an unknown setting is not a choice: the language decides
+ * (decision D4).
  */
 export function resolveDateFormat(value: unknown, locale: AppLocale): TenantDateFormat {
   return isTenantDateFormat(value) ? value : LANGUAGE_DATE_FORMAT[locale]
@@ -103,11 +107,31 @@ export function resolveTimeFormat(value: unknown): TenantTimeFormat | null {
   return isTenantTimeFormat(value) ? value : null
 }
 
+/**
+ * The zones the runtime already answered for.
+ *
+ * The validation of a zone builds an Intl formatter, so a list of a hundred
+ * rows of one zone would build a hundred of them. The answer depends on the
+ * runtime only, so it is kept.
+ */
+const KNOWN_ZONES = new Map<string, boolean>()
+
+/** The size after which the memo starts over, so it cannot grow without end. */
+const KNOWN_ZONES_LIMIT = 512
+
 /** The zone itself when the runtime knows it, null otherwise. */
 function validZone(value: unknown): string | null {
   if (typeof value !== 'string') return null
   if (value.trim() === '') return null
-  return isValidTimeZone(value) ? value : null
+
+  const known = KNOWN_ZONES.get(value)
+  if (known !== undefined) return known ? value : null
+
+  const valid = isValidTimeZone(value)
+  if (KNOWN_ZONES.size >= KNOWN_ZONES_LIMIT) KNOWN_ZONES.clear()
+  KNOWN_ZONES.set(value, valid)
+
+  return valid ? value : null
 }
 
 /**
@@ -213,10 +237,185 @@ interface WallParts {
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_ONLY = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/
-const DECIMAL_ONLY = /^([+-]?)(\d+)(?:\.(\d+))?$/
-const INTEGER_ONLY = /^-?\d+$/
-/** An instant carries Z or an offset; a bare date and time is not one. */
-const INSTANT = /(Z|[+-]\d{2}:?\d{2})$/
+const INTEGER_ONLY = /^[+-]?\d+$/
+const NUMBER_ONLY = /^[+-]?\d+(?:\.\d+)?$/
+
+/**
+ * An instant carries a date, a time and a zone. The zone is required: a bare
+ * date and time is a wall time of an unknown place, not an instant.
+ */
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})$/
+
+/**
+ * True when the calendar knows that day of that month of that year.
+ *
+ * The check is on the components themselves: the runtime would otherwise
+ * carry 2023-02-29 over to the first of March.
+ */
+function isRealDay(year: number, month: number, day: number): boolean {
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false
+
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  date.setUTCHours(0, 0, 0, 0)
+
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  )
+}
+
+/**
+ * The one parser of the instants (station 2.7).
+ *
+ * The text has to carry Z or an offset, and every component of the date and
+ * of the time is checked before the moment is built. The result does not
+ * depend on the zone of the process, so the server and the client read the
+ * same moment and the hydration never differs.
+ *
+ * The instants and the relative times share this parser: a moment without a
+ * zone is not an instant, and a relative time is measured from an instant.
+ *
+ * @param value - The text of the instant.
+ * @returns The moment, or null when the text is not an instant.
+ */
+export function parseInstant(value: string): Date | null {
+  const match = INSTANT.exec(value.trim())
+  if (!match) return null
+
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] === undefined ? 0 : Number(match[6])
+  const millisecond = match[7] === undefined ? 0 : Number(match[7].slice(0, 3).padEnd(3, '0'))
+  const zone = match[8]
+
+  if (!isRealDay(year, month, day)) return null
+  if (hour > 23 || minute > 59 || second > 59) return null
+
+  const offsetMinutes =
+    zone === 'Z'
+      ? 0
+      : (zone.startsWith('-') ? -1 : 1) *
+        (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2)))
+  if (Math.abs(offsetMinutes) > 14 * 60) return null
+
+  const utc = new Date(0)
+  utc.setUTCFullYear(year, month - 1, day)
+  utc.setUTCHours(hour, minute, second, millisecond)
+
+  return new Date(utc.getTime() - offsetMinutes * 60_000)
+}
+
+/** A decimal text, split into its parts and kept exact. */
+interface DecimalText {
+  /** True when the value is below zero. */
+  negative: boolean
+  /** The digits of the whole part. */
+  whole: string
+  /** The digits of the fraction, without the separator. */
+  fraction: string
+}
+
+/**
+ * The exact decimal of a text, or null when the text is not one.
+ *
+ * The text is checked before it is converted, so a blank, a word or an
+ * exponent never becomes a number.
+ */
+function splitDecimal(text: string): DecimalText | null {
+  const trimmed = text.trim()
+  if (!NUMBER_ONLY.test(trimmed)) return null
+
+  const negative = trimmed.startsWith('-')
+  const body = trimmed.replace(/^[+-]/, '')
+  const dot = body.indexOf('.')
+
+  return {
+    negative,
+    whole: dot === -1 ? body : body.slice(0, dot),
+    fraction: dot === -1 ? '' : body.slice(dot + 1),
+  }
+}
+
+/**
+ * The decimal with the requested precision.
+ *
+ * A fraction longer than the maximum is rounded away from zero on a tie, and
+ * a fraction shorter than the minimum is padded with zeros. The whole part
+ * grows by one when the rounding carries into it.
+ */
+function withPrecision(decimal: DecimalText, minimum: number, maximum: number): DecimalText {
+  let { whole, fraction } = decimal
+
+  if (fraction.length > maximum) {
+    const kept = fraction.slice(0, maximum)
+    const next = fraction.charCodeAt(maximum) - 48
+
+    if (next >= 5) {
+      const digits = kept.split('')
+      let index = digits.length - 1
+      while (index >= 0 && digits[index] === '9') {
+        digits[index] = '0'
+        index -= 1
+      }
+
+      if (index < 0) {
+        whole = (BigInt(whole) + BigInt(1)).toString()
+        fraction = '0'.repeat(maximum)
+      } else {
+        digits[index] = String(Number(digits[index]) + 1)
+        fraction = digits.join('')
+      }
+    } else {
+      fraction = kept
+    }
+  }
+
+  if (fraction.length < minimum) fraction = fraction.padEnd(minimum, '0')
+
+  return { negative: decimal.negative, whole, fraction }
+}
+
+/**
+ * The decimal of a number, written the shortest way that reads back.
+ *
+ * The exponent form of the runtime is expanded, so the text is a decimal the
+ * formatting layer can round exactly.
+ */
+function expandExponential(text: string): string | null {
+  if (NUMBER_ONLY.test(text)) return text
+
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(text)
+  if (!match) return null
+
+  const sign = match[1]
+  const whole = match[2]
+  const fraction = match[3] ?? ''
+  const exponent = Number(match[4])
+  const digits = whole + fraction
+  const point = whole.length + exponent
+
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`
+  if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}`
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`
+}
+
+/** The decimal moved two places to the right: the scaling of a ratio. */
+function scaleByHundred(decimal: DecimalText): DecimalText {
+  const digits = decimal.whole + decimal.fraction
+  const point = decimal.whole.length + 2
+  const padded = digits.padEnd(point, '0')
+
+  return {
+    negative: decimal.negative,
+    whole: padded.slice(0, point),
+    fraction: padded.slice(point),
+  }
+}
 
 /**
  * The formatting factory of station 2.7.
@@ -278,18 +477,42 @@ export function createFormatting(context: FormattingContext): Formatting {
   const groupWhole = (whole: string): string =>
     numberFormatter('group', { useGrouping: true, maximumFractionDigits: 0 }).format(BigInt(whole))
 
-  /** The value as a finite number, or null when it is not one. */
-  const toNumber = (value: number | string | null | undefined): number | null => {
-    if (value === null || value === undefined || value === '') return null
-    const parsed = typeof value === 'number' ? value : Number(value)
-    return Number.isFinite(parsed) ? parsed : null
+  /** The exact decimal text, grouped and with the separator of the language. */
+  const renderDecimalText = (decimal: DecimalText): string => {
+    const separator = decimal.fraction ? decimalSeparator() : ''
+    return `${decimal.negative ? '-' : ''}${groupWhole(decimal.whole)}${separator}${decimal.fraction}`
+  }
+
+  /** The sign of the language, with the direction marks it carries. */
+  const percentSign = (): string =>
+    numberFormatter('percent-sign', {
+      style: 'percent',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    })
+      .formatToParts(1)
+      .filter((part) => part.type !== 'integer')
+      .map((part) => part.value)
+      .join('')
+
+  /** The exact decimal of a value, or null when the value is not one. */
+  const decimalOf = (value: number | string | null | undefined): DecimalText | null => {
+    if (value === null || value === undefined) return null
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) return null
+      const text = expandExponential(String(value))
+      return text === null ? null : splitDecimal(text)
+    }
+    if (typeof value !== 'string') return null
+    return splitDecimal(value)
   }
 
   /** The value as a moment, or null when it is not one. */
   const toMoment = (value: string | Date | null | undefined): Date | null => {
     if (value === null || value === undefined || value === '') return null
-    const date = value instanceof Date ? value : new Date(value)
-    return Number.isNaN(date.getTime()) ? null : date
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
+    if (typeof value !== 'string') return null
+    return parseInstant(value)
   }
 
   /** An instant that carries Z or an offset. */
@@ -298,24 +521,12 @@ export function createFormatting(context: FormattingContext): Formatting {
       return Number.isNaN(value.getTime()) ? null : value
     }
     if (typeof value !== 'string') return null
-    const trimmed = value.trim()
-    if (!INSTANT.test(trimmed)) return null
-    const date = new Date(trimmed)
-    return Number.isNaN(date.getTime()) ? null : date
+    return parseInstant(value)
   }
 
   /** The calendar day of a date-only text, when the calendar knows it. */
   const civilFromNumbers = (year: number, month: number, day: number): CivilParts | null => {
-    const date = new Date(0)
-    date.setUTCFullYear(year, month - 1, day)
-    date.setUTCHours(0, 0, 0, 0)
-    if (
-      date.getUTCFullYear() !== year ||
-      date.getUTCMonth() !== month - 1 ||
-      date.getUTCDate() !== day
-    ) {
-      return null
-    }
+    if (!isRealDay(year, month, day)) return null
     return { year, month, day }
   }
 
@@ -404,7 +615,8 @@ export function createFormatting(context: FormattingContext): Formatting {
   const renderCivilDate = (parts: CivilParts): string => {
     const day = String(parts.day).padStart(2, '0')
     const month = String(parts.month).padStart(2, '0')
-    const year = String(parts.year)
+    // The years before 1000 keep their four digits: 0099 is not 99.
+    const year = String(parts.year).padStart(4, '0')
 
     switch (datePattern) {
       case 'MM/DD/YYYY':
@@ -422,7 +634,7 @@ export function createFormatting(context: FormattingContext): Formatting {
   }
 
   const formatCount = (value: number | bigint | string | null | undefined): string => {
-    if (value === null || value === undefined || value === '') return placeholder
+    if (value === null || value === undefined) return placeholder
 
     const formatter = numberFormatter('count', {
       useGrouping: true,
@@ -438,7 +650,11 @@ export function createFormatting(context: FormattingContext): Formatting {
     }
 
     const trimmed = value.trim()
+    if (trimmed === '') return placeholder
+    // A signed whole text keeps every digit: it never becomes a double.
     if (INTEGER_ONLY.test(trimmed)) return formatter.format(BigInt(trimmed))
+    if (!NUMBER_ONLY.test(trimmed)) return placeholder
+
     const parsed = Number(trimmed)
     if (!Number.isFinite(parsed)) return placeholder
     return formatter.format(Number.isInteger(parsed) ? BigInt(parsed) : parsed)
@@ -448,65 +664,29 @@ export function createFormatting(context: FormattingContext): Formatting {
     value: number | string | null | undefined,
     options?: NumberFormatOptions,
   ): string => {
-    if (typeof value === 'string') {
-      const trimmed = value.trim()
-      const decimal = DECIMAL_ONLY.exec(trimmed)
-      if (!decimal) return placeholder
-      const negative = decimal[1] === '-'
-      const whole = decimal[2]
-      const fraction = decimal[3] ?? ''
-      const separator = fraction ? decimalSeparator() : ''
-      return `${negative ? '-' : ''}${groupWhole(whole)}${separator}${fraction}`
-    }
+    const decimal = decimalOf(value)
+    if (!decimal) return placeholder
 
-    const number = toNumber(value)
-    if (number === null) return placeholder
+    // Without options the value keeps its own precision.
+    if (!options) return renderDecimalText(decimal)
 
-    const minimum = options?.minimumFractionDigits ?? 0
-    const maximum = options?.maximumFractionDigits ?? 3
-    return numberFormatter(`quantity:${minimum}:${maximum}`, {
-      useGrouping: true,
-      minimumFractionDigits: minimum,
-      maximumFractionDigits: maximum,
-    }).format(number)
+    const minimum = options.minimumFractionDigits ?? 0
+    const maximum = Math.max(options.maximumFractionDigits ?? decimal.fraction.length, minimum)
+    return renderDecimalText(withPrecision(decimal, minimum, maximum))
   }
 
   const formatPercent = (
     value: number | string | null | undefined,
     options?: PercentFormatOptions,
   ): string => {
-    const number = toNumber(value)
-    if (number === null) return placeholder
+    const decimal = decimalOf(value)
+    if (!decimal) return placeholder
 
     const minimum = options?.minimumFractionDigits ?? 0
-    const maximum = options?.maximumFractionDigits ?? 2
+    const maximum = Math.max(options?.maximumFractionDigits ?? 2, minimum)
 
-    if (options?.ratio) {
-      return numberFormatter(`percent:${minimum}:${maximum}`, {
-        style: 'percent',
-        minimumFractionDigits: minimum,
-        maximumFractionDigits: maximum,
-      }).format(number)
-    }
-
-    const points = numberFormatter(`points:${minimum}:${maximum}`, {
-      useGrouping: true,
-      minimumFractionDigits: minimum,
-      maximumFractionDigits: maximum,
-    }).format(number)
-
-    // The sign of the language, with the direction marks it carries.
-    const sign = numberFormatter('percent-sign', {
-      style: 'percent',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    })
-      .formatToParts(1)
-      .filter((part) => part.type !== 'integer')
-      .map((part) => part.value)
-      .join('')
-
-    return `${points}${sign}`
+    const scaled = options?.ratio ? scaleByHundred(decimal) : decimal
+    return `${renderDecimalText(withPrecision(scaled, minimum, maximum))}${percentSign()}`
   }
 
   const formatCompact = (
@@ -544,11 +724,18 @@ export function createFormatting(context: FormattingContext): Formatting {
             Number(dateOnly[3]),
           )
           if (!parts) return placeholder
+
+          // The year is set on its own, so the years before 1000 keep their
+          // own value and do not become the years of the twentieth century.
+          const date = new Date(0)
+          date.setUTCFullYear(parts.year, parts.month - 1, parts.day)
+          date.setUTCHours(0, 0, 0, 0)
+
           return dateFormatter('long:UTC', {
             calendar: 'gregory',
             dateStyle: 'long',
             timeZone: 'UTC',
-          }).format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)))
+          }).format(date)
         }
       }
 

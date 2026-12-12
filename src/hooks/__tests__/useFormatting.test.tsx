@@ -109,6 +109,16 @@ describe('the client adapter of the formatting factory', () => {
     expect(screen.getByTestId('instant')).toHaveTextContent('00:05')
   })
 
+  it('lets the language decide when the tenant setting is empty', () => {
+    render(tree({ company: company({ dateFormat: '' }) }))
+    expect(screen.getByTestId('date')).toHaveTextContent('01/02/2026')
+  })
+
+  it('lets the language decide when the tenant setting is unknown', () => {
+    render(tree({ company: company({ dateFormat: 'nonsense' }) }))
+    expect(screen.getByTestId('date')).toHaveTextContent('01/02/2026')
+  })
+
   it('works without a company context', () => {
     render(tree({ company: null }))
     // No tenant context: the language convention and the deterministic zone.

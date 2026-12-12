@@ -6,6 +6,11 @@
  * the rows are rendered, and the formatters of the request are reused, so a
  * hundred rows never read the settings again.
  *
+ * The clock of the request is shared with the provider of the screen
+ * (src/i18n/formatting-clock.ts): one request measures every relative time
+ * of the screen from one instant, so a list never shows two different
+ * "three minutes ago" at the minute boundary.
+ *
  * The cache of React keeps the formatting of a request local: outside a
  * request the function simply runs, and no state survives the call.
  */
@@ -13,6 +18,7 @@
 import { cache } from 'react'
 import { getLocale } from 'next-intl/server'
 import { toAppLocale, DEFAULT_LOCALE } from './config'
+import { getRequestClock } from './formatting-clock'
 import {
   createFormatting,
   resolveDateFormat,
@@ -24,9 +30,9 @@ import {
 
 /** The authorized settings of the tenant or of the document. */
 export interface ServerFormattingSettings {
-  /** The date pattern of the tenant. */
+  /** The date pattern of the tenant, as it is stored. */
   dateFormat?: string | null
-  /** The clock of the tenant. */
+  /** The clock of the tenant, as it is stored. */
   timeFormat?: string | null
   /** The zone of the tenant. */
   timeZone?: string | null
@@ -62,7 +68,7 @@ const buildFormatting = cache(
     timeFormat: string | null,
     timeZone: string | null,
     currency: string | null,
-    referenceMs: number | null,
+    referenceMs: number,
     documentTimeZone: string | null,
     branchTimeZone: string | null,
     aggregate: boolean,
@@ -72,6 +78,8 @@ const buildFormatting = cache(
     return createFormatting({
       locale: appLocale,
       channel,
+      // The setting is handed over as it is stored: an empty or an unknown
+      // value is not a choice, and the language decides (decision D4).
       dateFormat: resolveDateFormat(dateFormat, appLocale),
       timeFormat: resolveTimeFormat(timeFormat),
       timeZone: resolveTimeZone({
@@ -81,8 +89,7 @@ const buildFormatting = cache(
         aggregate,
       }),
       currency: currency ?? null,
-      // Without a clock of its own the request keeps the first one it read.
-      referenceTime: referenceMs === null ? new Date() : new Date(referenceMs),
+      referenceTime: new Date(referenceMs),
     })
   },
 )
@@ -99,7 +106,12 @@ export async function getServerFormatting(
   options: ServerFormattingOptions = {},
 ): Promise<Formatting> {
   const locale = await getLocale()
-  const referenceMs = options.referenceTime ? options.referenceTime.getTime() : null
+
+  // One clock for the whole request: the epoch of the request, and not a new
+  // one for every group of settings.
+  const referenceMs = options.referenceTime
+    ? options.referenceTime.getTime()
+    : (await getRequestClock()).getTime()
 
   return buildFormatting(
     locale,

@@ -92,6 +92,56 @@ describe('the Gregorian civil date', () => {
     expect(createFormatting(context()).formatCivilDate(null)).toBe('-')
     expect(createFormatting(context()).formatCivilDate(undefined)).toBe('-')
   })
+
+  it('writes the years before 1000 with their four digits', () => {
+    expect(createFormatting(context()).formatCivilDate('0099-01-02')).toBe('02/01/0099')
+    expect(createFormatting(context()).formatCivilDate('0001-01-02')).toBe('02/01/0001')
+  })
+
+  it('writes the long form of a year before 1000 without the twentieth century', () => {
+    const long = createFormatting(context()).formatCivilDate('0099-01-02', { style: 'long' })
+    expect(long).not.toContain('1999')
+    expect(long).toContain('99')
+  })
+})
+
+describe('the strict instant', () => {
+  it('refuses an instant without a zone', () => {
+    expect(createFormatting(context()).formatInstant('2026-01-01T21:05:00')).toBe('-')
+  })
+
+  it('refuses a day the calendar does not know', () => {
+    expect(createFormatting(context()).formatInstant('2023-02-29T12:30:00Z')).toBe('-')
+    expect(createFormatting(context()).formatInstant('2024-02-29T12:30:00Z')).not.toBe('-')
+  })
+
+  it('refuses a time outside the clock', () => {
+    expect(createFormatting(context()).formatInstant('2026-01-01T24:05:00Z')).toBe('-')
+    expect(createFormatting(context()).formatInstant('2026-01-01T21:60:00Z')).toBe('-')
+    expect(createFormatting(context()).formatInstant('2026-01-01T21:05:60Z')).toBe('-')
+  })
+
+  it('reads an instant with an offset', () => {
+    const utc = createFormatting(context({ timeZone: 'UTC', timeFormat: '24h' }))
+    expect(utc.formatInstant('2026-01-01T21:05:00+00:00')).toBe('01/01/2026 21:05')
+    expect(utc.formatInstant('2026-01-02T00:05:00+03:00')).toBe('01/01/2026 21:05')
+    expect(utc.formatInstant('2026-01-02T00:05:00+0300')).toBe('01/01/2026 21:05')
+  })
+
+  it('reads an instant with the seconds of the fraction', () => {
+    expect(
+      createFormatting(context({ timeZone: 'UTC', timeFormat: '24h' })).formatInstant(
+        '2026-01-01T21:05:00.250Z',
+        { seconds: true },
+      ),
+    ).toBe('01/01/2026 21:05:00')
+  })
+
+  it('measures a relative time only from an instant', () => {
+    const now = new Date('2026-01-02T09:00:00Z')
+    expect(createFormatting(context()).formatRelativeTime('2026-01-02T08:57:00', now)).toBe('-')
+    expect(createFormatting(context()).formatRelativeTime('2026-01-02T08:57:00Z', now)).toBe('3 minutes ago')
+  })
 })
 
 describe('integer grouping', () => {
@@ -105,11 +155,24 @@ describe('integer grouping', () => {
     expect(createFormatting(context()).formatCount('1234567890123')).toBe('1,234,567,890,123')
   })
 
+  it('keeps every digit of a signed whole text', () => {
+    expect(createFormatting(context()).formatCount('+9007199254740993')).toBe('9,007,199,254,740,993')
+    expect(createFormatting(context()).formatCount('-9007199254740993')).toBe('-9,007,199,254,740,993')
+  })
+
   it('refuses a count that is not a number', () => {
     expect(createFormatting(context()).formatCount(null)).toBe('-')
     expect(createFormatting(context()).formatCount(undefined)).toBe('-')
     expect(createFormatting(context()).formatCount(Number.NaN)).toBe('-')
     expect(createFormatting(context()).formatCount('abc')).toBe('-')
+  })
+
+  it('never writes a blank as a zero', () => {
+    expect(createFormatting(context()).formatCount('')).toBe('-')
+    expect(createFormatting(context()).formatCount('   ')).toBe('-')
+    expect(createFormatting(context()).formatPercent('')).toBe('-')
+    expect(createFormatting(context()).formatPercent('   ')).toBe('-')
+    expect(createFormatting(context()).formatQuantity('   ')).toBe('-')
   })
 })
 
@@ -123,6 +186,23 @@ describe('quantity precision', () => {
   it('keeps the digits of a canonical decimal text', () => {
     expect(createFormatting(context()).formatQuantity('12.500')).toBe('12.500')
     expect(createFormatting(context()).formatQuantity('1234.5')).toBe('1,234.5')
+  })
+
+  it('applies the precision to a text and to a number alike', () => {
+    expect(createFormatting(context()).formatQuantity('1.2345', { maximumFractionDigits: 2 })).toBe('1.23')
+    expect(createFormatting(context()).formatQuantity(1.2345, { maximumFractionDigits: 2 })).toBe('1.23')
+    expect(createFormatting(context()).formatQuantity('1.2345', { maximumFractionDigits: 4 })).toBe('1.2345')
+    expect(createFormatting(context()).formatQuantity('1.2', { minimumFractionDigits: 3 })).toBe('1.200')
+    expect(createFormatting(context()).formatQuantity(1.2, { minimumFractionDigits: 3 })).toBe('1.200')
+  })
+
+  it('keeps the precision of the value when no precision is asked for', () => {
+    expect(createFormatting(context()).formatQuantity('1.2345')).toBe('1.2345')
+    expect(createFormatting(context()).formatQuantity(1.2345)).toBe('1.2345')
+  })
+
+  it('keeps every digit of a signed whole text', () => {
+    expect(createFormatting(context()).formatQuantity('+9007199254740993')).toBe('9,007,199,254,740,993')
   })
 
   it('refuses a value that is not a quantity', () => {
@@ -274,6 +354,17 @@ describe('the tenant date and clock settings', () => {
     expect(resolveDateFormat('nonsense', 'ar')).toBe('DD/MM/YYYY')
   })
 
+  it('lets the language decide when the setting is empty', () => {
+    expect(resolveDateFormat('', 'en')).toBe('MM/DD/YYYY')
+    expect(resolveDateFormat('', 'ar')).toBe('DD/MM/YYYY')
+    expect(resolveDateFormat('   ', 'en')).toBe('MM/DD/YYYY')
+  })
+
+  it('lets the language decide when the clock is empty', () => {
+    expect(resolveTimeFormat('')).toBeNull()
+    expect(resolveTimeFormat('   ')).toBeNull()
+  })
+
   it('accepts the two clocks and refuses anything else', () => {
     expect(resolveTimeFormat('12h')).toBe('12h')
     expect(resolveTimeFormat('24h')).toBe('24h')
@@ -316,6 +407,10 @@ describe('relative time', () => {
 
   it('refuses a value that is not a moment', () => {
     expect(createFormatting(context()).formatRelativeTime('nonsense', now)).toBe('-')
+  })
+
+  it('refuses a moment that carries no zone', () => {
+    expect(createFormatting(context()).formatRelativeTime('2026-01-02T08:57:00', now)).toBe('-')
   })
 })
 
