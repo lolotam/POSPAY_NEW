@@ -289,7 +289,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
             <select
               value={selectedProfileId}
               onChange={(e) => setSelectedProfileId(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full min-h-11 lg:min-h-0 px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             >
               <option value="">{t('shiftOpen.selectProfile')}</option>
@@ -369,14 +369,14 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+              className="min-h-11 lg:min-h-0 px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               {t('shiftOpen.cancel')}
             </button>
             <button
               type="submit"
               disabled={loading || !selectedProfileId}
-              className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              className="min-h-11 lg:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftOpen.submit')}
