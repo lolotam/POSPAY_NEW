@@ -20,8 +20,27 @@ export type BusinessTypeId =
   | 'auto-service'
   | 'dealership'
 
-/** The kinds of business the home page names without a page of their own. */
+/** The kinds of business the home page shows in the band of the types. */
 export type MoreBusinessTypeId = 'salon' | 'laundry'
+
+/**
+ * The kinds of business the landing site solves, each with a page of its own.
+ *
+ * The salon joined the pages of the site after the five kinds that were there
+ * first, so it is named here beside them. The kinds of business themselves, and
+ * the screens of the types, keep their own list.
+ */
+export type LandingSolutionId = BusinessTypeId | 'salon'
+
+/** The chapters of the hero film, in the order they appear in it. */
+export type FilmChapterId =
+  | 'restaurant'
+  | 'laundry'
+  | 'salon'
+  | 'retail'
+  | 'supermarket'
+  | 'auto-service'
+  | 'dealership'
 
 /** The pages of the landing site, each with its own metadata. */
 export type PageKey =
@@ -32,7 +51,7 @@ export type PageKey =
   | 'contact'
   | 'privacy'
   | 'terms'
-  | BusinessTypeId
+  | LandingSolutionId
 
 /** The mock screens a business type page can show. */
 export type BusinessTypeMockId =
@@ -41,6 +60,16 @@ export type BusinessTypeMockId =
   | 'inventory'
   | 'work-orders'
   | 'deal-pipeline'
+
+/** The modules the home page shows in its tab list. */
+export type ModuleTabId =
+  | 'pos'
+  | 'inventory'
+  | 'accounting'
+  | 'hr'
+  | 'dashboard'
+  | 'it'
+  | 'marketing'
 
 /** A group of feature bullets, with the sentence that introduces it. */
 export interface FeatureGroup {
@@ -61,6 +90,69 @@ export interface BusinessTypeContent {
   highlightsTitle: string
   /** The three things the page of today puts in front of the feature list. */
   highlights: { title: string; text: string }[]
+}
+
+/** The words of the payroll sample screen. */
+export interface PayrollPreviewLabels {
+  title: string
+  /** The line that marks the screen as a sample. */
+  example: string
+  runLabel: string
+  periodLabel: string
+  /** The period of the sample run. */
+  period: string
+  employeesLabel: string
+  grossLabel: string
+  netLabel: string
+  statusLabel: string
+  statusCompleted: string
+  statusDraft: string
+  slipsTitle: string
+  basicLabel: string
+  allowanceLabel: string
+  deductionLabel: string
+  /** The roles of the staff on the sample slips. */
+  roles: string[]
+}
+
+/** The words of the access sample screen. */
+export interface AccessPreviewLabels {
+  title: string
+  /** The line that marks the screen as a sample. */
+  example: string
+  matrixTitle: string
+  /** The roles the matrix is written for. */
+  roles: string[]
+  /** The modules the matrix is written for. */
+  modules: string[]
+  allowedLabel: string
+  blockedLabel: string
+  activityTitle: string
+  activityItems: string[]
+  usersTitle: string
+  /** The role of every member of the staff list. */
+  userRoles: string[]
+}
+
+/** The words of the marketing sample screen. */
+export interface MarketingPreviewLabels {
+  title: string
+  /** The line that marks the screen as a sample. */
+  example: string
+  loyaltyTitle: string
+  tierLabel: string
+  pointsLabel: string
+  memberLabel: string
+  giftTitle: string
+  cardLabel: string
+  balanceLabel: string
+  expiryLabel: string
+  customersTitle: string
+  customersLabel: string
+  /** The names of the loyalty tiers. */
+  tiers: string[]
+  /** The names of the customers on the sample records. */
+  members: string[]
 }
 
 export interface LandingDictionary {
@@ -88,7 +180,7 @@ export interface LandingDictionary {
     languageLabel: string
     /** The name of the other language: what the switch leads to. */
     otherLanguage: string
-    solutions_items: { id: BusinessTypeId; label: string; description: string }[]
+    solutions_items: { id: LandingSolutionId; label: string; description: string }[]
   }
 
   hero: {
@@ -98,12 +190,6 @@ export interface LandingDictionary {
     primaryCta: string
     secondaryCta: string
     trustLine: string
-    /** The title of the receipt card that overlaps the picture. */
-    receiptTitle: string
-    /** The label of the receipt's total line. */
-    receiptTotalLabel: string
-    /** The label of the company switch chip. */
-    companySwitchLabel: string
     /** The accessible name of the button that pauses the scrolling facts. */
     marqueePause: string
     /** The accessible name of the button that resumes them. */
@@ -112,9 +198,33 @@ export interface LandingDictionary {
     marquee: string[]
   }
 
+  /** The film of the hero and the chapters it is cut into. */
+  film: {
+    /** The line above the player: what the film shows. */
+    caption: string
+    /** The length of the film, at the other edge of the same line. */
+    duration: string
+    /** The label of the link to the page of the salon, shown while its chapter plays. */
+    salonLink: string
+    /** The accessible name of the film. */
+    videoLabel: string
+    /** The label of the row of chapters under the player. */
+    chaptersLabel: string
+    /** The label of the Arabic caption track. */
+    captionsArabic: string
+    /** The label of the English caption track. */
+    captionsEnglish: string
+    /** The seven chapters, in the order of the film. */
+    chapters: { id: FilmChapterId; label: string }[]
+  }
+
   companies: {
     title: string
+    /** The short line above the title of the chapter. */
+    eyebrow: string
     lead: string
+    /** The short notes under the lead. */
+    notes: string[]
     /** The title of the card that holds the single login. */
     accountTitle: string
     /** The body of the account card. */
@@ -134,6 +244,8 @@ export interface LandingDictionary {
       type: string
       currency: string
       address: string
+      /** The kind of business, which picks the icon of the card. */
+      kind: BusinessTypeId
     }[]
   }
 
@@ -142,6 +254,10 @@ export interface LandingDictionary {
     lead: string
     /** The accessible name of the list of the types. */
     stepsLabel: string
+    /** The label of the button that opens the screen of the kind. */
+    previewLabel: string
+    /** The label of the button that shows the picture again. */
+    previewBackLabel: string
     items: {
       id: BusinessTypeId
       label: string
@@ -160,6 +276,8 @@ export interface LandingDictionary {
         claims: string[]
         /** The picture of `public/landing` and what it shows. */
         image: { name: string; alt: string }
+        /** The label of the link to the page of this type, for the kinds that have one. */
+        linkLabel?: string
       }[]
     }
   }
@@ -212,11 +330,17 @@ export interface LandingDictionary {
     /** The accessible name of the tab list. */
     tabsLabel: string
     tabs: {
-      id: string
+      id: ModuleTabId
       label: string
       description: string
       features: string[]
     }[]
+    /** The words the sample screens of the modules are written in. */
+    previews: {
+      hr: PayrollPreviewLabels
+      it: AccessPreviewLabels
+      marketing: MarketingPreviewLabels
+    }
   }
 
   start: {

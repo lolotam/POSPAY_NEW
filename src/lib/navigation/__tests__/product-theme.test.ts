@@ -831,6 +831,8 @@ describe('isLandingPath', () => {
     ['/supermarket', true],
     ['/auto-service', true],
     ['/dealership', true],
+    ['/salon', true],
+    ['/en/salon', true],
     ['/features/', true],
     ['/en', true],
     ['/en/', true],

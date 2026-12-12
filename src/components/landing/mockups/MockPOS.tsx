@@ -4,6 +4,80 @@ import { motion } from 'framer-motion'
 
 const categories = ['All', 'Food', 'Drinks', 'Desserts', 'Snacks']
 
+/** The trades the point of sale mock can show. */
+export type MockPOSTrade = 'salon' | 'laundry' | 'retail'
+
+/** The example catalogue of one trade. */
+interface MockPOSCatalog {
+  /** The category pills, the first one being "All". */
+  categories: string[]
+  /** The name of every product, in the order of the product grid. */
+  names: string[]
+  /** The line under the title of the order. */
+  subtitle: string
+}
+
+/** The example catalogue of every trade the mock can show. */
+const TRADE_CATALOGS: Record<MockPOSTrade, MockPOSCatalog> = {
+  salon: {
+    categories: ['All', 'Hair', 'Beard', 'Nails', 'Spa'],
+    names: [
+      'Haircut',
+      'Hair wash',
+      'Beard trim',
+      'Hair colour',
+      'Shampoo',
+      'Blow dry',
+      'Manicure',
+      'Pedicure',
+      'Facial',
+      'Waxing',
+      'Scalp spa',
+      'Hair tonic',
+    ],
+    subtitle: 'Salon counter',
+  },
+  laundry: {
+    categories: ['All', 'Wash', 'Iron', 'Care', 'Extras'],
+    names: [
+      'Dry clean',
+      'Wash & fold',
+      'Ironing',
+      'Shirt press',
+      'Bed linen',
+      'Curtain wash',
+      'Suit clean',
+      'Shoe wash',
+      'Blanket wash',
+      'Towel service',
+      'Stain removal',
+      'Express wash',
+    ],
+    subtitle: 'Laundry counter',
+  },
+  retail: {
+    categories: ['All', 'Apparel', 'Shoes', 'Bags', 'Extras'],
+    names: [
+      'Cotton tee',
+      'Denim jeans',
+      'Sneakers',
+      'Canvas bag',
+      'Wool scarf',
+      'Leather belt',
+      'Sunglasses',
+      'Cap',
+      'Socks pack',
+      'Watch strap',
+      'Perfume',
+      'Gift card',
+    ],
+    subtitle: 'Retail counter',
+  },
+}
+
+/** The product every cart item shows, in the order of the cart. */
+const CART_PRODUCT_INDEXES = [0, 2, 1, 4]
+
 const products = [
   { name: 'Chicken Burger', price: '3.250 KWD', bg: 'bg-orange-100', icon: 'bg-orange-400' },
   { name: 'French Fries', price: '1.250 KWD', bg: 'bg-yellow-100', icon: 'bg-yellow-400' },
@@ -26,7 +100,9 @@ const cartItems = [
   { name: 'Margherita Pizza', qty: 1, price: '4.500 KWD' },
 ]
 
-export function MockPOS() {
+export function MockPOS({ trade }: { trade?: MockPOSTrade } = {}) {
+  const catalog = trade ? TRADE_CATALOGS[trade] : undefined
+  const categoryList = catalog?.categories ?? categories
   return (
     <div className="flex h-[320px] text-[10px] bg-gray-50">
       {/* Left side - Products */}
@@ -51,7 +127,7 @@ export function MockPOS() {
 
         {/* Category tabs */}
         <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border-b border-gray-100">
-          {categories.map((cat, i) => (
+          {categoryList.map((cat, i) => (
             <div
               key={cat}
               className={`px-2.5 py-1 rounded-full font-medium ${
@@ -81,7 +157,7 @@ export function MockPOS() {
               >
                 <div className={`w-5 h-5 rounded-full ${product.icon} mb-1 opacity-60`} />
                 <span className="font-medium text-gray-800 text-center leading-tight truncate w-full">
-                  {product.name}
+                  {catalog?.names[i] ?? product.name}
                 </span>
                 <span className="text-gray-500 font-medium">{product.price}</span>
               </motion.div>
@@ -94,15 +170,15 @@ export function MockPOS() {
       <div className="w-[160px] flex flex-col bg-white border-l border-gray-200">
         <div className="px-2.5 py-2 border-b border-gray-100">
           <div className="font-semibold text-gray-900 text-[11px]">Current Order</div>
-          <div className="text-gray-400 text-[9px]">Table 5 - Dine In</div>
+          <div className="text-gray-400 text-[9px]">{catalog?.subtitle ?? 'Table 5 - Dine In'}</div>
         </div>
 
         {/* Cart items */}
         <div className="flex-1 overflow-hidden">
-          {cartItems.map((item) => (
+          {cartItems.map((item, index) => (
             <div key={item.name} className="px-2.5 py-1.5 border-b border-gray-50">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-gray-800 truncate">{item.name}</span>
+                <span className="font-medium text-gray-800 truncate">{catalog?.names[CART_PRODUCT_INDEXES[index]] ?? item.name}</span>
               </div>
               <div className="flex items-center justify-between text-gray-400">
                 <span>x{item.qty}</span>

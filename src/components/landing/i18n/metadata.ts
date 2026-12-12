@@ -33,6 +33,7 @@ const PAGE_PATHS: Record<PageKey, string> = {
   supermarket: '/supermarket',
   'auto-service': '/auto-service',
   dealership: '/dealership',
+  salon: '/salon',
 }
 
 /** The picture the social cards of every page show. */
