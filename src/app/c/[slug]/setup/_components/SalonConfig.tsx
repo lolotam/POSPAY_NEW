@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import type { AppMessages } from '@/i18n/messages'
 import { CheckIcon, Plus, X } from 'lucide-react'
@@ -52,12 +52,7 @@ export function SalonConfig({ data, onChange }: SalonConfigProps) {
 
   // The five default categories belong to every salon catalog, so the setup
   // starts with them selected, the same pattern as the retail step.
-  // The defaults are offered once, when the step opens. A company may start with no category,
-  // so unticking everything afterwards must stay empty (QA-007).
-  const offeredDefaults = useRef(false)
   useEffect(() => {
-    if (offeredDefaults.current) return
-    offeredDefaults.current = true
     if (selected.length === 0) {
       onChange({ selectedCategories: [...DEFAULT_CATEGORY_NAMES] })
     }

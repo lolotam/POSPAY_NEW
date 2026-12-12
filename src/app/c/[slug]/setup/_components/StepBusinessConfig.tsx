@@ -81,7 +81,7 @@ export function StepBusinessConfig({
         </p>
       </div>
 
-      {defaultsOffered && (data.selectedCategories ?? []).length === 0 && (
+      {defaultsOffered && businessType !== 'salon' && (data.selectedCategories ?? []).length === 0 && (
         <p role="note" className="text-sm text-pp-fg-muted">
           {t('categories.emptyHint')}
         </p>

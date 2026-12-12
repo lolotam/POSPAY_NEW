@@ -120,6 +120,8 @@ export interface SetupWizardData {
 
   // Step 2: Business-type specific
   selectedCategories: string[]
+  /** Set once the category lists offered their defaults, so a list the user emptied stays empty. */
+  categoriesOffered?: boolean
   // Restaurant specific
   numberOfTables?: number
   tableAreas?: string[]

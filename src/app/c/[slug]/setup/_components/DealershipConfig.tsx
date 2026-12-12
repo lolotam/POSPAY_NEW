@@ -35,12 +35,17 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null)
 
   // Initialize with defaults if empty
-  // The defaults are offered once, when the step opens. A company may start with no category,
-  // so unticking everything afterwards must stay empty (QA-007).
+  // The defaults are offered once. A company may start with no category, so unticking everything
+  // afterwards must stay empty (QA-007).
   const offeredDefaults = useRef(false)
   useEffect(() => {
-    if (offeredDefaults.current) return
+    // The company data remembers that the defaults were offered, so a category list the user
+    // emptied is not filled again, also when the step is left and opened again.
+    if (data.categoriesOffered) return
+    const firstRun = !offeredDefaults.current
     offeredDefaults.current = true
+    if (data.selectedCategories.length === 0) onChange({ categoriesOffered: true })
+    if (!firstRun) return
     if (data.selectedCategories.length === 0) {
       const defaults = dealershipCategories.filter(c => c.selected).map(c => c.name)
       onChange({ selectedCategories: defaults })
