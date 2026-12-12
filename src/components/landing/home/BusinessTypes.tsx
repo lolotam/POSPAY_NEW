@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import {
   ArrowRight,
   Car,
+  Monitor,
   Scissors,
   Shirt,
   ShoppingCart,
@@ -12,12 +14,20 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { getDictionary } from '@/components/landing/i18n'
 import { localizedHref } from '@/components/landing/i18n/locale'
-import type { LandingLocale } from '@/components/landing/i18n/types'
+import type {
+  BusinessTypeMockId,
+  LandingLocale,
+  MoreBusinessTypeId,
+} from '@/components/landing/i18n/types'
 import { PinnedScenes, type PinnedScene } from '@/components/landing/motion/PinnedScenes'
 import { Reveal } from '@/components/landing/motion/Reveal'
+import { MockPOS } from '@/components/landing/mockups'
+import { BusinessTypeMock } from '@/components/landing/page/BusinessTypeMock'
 import { LandingImage } from '@/components/landing/page/LandingImage'
+import './trade-preview.css'
 
 /**
  * The kinds of business the band shows, in the order it shows them.
@@ -39,6 +49,43 @@ const SCENE_ORDER = [
 
 /** The kinds of business the band shows. */
 type SceneId = (typeof SCENE_ORDER)[number]
+
+/**
+ * The screen the kinds without a page of their own show.
+ *
+ * The salon and the laundry both sell at a counter, so both show the point of
+ * sale rather than a screen of another kind of business.
+ */
+const MORE_MOCKS: Record<MoreBusinessTypeId, BusinessTypeMockId> = {
+  salon: 'pos',
+  laundry: 'pos',
+}
+
+/**
+ * The style a browser without scripts gets.
+ *
+ * The button opens the screen with a script, so a browser without one never
+ * shows it.
+ */
+const NO_SCRIPT_STYLE = `<style>
+.lp-root .lp-trade__toggle[data-slot='button'] { display: none; }
+</style>`
+
+/**
+ * The kinds of business that get a point of sale of their own.
+ *
+ * They sell at a counter, so they show the point of sale with the
+ * products of their trade instead of the products of a restaurant.
+ */
+const POS_TRADES = ['salon', 'laundry', 'retail'] as const
+
+/** One of the kinds that get a point of sale of their own. */
+type PosTrade = (typeof POS_TRADES)[number]
+
+/** Whether the kind of business gets a point of sale of its own. */
+function isPosTrade(trade: string): trade is PosTrade {
+  return (POS_TRADES as readonly string[]).includes(trade)
+}
 
 /** The icon of every kind of business. */
 const TRADE_ICONS: Record<SceneId, LucideIcon> = {
@@ -63,6 +110,12 @@ interface Scene {
   icon: LucideIcon
   /** The picture of the scene and what it shows. */
   image: { name: string; alt: string }
+  /** The screen the picture opens when the visitor asks for it. */
+  mock: BusinessTypeMockId
+  /** The label of the button that opens the screen. */
+  previewLabel: string
+  /** The label of the button that shows the picture again. */
+  previewBackLabel: string
   /** The label of the link, for the kinds that have a page of their own. */
   linkLabel?: string
   /** The path that link leads to. */
@@ -95,6 +148,9 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
         claims: page.claims,
         icon: TRADE_ICONS[page.id],
         image: content.image,
+        mock: content.mock,
+        previewLabel: dictionary.types.previewLabel,
+        previewBackLabel: dictionary.types.previewBackLabel,
         linkLabel: page.linkLabel,
         linkPath: `/${page.id}`,
       }
@@ -115,6 +171,9 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
       claims: kind.claims,
       icon: TRADE_ICONS[kind.id],
       image: kind.image,
+      mock: MORE_MOCKS[kind.id],
+      previewLabel: dictionary.types.previewLabel,
+      previewBackLabel: dictionary.types.previewBackLabel,
     }
   }
 
@@ -141,6 +200,8 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
 
         <PinnedScenes scenes={scenes} stepsLabel={dictionary.types.stepsLabel} />
       </div>
+
+      <noscript dangerouslySetInnerHTML={{ __html: NO_SCRIPT_STYLE }} />
     </section>
   )
 }
@@ -164,6 +225,13 @@ function sceneNode(scene: Scene, locale: LandingLocale) {
             width={1600}
             height={1200}
             sizes="(min-width: 1024px) 46vw, 100vw"
+          />
+
+          <TradePreview
+            id={scene.mock}
+            trade={scene.id}
+            label={scene.previewLabel}
+            backLabel={scene.previewBackLabel}
           />
         </div>
       </div>
@@ -196,6 +264,56 @@ function sceneNode(scene: Scene, locale: LandingLocale) {
         ) : null}
       </div>
     </article>
+  )
+}
+
+/**
+ * The screen of a kind of business, opened over its picture.
+ *
+ * The picture stays where it is; the button on it opens the screen of the
+ * kind on a light layer, so the visitor sees the software of that kind
+ * without leaving the band. The screen is only drawn while it is open.
+ */
+function TradePreview({
+  id,
+  trade,
+  label,
+  backLabel,
+}: {
+  id: BusinessTypeMockId
+  /** The kind of business, so the screen can show its own products. */
+  trade: string
+  label: string
+  backLabel: string
+}) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <div className="lp-trade">
+      {open ? (
+        <div className="lp-trade__layer" dir="ltr" aria-hidden="true">
+          <div className="lp-demo__screen">
+            <div className="lp-demo__scale">
+              {id === 'pos' && isPosTrade(trade) ? (
+                <MockPOS trade={trade} />
+              ) : (
+                <BusinessTypeMock id={id} />
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <Button
+        className="lp-trade__toggle"
+        data-variant="secondary"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Monitor size={16} aria-hidden="true" />
+        <span>{open ? backLabel : label}</span>
+      </Button>
+    </div>
   )
 }
 

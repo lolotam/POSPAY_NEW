@@ -1,13 +1,7 @@
 import { Check, Minus, Users } from 'lucide-react'
 import type { AccessPreviewLabels } from '@/components/landing/i18n/types'
 
-/**
- * Who opens which module.
- *
- * The rows are the modules and the columns are the roles, and the cells
- * follow the roles of the product: the owner opens everything, the manager
- * opens the stock, the books and the reports, and the cashier opens the till.
- */
+/** Example of one company's module access settings, arranged by module and role. */
 const ACCESS: boolean[][] = [
   [true, true, true],
   [true, true, false],

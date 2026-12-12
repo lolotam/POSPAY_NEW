@@ -133,6 +133,8 @@ export const en: LandingDictionary = {
     title: 'Whatever you run, PosPay fits.',
     lead: 'Choose a business to see how its team uses PosPay, from the first order to the daily report.',
     stepsLabel: 'Business types',
+    previewLabel: 'Preview screen',
+    previewBackLabel: 'Back to photo',
     items: [
       {
         id: 'retail',
@@ -389,7 +391,7 @@ export const en: LandingDictionary = {
         example: 'Example',
         matrixTitle: 'Module access by role',
         roles: ['Owner', 'Manager', 'Cashier'],
-        modules: ['Point of sale', 'Stock', 'Accounting', 'HR and payroll', 'Reports'],
+        modules: ['Point of sale', 'Stock', 'Accounting', 'Human resources', 'Reports'],
         allowedLabel: 'Allowed',
         blockedLabel: 'Not allowed',
         activityTitle: 'Activity log',

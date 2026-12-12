@@ -1,0 +1,111 @@
+/* The screen of a kind of business, opened over its picture. */
+
+.lp-root .lp-types-band .lp-scene__frame {
+  position: relative;
+}
+
+/* The picture keeps enough room on phones, so the screen below it is not
+   clipped by the top of the screen. */
+
+.lp-root .lp-types-band .lp-scene__frame img {
+  min-height: 340px;
+  object-fit: cover;
+}
+
+/* The layer that holds the button and, when it is open, the screen. */
+
+.lp-root .lp-types-band .lp-trade {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  container-name: lp-photo;
+}
+
+/* The solid light layer that takes the place of the picture. It keeps the
+   room of the button clear, so the screen sits above it. */
+
+.lp-root .lp-types-band .lp-trade__layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block-end: 60px;
+  background-color: #ffffff;
+}
+
+/* The button, on the picture and on the layer alike. */
+
+.lp-root .lp-types-band .lp-trade__toggle[data-slot='button'] {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-height: 44px;
+  margin-inline: auto;
+  padding-inline: 16px;
+  border: 0;
+  border-radius: 999px;
+  background-color: #ffffff;
+  color: #182033;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.24);
+  font-size: var(--pp-text-sm);
+  font-weight: 600;
+}
+
+.lp-root .lp-types-band .lp-trade__toggle[data-slot='button']:hover {
+  background-color: #f4f1e8;
+}
+
+/* The screen keeps the size of the mock inside it. The picture is asked how
+   much room it has, and the mock is drawn at the scale that fits the room
+   above the button: it never stretches and never grows past the picture. */
+
+.lp-root .lp-types-band .lp-trade .lp-demo__screen {
+  width: 252px;
+  max-width: 100%;
+  height: 191px;
+}
+
+.lp-root .lp-types-band .lp-trade .lp-demo__scale {
+  width: 560px;
+  max-width: none;
+  transform: scale(0.45);
+  transform-origin: top left;
+}
+
+@container lp-photo (min-width: 300px) {
+  .lp-root .lp-types-band .lp-trade .lp-demo__screen {
+    width: 280px;
+    height: 212px;
+  }
+
+  .lp-root .lp-types-band .lp-trade .lp-demo__scale {
+    transform: scale(0.5);
+  }
+}
+
+@container lp-photo (min-width: 348px) and (min-height: 334px) {
+  .lp-root .lp-types-band .lp-trade .lp-demo__screen {
+    width: 336px;
+    height: 254px;
+  }
+
+  .lp-root .lp-types-band .lp-trade .lp-demo__scale {
+    transform: scale(0.6);
+  }
+}
+
+@container lp-photo (min-width: 440px) and (min-height: 400px) {
+  .lp-root .lp-types-band .lp-trade .lp-demo__screen {
+    width: 420px;
+    height: 318px;
+  }
+
+  .lp-root .lp-types-band .lp-trade .lp-demo__scale {
+    transform: scale(0.75);
+  }
+}

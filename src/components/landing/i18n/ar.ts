@@ -134,6 +134,8 @@ export const ar: LandingDictionary = {
     title: 'أيّاً كان نشاطك، PosPay يناسبه.',
     lead: 'اختر نشاطك وشاهد كيف يستخدم فريقك PosPay من أول طلب إلى تقرير نهاية اليوم.',
     stepsLabel: 'أنواع الأعمال',
+    previewLabel: 'عاين الشاشة',
+    previewBackLabel: 'العودة للصورة',
     items: [
       {
         id: 'retail',
@@ -390,7 +392,7 @@ export const ar: LandingDictionary = {
         example: 'مثال',
         matrixTitle: 'الوصول إلى الوحدات حسب الدور',
         roles: ['المالك', 'المدير', 'الكاشير'],
-        modules: ['نقطة البيع', 'المخزون', 'الحسابات', 'الموارد والرواتب', 'التقارير'],
+        modules: ['نقطة البيع', 'المخزون', 'الحسابات', 'الموارد البشرية', 'التقارير'],
         allowedLabel: 'مسموح',
         blockedLabel: 'غير مسموح',
         activityTitle: 'سجل النشاط',
