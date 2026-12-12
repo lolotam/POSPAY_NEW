@@ -265,6 +265,7 @@ function startRead<T>(key: string, url: string, method: string): Promise<SharedR
   const entry = ensureEntry(key)
   const entryId = entry.id
   const readToken = ++readCounter
+  const versionAtStart = contextVersion
   entry.readToken = readToken
   const startedAt = Date.now()
 
@@ -291,8 +292,14 @@ function startRead<T>(key: string, url: string, method: string): Promise<SharedR
         return { ok: false, status: response.status, data: null, startedAt }
       }
       const data = (await response.json()) as T
-      if (isCurrent) {
-        current.cached = { at: Date.now(), status: response.status, data }
+      // Reading the body takes time: the session, the company or the scope
+      // may have changed meanwhile, so the read is checked once more.
+      const after = entries.get(key)
+      if (contextVersion !== versionAtStart || !after || after.id !== entryId) {
+        return { ok: false, status: 0, data: null, startedAt, superseded: 'invalidated' }
+      }
+      if (after.readToken === readToken) {
+        after.cached = { at: Date.now(), status: response.status, data }
       }
       return { ok: true, status: response.status, data, startedAt }
     } catch {

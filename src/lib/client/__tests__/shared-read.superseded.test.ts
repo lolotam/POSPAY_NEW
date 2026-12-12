@@ -69,4 +69,30 @@ describe('a read that was superseded', () => {
     expect(result.ok).toBe(false)
     expect(result.superseded).toBe('invalidated')
   })
+
+  it('drops the answer when the context changes while the body is being read', async () => {
+    const body = deferred<unknown>()
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      // The headers have arrived, the body has not.
+      json: async () => body.promise,
+    }) as Response) as unknown as typeof fetch
+
+    const old = sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    // Let the headers arrive and the body read begin.
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+
+    invalidateSharedReads()
+    body.resolve({ value: 'old' })
+    const result = await old
+
+    // The caller may not write it, and the next reader asks the server again.
+    expect(result.ok).toBe(false)
+    expect(result.data).toBeNull()
+    const fetchAgain = global.fetch as jest.Mock
+    fetchAgain.mockImplementation(async () => jsonResponse({ value: 'new' }))
+    const next = await sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    expect(next.data).toEqual({ value: 'new' })
+  })
 })

@@ -223,4 +223,34 @@ describe('the refresh of the effective permissions', () => {
     })
     expect(countFetch('/api/role-permissions/effective')).toBe(3)
   }, 20000)
+
+  it('ignores the answer of a previous identity that arrives after the new one', async () => {
+    const slowUserOne = deferred<unknown>()
+    fetchMock.mockImplementation(async () => {
+      const userId = mockSession().data.user.id
+      if (userId === 'user-1') return { ok: true, status: 200, json: async () => slowUserOne.promise } as Response
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ permissions: { managePOS: false, viewReports: true } }),
+      } as Response
+    })
+
+    const { result, rerender } = renderHook(() => useEffectivePermissions())
+    await act(async () => { await Promise.resolve() })
+
+    mockSession.mockReturnValue({
+      data: { user: { id: 'user-2', tenantId: 'tenant-1', role: 'manager' } },
+      status: 'authenticated',
+    })
+    rerender()
+    await waitFor(() => expect(result.current.permissions).toEqual({ managePOS: false, viewReports: true }))
+
+    // The read of the previous person finishes last: it may not replace the map.
+    await act(async () => {
+      slowUserOne.resolve({ permissions: { managePOS: true, viewReports: false } })
+      await Promise.resolve()
+    })
+    expect(result.current.permissions).toEqual({ managePOS: false, viewReports: true })
+  })
 })

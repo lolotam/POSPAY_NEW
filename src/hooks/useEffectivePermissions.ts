@@ -94,6 +94,10 @@ export function useEffectivePermissions() {
     stale: boolean
   }>({ identity, permissions: null, loading: true, stale: false })
 
+  /** The identity of the newest render: a late answer of another one is dropped. */
+  const identityRef = useRef(identity)
+  useEffect(() => { identityRef.current = identity })
+
   // The grants of another identity are not the grants of this one.
   const isCurrent = read.identity === identity
   const permissions = isCurrent ? read.permissions : null
@@ -116,6 +120,9 @@ export function useEffectivePermissions() {
       '/api/role-permissions/effective',
       { fresh: context?.fresh, since: context?.since },
     )
+    // The identity changed while the read was on its way: nothing of it may
+    // be applied to the screen of the new identity.
+    if (identityRef.current !== identity) return
     const startedAt = result.startedAt
     if (!result.superseded) {
       // The read started before the newest change: its answer does not carry
