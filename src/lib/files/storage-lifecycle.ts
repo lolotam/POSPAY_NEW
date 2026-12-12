@@ -23,7 +23,8 @@
  */
 
 import { and, eq, sql, type SQL } from 'drizzle-orm'
-import { db } from '@/lib/db'
+import { withTenant, type TenantDb } from '@/lib/db/tenant-context'
+import { systemTenant } from '@/lib/db/system-tenant'
 import {
   fileVersions,
   files,
@@ -134,7 +135,14 @@ function collectReferences(
  * @param tenantId - The tenant whose rows are read
  * @param url - The url a row carried
  */
-export async function storageKeyReferences(tenantId: string, url: string): Promise<StorageReference[]> {
+async function storageKeyReferences(tenantId: string, url: string): Promise<StorageReference[]> {
+  return withTenant(
+    systemTenant(tenantId, 'the storage-key re-scan before an object removal reads every branch'),
+    (db) => scanStorageKeyReferences(db, tenantId, url)
+  )
+}
+
+async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: string): Promise<StorageReference[]> {
   const key = storageKeyOf(url)
   if (!key) return []
 
@@ -236,8 +244,8 @@ export interface StorageDeletionOutcome {
   deleted: boolean
   /** True when a row of the tenant still names the key, so the object stays. */
   kept: boolean
-  /** The rows that still name the key. */
-  references: StorageReference[]
+  /** How many rows of the tenant still name the key; never which rows. */
+  referenceCount: number
 }
 
 /**
@@ -258,9 +266,9 @@ export async function deleteObjectIfUnreferenced(
   tenantSlug: string,
   operation: string,
 ): Promise<StorageDeletionOutcome> {
-  const references = await storageKeyReferences(tenantId, url)
-  if (references.length > 0) {
-    return { deleted: false, kept: true, references }
+  const referenceCount = (await storageKeyReferences(tenantId, url)).length
+  if (referenceCount > 0) {
+    return { deleted: false, kept: true, referenceCount }
   }
 
   let deleted = false
@@ -275,7 +283,7 @@ export async function deleteObjectIfUnreferenced(
       key: storageKeyOf(url),
       reason: error instanceof Error ? error.message : String(error),
     })
-    return { deleted: false, kept: false, references }
+    return { deleted: false, kept: false, referenceCount }
   }
 
   if (!deleted) {
@@ -289,5 +297,5 @@ export async function deleteObjectIfUnreferenced(
     })
   }
 
-  return { deleted, kept: false, references }
+  return { deleted, kept: false, referenceCount }
 }

@@ -27,6 +27,7 @@ import {
   type TenantReferenceFixture,
 } from '@/lib/db/test-support/tenant-reference-fixtures'
 import * as schema from '@/lib/db/schema'
+import { isRowInScope, scopeOf } from '@/lib/branches/scope'
 import { pngBytes } from '@/test-utils/file-fixtures'
 
 let fixture: TenantReferenceFixture
@@ -151,6 +152,8 @@ const ESTIMATE_A2 = '0a000000-0000-4000-8000-0000000003f8'
 const DRAFT_ESTIMATE = '0a000000-0000-4000-8000-0000000003f9'
 const DRAFT_ESTIMATE_ATTACHMENT = '0a000000-0000-4000-8000-0000000003fa'
 const WORK_ORDER_CLEAN = '0a000000-0000-4000-8000-0000000003fb'
+const FILE_A2_REF = '0a000000-0000-4000-8000-0000000003fc'
+const FILE_B_REF = '0b000000-0000-4000-8000-0000000003fd'
 
 /** The key of the object the suite shares between two rows. */
 const SHARED_KEY = 'alpha-garage/aa/shared-photo.png'
@@ -302,6 +305,54 @@ async function seedEstimateA2(): Promise<void> {
       createdBy: IDS.ownerA,
     })
   })
+}
+
+/**
+ * A row of the files table of the SECOND BRANCH of the tenant, naming the
+ * shared key. The branch is outside the scope of a person of the branch A1,
+ * so the person cannot act in it.
+ */
+async function seedFileOfBranchA2NamingTheSharedKey(id: string): Promise<void> {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.files).values({
+      id,
+      tenantId: IDS.tenantA,
+      fileName: 'other-branch.png',
+      fileUrl: SHARED_URL,
+      fileSize: 68,
+      fileType: 'image/png',
+      contentHash: 'd'.repeat(64),
+      isPrivate: false,
+      attachedToType: 'inspection',
+      attachedToId: IDS.inspectionA2,
+      branchId: IDS.branchA2,
+    })
+  })
+  mockObjectStore.set(SHARED_KEY, Buffer.from(pngBytes()))
+}
+
+/**
+ * A row of the files table of the OTHER tenant, naming the same key. The
+ * bucket of a company is its own, so a row of another company never keeps an
+ * object of this one.
+ */
+async function seedFileOfTenantBNamingTheSharedKey(id: string): Promise<void> {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.files).values({
+      id,
+      tenantId: IDS.tenantB,
+      fileName: 'other-tenant.png',
+      fileUrl: SHARED_URL,
+      fileSize: 68,
+      fileType: 'image/png',
+      contentHash: 'e'.repeat(64),
+      isPrivate: false,
+      attachedToType: 'work-order',
+      attachedToId: IDS.workOrderB,
+      branchId: IDS.branchB1,
+    })
+  })
+  mockObjectStore.set(SHARED_KEY, Buffer.from(pngBytes()))
 }
 
 /** A row of the files table that stores the bytes of the upload. */
@@ -545,6 +596,97 @@ describe('spec 007 slice 1: the lifecycle of a stored object', () => {
 
       expect(response.status).toBe(200)
       expect(mockObjectStore.has(SHARED_KEY)).toBe(true)
+    })
+  })
+
+  describe('the storage-key re-scan: the tenant is wide, the answer is thin', () => {
+    it('keeps the object of a photo when a row of a branch the person cannot see names its key', async () => {
+      // The person is scoped to the branch A1. The row that names the key
+      // belongs to the branch A2 of the same company: a branch the person
+      // cannot act in.
+      await seedPhotoWithFile()
+      await seedFileOfBranchA2NamingTheSharedKey(FILE_A2_REF)
+      const actor = branchActorA()
+      actAs(actor)
+      clearRecording()
+
+      const response = await deletePhoto(
+        queryRequest(
+          `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}/photos?photoId=${PHOTO_A}`,
+          'DELETE',
+        ),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+
+      expect(response.status).toBe(200)
+      // The branch of the row is outside the scope of the person: the person
+      // may act in the branch A1 only.
+      expect(scopeOf(actor)).toEqual({ mode: 'scoped', branchIds: [IDS.branchA1] })
+      expect(isRowInScope(scopeOf(actor), { branchId: IDS.branchA2 })).toBe(false)
+
+      // The object stays: a row of the tenant names its key, and the re-scan
+      // reads every branch of the tenant.
+      expect(mockObjectStore.has(SHARED_KEY)).toBe(true)
+      expect(objectRemovals).toHaveLength(0)
+
+      // The row of the other branch is untouched.
+      const rows = await fileRows()
+      const other = rows.find((row) => row.id === FILE_A2_REF)
+      expect(other).toBeDefined()
+      expect(other?.branchId).toBe(IDS.branchA2)
+
+      // The answer of the request says nothing about that row: no id, no
+      // table, no count.
+      const body = await response.json()
+      expect(body.success).toBe(true)
+      const serialized = JSON.stringify(body)
+      expect(serialized).not.toContain(FILE_A2_REF)
+      expect(serialized).not.toContain('files')
+      expect(serialized).not.toContain(IDS.branchA2)
+      expect(Object.keys(body).filter((key) => /reference|count/i.test(key))).toEqual([])
+    })
+
+    it('deletes the object when only a row of another tenant names its key', async () => {
+      // The row of the other tenant names the same key. It has no say: no
+      // row of the tenant of the person names the key any more.
+      await seedPhotoWithFile()
+      await seedFileOfTenantBNamingTheSharedKey(FILE_B_REF)
+      const actor = branchActorA()
+      actAs(actor)
+      clearRecording()
+
+      const response = await deletePhoto(
+        queryRequest(
+          `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}/photos?photoId=${PHOTO_A}`,
+          'DELETE',
+        ),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+
+      expect(response.status).toBe(200)
+      // The object goes: the only row that named the key was of another
+      // tenant.
+      expect(mockObjectStore.has(SHARED_KEY)).toBe(false)
+      expect(objectRemovals).toHaveLength(1)
+      expect(objectRemovals[0].key).toBe(SHARED_KEY)
+      expect(objectRemovals[0].committed).toBe(true)
+
+      // The row of the other tenant is untouched: it still names its key.
+      const rows = await fileRows()
+      const other = rows.find((row) => row.id === FILE_B_REF)
+      expect(other).toBeDefined()
+      expect(other?.tenantId).toBe(IDS.tenantB)
+      expect(other?.fileUrl).toBe(SHARED_URL)
+
+      // Nothing about the other tenant leaks into the answer.
+      const body = await response.json()
+      expect(body.success).toBe(true)
+      const serialized = JSON.stringify(body)
+      expect(serialized).not.toContain(FILE_B_REF)
+      expect(serialized).not.toContain(IDS.tenantB)
+      expect(serialized).not.toContain(IDS.branchB1)
+      expect(serialized).not.toContain('beta-garage')
+      expect(Object.keys(body).filter((key) => /reference|count/i.test(key))).toEqual([])
     })
   })
 
