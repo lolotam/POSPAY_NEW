@@ -10,7 +10,7 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 
 **Implementation gate — Implementation starts after station 5.0 is merged.** Its merged specification alone is insufficient. Verify the complete implementation before T001.
 
-**Delivery**: One implementation PR. Medium review tier under constitution 1.1.0 and K3.
+**Delivery**: One implementation PR. Heavy review tier under constitution 1.1.0 and K3 (tenant predicates change in existing reads).
 
 ## Format and execution rules
 
@@ -80,7 +80,7 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 - [ ] T023 Implement the four kitchen values, fixed receipt mode and shared screen eligibility mapping in `src/lib/print/output-mode.ts`, following [data-model.md §2](data-model.md) for `BranchOutputMode.kitchen` (the four kitchen values) and `BranchOutputMode.receipt` (fixed `browser`).
 - [ ] T024 Extend `updateBranchSchema` in `src/lib/validation/schemas/branches.ts`. Include `updateBranchSchema.kitchenOutput` in field validation as defined in [data-model.md §4](data-model.md). Preserve strict parsing and exclusive branch actions.
 - [ ] T025 Extend `src/app/api/branches/route.ts` and `src/app/api/branches/[id]/route.ts`. Preserve permissions, tenant context, hierarchy locking, activity checks, explicit tenant filters and post-commit notification.
-- [ ] T026 Extend `src/lib/validation/schemas/restaurant.ts` and `src/app/api/kitchen-orders/route.ts` with the scoped output-options view. Preserve existing active ticket and reconciliation contracts. Verify the applicable disposition in `src/lib/branches/scope-coverage.ts`.
+- [ ] T026 Extend `src/lib/validation/schemas/restaurant.ts` and `src/app/api/kitchen-orders/route.ts` with the scoped output-options view. Preserve existing active ticket and reconciliation contracts. Verify the applicable disposition in `src/lib/branches/scope-coverage.ts`. Each active ticket, reconciliation result and withdrawal notice carries its 5.0 batch `branchId`; test a multi-branch KDS where one branch has the kitchen screen disabled.
 - [ ] T027 Extend `src/app/api/restaurant-orders/[id]/route.ts` with the source branch and effective kitchen mode for authorized restaurant operators.
 - [ ] T028 [P] Add matching branch configuration labels, descriptions and errors in `messages/ar/settings.json` and `messages/en/settings.json`.
 - [ ] T029 Update `src/app/c/[slug]/settings/branches/page.tsx` with the four restaurant output choices. Convert touched controls to ui-sdk with the same existing props and exports. Preserve accessible names and focus.
@@ -141,7 +141,7 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 ### Implementation
 
 - [ ] T058 Implement `src/lib/print/device-print-state.ts` with versioned tenant and branch localStorage keys, explicit eligible screen preference, validated batch IDs and the bounded printed set: `DevicePrintState.enabledFor` and `DevicePrintState.printedBatchIds` as defined in [data-model.md §6](data-model.md), with the retention rules of §8.
-- [ ] T059 Add exclusive Web Lock coordination to `src/lib/print/device-print-state.ts`. Re-read the current preference and IDs under the lock. Persist a successful claim before automatic invocation. Coordinate manual batch claims, reset and pruning through the same operation.
+- [ ] T059 Add exclusive Web Lock coordination to `src/lib/print/device-print-state.ts`. Re-read the current preference and IDs under the lock. Persist a successful claim before automatic invocation. Coordinate manual batch claims, reset and pruning through the same operation. Under the lock, re-read current batch state and version before invocation; discard stale prepared documents for withdrawn, departed or changed batches (test a withdrawal and a departure between preparation and claim).
 - [ ] T060 Implement safe terminal pruning of `DevicePrintState.printedBatchIds` ([data-model.md §8](data-model.md)), the 1,024-ID cap, scoped reset and storage failure handling in `src/lib/print/device-print-state.ts`. Never clear unrelated browser state.
 - [ ] T061 Implement `src/hooks/useKitchenAutoPrint.ts` using the merged 5.0 observation and reconciliation paths. Subscribe before the initial snapshot, buffer identities, establish the server-time baseline and suppress pre-existing work.
 - [ ] T062 Add eligible confirmed batch checks in `src/hooks/useKitchenAutoPrint.ts`. Preserve the activation boundary through reconnects, visibility restoration and ordinary 5.0 cursor resets. Exclude departed work, historical submissions, VOID tickets and receipts.
@@ -150,7 +150,7 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 - [ ] T065 [P] Add matching automation, storage, reset, warning, recovery and COPY messages in `messages/ar/restaurant.json` and `messages/en/restaurant.json`.
 - [ ] T066 Integrate the toggle and listener into `src/app/c/[slug]/restaurant/kitchen/page.tsx` for `kitchen_pc`. Preserve the KDS screen on iPad without a printing commitment.
 - [ ] T067 Integrate the toggle and listener into `src/app/c/[slug]/pos/page.tsx` for `cashier` and `cashier_kds`. Observe confirmed branch work even when the KDS is disabled. Do not depend solely on the currently selected bill or local send response.
-- [ ] T068 Update `src/components/restaurant/KitchenPrintActions.tsx` to coordinate manual batch requests with local automation. Apply the COPY rule of FR-015: COPY when the batch is in the local printed set or was submitted before the current printing baseline (covers pruned IDs, reset and unavailable storage); test each condition. Keep VOID tickets manual.
+- [ ] T068 Update `src/components/restaurant/KitchenPrintActions.tsx` to coordinate manual batch requests with local automation. Apply the COPY rule of FR-015: COPY when the batch is in the local printed set or was submitted before the current printing baseline (covers pruned IDs, reset and unavailable storage); test each condition. Keep VOID tickets manual. Every printing screen (cashier POS, Orders, KDS) records its printing baseline at page load whether automation is on or off; with the baseline or local set unavailable, manual prints are COPY. Test cashier, Orders and KDS with automation off.
 - [ ] T069 Run T049–T056 and `quickstart.md` section 11. Verify 20 pre-existing batches and 100 new eligible batches on each supported automatic screen.
 - [ ] T070 Verify the Windows shortcut and browser behaviour on the pilot machine using `quickstart.md` section 4. Test current Chrome and Edge separately with and without `--kiosk-printing`. Record the exact builds, default printer, driver, dialog behaviour, physical output, reload and restart results. Keep unverified configurations unapproved for unattended printing.
 
@@ -210,9 +210,9 @@ description: "Implementation tasks for station 5.3 kitchen output and browser pr
 - [ ] T099 Run `npx eslint .`. Require zero errors.
 - [ ] T100 Run `npm run validate:migrations`. Require success. Confirm contiguous numbering and increasing journal time.
 - [ ] T101 Run `npx jest --ci`. Require success. Rerun a load-sensitive failure alone and report its actual result in the PR. Never weaken or skip tests.
-- [ ] T102 Complete medium-tier read-only review pass 1 under K3. Use `clean-code-guard`, `test-guard`, `docs-guard` and `waleed-security-reviewer`. Use Codex sol for MiniMax implementation or M4 for Codex implementation. Review branch isolation, browser-local coordination, K1 display and unchanged business behaviour.
+- [ ] T102 Complete heavy-tier read-only review round 1 under K3 (reviewer first, then a debate model outside the implementer's family). Use `clean-code-guard`, `test-guard`, `docs-guard` and `waleed-security-reviewer`. Use Codex sol for MiniMax implementation or M4 for Codex implementation. Review branch isolation, browser-local coordination, K1 display and unchanged business behaviour.
 - [ ] T103 Resolve confirmed findings with regression tests. Rerun all four gates after fixes. Record disposition and remaining risks.
-- [ ] T104 Complete medium-tier read-only review pass 2 under K3 with the four guards and a reviewer outside the implementer's family. Verify the final diff, duplicate protection, safe clearing, findings disposition, responsive evidence and browser qualification claims.
+- [ ] T104 Complete heavy-tier review rounds 2–3 as needed and the PM-requested GitHub Codex review under K3 with the four guards and a reviewer outside the implementer's family. Verify the final diff, duplicate protection, safe clearing, findings disposition, responsive evidence and browser qualification claims.
 - [ ] T105 Resolve remaining findings and rerun T098–T101 after changes. Follow the pipeline's review limits and escalation rules. Do not merge with unresolved blocking findings.
 - [ ] T106 The lead reviews and commits the final scoped diff. Open one PR against the approved `pospay` target. Include the acceptance record, four gates, both reviews, migration number, Data change statement, browser qualification status and any isolated load-sensitive results.
 - [ ] T107 The PM verifies the final head, CI, review outcomes and migration order before merge. Leave production operations to the authorized ops session under constitution VI.
@@ -324,5 +324,5 @@ The default branch configuration continues to use the existing KDS.
 | Migration and tenant lifecycle | T015–T016, T020–T022, T032, T097, T100 |
 | Local storage isolation and bounded retention | T049–T060, T063, T069, T097 |
 | ui-sdk conversion and existing interfaces | T004, T029–T030, T044–T046, T064–T067, T083–T085, T090 |
-| Four gates and medium-tier K3 review | T098–T105 |
+| Four gates and heavy-tier K3 review | T098–T105 |
 | One PR and Data change statement | T096–T097, T106–T107 |

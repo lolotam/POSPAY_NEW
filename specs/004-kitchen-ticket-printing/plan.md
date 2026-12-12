@@ -293,11 +293,7 @@ Run `/speckit-analyze` and follow [tasks.md](tasks.md).
 
 One PR includes the setting, shared browser documents, local automation, cashier and KDS controls, tests and station artifacts.
 
-**Review tier — Medium.** The work adds a branch preference, browser-local duplicate protection and presentation of existing facts. It reuses current permissions, tenant policies and financial calculations. It introduces no server delivery protocol, device credential or financial writer.
-
-Run two K3 review passes. MiniMax implementation is reviewed by Codex sol. Codex implementation is reviewed by M4. Both reviews are read-only and use the four guards.
-
-Reclassify as heavy if implementation requires changes to financial calculations, tenant isolation policy or authorization semantics.
+**Review tier — Heavy.** The work adds tenant predicates to existing operational reads (T012, T078, T079), which changes tenant-isolation enforcement (constitution VII). Run the heavy sequence under K3: Codex sol review first (or M4 when Codex implements), a debate with a model outside the implementer's family, up to three rounds, and one GitHub Codex review requested by the PM. All reviews are read-only and use the four guards.
 
 ## Risks
 

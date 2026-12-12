@@ -521,7 +521,7 @@ Require zero TypeScript and ESLint errors.
 
 Record each gate result. A suite that fails under load must pass alone. Report that fact in the PR.
 
-Complete both medium-tier K3 reviews with the four guards.
+Complete the heavy-tier K3 review sequence (review, outside-family debate, GitHub Codex review) with the four guards.
 
 Resolve findings and rerun the gates after fixes.
 
