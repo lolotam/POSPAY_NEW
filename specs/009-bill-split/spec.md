@@ -8,6 +8,17 @@
 
 **Input**: Let a dine-in restaurant divide one running table bill into several independently payable parts. Guests can pay for their own items or share the bill equally. Each settled part has its own invoice and receipt. The original bill retains every item, adjustment and kitchen instruction exactly once. The table stays occupied until all parts are settled and the order completes. Payments, returns, shift cash and reports must reconcile exactly. This is a heavy-tier station because it changes financial settlement.
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q1: Which split modes in the pilot? → **Pending owner.** Working default A: by item and equal split only; split by seat is out of the pilot. A different answer adds or removes a mode without changing the part model.
+- Q2: How are the header discount and tip apportioned in an item split? → A (PM, 2026-12-12): automatically, in proportion to each part's discounted subtotal, exact to the minor unit. A tip that already existed on the bill before the split is shared proportionally; a tip a guest adds while paying their own part belongs to that part only.
+- Q3: Where do equal-split remainder minor units go? → A (PM, 2026-12-12): one extra minor unit to each of the first parts, in ascending part order.
+- Q4: Can unpaid parts change after the first payment? → **Pending owner.** Working default A: unpaid parts may be merged back into one remaining balance and split again (needs `manageSales`); paid parts and their invoices never change; no items are added after the first payment.
+- Q5: Which tenders per part? → **Pending owner.** Working default A: every existing tender (including on-account, gift card and loyalty points) with its existing rules, applied separately to each part.
+- Permissions and offline defaults in Assumptions are accepted (PM, 2026-12-12).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Split a table bill by item and pay separately (Priority: P1)
@@ -80,6 +91,7 @@ As a cashier, I want to correct a split before collection and resume the remaini
 2. **Given** no part has been settled, **When** the cashier undoes the split, **Then** the original running bill is restored with its accepted quantities, prices, adjustments and kitchen state. No invoice is issued.
 3. **Given** one of three parts has been settled, **When** another authorized cashier opens the running bill, **Then** the cashier sees all three parts, the settled invoice, the two outstanding amounts and the remaining balance.
 4. **Given** one part is settled, **When** the cashier tries to move an item, undo the split, cancel the order or collect the entire original bill, **Then** the action is refused and all confirmed amounts remain unchanged.
+5. **Given** one of three equal parts is settled, **When** a user with `manageSales` merges the two unpaid parts and splits the remaining balance in two, **Then** the settled invoice is unchanged, the two new parts sum exactly to the remaining balance and the action is audited (Q4 working default).
 5. **Given** two devices display the same unpaid part, **When** both attempt to settle it, **Then** only one settlement succeeds and both devices recover the same invoice.
 6. **Given** the last payment succeeded but order completion was interrupted, **When** the cashier reopens the table, **Then** the bill is shown as paid and awaiting completion. Recovery uses the issued invoices without collecting money again.
 
@@ -148,7 +160,7 @@ As a cashier, I want to find, print and refund one guest's invoice without chang
 #### Eligibility and split modes
 
 - **FR-001**: The system MUST allow an authorized cashier to split a saved, unpaid dine-in restaurant bill with an assigned table and at least one billable line.
-- **FR-002**: The system MUST support splitting by item and equal division into a chosen whole number of parts greater than one. [NEEDS CLARIFICATION: Should the pilot also support guest or seat assignment at order entry and automatic splitting by that assignment, or should it start with item and equal splits only?]
+- **FR-002**: The system MUST support splitting by item and equal division into a chosen whole number of parts greater than one. Split by seat is out of the pilot (Clarifications Q1, working default pending owner).
 - **FR-003**: The system MUST keep all parts on the original restaurant order and table. A split MUST NOT create another restaurant order, table assignment or kitchen order.
 - **FR-004**: The cashier MUST be able to move a whole line or an available positive quantity to another part. The quantity MUST respect the original item's permitted quantity precision.
 - **FR-005**: Each allocated quantity MUST retain its source line, accepted modifier-inclusive price, modifiers, notes and applicable financial treatment. Identical items with different instructions MUST remain distinguishable.
@@ -165,12 +177,12 @@ As a cashier, I want to find, print and refund one guest's invoice without chang
 - **FR-013**: The original bill MUST use station 5.0's accepted ring-time prices, discount allocation and tax calculation. Round half-up per original line to the currency's minor unit. Splitting MUST NOT reprice the order or independently round the same original charge several times.
 - **FR-014**: For every confirmed split, the sum of the parts MUST equal the original bill for gross subtotal, each discount, each tax component, included tax, exclusive tax, tip, applicable service charge and total payable. No part may have a negative payable amount.
 - **FR-015**: For proportional allocation, the system MUST calculate each exact share using the eligible weights. Assign whole minor units first by rounding down. Distribute the remaining units one at a time to the largest fractional remainders. Break ties by ascending part number, then stable source-line identity where needed. Never allocate to an ineligible recipient or exceed the amount available to discount.
-- **FR-016**: An item split MUST preserve the accepted header-discount allocation to eligible original lines. When a line is divided, allocate its gross amount and discount across its assigned quantities proportionally. Keep each discount within its allocated gross amount. Allocate the accepted bill tip in proportion to each part's discounted subtotal. [NEEDS CLARIFICATION: Should item splits use automatic proportional allocation of the header discount and tip, or may the cashier assign either amount manually to individual parts?]
+- **FR-016**: An item split MUST preserve the accepted header-discount allocation to eligible original lines. When a line is divided, allocate its gross amount and discount across its assigned quantities proportionally. Keep each discount within its allocated gross amount. Allocate the accepted bill tip in proportion to each part's discounted subtotal. Allocation is automatic; the cashier cannot assign either amount manually. A tip added while paying a part belongs to that part only (Clarifications Q2).
 - **FR-017**: A fixed or percentage header discount MUST be applied once to the original bill. Preserve its accepted amount, type and reason. No part may apply the original fixed amount again or recalculate a percentage independently.
 - **FR-018**: Each original line's rounded tax components MUST follow that line. For a divided line, allocate each component proportionally to the corresponding discounted taxable shares using FR-015. Preserve exemptions and tax rates. Included tax remains inside the price. Only exclusive tax increases the payable amount.
 - **FR-019**: A positive tip MUST be allocated once. If all discounted subtotal weights are zero, use the eligible original gross subtotals. If those are also zero, divide the tip equally among the non-empty parts.
 - **FR-020**: When station 5.2 supplies an accepted service charge, its item-split shares MUST follow the eligible discounted subtotals used for that charge. Its tax MUST follow its accepted tax treatment. Equal splits MUST include it in the equal allocation. Station 5.1 MUST NOT introduce or calculate a new service charge.
-- **FR-021**: Equal division MUST assign each part the whole-number quotient of the original payable minor units divided by the number of parts. Assign one additional minor unit to each of the first remaining parts in ascending number order. [NEEDS CLARIFICATION: Should equal-split remainder units go to the first numbered parts or the last numbered parts?]
+- **FR-021**: Equal division MUST assign each part the whole-number quotient of the original payable minor units divided by the number of parts. Assign one additional minor unit to each of the first remaining parts in ascending number order. (Clarifications Q3.)
 - **FR-022**: Equal division MUST preserve both the target payable amounts from FR-021 and the original component totals. Allocate the discounted amounts excluding included tax, included tax, exclusive tax, tip and applicable charge as separate non-negative contributions. Divide each contribution equally and distribute its remaining units to consecutive parts, continuing from the next part after the previous remainder. Use stable source-line and component order. Allocate discounts separately and restore each gross share from its discounted share and discount. Never add included tax twice.
 - **FR-023**: Equal division MUST refuse a number of parts greater than the positive payable minor units. Item splitting MUST permit a non-empty zero-value part. An authorized cashier MUST explicitly settle it without a fabricated tender, change or drawer movement.
 - **FR-024**: The confirmed allocation MUST remain reproducible after reopening, changing devices, changing payment order or changing the menu. Any permitted recalculation before settlement MUST use the same remainder rules.
@@ -180,7 +192,7 @@ As a cashier, I want to find, print and refund one guest's invoice without chang
 - **FR-025**: Before the first settlement, the cashier MUST be able to change item allocations, change the number of parts, switch split mode or undo the split, provided no payment outcome is unresolved.
 - **FR-026**: Undo MUST restore the original unsplit bill with its confirmed lines, amounts, customer, table, assigned server and kitchen history. It MUST retain the split audit history and create no financial effect.
 - **FR-027**: An underlying order change, customer change, price change, discount change or tip change MUST require undoing the unpaid split first. Existing authorization and kitchen correction rules apply to the subsequent order change.
-- **FR-028**: After the first part is settled, the system MUST freeze the original bill and all part allocations. It MUST refuse new items, reassignment of quantities, re-splitting, merging, undo, whole-bill cancellation and changes to accepted financial amounts. [NEEDS CLARIFICATION: Should all allocations remain locked after the first settlement, or may authorized staff move items and re-split or merge only the unpaid parts while preserving every issued invoice and the exact outstanding balance?]
+- **FR-028**: After the first part is settled, the system MUST freeze that part, its invoice and the original bill's lines. It MUST refuse new items, whole-bill cancellation and changes to settled parts. Authorized staff (`manageSales`) MAY merge all unpaid parts back into one remaining balance and split that balance again by item or equally; the remaining balance MUST stay exact and every issued invoice unchanged (Clarifications Q4, working default pending owner).
 - **FR-029**: A settled zero-value part or an authorized on-account invoice MUST count as a settlement for locking and completion.
 - **FR-030**: Every split change and settlement MUST check the current confirmed bill, allocation and payment state. Conflicting actions MUST NOT silently overwrite an accepted change. The cashier MUST see the latest confirmed state before retrying.
 - **FR-031**: Authorized devices MUST receive confirmed split changes, settlements and completion through the existing running-bill behaviour. Reopening MUST restore the same parts, invoice references, paid amounts and outstanding balance.
@@ -190,7 +202,7 @@ As a cashier, I want to find, print and refund one guest's invoice without chang
 
 - **FR-033**: Each settled part MUST produce exactly one independent sale with its own invoice number and receipt. A split bill MUST NOT produce an additional whole-bill sale. Station 5.0's single-sale limit continues to apply to unsplit bills and applies separately to each confirmed part of a split bill.
 - **FR-034**: The cashier MUST be able to select and settle any outstanding part first. Each part MUST support the existing eligible payment methods and multiple tenders within the same invoice.
-- **FR-035**: The system MUST apply existing customer, profile, tender, balance, credit-limit and authorization rules separately to each part. [NEEDS CLARIFICATION: Should the pilot permit on-account settlement, gift-card redemption and loyalty-point redemption independently on each part, or restrict any of these methods?]
+- **FR-035**: The system MUST apply existing customer, profile, tender, balance, credit-limit and authorization rules separately to each part. On-account, gift-card and loyalty-point settlement are permitted per part under their existing rules (Clarifications Q5, working default pending owner).
 - **FR-036**: When permitted, on-account settlement MUST identify the authorized customer and record only that part's receivable. It MUST NOT record uncollected money as cash. A later payment MUST remain linked to that invoice.
 - **FR-037**: Gift-card and store-credit use MUST reduce the applicable balance only by the value accepted for that part. Loyalty redemption MUST reduce only that part's amount due. Existing earning and redemption rules MUST apply once to the eligible amounts of each invoice. The same balance or points MUST NOT be spent twice.
 - **FR-038**: The system MUST keep the original allocated amounts distinguishable from subsequent part-specific loyalty redemption, credit use, payments and change. The sum of the invoice amounts plus any separately applied loyalty reductions MUST reconcile to the original allocated bill.
@@ -274,8 +286,8 @@ As a cashier, I want to find, print and refund one guest's invoice without chang
 
 ## Assumptions
 
-- Splitting and undoing a split before any payment need the existing checkout permission (`createSales`). Merging or re-splitting unpaid parts after a payment (if Q4 allows it) needs `manageSales`. Every split, undo, merge and re-split is audited. (Lead default, 2026-12-12; the PM may change it.)
-- Bill split is online only. An offline device (stations 5.6/5.7) cannot split a bill; a bill split before the outage keeps its parts, and paying a part offline is out of scope for the pilot. (Lead default, 2026-12-12.)
+- Splitting and undoing a split before any payment need the existing checkout permission (`createSales`). Merging or re-splitting unpaid parts after a payment (if Q4 allows it) needs `manageSales`. Every split, undo, merge and re-split is audited. (PM, 2026-12-12.)
+- Bill split is online only. An offline device (stations 5.6/5.7) cannot split a bill; a bill split before the outage keeps its parts, and paying a part offline is out of scope for the pilot. (PM, 2026-12-12.)
 
 - The pilot starts with item and equal splits. Guest or seat assignment remains an open product decision. Cashiers can group items for individual guests manually.
 - Each part becomes a separate sale with its own invoice number. Multiple tenders on a single invoice remain available for both ordinary checkout and part checkout.
