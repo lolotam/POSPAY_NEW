@@ -8,9 +8,9 @@
  *
  * The scroll of the chapter belongs to ScrollCraft: the engine writes --sc-p
  * on the section, and the slip of the paper prints with it. Without the
- * engine, without a fine pointer and without motion, the chapter is a still
- * picture: the slip is whole, nothing is pinned and the page fits its
- * content.
+ * engine or without motion, the chapter is a still picture: the slip is
+ * whole, nothing is pinned and the page fits its content. A touch screen
+ * still prints the slip; it only does not pin the chapter.
  */
 
 /*
@@ -361,13 +361,12 @@
  */
 @media (min-width: 1024px) and (min-height: 720px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .lp-root .lp-story[data-sc-active] .lp-counter-track {
-    height: 148svh;
+    min-height: 148svh;
   }
 
   .lp-root .lp-story[data-sc-active] .lp-counter-stage {
     position: sticky;
     top: 64px;
-    height: calc(100svh - 64px);
   }
 }
 
