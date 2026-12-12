@@ -19,6 +19,10 @@ interface CancellationReasonModalProps {
   children?: React.ReactNode
   confirmDisabled?: boolean // Additional validation from parent
   documentType?: string // If provided, fetches tenant-specific reasons from API
+  // The order of the restaurant carries the captions of the restaurant. Only
+  // the callers of that order set it: a layaway or a purchase order of a
+  // restaurant tenant keeps the text of the tenant.
+  restaurantCaptions?: boolean
 }
 
 /**
@@ -49,17 +53,20 @@ export function CancellationReasonModal({
   children,
   confirmDisabled = false,
   documentType,
+  restaurantCaptions = false,
 }: CancellationReasonModalProps) {
   const t = useTranslations('sales')
   // The restaurant carries its own reasons (the seed of the setup): they are
   // known to this product, so they carry a caption. The caption belongs to
-  // the order of the restaurant: it is seeded for the sales order of a
-  // restaurant tenant. A document of another kind (a purchase order, an
+  // the order of the restaurant: the caller of that order says so, because
+  // the kind of the document alone does not tell it apart (a layaway asks
+  // for the reasons of a sales order, but it is not an order of the
+  // restaurant). A document of another kind (a layaway, a purchase order, an
   // invoice, a work order) keeps the text the tenant gave it, the way it
   // does for every other tenant.
   const company = useCompanyOptional()
   const isRestaurantOrder =
-    company?.businessType === 'restaurant' && documentType === 'sales_order'
+    company?.businessType === 'restaurant' && restaurantCaptions
   const [selectedId, setSelectedId] = useState('')
   const [customReason, setCustomReason] = useState('')
   const [tenantReasons, setTenantReasons] = useState<string[] | null>(null)

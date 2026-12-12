@@ -394,6 +394,7 @@ describe('sales namespace — restaurant cancellation reasons (T011)', () => {
         onClose={jest.fn()}
         onConfirm={jest.fn()}
         documentType="sales_order"
+        restaurantCaptions
       />,
       'ar',
       'restaurant',
@@ -434,6 +435,7 @@ describe('sales namespace — restaurant cancellation reasons (T011)', () => {
         onClose={jest.fn()}
         onConfirm={onConfirm}
         documentType="sales_order"
+        restaurantCaptions
       />,
       'ar',
       'restaurant',
@@ -476,6 +478,44 @@ describe('sales namespace — restaurant cancellation reasons (T011)', () => {
     expect(screen.getByRole('button', { name: 'Customer request' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'مشكلة في المطبخ' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'طلب العميل' })).toBeNull()
+
+    // The value that reaches the document is the one the tenant wrote.
+    await user.click(screen.getByRole('button', { name: 'Kitchen issue' }))
+    await user.click(screen.getByRole('button', { name: 'نعم، ألغِ المستند' }))
+
+    expect(onConfirm).toHaveBeenCalledWith('Kitchen issue')
+  })
+
+  it('keeps the reasons of a layaway of a restaurant tenant as the tenant wrote them', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onConfirm = jest.fn()
+
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { reason: 'Customer request' },
+        { reason: 'Kitchen issue' },
+      ],
+    })
+
+    // The layaway asks for the reasons of a sales order, but it is not an
+    // order of the restaurant: the caption of the restaurant does not belong
+    // to it.
+    renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={onConfirm}
+        documentType="sales_order"
+      />,
+      'ar',
+      'restaurant',
+    )
+
+    expect(await screen.findByRole('button', { name: 'Customer request' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kitchen issue' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'طلب العميل' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'مشكلة في المطبخ' })).toBeNull()
 
     // The value that reaches the document is the one the tenant wrote.
     await user.click(screen.getByRole('button', { name: 'Kitchen issue' }))

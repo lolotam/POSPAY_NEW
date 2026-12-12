@@ -62,5 +62,10 @@ describe('BugReportModal severity cards', () => {
 
     // The touch target stays 44px tall on the phone and the tablet.
     expect(medium).toHaveClass('min-h-[44px]')
+
+    // The caption and the description stack inside the card in a column that
+    // wraps: the content never pushes the card out of the cell of the grid.
+    const stack = medium.querySelector('span.flex-col')
+    expect(stack).toHaveClass('flex-col', 'min-w-0', 'whitespace-normal')
   })
 })

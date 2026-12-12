@@ -96,39 +96,50 @@ export default function DailySummaryPage() {
   // waits for them: a summary of another day is never printed under the day
   // of the picker.
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  // The day and the branch whose read failed. The failure belongs to that day
+  // only: the screen of another day never shows it.
+  const [failedKey, setFailedKey] = useState<string | null>(null)
   const [expandedShifts, setExpandedShifts] = useState<Set<string>>(new Set())
 
-  // The number of the last read of the summary. A read that lost the race is
-  // dropped: its answer never reaches the screen.
-  const requestIdRef = useRef(0)
-  // The day the cashier chose, known before the read of that day starts, so
-  // the answer of the day before never reaches the screen either.
-  const chosenDateRef = useRef(selectedDate)
+  // The day and the branch the screen shows right now.
+  const currentKey = `${selectedDate}|${branchId ?? ''}`
+  // The key the screen is waiting for. The answer of another key is dropped:
+  // the answer of the key the screen waits for is kept, even when another read
+  // of that same key is in the air.
+  const latestKeyRef = useRef(currentKey)
 
-  const fetchSummary = useCallback(async () => {
+  const fetchSummary = useCallback(() => {
     const requestDate = selectedDate
     const requestKey = `${requestDate}|${branchId ?? ''}`
-    const requestId = ++requestIdRef.current
-    try {
-      const params = new URLSearchParams({ date: requestDate })
-      if (branchId) params.set('branchId', branchId)
-      const res = await fetch(`/api/pos-daily-summary?${params}`)
-      if (res.ok) {
+    // From now on the screen waits for this key.
+    latestKeyRef.current = requestKey
+    const params = new URLSearchParams({ date: requestDate })
+    if (branchId) params.set('branchId', branchId)
+    // The answer is read in a promise: the screen is never rendered twice for
+    // the read itself, only for what the answer says.
+    fetch(`/api/pos-daily-summary?${params}`)
+      .then(async (res) => {
+        // A late answer of another day or another branch never reaches the
+        // screen.
+        if (requestKey !== latestKeyRef.current) return
+        if (!res.ok) {
+          // The read of this day failed: the screen says so. The numbers of a
+          // read that succeeded for this day stay on the screen.
+          setFailedKey(requestKey)
+          return
+        }
         const json = await res.json()
-        // A late answer belongs to a day the cashier already left: it is
-        // dropped, and the numbers on the screen stay the ones of the day in
-        // the picker.
-        if (requestId !== requestIdRef.current) return
-        if (requestDate !== chosenDateRef.current) return
+        if (requestKey !== latestKeyRef.current) return
         setData(json)
         setLoadedKey(requestKey)
-      }
-    } catch (error) {
-      console.error('Error fetching daily summary:', error)
-    } finally {
-      if (requestId === requestIdRef.current) setLoading(false)
-    }
+        setFailedKey(null)
+      })
+      .catch((error) => {
+        console.error('Error fetching daily summary:', error)
+        // The read never reached the server: the failure belongs to the day
+        // the screen waits for.
+        if (requestKey === latestKeyRef.current) setFailedKey(requestKey)
+      })
   }, [selectedDate, branchId])
 
   useRealtimeData(fetchSummary, { entityType: ['pos-shift', 'pos-closing'] })
@@ -160,11 +171,11 @@ export default function DailySummaryPage() {
   }
 
   function handleDateChange(e: React.ChangeEvent<HTMLInputElement>) {
-    // The day of the picker is known right away: the answer of the day
-    // before is dropped even when it arrives now.
-    chosenDateRef.current = e.target.value
+    // The day of the picker is known right away: the numbers of the day
+    // before leave the screen, and the answer of the day before never
+    // reaches it.
     setSelectedDate(e.target.value)
-    setLoading(true)
+    setFailedKey(null)
   }
 
   // The summary is read again when the date changes: the numbers on the
@@ -173,15 +184,21 @@ export default function DailySummaryPage() {
   useEffect(() => {
     if (selectedDateRef.current === selectedDate) return
     selectedDateRef.current = selectedDate
-    chosenDateRef.current = selectedDate
     void fetchSummary()
   }, [selectedDate, fetchSummary])
 
-  if (loading && !data) {
+  // The numbers on the screen belong to the day and the branch of the picker,
+  // or to nothing: the totals of another day never stay under a new day.
+  const visibleData = data && loadedKey === currentKey ? data : null
+  // The failure of the day of the picker: the screen says so instead of the
+  // numbers of another day.
+  const failed = failedKey === currentKey
+
+  if (data === null && !failed) {
     return <PageLoading text={t('dailySummary.loading')} />
   }
 
-  const summary = data?.summary
+  const summary = visibleData?.summary
 
   // The amounts are decimal text, so a comparison against zero goes through the
   // money module instead of a float comparison.
@@ -217,7 +234,7 @@ export default function DailySummaryPage() {
             numbers it prints are never the ones of another day. */}
         <button
           onClick={() => window.print()}
-          disabled={loading || loadedKey !== `${selectedDate}|${branchId ?? ''}`}
+          disabled={loadedKey !== currentKey}
           className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed print:hidden"
         >
           <Printer size={14} /> {t('dailySummary.printSummary')}
@@ -225,6 +242,18 @@ export default function DailySummaryPage() {
       </div>
 
       <div>
+        {/* A failed read of the day of the picker keeps the numbers that
+            succeeded for that day, and says that the read failed. */}
+        {failed && visibleData && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center gap-2 rounded border border-pp-danger bg-pp-danger-soft px-3 py-2 text-sm text-pp-danger"
+          >
+            <AlertTriangle size={16} className="shrink-0" />
+            {t('dailySummary.loadFailed')}
+          </div>
+        )}
+
         {/* Summary Cards */}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
@@ -275,7 +304,7 @@ export default function DailySummaryPage() {
         )}
 
         {/* Payment Method Breakdown */}
-        {data && data.paymentMethodBreakdown.length > 0 && (
+        {visibleData && visibleData.paymentMethodBreakdown.length > 0 && (
           <div className="bg-pp-surface border rounded mb-6">
             <div className="p-4 border-b">
               <h3 className="font-semibold text-pp-fg">{t('dailySummary.reconciliation')}</h3>
@@ -292,7 +321,7 @@ export default function DailySummaryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.paymentMethodBreakdown.map(pm => (
+                  {visibleData.paymentMethodBreakdown.map(pm => (
                     <tr key={pm.paymentMethod} className="border-b last:border-0">
                       <td className="p-3 font-medium text-pp-fg">
                         {methodLabel(pm.paymentMethod)}
@@ -324,17 +353,33 @@ export default function DailySummaryPage() {
         <div className="bg-pp-surface border rounded">
           <div className="p-4 border-b">
             <h3 className="font-semibold text-pp-fg">
-              {t('dailySummary.shifts', { countText: String(data?.totalShifts || 0) })}
+              {t('dailySummary.shifts', { countText: String(visibleData?.totalShifts || 0) })}
             </h3>
           </div>
 
-          {(!data || data.shifts.length === 0) ? (
+          {!visibleData ? (
+            failed ? (
+              <div
+                role="alert"
+                className="p-8 text-center flex flex-col items-center gap-2 text-pp-danger"
+              >
+                {/* The read of this day failed: the screen says so, and it
+                    never shows the figures of another day. */}
+                <AlertTriangle size={20} className="shrink-0" />
+                {t('dailySummary.loadFailed')}
+              </div>
+            ) : (
+              <div className="p-8 text-center text-pp-fg-muted">
+                {t('dailySummary.loading')}
+              </div>
+            )
+          ) : visibleData.shifts.length === 0 ? (
             <div className="p-8 text-center text-pp-fg-muted">
               {t('dailySummary.noClosedShifts')}
             </div>
           ) : (
             <div className="divide-y">
-              {data.shifts.map(shift => {
+              {visibleData.shifts.map(shift => {
                 const isExpanded = expandedShifts.has(shift.id)
                 // The variance of the shift is the exact sum of its payment methods.
                 const shiftVariance = sumMoney(

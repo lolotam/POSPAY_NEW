@@ -527,4 +527,94 @@ describe('DailySummaryPage reads the day it shows', () => {
     // The font of the table is smaller on the phone.
     expect(wrapper.querySelector('table')).toHaveClass('text-xs')
   })
+
+  it('keeps the totals of the day when a newer read of the same day fails', async () => {
+    const pending: { url: string; resolve: (value: Response) => void }[] = []
+    fetchMock.mockImplementation((url: string) => new Promise<Response>((resolve) => {
+      pending.push({ url: String(url), resolve })
+    }))
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <DailySummaryPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    // The read of the day the screen opens with answers first.
+    await act(async () => {
+      pending
+        .find((p) => p.url.includes(`date=${today}`))!
+        .resolve(okResponse(summaryFor(today, '5.000')))
+    })
+    expect((await screen.findAllByText('KWD 5.000')).length).toBeGreaterThan(0)
+
+    const date = await screen.findByLabelText('Summary date')
+    const print = screen.getByRole('button', { name: 'Print Summary' })
+
+    // Another day: its read starts and stays in the air.
+    fireEvent.change(date, { target: { value: '2026-12-05' } })
+    await waitFor(() => {
+      expect(pending.some((p) => p.url.includes('date=2026-12-05'))).toBe(true)
+    })
+
+    // The refresh of that day starts too: two reads of the same day are in
+    // the air at the same time.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+    })
+    await waitFor(() => {
+      expect(pending.filter((p) => p.url.includes('date=2026-12-05')).length).toBe(2)
+    })
+
+    // The refresh fails with a 503, and the first read of that day answers
+    // after it.
+    await act(async () => {
+      pending
+        .filter((p) => p.url.includes('date=2026-12-05'))[1]
+        .resolve({ ok: false, status: 503, json: async () => ({}) } as Response)
+    })
+    await act(async () => {
+      pending
+        .filter((p) => p.url.includes('date=2026-12-05'))[0]
+        .resolve(okResponse(summaryFor('2026-12-05', '20.000')))
+    })
+
+    // The totals of the day stay on the screen: a read that failed never
+    // throws away a read that answered.
+    expect((await screen.findAllByText('KWD 20.000')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('KWD 5.000')).toBeNull()
+    expect(print).toBeEnabled()
+  })
+
+  it('shows the failure of the new day and never the totals of the day before', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes('date=2026-12-06')) {
+        return { ok: false, status: 503, json: async () => ({}) } as Response
+      }
+      return okResponse(summaryFor(today, '5.000'))
+    })
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <DailySummaryPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    expect((await screen.findAllByText('KWD 5.000')).length).toBeGreaterThan(0)
+
+    const date = await screen.findByLabelText('Summary date')
+    fireEvent.change(date, { target: { value: '2026-12-06' } })
+
+    // The failure of the new day is on the screen.
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(
+      screen.getByText('The summary of this day could not be loaded.'),
+    ).toBeInTheDocument()
+
+    // The totals of the day before are gone: the screen never shows the
+    // figures of another day under the day of the picker.
+    expect(screen.queryByText('KWD 5.000')).toBeNull()
+  })
 })

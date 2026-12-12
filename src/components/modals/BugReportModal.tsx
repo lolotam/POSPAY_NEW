@@ -190,7 +190,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
                 {/* The caption and the description stack in a column that
                     wraps: the card never grows out of its cell of the grid,
                     at the width of a tablet or of a phone. */}
-                <span className="flex w-full min-w-0 flex-col items-start text-start gap-0.5">
+                <span className="flex w-full min-w-0 flex-col items-start text-start whitespace-normal gap-0.5">
                   <span className="font-medium">{t(`bugReport.severity.${value}`)}</span>
                   <span className="block text-xs text-pp-fg-muted">
                     {t(`bugReport.severityDescription.${value}`)}

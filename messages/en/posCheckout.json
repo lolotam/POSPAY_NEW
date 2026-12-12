@@ -305,6 +305,7 @@
     "actual": "Actual",
     "shifts": "Shifts ({countText})",
     "noClosedShifts": "No closed shifts found for this date.",
+    "loadFailed": "The summary of this day could not be loaded.",
     "txns": "Txns",
     "unknown": "Unknown",
     "status": {

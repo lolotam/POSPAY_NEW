@@ -712,6 +712,7 @@ export function OrderDetailDrawer({
         itemName={order?.orderNo || ''}
         processing={processingAction}
         documentType="sales_order"
+        restaurantCaptions
       />
     </>
   )
