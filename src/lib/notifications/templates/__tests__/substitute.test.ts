@@ -42,6 +42,74 @@ describe('the substitution of the variables of a template', () => {
     )
   })
 
+  it('keeps the markup of the document and writes the value in the text only', () => {
+    const template = '<p class="greeting">Hi {{customer_name}}, see <a href="/terms">the terms</a>.</p>'
+
+    expect(substituteTemplate(template, { customer_name: 'Ali' }, { escapeHtml: true })).toBe(
+      '<p class="greeting">Hi Ali, see <a href="/terms">the terms</a>.</p>',
+    )
+  })
+
+  it('writes a value of an attribute so that it cannot end the attribute', () => {
+    expect(
+      substituteTemplate('<a title="{{note}}">x</a>', { note: 'a "b" c' }, { escapeHtml: true }),
+    ).toBe('<a title="a &quot;b&quot; c">x</a>')
+  })
+
+  it('writes a value of an unquoted attribute so that it cannot reach the next attribute', () => {
+    expect(
+      substituteTemplate('<a title={{note}}>x</a>', { note: 'a b' }, { escapeHtml: true }),
+    ).toBe('<a title=a&#32;b>x</a>')
+  })
+
+  it('writes nothing in the name of a tag or of an attribute', () => {
+    expect(
+      substituteTemplate('<{{tag}} class="{{class}}">x</{{tag}}>', { tag: 'b', class: 'greeting' }, { escapeHtml: true }),
+    ).toBe('<{{tag}} class="greeting">x</{{tag}}>')
+  })
+
+  it('keeps the address of a link only when it is one of the allowed ones', () => {
+    const template = '<a href="{{link}}">x</a>'
+
+    expect(
+      substituteTemplate(template, { link: 'https://example.com/a' }, { escapeHtml: true }),
+    ).toBe('<a href="https://example.com/a">x</a>')
+    expect(
+      substituteTemplate(template, { link: 'mailto:a@example.com' }, { escapeHtml: true }),
+    ).toBe('<a href="mailto:a@example.com">x</a>')
+    expect(
+      substituteTemplate(template, { link: 'tel:+96550000000' }, { escapeHtml: true }),
+    ).toBe('<a href="tel:+96550000000">x</a>')
+  })
+
+  it('drops the address of a link that names another scheme', () => {
+    const template = '<a href="{{link}}">x</a>'
+
+    expect(
+      substituteTemplate(template, { link: 'javascript:alert(1)' }, { escapeHtml: true }),
+    ).toBe('<a href="">x</a>')
+    expect(
+      substituteTemplate(template, { link: 'java\tscript:alert(1)' }, { escapeHtml: true }),
+    ).toBe('<a href="">x</a>')
+    expect(
+      substituteTemplate(template, { link: 'data:text/html,<script>' }, { escapeHtml: true }),
+    ).toBe('<a href="">x</a>')
+  })
+
+  it('drops the address of a picture that names another scheme', () => {
+    expect(
+      substituteTemplate('<img src="{{picture}}" alt="x">', { picture: 'javascript:alert(1)' }, { escapeHtml: true }),
+    ).toBe('<img src="" alt="x">')
+  })
+
+  it('writes the values of a text message as they are', () => {
+    const template = '<a href="{{link}}">{{name}}</a>'
+
+    expect(substituteTemplate(template, { link: 'javascript:alert(1)', name: '<b>Ali</b>' })).toBe(
+      '<a href="javascript:alert(1)"><b>Ali</b></a>',
+    )
+  })
+
   it('escapes the characters that carry a meaning in a document', () => {
     expect(escapeHtmlValue('a & b < c > d " e \' f')).toBe(
       'a &amp; b &lt; c &gt; d &quot; e &#39; f',

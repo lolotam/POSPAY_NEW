@@ -47,6 +47,21 @@ describe('RetailConfig', () => {
     expect(screen.getByLabelText('Clothing')).toBeInTheDocument()
   })
 
+  it('keeps the name of a custom category that is also a property of the table of the categories', () => {
+    // The name of a category the company wrote may be any word, and a word
+    // that the table of the categories carries as an inherited property is
+    // still a name and not a caption.
+    render(
+      <RetailConfig
+        {...defaultProps}
+        data={{ ...defaultProps.data, selectedCategories: ['constructor'] }}
+      />,
+    )
+
+    expect(screen.getAllByText('constructor').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('constructor')).toBeInTheDocument()
+  })
+
   it('toggles a category when clicked', () => {
     render(<RetailConfig {...defaultProps} />)
 

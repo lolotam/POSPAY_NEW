@@ -38,6 +38,20 @@ jest.mock('@/hooks', () => ({
 import { NotificationLogTable } from '../NotificationLogTable'
 
 describe('the table of the log of the notifications', () => {
+  it('writes the headers in 11 pixels and the cells in 12 pixels on a phone', () => {
+    renderWithIntl(<NotificationLogTable />)
+
+    // The rule of the spec at the width of a phone: every column stays, the
+    // table scrolls inside its box, and the letters are smaller.
+    const header = screen.getByRole('columnheader', { name: 'Channel' })
+    expect(header.className).toContain('text-[11px]')
+    expect(header.className).toContain('xl:text-sm')
+
+    const cell = screen.getByText('SMS')
+    expect(cell.className).toContain('text-[12px]')
+    expect(cell.className).toContain('xl:text-sm')
+  })
+
   const originalCreateObjectURL = URL.createObjectURL
   const originalBlob = global.Blob
 

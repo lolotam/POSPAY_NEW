@@ -65,6 +65,13 @@ const ACTIVITY_A = 'aaaaaaaa-8888-4888-8888-88888888888a'
 const ACTIVITY_B = 'bbbbbbbb-9999-4999-8999-99999999999b'
 const BRANCH_A = '88888888-8888-4888-8888-88888888888a'
 const BRANCH_B = '99999999-9999-4999-8999-99999999999b'
+const WAREHOUSE_A = 'cccccccc-8888-4888-8888-88888888888a'
+const WAREHOUSE_B = 'dddddddd-9999-4999-8999-99999999999b'
+const ESTIMATE_A = 'eeeeeeee-8888-4888-8888-88888888888a'
+// An estimate of the first company that points at a stock location of the
+// second one: the id of a record of another company names a record of that
+// company, so the reader must refuse it.
+const ESTIMATE_CROSS = 'ffffffff-8888-4888-8888-88888888888a'
 
 describe('the renderer of the templates reads the rows of its own company only', () => {
   beforeAll(async () => {
@@ -144,6 +151,46 @@ describe('the renderer of the templates reads the rows of its own company only',
       vin: 'VIN-B',
     })
 
+    await testDb.insert(schema.warehouses).values([
+      {
+        id: WAREHOUSE_A,
+        tenantId: TENANT_A,
+        branchId: BRANCH_A,
+        name: 'Warehouse of A',
+        code: 'WA-A',
+      },
+      {
+        id: WAREHOUSE_B,
+        tenantId: TENANT_B,
+        branchId: BRANCH_B,
+        name: 'Warehouse of B',
+        code: 'WB-B',
+      },
+    ])
+
+    await testDb.insert(schema.insuranceEstimates).values([
+      {
+        id: ESTIMATE_A,
+        tenantId: TENANT_A,
+        estimateNo: 'EST-A',
+        warehouseId: WAREHOUSE_A,
+        customerId: CUSTOMER_A,
+        status: 'approved',
+        originalTotal: '100.000',
+        approvedTotal: '100.000',
+      },
+      {
+        id: ESTIMATE_CROSS,
+        tenantId: TENANT_A,
+        estimateNo: 'EST-CROSS',
+        warehouseId: WAREHOUSE_B,
+        customerId: CUSTOMER_A,
+        status: 'approved',
+        originalTotal: '100.000',
+        approvedTotal: '100.000',
+      },
+    ])
+
     await testDb.insert(schema.workOrders).values([
       {
         id: WORK_ORDER_A,
@@ -200,6 +247,31 @@ describe('the renderer of the templates reads the rows of its own company only',
 
     expect(text).toBe('Order {{work_order_no}}')
     expect(text).not.toContain('WO-B')
+  })
+
+  it('shows the estimate whose stock location belongs to its own company', async () => {
+    const text = await renderTemplate(COMPANY_SCOPE, 'Estimate {{estimate_no}}', {
+      tenantId: TENANT_A,
+      estimateId: ESTIMATE_A,
+    })
+
+    expect(text).toBe('Estimate EST-A')
+  })
+
+  it('keeps the tag when the stock location of the estimate belongs to another company', async () => {
+    // The reader is scoped to the branch of the stock location of the second
+    // company: the branch alone must not open an estimate of the first one.
+    const text = await renderTemplate(
+      { mode: 'scoped', branchIds: [BRANCH_B] },
+      'Estimate {{estimate_no}}',
+      {
+        tenantId: TENANT_A,
+        estimateId: ESTIMATE_CROSS,
+      },
+    )
+
+    expect(text).toBe('Estimate {{estimate_no}}')
+    expect(text).not.toContain('EST-CROSS')
   })
 
   it('shows the rows of its own company', async () => {

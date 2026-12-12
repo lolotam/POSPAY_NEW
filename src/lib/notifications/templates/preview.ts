@@ -54,6 +54,17 @@ export function sampleTemplateVariables(
   }
 }
 
+/** The options of the sample preview. */
+export interface PreviewOptions {
+  /**
+   * True when the template is an HTML document. The values are then written
+   * the way the sender writes them in an HTML body, so the preview shows the
+   * message that will be sent and not another one. The values of a text
+   * message are never escaped.
+   */
+  escapeHtml?: boolean
+}
+
 /**
  * Preview template with sample data (client-safe).
  *
@@ -64,13 +75,20 @@ export function sampleTemplateVariables(
  * @param currencyCode - Optional currency code for formatting (defaults to the product default)
  * @param variables - The values of the variables, for a preview that shows
  *   the same values the sender would use.
+ * @param options - The options of the preview. The HTML body of a message is
+ *   read with `escapeHtml`, the way the sender reads it.
  */
 export function previewTemplate(
   template: string,
   currencyCode: string = DEFAULT_CURRENCY_CODE,
   variables?: Record<string, string>,
+  options?: PreviewOptions,
 ): string {
-  return substituteTemplate(template, variables ?? sampleTemplateVariables(currencyCode))
+  return substituteTemplate(
+    template,
+    variables ?? sampleTemplateVariables(currencyCode),
+    { escapeHtml: options?.escapeHtml === true },
+  )
 }
 
 /**

@@ -125,6 +125,34 @@ describe('the sample preview and the sender', () => {
     expect(sent).toBe(preview)
   })
 
+  test('the HTML body of the preview is the HTML body of the sender, values included', async () => {
+    const template = '<p>Hi {{customer_name}}, order {{work_order_no}} is ready.</p>'
+    const values = { ...variables, customer_name: 'Ahmed & <b>Bold</b> "x"' }
+
+    const preview = previewTemplate(template, 'KWD', values, { escapeHtml: true })
+    const sent = await renderTemplate(COMPANY_SCOPE, template, {
+      tenantId: 'tenant-1',
+      variables: values,
+      now: NOW,
+      escapeHtml: true,
+    })
+
+    expect(preview).toBe(sent)
+    expect(preview).toContain('Ahmed &amp; &lt;b&gt;Bold&lt;/b&gt; &quot;x&quot;')
+    expect(preview).not.toContain('<b>')
+  })
+
+  test('the preview of an HTML body escapes the values and the preview of a text message does not', () => {
+    const values = { customer_name: '<b>Ali</b> & "x"' }
+
+    expect(
+      previewTemplate('<p>{{customer_name}}</p>', 'KWD', values, { escapeHtml: true }),
+    ).toBe('<p>&lt;b&gt;Ali&lt;/b&gt; &amp; &quot;x&quot;</p>')
+    expect(previewTemplate('Hi {{customer_name}}', 'KWD', values)).toBe(
+      'Hi <b>Ali</b> & "x"',
+    )
+  })
+
   test('the substitution of the preview is the substitution of the sender', () => {
     const template = 'Hi {{customer_first_name}}'
 

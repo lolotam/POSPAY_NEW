@@ -115,8 +115,16 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
     setShowVariables(false)
   }
 
-  const getPreviewContent = (content: string) => {
-    return previewTemplate(content)
+  /**
+   * The sample of a field of the template.
+   *
+   * The substitution is the one of the sender: the body of an email is an
+   * HTML document, so its values are escaped the way the sender escapes
+   * them, and the text of an SMS and the subject of an email are written as
+   * they are.
+   */
+  const getPreviewContent = (content: string, escapeHtml = false) => {
+    return previewTemplate(content, undefined, undefined, { escapeHtml })
   }
 
   return (
@@ -267,7 +275,12 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
               {previewMode ? (
                 <div
                   className="mt-1 p-3 bg-pp-surface-2 rounded-md text-sm prose prose-sm max-w-none"
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(getPreviewContent(formData.emailBody || '')) }}
+                  dangerouslySetInnerHTML={{
+                    // The composition is made first and the result is cleaned
+                    // after it, so the preview is the message that will be
+                    // sent and never a live tag of a value.
+                    __html: sanitizeHtml(getPreviewContent(formData.emailBody || '', true)),
+                  }}
                 />
               ) : (
                 <textarea

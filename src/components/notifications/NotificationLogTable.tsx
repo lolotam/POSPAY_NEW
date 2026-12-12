@@ -240,16 +240,16 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
         <div className="overflow-x-auto list-container-xl">
-          <table className="min-w-full divide-y divide-pp-border text-sm">
+          <table className="min-w-full divide-y divide-pp-border text-[12px] xl:text-sm">
             <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.channel')}</th>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.recipient')}</th>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.content')}</th>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('common.status')}</th>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.related')}</th>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('logs.sent')}</th>
-                <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-muted uppercase">{t('common.actions')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.channel')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.recipient')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.content')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('common.status')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.related')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('logs.sent')}</th>
+                <th className="px-4 py-3 text-start text-[11px] xl:text-sm font-medium text-pp-fg-muted uppercase">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="bg-pp-surface divide-y divide-pp-border">
@@ -271,7 +271,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         {getChannelIcon(log.channel)}
-                        <span className="text-sm">
+                        <span className="text-[12px] xl:text-sm">
                           {log.channel === 'sms' ? t('logs.channelSms') : t('logs.channelEmail')}
                         </span>
                       </div>
@@ -279,25 +279,25 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3">
                       <div>
                         {log.recipientName && (
-                          <div className="text-sm font-medium text-pp-fg">
+                          <div className="text-[12px] xl:text-sm font-medium text-pp-fg">
                             {log.recipientName}
                           </div>
                         )}
-                        <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
+                        <div className="text-[12px] xl:text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="max-w-xs">
                         {log.subject && (
-                          <div className="text-sm font-medium text-pp-fg truncate">
+                          <div className="text-[12px] xl:text-sm font-medium text-pp-fg truncate">
                             {log.subject}
                           </div>
                         )}
-                        <div className="text-sm text-pp-fg-muted truncate">
+                        <div className="text-[12px] xl:text-sm text-pp-fg-muted truncate">
                           {log.content.replace(/<[^>]+>/g, '').substring(0, 50)}...
                         </div>
                         {log.templateName && (
-                          <div className="text-sm text-pp-primary">
+                          <div className="text-[12px] xl:text-sm text-pp-primary">
                             {t('logs.template', { name: log.templateName })}
                           </div>
                         )}
@@ -307,7 +307,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       <div>
                         {getStatusBadge(log.status)}
                         {log.status === 'failed' && log.errorMessage && (
-                          <div className="text-sm text-pp-danger mt-1 max-w-[150px] truncate" title={failureText(log.errorMessage)}>
+                          <div className="text-[12px] xl:text-sm text-pp-danger mt-1 max-w-[150px] truncate" title={failureText(log.errorMessage)}>
                             {failureText(log.errorMessage)}
                           </div>
                         )}
@@ -315,7 +315,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.entityType && (
-                        <div className="text-sm">
+                        <div className="text-[12px] xl:text-sm">
                           <span className="text-pp-fg-muted">{log.entityType}</span>
                           {log.entityReference && (
                             <span className="text-pp-fg ms-1"><bdi dir="ltr">{log.entityReference}</bdi></span>
@@ -324,11 +324,11 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm text-pp-fg-muted">
+                      <div className="text-[12px] xl:text-sm text-pp-fg-muted">
                         {formatDate(log.sentAt || log.createdAt, now)}
                       </div>
                       {log.sentByName && (
-                        <div className="text-sm text-pp-fg-muted">{t('logs.by', { name: log.sentByName })}</div>
+                        <div className="text-[12px] xl:text-sm text-pp-fg-muted">{t('logs.by', { name: log.sentByName })}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">

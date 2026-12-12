@@ -81,6 +81,9 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
    * category the company wrote keeps the name it was given.
    */
   const categoryLabel = (name: string): string => {
+    // The name of a category the company wrote may be any word: the
+    // inherited properties of the table of the categories are not categories.
+    if (!Object.hasOwn(CATEGORY_KEYS, name)) return name
     const key = CATEGORY_KEYS[name as keyof typeof CATEGORY_KEYS]
     return key ? t(key) : name
   }

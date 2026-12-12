@@ -20,6 +20,15 @@ import {
   savedLocaleOfRecipient,
 } from '@/lib/notifications/recipient-locale'
 
+/**
+ * The sentence of a message that could not be composed.
+ *
+ * The adapter reads this sentence and turns it into the code of the
+ * catalogue, so the legacy body of the result says the same thing as the
+ * new one.
+ */
+const PREPARATION_FAILED = 'Message could not be sent'
+
 // POST - Send SMS or email notification
 export async function POST(request: Request) {
   try {
@@ -100,7 +109,8 @@ export async function POST(request: Request) {
     const company = channel === 'email' ? null : await companyCountry(session.user.tenantId)
     const knownCustomerCountries = new Map<string, GccCountryCode | null>()
 
-    // Send to all recipients
+    // The results of the batch: one entry per message, in the order of the
+    // recipients.
     const results: SendNotificationResult['results'] = []
     let totalSent = 0
     let totalFailed = 0
@@ -109,118 +119,207 @@ export async function POST(request: Request) {
     // the legacy body of the result stays exactly as it was.
     const contractEnabled = isErrorContractEnabled(request)
 
+    // The content of every recipient is composed before the first message
+    // goes out. A failure while the content of one recipient is composed is
+    // the failure of that recipient: it never hides the messages of the
+    // others, and a retry of the batch never sends a message twice.
+    type PreparedChannel = 'sms' | 'email'
+    interface PreparedRecipient {
+      recipient: (typeof recipients)[number]
+      sms: { content: string; defaultCountry: GccCountryCode | undefined; locale: AppLocale } | null
+      email: { subject: string; body: string; locale: AppLocale } | null
+      failures: PreparedChannel[]
+    }
+
+    const prepared: PreparedRecipient[] = []
+
     for (const recipient of recipients) {
+      const entry: PreparedRecipient = {
+        recipient,
+        sms: null,
+        email: null,
+        failures: [],
+      }
+
       // The language of this recipient, resolved against the destination the
       // message really goes to. A recipient that the company does not know, a
       // destination that the row does not carry and a manual address all end
       // at Arabic.
-      const savedLocale = await savedLocaleOfRecipient({
-        tenantId: session.user.tenantId,
-        type: recipient.type,
-        id: recipient.id,
-        contact: recipient.contact,
-      })
+      let savedLocale: AppLocale | null = null
+      try {
+        savedLocale = await savedLocaleOfRecipient({
+          tenantId: session.user.tenantId,
+          type: recipient.type,
+          id: recipient.id,
+          contact: recipient.contact,
+        })
+      } catch (error) {
+        // The language of a message never decides whether the message goes
+        // out: a relationship that cannot be read leaves this recipient
+        // without a message, and the failure is the failure of this
+        // recipient.
+        logError('api/send-notification', error)
+        if (channel !== 'email') entry.failures.push('sms')
+        if (channel !== 'sms') entry.failures.push('email')
+        prepared.push(entry)
+        continue
+      }
+
+      const locale = resolveRecipientLocale({ saved: savedLocale })
 
       // Send SMS
       if (channel === 'sms' || channel === 'both') {
-        const defaultCountry = await recipientCountry(
-          session.user.tenantId,
-          recipient,
-          company,
-          knownCustomerCountries,
-        )
+        try {
+          const defaultCountry = await recipientCountry(
+            session.user.tenantId,
+            recipient,
+            company,
+            knownCustomerCountries,
+          )
 
-        const locale = resolveRecipientLocale({ saved: savedLocale })
+          // The template is rendered for this recipient, in this language. A
+          // text message carries no markup, so its values are not escaped.
+          const finalSmsContent = template?.smsContent
+            ? await renderFor(template.smsContent, locale, false)
+            : smsContent
 
-        // The template is rendered for this recipient, in this language. A
-        // text message carries no markup, so its values are not escaped.
-        const finalSmsContent = template?.smsContent
-          ? await renderFor(template.smsContent, locale, false)
-          : smsContent
-
-        if (finalSmsContent) {
-          const smsResult = await sendSmsWithLogging({
-            to: recipient.contact,
-            message: finalSmsContent,
-            tenantId: session.user.tenantId,
-            userId: session.user.id,
-            recipientType: recipient.type || 'manual',
-            recipientId: recipient.id,
-            recipientName: recipient.name,
-            entityType,
-            entityId,
-            entityReference,
-            templateId,
-            defaultCountry,
-            locale,
-          })
-
-          const smsOutcome: SendNotificationResult['results'][number] = {
-            channel: 'sms',
-            recipient: recipient.contact,
-            success: smsResult.success,
-            messageId: smsResult.messageId,
-            errorMessage: smsResult.errorMessage,
+          if (finalSmsContent) {
+            entry.sms = { content: finalSmsContent, defaultCountry, locale }
           }
-
-          if (contractEnabled && !smsResult.success && smsResult.issue) {
-            smsOutcome.issue = smsResult.issue
-          }
-
-          results.push(smsOutcome)
-
-          if (smsResult.success) totalSent++
-          else totalFailed++
+        } catch (error) {
+          logError('api/send-notification', error)
+          entry.failures.push('sms')
         }
       }
 
       // Send Email
       if (channel === 'email' || channel === 'both') {
-        const locale = resolveRecipientLocale({ saved: savedLocale })
+        try {
+          // The subject carries no markup; the body is HTML, so the values of
+          // the body are escaped and a name that carries tags stays a name.
+          const finalEmailSubject = template?.emailSubject
+            ? await renderFor(template.emailSubject, locale, false)
+            : emailSubject
+          const finalEmailBody = template?.emailBody
+            ? await renderFor(template.emailBody, locale, true)
+            : emailBody
 
-        // The subject carries no markup; the body is HTML, so the values of
-        // the body are escaped and a name that carries tags stays a name.
-        const finalEmailSubject = template?.emailSubject
-          ? await renderFor(template.emailSubject, locale, false)
-          : emailSubject
-        const finalEmailBody = template?.emailBody
-          ? await renderFor(template.emailBody, locale, true)
-          : emailBody
-
-        if (finalEmailSubject && finalEmailBody) {
-          const emailResult = await sendEmailWithLogging({
-            to: recipient.contact,
-            subject: finalEmailSubject,
-            body: finalEmailBody,
-            tenantId: session.user.tenantId,
-            userId: session.user.id,
-            recipientType: recipient.type || 'manual',
-            recipientId: recipient.id,
-            recipientName: recipient.name,
-            entityType,
-            entityId,
-            entityReference,
-            templateId,
-            locale,
-          })
-
-          const emailOutcome: SendNotificationResult['results'][number] = {
-            channel: 'email',
-            recipient: recipient.contact,
-            success: emailResult.success,
-            messageId: emailResult.messageId,
-            errorMessage: emailResult.errorMessage,
+          if (finalEmailSubject && finalEmailBody) {
+            entry.email = { subject: finalEmailSubject, body: finalEmailBody, locale }
           }
-
-          if (contractEnabled && !emailResult.success && emailResult.issue) {
-            emailOutcome.issue = emailResult.issue
-          }
-
-          results.push(emailOutcome)
-
-          if (emailResult.success) totalSent++
-          else totalFailed++
+        } catch (error) {
+          logError('api/send-notification', error)
+          entry.failures.push('email')
         }
+      }
+
+      prepared.push(entry)
+    }
+
+    // Nothing goes out before every recipient is composed.
+    for (const entry of prepared) {
+      const recipient = entry.recipient
+
+      // Send SMS
+      if (entry.sms) {
+        const smsResult = await sendSmsWithLogging({
+          to: recipient.contact,
+          message: entry.sms.content,
+          tenantId: session.user.tenantId,
+          userId: session.user.id,
+          recipientType: recipient.type || 'manual',
+          recipientId: recipient.id,
+          recipientName: recipient.name,
+          entityType,
+          entityId,
+          entityReference,
+          templateId,
+          defaultCountry: entry.sms.defaultCountry,
+          locale: entry.sms.locale,
+        })
+
+        const smsOutcome: SendNotificationResult['results'][number] = {
+          channel: 'sms',
+          recipient: recipient.contact,
+          success: smsResult.success,
+          messageId: smsResult.messageId,
+          errorMessage: smsResult.errorMessage,
+        }
+
+        if (contractEnabled && !smsResult.success && smsResult.issue) {
+          smsOutcome.issue = smsResult.issue
+        }
+
+        results.push(smsOutcome)
+
+        if (smsResult.success) totalSent++
+        else totalFailed++
+      } else if (entry.failures.includes('sms')) {
+        // The content of this recipient could not be composed: the failure
+        // is the one of this recipient, and the batch still answers 200.
+        const smsOutcome: SendNotificationResult['results'][number] = {
+          channel: 'sms',
+          recipient: recipient.contact,
+          success: false,
+          errorMessage: PREPARATION_FAILED,
+        }
+
+        if (contractEnabled) {
+          smsOutcome.issue = { code: 'DELIVERY_FAILED' }
+        }
+
+        results.push(smsOutcome)
+        totalFailed++
+      }
+
+      // Send Email
+      if (entry.email) {
+        const emailResult = await sendEmailWithLogging({
+          to: recipient.contact,
+          subject: entry.email.subject,
+          body: entry.email.body,
+          tenantId: session.user.tenantId,
+          userId: session.user.id,
+          recipientType: recipient.type || 'manual',
+          recipientId: recipient.id,
+          recipientName: recipient.name,
+          entityType,
+          entityId,
+          entityReference,
+          templateId,
+          locale: entry.email.locale,
+        })
+
+        const emailOutcome: SendNotificationResult['results'][number] = {
+          channel: 'email',
+          recipient: recipient.contact,
+          success: emailResult.success,
+          messageId: emailResult.messageId,
+          errorMessage: emailResult.errorMessage,
+        }
+
+        if (contractEnabled && !emailResult.success && emailResult.issue) {
+          emailOutcome.issue = emailResult.issue
+        }
+
+        results.push(emailOutcome)
+
+        if (emailResult.success) totalSent++
+        else totalFailed++
+      } else if (entry.failures.includes('email')) {
+        const emailOutcome: SendNotificationResult['results'][number] = {
+          channel: 'email',
+          recipient: recipient.contact,
+          success: false,
+          errorMessage: PREPARATION_FAILED,
+        }
+
+        if (contractEnabled) {
+          emailOutcome.issue = { code: 'DELIVERY_FAILED' }
+        }
+
+        results.push(emailOutcome)
+        totalFailed++
       }
     }
 

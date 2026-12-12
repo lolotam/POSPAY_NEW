@@ -57,7 +57,10 @@ export function StepPassword({ onSubmit, loading, error, onBack }: StepPasswordP
     }
   }
 
-  const inputClass = 'w-full h-auto ps-10 pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+  // The button that shows the password is 44 px wide on a phone and on a
+  // tablet, so the field leaves that room at its end: the text of the
+  // password never goes under the button.
+  const inputClass = 'w-full h-auto ps-10 pe-16 xl:pe-11 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
 
   return (
     <div>

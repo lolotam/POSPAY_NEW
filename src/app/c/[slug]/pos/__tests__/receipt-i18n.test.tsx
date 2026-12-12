@@ -1,6 +1,7 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState, type ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
-import { renderWithIntl } from '@/test-utils/intl'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { quickPrint } from '@/hooks/usePrint'
 import { toast } from '@/components/ui/toast'
@@ -169,6 +170,33 @@ const LABELS = {
   },
 }
 
+/**
+ * The language of the screen, and the switch that changes it.
+ *
+ * The cashier can change the language of the register while the sale of the
+ * receipt is loaded, so the screen is rendered here with a language of its
+ * own that the test can change at any moment.
+ */
+let switchToArabic: (() => void) | null = null
+
+function LocaleHost({ initial, children }: { initial: 'en' | 'ar'; children: ReactNode }) {
+  const [locale, setLocale] = useState<'en' | 'ar'>(initial)
+
+  useEffect(() => {
+    switchToArabic = () => setLocale('ar')
+    return () => {
+      switchToArabic = null
+    }
+  }, [])
+
+  return (
+    <>
+      <span data-testid="locale-marker">{locale}</span>
+      <IntlTestProvider locale={locale}>{children}</IntlTestProvider>
+    </>
+  )
+}
+
 function makeShift(
   overrides: {
     printOnComplete?: boolean
@@ -307,6 +335,8 @@ describe('POS receipt i18n', () => {
       taxInclusive?: boolean
       sale?: ReceiptSale
       serials?: { id: string; serialNumber: string }[]
+      // Called when the sale of the receipt is read.
+      onSaleFetch?: () => void | Promise<void>
     } = {},
   ) {
     const salePayload = options.sale ?? SALE
@@ -348,7 +378,10 @@ describe('POS receipt i18n', () => {
       if (url === '/api/sales' && method === 'POST') {
         return ok({ id: salePayload.id, invoiceNo: salePayload.invoiceNo, total: salePayload.total })
       }
-      if (url.startsWith('/api/sales/')) return ok(salePayload)
+      if (url.startsWith('/api/sales/')) {
+        await options.onSaleFetch?.()
+        return ok(salePayload)
+      }
       return ok([])
     })
   }
@@ -397,7 +430,7 @@ describe('POS receipt i18n', () => {
 
     expect(print.documentType).toBe('receipt')
     expect(print.title).toBe('Receipt-INV-001')
-    expect(print.options).toEqual({ paperSize: 'thermal_80mm' })
+    expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'en' })
 
     // The fragment carries the language and the direction.
     expect(print.html).toContain('lang="en"')
@@ -436,7 +469,7 @@ describe('POS receipt i18n', () => {
     const print = lastPrintCall()
 
     expect(print.title).toBe('إيصال-INV-001')
-    expect(print.options).toEqual({ paperSize: 'thermal_80mm' })
+    expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'ar' })
 
     expect(print.html).toContain('lang="ar"')
     expect(print.html).toContain('dir="rtl"')
@@ -486,6 +519,44 @@ describe('POS receipt i18n', () => {
     await arabic.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
     expect(lastPrintCall().html).toContain(dateOf('ar'))
+  })
+
+  it('prints the receipt in the language the cashier had when the sale was loaded', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    mockApi(makeShift(), {
+      // The language of the screen changes while the sale of the receipt is
+      // read, and the screen reads itself again in the new language.
+      onSaleFetch: async () => {
+        switchToArabic?.()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      },
+    })
+
+    render(
+      <LocaleHost initial="en">
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>
+      </LocaleHost>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    // The screen changed its language, and the receipt kept the language it
+    // was composed in.
+    expect(screen.getByTestId('locale-marker')).toHaveTextContent('ar')
+
+    const print = lastPrintCall()
+    expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'en' })
+    expect(print.html).toContain('lang="en"')
+    expect(print.html).toContain('dir="ltr"')
+    expect(print.title).toBe('Receipt-INV-001')
   })
 
   it('keeps the tenant receipt footer', async () => {
@@ -625,7 +696,7 @@ describe('POS receipt i18n', () => {
     const user = await completeSale('ar', makeShift({ receiptPrintFormat }))
     await user.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
-    expect(lastPrintCall().options).toEqual({ paperSize: expectedPaperSize })
+    expect(lastPrintCall().options).toEqual({ paperSize: expectedPaperSize, locale: 'ar' })
   })
 
   it('submits raw tender code card in POST /api/sales when completing a sale in Arabic', async () => {

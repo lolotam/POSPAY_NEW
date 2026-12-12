@@ -44,6 +44,17 @@ describe('the step of the password', () => {
     expect(screen.queryByText('Passwords do not match.')).toBeNull()
   })
 
+  it('leaves the room of the buttons that show the password', () => {
+    renderWithIntl(<StepPassword onSubmit={jest.fn()} loading={false} error="" onBack={jest.fn()} />)
+
+    // The button is 44 pixels wide on a phone and on a tablet, so the field
+    // leaves that room at its end.
+    for (const input of [screen.getByLabelText('Password'), screen.getByLabelText('Confirm Password')]) {
+      expect(input.className).toContain('pe-16')
+      expect(input.className).toContain('xl:pe-11')
+    }
+  })
+
   it('gives the buttons that show the password a target of at least 44 pixels', () => {
     renderWithIntl(<StepPassword onSubmit={jest.fn()} loading={false} error="" onBack={jest.fn()} />)
 

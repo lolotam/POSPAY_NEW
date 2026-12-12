@@ -417,12 +417,12 @@ function AccountingAuditPageInner() {
    * The number a screen shows.
    *
    * The plural of the sentence is chosen on the number itself, and the
-   * sentence shows the formatted value, as the other screens of the product
-   * do.
+   * sentence shows the number as it is: a count is a count, and the digits
+   * of a screen are never grouped.
    */
   const countText = useCallback(
-    (count: number) => count.toLocaleString(intlLocaleOf(appLocale)),
-    [appLocale],
+    (count: number) => String(count),
+    [],
   )
 
   /** The name of the check, or the name the route sent for an unknown one. */

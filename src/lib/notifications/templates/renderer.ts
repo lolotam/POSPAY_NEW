@@ -337,7 +337,16 @@ async function loadEstimate(scope: BranchScope, tenantId: string, id: string) {
       vehicleId: insuranceEstimates.vehicleId,
     })
     .from(insuranceEstimates)
-    .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+    // The stock location is joined on the company as well as on the id: a
+    // location of another company is not a location of this one, so it must
+    // never widen the scope of the reader.
+    .leftJoin(
+      warehouses,
+      and(
+        eq(insuranceEstimates.warehouseId, warehouses.id),
+        eq(warehouses.tenantId, tenantId),
+      ),
+    )
     .where(and(
       eq(insuranceEstimates.id, id),
       eq(insuranceEstimates.tenantId, tenantId),
