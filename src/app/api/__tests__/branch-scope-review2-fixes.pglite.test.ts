@@ -933,17 +933,17 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
         )
       )
 
-      // Spec 007, T035: the deduplication source of another branch is not
-      // available to this request, so the upload is refused with the generic
-      // 400 instead of handing the object of that branch to the caller. The
-      // answer still names nothing of the other branch.
-      expect(res.status).toBe(400)
+      // Spec 007, review round 1, finding R1-03: a deduplication source of
+      // another branch is not available to this request, and the upload is
+      // not a refusal either: the bytes are stored again, so the object of
+      // the other branch is never handed to the caller. The answer names
+      // nothing of the other branch.
+      expect(res.status).toBe(200)
       const body = res.body as Record<string, unknown>
-      expect(body).toEqual({ error: 'Validation failed' })
       expect(body.linkedFrom).toBeUndefined()
       expect(JSON.stringify(body)).not.toContain('EST-B-SECRET')
       const files = await withoutTenant((tx) => tx.select().from(schema.files))
-      expect(files).toHaveLength(1)
+      expect(files).toHaveLength(2)
     })
 
     it('still names the estimate of the own branch when a file is reused', async () => {

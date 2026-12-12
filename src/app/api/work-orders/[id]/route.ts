@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
@@ -1105,9 +1105,13 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (tenantDb) => {
+    //
+    // Spec 007, review round 1, finding R1-02: the objects are removed
+    // AFTER this transaction committed, so the transaction is not returned
+    // from here: the answer is written after the cleanup.
+    const deletedWorkOrder = await withTenant(session, async (tenantDb) => {
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
-      const deletedWorkOrder = await tenantDb.transaction(async (tx) => {
+      const deleted = await tenantDb.transaction(async (tx) => {
         // Lock and get work order to validate status (RLS scopes the query)
         const [workOrder] = await tx
           .select()
@@ -1133,7 +1137,7 @@ export async function DELETE(
           with: {
             photos: {
               where: (photo, { eq }) => eq(photo.tenantId, session.user.tenantId),
-              columns: { photoUrl: true },
+              columns: { photoUrl: true, fileId: true },
             },
           },
         })
@@ -1188,6 +1192,35 @@ export async function DELETE(
         await tx.delete(workOrders)
           .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
 
+        // Spec 007, review round 1, finding R1-02: the rows of the files
+        // table of the photos of these inspections belong to these
+        // inspections. Their ownership is verified before they are removed,
+        // so the object of a photo is released together with the row that
+        // named it, and a row of another document is never removed by the
+        // removal of this work order.
+        const inspectionIds = inspectionsToCleanup.map((inspection) => inspection.id)
+        const photoFileIds = inspectionsToCleanup
+          .flatMap((inspection) => inspection.photos.map((photo) => photo.fileId))
+          .filter((fileId): fileId is string => typeof fileId === 'string' && fileId.length > 0)
+
+        const ownedFiles = photoFileIds.length > 0 && inspectionIds.length > 0
+          ? await tx.query.files.findMany({
+              where: and(
+                eq(files.tenantId, session.user.tenantId),
+                inArray(files.id, photoFileIds),
+                eq(files.attachedToType, 'inspection'),
+                inArray(files.attachedToId, inspectionIds),
+              ),
+            })
+          : []
+
+        if (ownedFiles.length > 0) {
+          await tx.delete(files).where(and(
+            eq(files.tenantId, session.user.tenantId),
+            inArray(files.id, ownedFiles.map((row) => row.id)),
+          ))
+        }
+
         return {
           inspectionsToCleanup,
           branchId: workOrder.branchId,
@@ -1195,26 +1228,34 @@ export async function DELETE(
         }
       })
 
-      // Clean up inspection photo files after successful DB deletion
-      // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
-      if (deletedWorkOrder.inspectionsToCleanup.length > 0) {
-        await deleteWorkOrderInspectionFiles(deletedWorkOrder.inspectionsToCleanup)
-      }
-
-      // Clean up any files attached via files table (photos, documents, etc.)
-      deleteFilesByDocument(session.user.tenantId, 'work-order', id, session.user.tenantSlug).catch(() => {})
-
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'work-order', 'deleted', id, {
-        branchIds: [deletedWorkOrder.branchId],
+        branchIds: [deleted.branchId],
       })
       logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
-        branchIds: deletedWorkOrder.appointmentBranchIds,
+        branchIds: deleted.appointmentBranchIds,
       })
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', 'bulk')
 
-      return NextResponse.json({ success: true })
+      return deleted
     })
+
+    // The objects are removed after the commit of the transaction above, and
+    // only when a scan of the whole tenant proved that no row names their
+    // key any more (spec 007, review round 1, finding R1-02).
+    // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
+    if (deletedWorkOrder.inspectionsToCleanup.length > 0) {
+      await deleteWorkOrderInspectionFiles(
+        session.user.tenantId,
+        deletedWorkOrder.inspectionsToCleanup,
+        session.user.tenantSlug,
+      ).catch(() => {})
+    }
+
+    // Clean up any files attached via files table (photos, documents, etc.)
+    await deleteFilesByDocument(session.user.tenantId, 'work-order', id, session.user.tenantSlug).catch(() => {})
+
+    return NextResponse.json({ success: true })
   } catch (error) {
     // Spec 007: an unavailable consumed reference is the generic 400 of the
     // reference contract, mapped before every other handler.

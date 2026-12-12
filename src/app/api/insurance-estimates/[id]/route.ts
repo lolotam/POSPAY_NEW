@@ -830,7 +830,7 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    const removal = await withTenant(session, async (db) => {
       // The branch of the stock location of the estimate, so the broadcast
       // carries the branch of the row it is about.
       let estimateBranchId: string | null = null
@@ -905,17 +905,25 @@ export async function DELETE(
         return attachmentsToDelete
       })
 
-      // Clean up files after successful DB deletion
-      // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
-      if (attachmentsToDelete.length > 0) {
-        await deleteEstimateAttachmentFiles(session.user.tenantId, attachmentsToDelete)
-      }
-
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'estimate', 'deleted', id, estimateBranchId ? { branchIds: [estimateBranchId] } : undefined)
 
-      return NextResponse.json({ success: true })
+      return { response: NextResponse.json({ success: true }), attachments: attachmentsToDelete }
     })
+
+    // The objects are removed after the commit of the transaction above, and
+    // only when a scan of the whole tenant proved that no row names their
+    // key any more (spec 007, review round 1, finding R1-02).
+    // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
+    if (removal.attachments.length > 0) {
+      await deleteEstimateAttachmentFiles(
+        session.user.tenantId,
+        removal.attachments,
+        session.user.tenantSlug,
+      ).catch(() => {})
+    }
+
+    return removal.response
   } catch (error) {
     // Spec 007: an unavailable supplied reference is the generic 400 of the
     // reference contract, mapped before every other handler.

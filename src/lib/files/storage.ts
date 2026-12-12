@@ -54,7 +54,13 @@ export async function storeFile(
   const ext = originalName.split('.').pop()?.toLowerCase() || 'bin'
   const hashPrefix = contentHash.substring(0, 2)
   const timestamp = Date.now()
-  const fileName = `${contentHash.substring(0, 12)}-${timestamp}.${ext}`
+  // Spec 007, review round 1, finding R1-10: the key of a new write is
+  // unique. The hash and the millisecond are not enough: two concurrent
+  // uploads of the same bytes would write the same key, and the rollback of
+  // one of them would remove the object of the other. The random component
+  // makes every write of the same bytes its own object.
+  const unique = crypto.randomBytes(6).toString('hex')
+  const fileName = `${contentHash.substring(0, 12)}-${timestamp}-${unique}.${ext}`
 
   // Detect MIME type from extension
   const mimeTypes: Record<string, string> = {

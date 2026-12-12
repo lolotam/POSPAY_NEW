@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { vehicleInspections, inspectionPhotos, workOrders } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { vehicleInspections, inspectionPhotos, workOrders, files } from '@/lib/db/schema'
+import { eq, and, inArray } from 'drizzle-orm'
 import { deleteInspectionPhotoFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -273,15 +273,18 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    // Spec 007, review round 1, finding R1-02: the objects of the photos are
+    // removed AFTER the transaction that removed the rows has committed, and
+    // only when a scan of the whole tenant proved that no row names their
+    // key any more.
+    const removal = await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const [workOrder] = await db.select().from(workOrders)
         .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
         .for('update')
 
       if (!workOrder) {
-        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+        return { response: NextResponse.json({ error: 'Work order not found' }, { status: 404 }), photos: [] as Array<{ photoUrl: string }> }
       }
 
       // Station 1.9, K9: the inspection is a child of the work order, so the
@@ -298,28 +301,28 @@ export async function DELETE(
         .for('update')
 
       if (!existingInspection) {
-        return NextResponse.json({ error: 'Inspection not found' }, { status: 404 })
+        return { response: NextResponse.json({ error: 'Inspection not found' }, { status: 404 }), photos: [] as Array<{ photoUrl: string }> }
       }
 
       if (workOrder.status === 'invoiced') {
-        return NextResponse.json({ error: 'Cannot delete inspections for invoiced work orders' }, { status: 400 })
+        return { response: NextResponse.json({ error: 'Cannot delete inspections for invoiced work orders' }, { status: 400 }), photos: [] as Array<{ photoUrl: string }> }
       }
       if (workOrder.status === 'cancelled') {
-        return NextResponse.json({ error: 'Cannot delete inspections for cancelled work orders' }, { status: 400 })
+        return { response: NextResponse.json({ error: 'Cannot delete inspections for cancelled work orders' }, { status: 400 }), photos: [] as Array<{ photoUrl: string }> }
       }
 
       if (existingInspection.status === 'completed') {
-        return NextResponse.json({ error: 'Cannot delete completed inspections' }, { status: 400 })
+        return { response: NextResponse.json({ error: 'Cannot delete completed inspections' }, { status: 400 }), photos: [] as Array<{ photoUrl: string }> }
       }
 
       if (await hasForeignInspectionChildren(db, workOrderId, inspectionId)) {
-        return NextResponse.json({ error: 'This inspection cannot be deleted because it contains records owned by another company.' }, { status: 409 })
+        return { response: NextResponse.json({ error: 'This inspection cannot be deleted because it contains records owned by another company.' }, { status: 409 }), photos: [] as Array<{ photoUrl: string }> }
       }
 
       // Fetch photos before deletion (for file cleanup)
       const photosToDelete = await db.query.inspectionPhotos.findMany({
         where: and(eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)),
-        columns: { id: true, photoUrl: true },
+        columns: { id: true, photoUrl: true, fileId: true },
       })
 
       // Spec 007, T046: the inspection and the photos it deletes are consumed
@@ -337,10 +340,31 @@ export async function DELETE(
       // Delete will cascade to responses, damage marks, and photos
       await db.delete(vehicleInspections).where(and(eq(vehicleInspections.id, inspectionId), eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)))
 
-      // Clean up photo files after successful DB deletion
-      // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
-      if (photosToDelete.length > 0) {
-        await deleteInspectionPhotoFiles(inspectionId, photosToDelete)
+      // Spec 007, review round 1, finding R1-02: the rows of the files table
+      // of the photos of this inspection belong to this inspection. Their
+      // ownership is verified before they are removed, so the object of a
+      // photo is released together with the row that named it, and a row of
+      // another document is never removed by the removal of this inspection.
+      const photoFileIds = photosToDelete
+        .map((photo) => photo.fileId)
+        .filter((fileId): fileId is string => typeof fileId === 'string' && fileId.length > 0)
+
+      const ownedFiles = photoFileIds.length > 0
+        ? await db.query.files.findMany({
+            where: and(
+              eq(files.tenantId, session.user.tenantId),
+              inArray(files.id, photoFileIds),
+              eq(files.attachedToType, 'inspection'),
+              eq(files.attachedToId, inspectionId),
+            ),
+          })
+        : []
+
+      if (ownedFiles.length > 0) {
+        await db.delete(files).where(and(
+          eq(files.tenantId, session.user.tenantId),
+          inArray(files.id, ownedFiles.map((row) => row.id)),
+        ))
       }
 
       // Broadcast work order update for inspection deletion
@@ -348,8 +372,25 @@ export async function DELETE(
         branchIds: [workOrder.branchId],
       })
 
-      return NextResponse.json({ success: true })
+      return {
+        response: NextResponse.json({ success: true }),
+        photos: photosToDelete.map((photo) => ({ photoUrl: photo.photoUrl })),
+      }
     })
+
+    // Clean up photo files after successful DB deletion AND after the commit
+    // of the transaction above.
+    // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
+    if (removal.photos.length > 0) {
+      await deleteInspectionPhotoFiles(
+        session.user.tenantId,
+        removal.photos,
+        session.user.tenantSlug,
+        'inspections.delete',
+      )
+    }
+
+    return removal.response
   } catch (error) {
     // Spec 007: an unavailable supplied reference is the one generic refusal.
     const referenceRefusal = referenceErrorResponse(request, error)

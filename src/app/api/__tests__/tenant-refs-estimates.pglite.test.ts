@@ -2360,7 +2360,7 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       expect(mockLogAndBroadcast).not.toHaveBeenCalled()
     })
 
-    it('refuses a deduplication source of another branch and stores nothing', async () => {
+    it('stores its own copy when the deduplication source is of another branch', async () => {
       await seedPair({ estimate: FAMILY.draft, line: FAMILY.draftLineOne })
       await seedEstimate({
         id: LOCAL.draftEstimateA2,
@@ -2380,9 +2380,23 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       const before = await familyState()
       const raw = await rawOf(postUpload(FAMILY.draft))
 
-      expectGenericRefusal(raw, 'absent', [FAMILY.fileOnBranchA2])
-      expect(await familyState()).toEqual(before)
-      expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+      // Spec 007, review round 1, finding R1-03: a hidden match is not a
+      // refusal. The upload stores its own copy of the bytes, and the answer
+      // discloses nothing of the branch the source stayed in.
+      expect(raw.status).toBe(200)
+      const body = JSON.parse(raw.body) as Record<string, unknown>
+      expect(body.linkedFrom).toBeUndefined()
+      expect(raw.body).not.toContain('EST-FAM-A2')
+
+      const after = await familyState()
+      expect(after.files.length).toBe(before.files.length + 1)
+      expect(after.objects.length).toBe(before.objects.length + 1)
+      // The new row names its own object, not the object of the other branch.
+      const uploaded = after.files.find(
+        (row) => row.id !== FAMILY.fileOnBranchA2 && row.attachedToId === FAMILY.draft,
+      )
+      expect(uploaded?.fileUrl).not.toBe('https://r2.test/alpha-garage/dd/seed-a2.png')
+      expect(mockLogAndBroadcast).toHaveBeenCalledTimes(1)
     })
 
     it('stores no object and no row when the transaction fails after the upload', async () => {
