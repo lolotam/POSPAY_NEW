@@ -590,7 +590,12 @@
       "partsNotAvailable": "القطع غير متوفرة",
       "serviceNoLongerNeeded": "لم تعد الخدمة مطلوبة",
       "duplicateEntry": "إدخال مكرر",
-      "errorInCreation": "خطأ في الإنشاء"
+      "errorInCreation": "خطأ في الإنشاء",
+      "customerLeft": "غادر العميل",
+      "kitchenIssue": "مشكلة في المطبخ",
+      "ingredientUnavailable": "المكوّن غير متوفر",
+      "longWaitTime": "انتظار طويل",
+      "wrongOrder": "طلب خاطئ"
     }
   },
   "invoiceModal": {

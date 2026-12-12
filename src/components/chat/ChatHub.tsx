@@ -6,6 +6,7 @@ import {
   Bot, Send, Loader2, Sparkles, Trash2,
 } from 'lucide-react'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useStaffChat } from '@/hooks/useStaffChat'
@@ -139,12 +140,27 @@ interface AiMessage {
   timestamp: Date
 }
 
+/**
+ * Routes where the floating chat button would sit on top of a payment control (Pay Bill)
+ * and block the cashier: the register (Pay Bill) and the restaurant orders screen (the order
+ * drawer closes and settles an order). Other restaurant screens carry no payment control.
+ */
+// The `/c/<slug>` prefix is absent on a company subdomain, where the browser path is just `/pos`.
+const HUB_HIDDEN_ROUTE = /^(\/c\/[^/]+)?\/(pos|restaurant\/orders)(\/|$)/
+
+export function isChatHubHiddenRoute(pathname: string | null | undefined): boolean {
+  return !!pathname && HUB_HIDDEN_ROUTE.test(pathname)
+}
+
 // ─── ChatHub Component ──────────────────────────────────────────────
 
 export function ChatHub() {
   // Session & routing
   const { data: session } = useSession()
   const pathname = usePathname()
+  // The accessible names of the floating button are translated: a screen
+  // reader reads the same words as the screen shows.
+  const tCommon = useTranslations('common')
 
   // Hub view state
   const [view, setView] = useState<ChatHubView>('closed')
@@ -343,7 +359,7 @@ export function ChatHub() {
 
   // ─── Render ──────────────────────────────────────────────────────
 
-  if (isChatPage) return null
+  if (isChatPage || isChatHubHiddenRoute(pathname)) return null
 
   return (
     <>
@@ -674,7 +690,7 @@ export function ChatHub() {
                 ? 'bg-gradient-to-br from-pp-primary to-pp-accent hover:shadow-pp-lg hover:scale-105 active:scale-95'
                 : 'bg-pp-fg-soft hover:bg-pp-fg'
             )}
-            aria-label={view === 'closed' ? 'Open chat' : 'Close chat menu'}
+            aria-label={view === 'closed' ? tCommon('openChat') : tCommon('closeChatMenu')}
           >
             <div className={cn('transition-transform duration-200', view === 'menu' && 'rotate-[135deg]')}>
               {view === 'closed' ? <MessageCircle size={20} /> : <Plus size={20} />}

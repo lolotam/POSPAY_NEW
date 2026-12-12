@@ -536,6 +536,9 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
         entityType="layaway"
       />
 
+      {/* The layaway is not an order of the restaurant: it asks for the
+          reasons of a sales order, but it keeps the text of the tenant and
+          never the captions of the restaurant. */}
       <CancellationReasonModal isOpen={showCancelModal} onClose={() => setShowCancelModal(false)} onConfirm={handleCancel} title={t('layawayDetail.cancelLayawayTitle')} itemName={t('layawayDetail.cancelLayawayItem', { layawayNo: layaway.layawayNo })} processing={processing} documentType="sales_order" />
       <AlertModal isOpen={alertModal.open} onClose={() => setAlertModal(prev => ({ ...prev, open: false }))} title={alertModal.title} message={alertModal.message} variant={alertModal.variant} />
     </div>

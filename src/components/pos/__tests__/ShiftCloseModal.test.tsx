@@ -1,4 +1,5 @@
 import { screen, waitFor, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { ShiftCloseModal } from '@/components/pos/ShiftCloseModal'
@@ -157,5 +158,82 @@ describe('ShiftCloseModal', () => {
       ],
       notes: 'إغلاق مسائي',
     })
+  })
+})
+
+describe('ShiftCloseModal footer controls (T007)', () => {
+  const fetchMock = jest.fn()
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => EMPTY_SHIFT })
+  })
+
+  it('gives the Cancel and Close Shift buttons a 44px target in a footer that wraps', async () => {
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel' })
+    const close = screen.getByRole('button', { name: /close shift/i })
+
+    for (const button of [cancel, close]) {
+      expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    }
+
+    // The footer of the actions wraps instead of clipping.
+    expect(cancel.parentElement).toHaveClass('flex-wrap')
+  })
+
+  it('cancels without sending a close request', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onShiftClosed = jest.fn()
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel' })
+    await user.click(cancel)
+
+    expect(onShiftClosed).not.toHaveBeenCalled()
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url).endsWith('/close') && init?.method === 'POST',
+    )
+    expect(postCall).toBeUndefined()
   })
 })

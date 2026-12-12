@@ -1347,6 +1347,7 @@ export default function SalesOrderDetailPage() {
         itemName={t('salesOrderDetail.cancelOrderItem', { orderNo: order.orderNo })}
         processing={saving}
         documentType="sales_order"
+        restaurantCaptions
       />
 
       <ItemModal

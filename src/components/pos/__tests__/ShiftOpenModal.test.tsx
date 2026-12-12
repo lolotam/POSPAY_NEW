@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { ShiftOpenModal } from '@/components/pos/ShiftOpenModal'
@@ -287,5 +288,184 @@ describe('ShiftOpenModal', () => {
     expect(await screen.findByText('Bank Transfer')).toBeInTheDocument()
     expect(screen.getByText('Store Credit')).toBeInTheDocument()
     expect(screen.getByText('custom_pos')).toBeInTheDocument()
+  })
+})
+
+describe('ShiftOpenModal controls (T006)', () => {
+  const fetchMock = jest.fn()
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+  })
+
+  const TWO_PROFILES = [
+    {
+      id: 'prof-1',
+      name: 'Main Register',
+      code: 'POS-1',
+      status: 'active',
+      isDefault: true,
+      warehouse: { id: 'wh-1', name: 'Main Warehouse' },
+      paymentMethods: [{ id: 'pm-1', paymentMethod: 'cash', isDefault: true }],
+    },
+    {
+      id: 'prof-2',
+      name: 'Garden Register',
+      code: 'POS-2',
+      status: 'active',
+      isDefault: false,
+      warehouse: { id: 'wh-2', name: 'Garden Warehouse' },
+      paymentMethods: [{ id: 'pm-2', paymentMethod: 'card', isDefault: true }],
+    },
+  ]
+
+  // Two registers of the same name, one in each warehouse: the name alone
+  // never tells them apart.
+  const SAME_NAME_PROFILES = [
+    {
+      id: 'prof-1',
+      name: 'Register',
+      code: 'POS-1',
+      status: 'active',
+      isDefault: true,
+      warehouse: { id: 'wh-1', name: 'Main Warehouse' },
+      paymentMethods: [{ id: 'pm-1', paymentMethod: 'cash', isDefault: true }],
+    },
+    {
+      id: 'prof-2',
+      name: 'Register',
+      code: 'POS-2',
+      status: 'active',
+      isDefault: false,
+      warehouse: { id: 'wh-2', name: 'Garden Warehouse' },
+      paymentMethods: [{ id: 'pm-2', paymentMethod: 'card', isDefault: true }],
+    },
+  ]
+
+  it('offers the profiles through a named SDK trigger with a 44px target', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: TWO_PROFILES }) })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const trigger = await screen.findByRole('combobox', { name: 'POS Profile *' })
+    expect(trigger).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    expect(trigger.className).not.toMatch(/lg:min-h-0/)
+  })
+
+  it('gives the Cancel and Open Shift buttons a 44px target through the tablet widths', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: TWO_PROFILES }) })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel' })
+    const submit = screen.getByRole('button', { name: 'Open Shift' })
+
+    for (const button of [cancel, submit]) {
+      expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+      expect(button.className).not.toMatch(/lg:min-h-0/)
+      expect(button.className).not.toMatch(/min-h-11/)
+    }
+  })
+
+  it('selects the second profile by keyboard and submits its balances', async () => {
+    const user = userEvent.setup({ delay: null })
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ profiles: TWO_PROFILES }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'shift-new', status: 'open' }) })
+
+    const onShiftOpened = jest.fn()
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={onShiftOpened} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const trigger = await screen.findByRole('combobox', { name: 'POS Profile *' })
+
+    // The keyboard picks the profile: the list opens on the chosen one and
+    // the arrow moves to the next one.
+    trigger.focus()
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+
+    // The tender of the second profile replaces the tender of the first one:
+    // the balances on the screen are never the balances of the register the
+    // list opened on.
+    const cardInput = await screen.findByLabelText('Card')
+    expect(screen.queryByLabelText('Cash')).toBeNull()
+
+    fireEvent.change(cardInput, { target: { value: '25' } })
+
+    await user.click(screen.getByRole('button', { name: 'Open Shift' }))
+
+    await waitFor(() => expect(onShiftOpened).toHaveBeenCalledTimes(1))
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) => url === '/api/pos-opening-entries' && init?.method === 'POST',
+    )
+    expect(JSON.parse(String((postCall as [string, RequestInit])[1].body))).toEqual({
+      posProfileId: 'prof-2',
+      openingBalances: [{ paymentMethod: 'card', amount: '25.000' }],
+      notes: null,
+    })
+  })
+
+  it('names the warehouse of the register in the closed trigger', async () => {
+    const user = userEvent.setup({ delay: null })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ profiles: SAME_NAME_PROFILES }),
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const trigger = await screen.findByRole('combobox', { name: 'POS Profile *' })
+
+    // The two registers carry the same name: the warehouse of the register
+    // tells them apart.
+    await waitFor(() => expect(trigger).toHaveTextContent('Main Warehouse'))
+
+    await user.click(trigger)
+    const option = await screen.findByRole('option', { name: /Garden Warehouse/ })
+    await user.click(option)
+
+    await waitFor(() => expect(trigger).toHaveTextContent('Garden Warehouse'))
+    expect(trigger).not.toHaveTextContent('Main Warehouse')
   })
 })

@@ -100,7 +100,9 @@
     "shareLabel": "Share of {name}",
     "staffForNewLines": "Staff for new lines",
     "staffForNewLinesPlaceholder": "Not assigned",
-    "staffForNewLinesNone": "Not assigned"
+    "staffForNewLinesNone": "Not assigned",
+    "quantityLabel": "Quantity of {name}",
+    "unitPriceLabel": "Unit price of {name}"
   },
   "orderType": {
     "dineIn": "Dine In",

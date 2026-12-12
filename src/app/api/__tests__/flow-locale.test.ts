@@ -12,6 +12,27 @@
 let mockAccount: { id: string; email: string; fullName: string } | null = null
 let mockTenant: { id: string; slug: string; name: string } | null = null
 
+type AfterTask = () => Promise<void> | void
+
+/**
+ * The deferred work of the recovery routes.
+ *
+ * The routes write their answer before they look for the recipient, so the
+ * message is only sent when the deferred work runs. `after` is captured
+ * here and run by the test, never by the routes.
+ */
+const deferredTasks: AfterTask[] = []
+
+jest.mock('next/server', () => {
+  const actual = jest.requireActual<typeof import('next/server')>('next/server')
+  return {
+    ...actual,
+    after: jest.fn((task: AfterTask) => {
+      deferredTasks.push(task)
+    }),
+  }
+})
+
 jest.mock('@/lib/db', () => ({
   db: {
     query: {
@@ -103,6 +124,14 @@ const mockSendOtpEmail = sendOtpEmail as jest.Mock
 process.env.NEXTAUTH_SECRET = 'test-only-nextauth-secret-for-jest'
 process.env.NEXTAUTH_URL = 'https://app.example.com'
 
+/** Run the deferred work of the routes, the way the runtime runs it. */
+async function runDeferredWork(): Promise<void> {
+  const tasks = deferredTasks.splice(0, deferredTasks.length)
+  for (const task of tasks) {
+    await task()
+  }
+}
+
 function post(url: string, body: unknown): NextRequest {
   return new NextRequest(url, {
     method: 'POST',
@@ -140,6 +169,7 @@ const ROUTES = [
 describe('the language of a self-service flow', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    deferredTasks.length = 0
     mockAccount = { id: 'acc-1', email: 'owner@example.com', fullName: 'Owner' }
     mockTenant = { id: 'tenant-1', slug: 'shop', name: 'Shop' }
   })
@@ -147,6 +177,8 @@ describe('the language of a self-service flow', () => {
   it.each(ROUTES)('is never a refusal of the request in $name', async ({ url, run, body }) => {
     for (const locale of ['en-GB', 'fr', 'ARABIC', '', 42, null]) {
       const response = await run(post(url, body(locale)))
+
+      await runDeferredWork()
 
       expect(response.status).toBe(200)
       expect(await response.json()).not.toHaveProperty('details')
@@ -156,11 +188,15 @@ describe('the language of a self-service flow', () => {
   it.each(ROUTES)('is accepted when it names a supported language in $name', async ({ url, run, body }) => {
     const response = await run(post(url, body('en')))
 
+    await runDeferredWork()
+
     expect(response.status).toBe(200)
   })
 
   it.each(ROUTES)('is absent when the request names no language in $name', async ({ url, run, body }) => {
     const response = await run(post(url, body(undefined)))
+
+    await runDeferredWork()
 
     expect(response.status).toBe(200)
   })

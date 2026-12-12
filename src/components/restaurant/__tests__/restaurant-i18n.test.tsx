@@ -230,3 +230,55 @@ describe('restaurant namespace — order detail drawer', () => {
     })
   })
 })
+
+describe('restaurant cancellation reasons (T011)', () => {
+  const CANCELLED_ORDER = {
+    ...ORDER,
+    status: 'cancelled',
+    cancellationReason: 'Wrong order',
+  }
+
+  beforeEach(() => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/api/restaurant-orders/order-1')) {
+        return { ok: true, json: async () => CANCELLED_ORDER }
+      }
+      if (url.includes('/api/items')) {
+        return { ok: true, json: async () => ({ data: MENU_ITEMS }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+  })
+
+  it('shows the Arabic caption of a known cancellation reason in the drawer', async () => {
+    renderDrawer('ar')
+
+    expect(await screen.findByText('طلب خاطئ')).toBeInTheDocument()
+    expect(screen.queryByText('Wrong order')).toBeNull()
+  })
+
+  it('shows the Arabic caption of a known cancellation reason in English too', async () => {
+    renderDrawer('en')
+
+    expect(await screen.findByText('Wrong order')).toBeInTheDocument()
+  })
+
+  it('keeps a custom cancellation reason in its own text', async () => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/api/restaurant-orders/order-1')) {
+        return {
+          ok: true,
+          json: async () => ({ ...ORDER, status: 'cancelled', cancellationReason: 'VIP came late' }),
+        }
+      }
+      if (url.includes('/api/items')) {
+        return { ok: true, json: async () => ({ data: MENU_ITEMS }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+
+    renderDrawer('ar')
+
+    expect(await screen.findByText('VIP came late')).toBeInTheDocument()
+  })
+})

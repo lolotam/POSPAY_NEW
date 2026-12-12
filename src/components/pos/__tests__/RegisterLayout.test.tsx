@@ -2,6 +2,9 @@ import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { RegisterLayout } from '@/components/pos/RegisterLayout'
+import { CartPanel } from '@/components/pos/CartPanel'
+import type { CartItem, POSBusinessConfig } from '@/components/pos/types'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 
 function createMatchMediaController(initialMatches: boolean) {
   let matches = initialMatches
@@ -355,5 +358,168 @@ describe('RegisterLayout', () => {
     const emptyCart = screen.getByTestId('empty-cart')
     expect(document.activeElement).toBe(emptyCart)
     expect(emptyCart).toHaveAttribute('tabindex', '-1')
+  })
+})
+
+describe('RegisterLayout with a real restaurant cart', () => {
+  const originalMatchMedia = window.matchMedia
+
+  const RESTAURANT_COMPANY: CompanyContext = {
+    tenantId: 'tenant-1',
+    tenantSlug: 'test-shop',
+    tenantName: 'Test Shop',
+    businessType: 'restaurant',
+    role: 'owner',
+    isOwner: true,
+    currency: 'KWD',
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: '12h',
+  }
+
+  const RESTAURANT_CONFIG: POSBusinessConfig = {
+    showVehicleSelector: false,
+    showTableSelector: true,
+    showOrderTypeSelector: true,
+    enableBarcodeAutoAdd: true,
+    enableWeighableItems: false,
+    enableModifiers: false,
+    enableTips: true,
+    enableKitchenSend: true,
+    enableCoreChargeDisplay: false,
+    redirectToDealPipeline: false,
+  }
+
+  const RESTAURANT_CART: CartItem[] = [
+    { cartLineId: 'r-1', itemId: 'i-1', name: 'Chicken Shawarma', quantity: 2, unitPrice: 3.5, total: 7 },
+    { cartLineId: 'r-2', itemId: 'i-2', name: 'Hummus', quantity: 1, unitPrice: 2.25, total: 2.25 },
+    { cartLineId: 'r-3', itemId: 'i-3', name: 'Fresh Orange Juice', quantity: 3, unitPrice: 1.5, total: 4.5 },
+    { cartLineId: 'r-4', itemId: 'i-4', name: 'Falafel Plate', quantity: 1, unitPrice: 4.125, total: 4.125 },
+  ]
+
+  const RESTAURANT_TABLES = Array.from({ length: 8 }, (_, index) => ({
+    id: 'table-' + (index + 1),
+    name: 'T' + (index + 1),
+    area: 'Main',
+    capacity: 4,
+    status: 'available',
+  }))
+
+  function renderRestaurantCart() {
+    return (
+      <CartPanel
+        cart={RESTAURANT_CART}
+        isReturnMode={false}
+        returnAgainstSale={null}
+        config={RESTAURANT_CONFIG}
+        selectedCustomer={null}
+        selectedVehicle={null}
+        customers={[]}
+        filteredVehicles={[]}
+        onCustomerChange={jest.fn()}
+        onVehicleSelect={jest.fn()}
+        onCreateCustomer={jest.fn()}
+        onCreateVehicle={jest.fn()}
+        onUpdateQuantity={jest.fn()}
+        onRemoveFromCart={jest.fn()}
+        onUpdatePrice={jest.fn()}
+        onSetQuantityDirectly={jest.fn()}
+        onClearCart={jest.fn()}
+        onCancelReturnMode={jest.fn()}
+        subtotal={17.875}
+        itemCount={7}
+        discountAmount={0}
+        saleDiscount={{ type: 'percentage', value: 0, reason: '' }}
+        tax={0}
+        isTaxExempt={false}
+        total={17.875}
+        loyaltyRedeemValue={0}
+        loyaltyRedeemPoints={0}
+        heldSales={[]}
+        onShowHeldSales={jest.fn()}
+        holdingInProgress={false}
+        onHoldSale={jest.fn()}
+        onOpenPayment={jest.fn()}
+        allowDiscount={true}
+        onShowDiscount={jest.fn()}
+        loyaltyProgram={null}
+        orderType="dine_in"
+        onOrderTypeChange={jest.fn()}
+        tables={RESTAURANT_TABLES}
+        selectedTableId="table-1"
+        onTableSelect={jest.fn()}
+        tipAmount={1}
+        onTipChange={jest.fn()}
+        onSendToKitchen={jest.fn()}
+        restaurantOrderId="order-1"
+        staff={[{ id: 'staff-1', fullName: 'Amina Saleh' }]}
+        onDefaultStaffChange={jest.fn()}
+      />
+    )
+  }
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia
+  })
+
+  it('bounds the cart and lets the lines scroll on their own at 1024px', async () => {
+    createMatchMediaController(true)
+
+    render(
+      <CompanyContextProvider value={RESTAURANT_COMPANY}>
+        <RegisterLayout itemCount={7} products={<div>Products</div>} cart={renderRestaurantCart()} />
+      </CompanyContextProvider>,
+    )
+
+    await screen.findByText('Chicken Shawarma')
+
+    const root = document.querySelector('[data-cart-region="root"]') as HTMLElement
+    const lines = document.querySelector('[data-cart-region="lines"]') as HTMLElement
+    const footer = document.querySelector('[data-cart-region="footer"]') as HTMLElement
+
+    expect(root).toHaveClass('md:h-full', 'md:min-h-0', 'md:overflow-hidden')
+    expect(lines).toHaveClass('md:flex-1', 'md:min-h-0', 'md:overflow-y-auto')
+    expect(footer).toHaveClass('md:sticky', 'md:bottom-0', 'md:shrink-0')
+
+    // The desktop wrapper keeps its neutral contents form: the panel is the
+    // only thing that bounds itself.
+    const contents = document.querySelectorAll('.contents')
+    expect(contents.length).toBeGreaterThan(0)
+  })
+
+  it('keeps the footer and the Pay action reachable after switching to Cart at 390px', async () => {
+    const media = createMatchMediaController(false)
+    const user = userEvent.setup({ delay: null })
+
+    render(
+      <CompanyContextProvider value={RESTAURANT_COMPANY}>
+        <RegisterLayout itemCount={7} products={<div>Products</div>} cart={renderRestaurantCart()} />
+      </CompanyContextProvider>,
+    )
+
+    await screen.findByText('Chicken Shawarma')
+
+    // The cart pane is not the visible one on a phone yet.
+    const cartTab = screen.getByRole('tab', { name: 'Cart (7)' })
+    await user.click(cartTab)
+
+    const footer = document.querySelector('[data-cart-region="footer"]') as HTMLElement
+    expect(footer).toBeInstanceOf(HTMLElement)
+    expect(footer.contains(screen.getByRole('button', { name: 'Pay Bill' }))).toBe(true)
+
+    // The product pane is hidden, the cart pane carries the register.
+    expect(screen.getByRole('tabpanel')).toHaveAttribute(
+      'aria-labelledby',
+      cartTab.getAttribute('id'),
+    )
+
+    // The lines stay reachable in the cart pane.
+    const lines = document.querySelector('[data-cart-region="lines"]') as HTMLElement
+    expect(lines.contains(screen.getByText('Falafel Plate'))).toBe(true)
+
+    // Going back to the desktop keeps the same DOM.
+    act(() => {
+      media.setDesktop(true)
+    })
+    expect(screen.queryByRole('tablist')).toBeNull()
   })
 })

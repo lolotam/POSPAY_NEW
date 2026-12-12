@@ -192,3 +192,89 @@ describe('BugReportModal and AIConsentModal', () => {
     expect(screen.getByRole('button', { name: 'Enabling...' })).toBeDisabled()
   })
 })
+
+describe('BugReportModal in Arabic (T011)', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url === '/api/bug-reports' && init?.method === 'POST') {
+        return { ok: true, status: 201, json: async () => ({ id: 'bug-1' }) } as Response
+      }
+      if (url === '/api/ai/rewrite-bug-report' && init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            improvedTitle: 'الإيصال لا يُطبع',
+            improvedDescription: 'خطوات: افتح نقطة البيع وأكمل البيع.',
+            analysis: 'تداخل من نافذة منبثقة.',
+          }),
+        } as Response
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({ error: `Unexpected URL: ${url}` }),
+      } as Response
+    })
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('names the dialog, its fields and its actions in Arabic', async () => {
+    render(<BugReportModal isOpen={true} onClose={jest.fn()} />, { locale: 'ar' })
+
+    expect(await screen.findByRole('heading', { name: 'الإبلاغ عن خطأ' })).toBeInTheDocument()
+    expect(
+      screen.getByText('ساعدنا على التحسين بالإبلاغ عن الأخطاء التي تصادفها. سيراجع مسؤول النظام بلاغك.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('العنوان *')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('ملخص مختصر للمشكلة...')).toBeInTheDocument()
+    expect(screen.getByText('الوصف')).toBeInTheDocument()
+    expect(
+      screen.getByPlaceholderText('ماذا حدث؟ ما الذي كنت تحاول فعله؟ خطوات إعادة الإنتاج...'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('الخطورة')).toBeInTheDocument()
+
+    // The four severities and their descriptions are translated.
+    expect(screen.getByRole('button', { name: /منخفضة/ })).toBeInTheDocument()
+    expect(screen.getByText('مشكلة بسيطة، لا توقف العمل')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /متوسطة/ })).toBeInTheDocument()
+    expect(screen.getByText('ملحوظة لكن لها حلاً بديلاً')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /عالية/ })).toBeInTheDocument()
+    expect(screen.getByText('تمنع ميزة أو سير عمل')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /حرجة/ })).toBeInTheDocument()
+    expect(screen.getByText('النظام غير قابل للاستخدام أو فقدان البيانات')).toBeInTheDocument()
+
+    // The AI actions and the submission are translated.
+    expect(screen.getByRole('button', { name: 'تحسين بالذكاء الاصطناعي' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'إرسال البلاغ' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'إلغاء' })).toBeInTheDocument()
+  })
+
+  it('keeps the severity of the payload when High is selected', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    render(<BugReportModal isOpen={true} onClose={jest.fn()} />, { locale: 'ar' })
+
+    await user.type(await screen.findByPlaceholderText('ملخص مختصر للمشكلة...'), 'عطل في الفاتورة')
+    await user.click(screen.getByRole('button', { name: /عالية/ }))
+    await user.click(screen.getByRole('button', { name: 'إرسال البلاغ' }))
+
+    await waitFor(() => {
+      const call = (global.fetch as jest.Mock).mock.calls.find(
+        ([url, init]) => url === '/api/bug-reports' && init?.method === 'POST',
+      )
+      expect(call).toBeDefined()
+      const body = JSON.parse(String((call as [string, RequestInit])[1].body))
+      expect(body.severity).toBe('error')
+    })
+
+    expect(toast.success).toHaveBeenCalledWith('تم إرسال البلاغ بنجاح')
+  })
+})

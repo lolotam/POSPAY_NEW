@@ -160,7 +160,7 @@ export function PaymentMethodReconciliationTable({
                       {displayMoney(row.actualAmount, currency)}
                     </div>
                   ) : (
-                    <div className="flex items-center w-36 border rounded focus-within:ring-2 focus-within:ring-pp-ring">
+                    <div className="flex min-h-11 xl:min-h-0 items-center w-36 border rounded focus-within:ring-2 focus-within:ring-pp-ring">
                       {/* The prefix of the counted amount is the currency of the company, not a dollar sign (QA-016).
                           It stands in the flow of the field, beside the digits, so a code of three letters
                           never covers what the cashier types. */}

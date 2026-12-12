@@ -36,7 +36,13 @@ export async function AppIntlProvider({ children }: { children: React.ReactNode 
     <NextIntlClientProvider locale={locale} messages={messages}>
       {fromAccount ? <script dangerouslySetInnerHTML={{ __html: htmlScript }} /> : null}
       <AppLocale persist={fromAccount} />
-      <FormattingClockProvider referenceTime={referenceTime}>{children}</FormattingClockProvider>
+      {/* The language and direction of this request are in the HTML the server sends, so a page
+          read without scripts, by a crawler or by a screen reader before hydration is already
+          right. A wrapper is used instead of the <html> element because reading the request in
+          the root layout would turn the static landing pages into dynamic ones. */}
+      <div lang={locale} dir={dirOf(locale)} style={{ display: 'contents' }}>
+          <FormattingClockProvider referenceTime={referenceTime}>{children}</FormattingClockProvider>
+      </div>
     </NextIntlClientProvider>
   )
 }

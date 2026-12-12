@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
@@ -287,6 +287,38 @@ describe('ChatPage and ChatHub', () => {
     })
   })
 
+  it.each([
+    '/c/acme/pos',
+    '/c/acme/pos/daily-summary',
+    '/c/acme/restaurant/orders',
+    '/c/acme/restaurant/orders/123',
+    '/pos',
+    '/pos/',
+    '/restaurant/orders',
+    '/restaurant/orders/123',
+  ])('keeps the chat button off %s so it never covers Pay Bill', (path) => {
+    currentPathname = path
+    render(<ChatHub />)
+    expect(screen.queryByRole('button', { name: 'Open chat' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    '/c/acme/dashboard',
+    '/c/acme/restaurant/kitchen',
+    '/c/acme/restaurant/floor-plan',
+    '/c/acme/restaurant/tables',
+    '/c/acme/posts',
+    '/posts',
+    '/restaurant/kitchen',
+  ])(
+    'still shows the chat button on %s',
+    async (path) => {
+      currentPathname = path
+      render(<ChatHub />)
+      expect(await screen.findByRole('button', { name: 'Open chat' })).toBeInTheDocument()
+    },
+  )
+
   it('hides ChatHub on /chat route and lets user open staff chat, load messages, send a message, and open NewChatModal', async () => {
     const { unmount } = render(<ChatHub />)
     expect(screen.queryByRole('button', { name: 'Open chat' })).not.toBeInTheDocument()
@@ -395,5 +427,63 @@ describe('ChatPage and ChatHub', () => {
     })
 
     expect(await screen.findByText('120 KWD')).toBeInTheDocument()
+  })
+})
+
+describe('ChatHub floating action button (T012)', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    currentPathname = '/c/acme/dashboard'
+    global.fetch = createFetchMock()
+    // The state of the hub is shared: every test starts with it closed.
+    useChatStore.setState({
+      conversations: [],
+      activeConversationId: null,
+      messages: [],
+      totalUnreadCount: 0,
+      widgetOpen: false,
+      widgetView: 'list',
+      loading: false,
+      messagesLoading: false,
+    })
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('names the closed FAB in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<ChatHub />, { locale: 'ar' })
+
+    const fab = await screen.findByRole('button', { name: 'فتح المحادثة' })
+    // The button opens the menu only when the screen knows the AI is there.
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await user.click(fab)
+
+    expect(await screen.findByRole('button', { name: 'إغلاق قائمة المحادثة' })).toBeInTheDocument()
+  })
+
+  it('names the closed FAB in English', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<ChatHub />, { locale: 'en' })
+
+    const fab = await screen.findByRole('button', { name: 'Open chat' })
+    // The button opens the menu only when the screen knows the AI is there.
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await user.click(fab)
+
+    expect(await screen.findByRole('button', { name: 'Close chat menu' })).toBeInTheDocument()
   })
 })

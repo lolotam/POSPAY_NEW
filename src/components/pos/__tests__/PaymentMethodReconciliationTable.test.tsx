@@ -220,6 +220,30 @@ describe('PaymentMethodReconciliationTable', () => {
     expect(input.parentElement?.textContent).not.toContain('$')
   })
 
+  it('counted-amount field keeps a 44px touch height below desktop', () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: { cash: 10 },
+      salesByMethod: {
+        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
+      },
+      expectedAmounts: { cash: 15 },
+      varianceByMethod: { cash: 0 },
+      totalVariance: 0,
+    }
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <PaymentMethodReconciliationTable
+          breakdown={breakdown}
+          actualAmounts={{}}
+          readOnly={false}
+        />
+      </CompanyContextProvider>,
+    )
+    const field = screen.getByRole('spinbutton').parentElement as HTMLElement
+    expect(field.className).toContain('min-h-11')
+    expect(field.className).toContain('xl:min-h-0')
+  })
+
   it('keeps the currency of the company clear of the counted digits', async () => {
     const breakdown: PaymentMethodBreakdown = {
       openingBalances: { cash: 10 },

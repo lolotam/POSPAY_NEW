@@ -371,3 +371,93 @@ describe('SetupWizard', () => {
     },
   )
 })
+
+describe('SetupWizard captions (T010)', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    global.fetch = createFetchMock()
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('names the timezone of the company in the language of the screen', async () => {
+    const user = userEvent.setup({ delay: null })
+    global.fetch = createFetchMock({
+      currentStep: -1,
+      progressData: { fiscalYearStart: '2026-01-01', timezone: 'Asia/Kuwait' },
+    })
+
+    render(<SetupWizard companySlug="acme" />, { locale: 'ar' })
+
+    await screen.findByRole('heading', { level: 2, name: 'الملف التجاري' })
+
+    const triggers = screen.getAllByRole('combobox')
+    await user.click(triggers[0])
+
+    const option = await screen.findByRole('option', { name: /الكويت/ })
+    // The caption is translated, and it keeps the offset of the zone.
+    expect(option).toHaveTextContent('الكويت')
+    expect(option).toHaveTextContent('(UTC+03:00)')
+    // The value of the zone stays the IANA one.
+    expect(option.id).toContain('Asia/Kuwait')
+  })
+
+  it('names the timezone of the company in English too', async () => {
+    const user = userEvent.setup({ delay: null })
+    global.fetch = createFetchMock({
+      currentStep: -1,
+      progressData: { fiscalYearStart: '2026-01-01', timezone: 'Asia/Kuwait' },
+    })
+
+    render(<SetupWizard companySlug="acme" />, { locale: 'en' })
+
+    await screen.findByRole('heading', { level: 2, name: 'Business Profile' })
+
+    const triggers = screen.getAllByRole('combobox')
+    await user.click(triggers[0])
+
+    const option = await screen.findByRole('option', { name: /Kuwait/ })
+    expect(option).toHaveTextContent('(UTC+03:00)')
+    expect(option.id).toContain('Asia/Kuwait')
+  })
+
+  it('shows an empty warehouse name instead of a sample name', async () => {
+    global.fetch = createFetchMock({
+      currentStep: 1,
+      progressData: {
+        fiscalYearStart: '2026-01-01',
+        warehouses: [{ name: '', code: '', isDefault: true }],
+      },
+    })
+
+    render(<SetupWizard companySlug="acme" />, { locale: 'en' })
+
+    await screen.findByRole('heading', { level: 2, name: 'Warehouses' })
+
+    const name = screen.getByPlaceholderText('Enter warehouse name')
+    expect(name).toHaveValue('')
+    expect(screen.queryByPlaceholderText('e.g. Main Warehouse')).toBeNull()
+  })
+
+  it('shows an empty warehouse name in Arabic too', async () => {
+    global.fetch = createFetchMock({
+      currentStep: 1,
+      progressData: {
+        fiscalYearStart: '2026-01-01',
+        warehouses: [{ name: '', code: '', isDefault: true }],
+      },
+    })
+
+    render(<SetupWizard companySlug="acme" />, { locale: 'ar' })
+
+    await screen.findByRole('heading', { level: 2, name: 'المستودعات' })
+
+    const name = screen.getByPlaceholderText('أدخل اسم المستودع')
+    expect(name).toHaveValue('')
+    expect(screen.queryByPlaceholderText('مثال: المستودع الرئيسي')).toBeNull()
+  })
+})

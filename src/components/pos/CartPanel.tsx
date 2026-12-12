@@ -12,7 +12,7 @@ import {
 import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 import { CreatableSelect } from '@/components/ui/creatable-select'
-import { FormInput } from '@/components/ui/form-elements'
+import { Input } from '@/components/ui/input'
 import { OrderTypeSelector } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
@@ -161,9 +161,15 @@ export function CartPanel({
   const kgUnit = t('common.kg')
 
   return (
-    <div className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-pp-surface md:border-s shadow-pp-lg overflow-y-auto md:overflow-visible">
+    <div
+      data-cart-region="root"
+      className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-pp-surface md:border-s shadow-pp-lg overflow-y-auto md:overflow-hidden md:h-full md:min-h-0"
+    >
       {/* Cart Header */}
-      <div className={`px-5 py-4 border-b ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}>
+      <div
+        data-cart-region="header"
+        className={`px-5 py-4 border-b md:shrink-0 md:overflow-y-auto md:max-xl:max-h-[30dvh] ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
+      >
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className={`text-xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
@@ -313,7 +319,10 @@ export function CartPanel({
       </div>
 
       {/* Cart Items */}
-      <div className="flex-none overflow-visible md:flex-1 md:overflow-y-auto">
+      <div
+        data-cart-region="lines"
+        className="flex-none overflow-visible md:flex-1 md:min-h-0 md:overflow-y-auto"
+      >
         {cart.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
             <div className="w-20 h-20 bg-pp-surface-2 rounded-2xl flex items-center justify-center mb-4">
@@ -386,12 +395,13 @@ export function CartPanel({
                     >
                       <Minus size={16} />
                     </button>
-                    <FormInput
+                    <Input
                       type="number"
-                      inputSize="sm"
+                      size="sm"
                       step="0.001"
                       key={`qty-${item.cartLineId}-${item.quantity}`}
                       defaultValue={item.quantity}
+                      aria-label={t('cart.quantityLabel', { name: item.name })}
                       onBlur={(e) => {
                         // Station 4.5 (section 1.6): the quantity of a line has
                         // three decimals. parseInt would turn -1.100 into -1 and
@@ -404,7 +414,7 @@ export function CartPanel({
                         if (newQty !== item.quantity) onSetQuantityDirectly(item.cartLineId, newQty)
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                      className="w-14 text-center font-bold !border-0 !ring-0 !shadow-none"
+                      className="w-14 text-center font-bold !border-0 !ring-0 !shadow-none xl:!h-7"
                     />
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, 1)}
@@ -422,19 +432,20 @@ export function CartPanel({
                     </div>
                     <div className="flex items-center gap-1 text-xs text-pp-fg-muted justify-end">
                       <span>@</span>
-                      <FormInput
+                      <Input
                         type="number"
-                        inputSize="sm"
+                        size="sm"
                         step={moneyInputStep(currencyCode)}
                         min={0.01}
                         key={`price-${item.cartLineId}-${item.unitPrice}`}
                         defaultValue={item.unitPrice}
+                        aria-label={t('cart.unitPriceLabel', { name: item.name })}
                         onBlur={(e) => {
                           const newPrice = parseFloat(e.currentTarget.value) || 0
                           if (newPrice !== item.unitPrice) onUpdatePrice(item.cartLineId, newPrice)
                         }}
                         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                        className="w-20 text-end !px-1 !py-0.5 !h-6 text-xs"
+                        className="w-20 text-end !px-1 !py-0.5 xl:!h-6 text-xs"
                       />
                     </div>
                   </div>
@@ -446,7 +457,14 @@ export function CartPanel({
       </div>
 
       {/* Cart Footer */}
-      <div className={`border-t ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}>
+      <div
+        data-cart-region="footer"
+        className={`border-t md:sticky md:bottom-0 md:shrink-0 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
+      >
+        {/* The secondary content of the footer scrolls on its own, so an
+            exceptional amount of content never pushes the Pay action out of
+            the panel. */}
+        <div className="md:max-h-[45dvh] md:overflow-y-auto">
         {/* Held Sales Indicator */}
         {!isReturnMode && heldSales.length > 0 && (
           <button
@@ -508,13 +526,14 @@ export function CartPanel({
                 <Heart size={14} />
                 {t('cart.tip')}
               </span>
-              <FormInput
+              <Input
                 type="number"
-                inputSize="sm"
+                size="sm"
                 step={moneyInputStep(currencyCode)}
                 min={0}
                 key={`tip-${tipAmount}`}
                 defaultValue={tipAmount || 0}
+                aria-label={t('cart.tip')}
                 onBlur={(e) => {
                   const raw = e.currentTarget.value.trim()
                   let normalized = 0
@@ -534,7 +553,7 @@ export function CartPanel({
                   onTipChange(normalized)
                 }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                className="w-24 text-end !px-2 !py-1 !h-7 text-sm"
+                className="w-24 text-end !px-2 !py-1 xl:!h-7 text-sm"
               />
             </div>
           )}
@@ -560,6 +579,8 @@ export function CartPanel({
               return compareMoney(rawPayable, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawPayable
             })(), currencyCode)}</span>
           </div>
+        </div>
+
         </div>
 
         {/* Send to Kitchen (Restaurant) */}

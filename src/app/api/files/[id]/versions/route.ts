@@ -64,6 +64,11 @@ export async function GET(
         isPrivateStoredUrl(file.fileUrl) ||
         isPrivateStoredUrl(file.privateFileUrl)
 
+      // Station 1.9c.v (review round 1, finding 3): the decision is PER VERSION.
+      // A file that was private when a version was archived and that is public
+      // today still has that version under `private/`, so the stored url of
+      // the version is read on its own and a raw private key is never answered.
+
       // Get all versions ordered by version number descending
       const versions = await db.query.fileVersions.findMany({
         where: eq(fileVersions.fileId, id),
@@ -79,7 +84,9 @@ export async function GET(
           fileName: file.fileName,
           currentVersion: file.versionNumber,
         },
-        versions: versions.map((version) => serializeFileVersionRow(version, guarded)),
+        versions: versions.map((version) =>
+          serializeFileVersionRow(version, guarded || isPrivateStoredUrl(version.fileUrl))
+        ),
       })
     })
   } catch (error) {

@@ -716,3 +716,64 @@ describe('POSPaymentModal', () => {
     ])
   })
 })
+
+describe('POSPaymentModal quick cash (T005 and T009)', () => {
+  it('gives every quick amount a 44px target that does not shrink and wraps in its row', async () => {
+    renderPaymentModal()
+
+    expect(await screen.findByText('Total Amount')).toBeInTheDocument()
+
+    for (const label of ['Exact', '7.25', '7.5', '8', '10']) {
+      const button = screen.getByRole('button', { name: label })
+      expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]', 'shrink-0')
+      // The row of the quick amounts wraps instead of clipping.
+      expect(button.parentElement).toHaveClass('flex-wrap')
+    }
+  })
+
+  it('keeps the Latin digits of the quick amounts in Arabic', async () => {
+    const original = Number.prototype.toLocaleString
+    // A call without a locale behaves like an Arabic-digit browser; a call
+    // with a locale keeps the digits of that locale.
+    const spy = jest
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (this: number, ...args: unknown[]) {
+        if (args.length === 0) return '٧٫٢٥'
+        return (original as (...a: unknown[]) => string).apply(this, args)
+      })
+
+    try {
+      renderPaymentModal({ locale: 'ar' })
+
+      expect(await screen.findByRole('button', { name: 'المبلغ بالضبط' })).toBeInTheDocument()
+      // The digits of the quick amounts stay Latin, whatever the browser
+      // language of the machine is.
+      expect(screen.getByRole('button', { name: '7.25' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '7.5' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '8' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '10' })).toBeInTheDocument()
+    } finally {
+      spy.mockRestore()
+      expect(Number.prototype.toLocaleString).toBe(original)
+    }
+  })
+
+  it('pays the same amount and change from the quick amounts in both languages', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    const english = renderPaymentModal()
+    await user.click(await screen.findByRole('button', { name: '10' }))
+    await waitFor(() => {
+      expect(english.onAmountPaidSpy).toHaveBeenCalledWith('10.000')
+      expect(screen.getByText('KWD 2.791')).toBeInTheDocument()
+    })
+    english.unmount()
+
+    const arabic = renderPaymentModal({ locale: 'ar' })
+    await user.click(await screen.findByRole('button', { name: '10' }))
+    await waitFor(() => {
+      expect(arabic.onAmountPaidSpy).toHaveBeenCalledWith('10.000')
+      expect(screen.getByText('KWD 2.791')).toBeInTheDocument()
+    })
+  })
+})

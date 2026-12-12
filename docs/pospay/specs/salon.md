@@ -254,6 +254,8 @@ Not now (owner brief 2026-12-05): commissions, attendance, payroll and appointme
 
 Online booking page, WhatsApp reminders, packages and gift cards for services (stage P4), laundry, per-branch prices.
 
+Backlog (owner request via the PM, 2026-12-12): a customer-facing waiting-area screen for salons that shows the queue or turn order and the assigned staff member. The owner decides later what customers may see on it (for example first names only, or ticket numbers).
+
 ## Handoff — 4.2 (2026-12-10)
 
 - **Status:** merged into main as e984585c (PR #121).

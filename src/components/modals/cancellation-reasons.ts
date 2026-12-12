@@ -56,3 +56,56 @@ export function builtinReasonKey(
   }
   return null
 }
+
+/**
+ * The reasons a restaurant order carries (the seed of the restaurant tenant).
+ *
+ * The value is the reason that reaches the document. The caption is the
+ * translated name of the reason, so a stored reason is never read in English
+ * inside an Arabic screen.
+ */
+export const RESTAURANT_REASONS = {
+  customerLeft: {
+    value: 'Customer left',
+    key: 'cancellation.builtin.customerLeft',
+  },
+  kitchenIssue: {
+    value: 'Kitchen issue',
+    key: 'cancellation.builtin.kitchenIssue',
+  },
+  ingredientUnavailable: {
+    value: 'Ingredient unavailable',
+    key: 'cancellation.builtin.ingredientUnavailable',
+  },
+  longWaitTime: {
+    value: 'Long wait time',
+    key: 'cancellation.builtin.longWaitTime',
+  },
+  wrongOrder: {
+    value: 'Wrong order',
+    key: 'cancellation.builtin.wrongOrder',
+  },
+} as const
+
+/** The caption key of a restaurant reason, or `null` for an unknown one. */
+export type RestaurantReasonKey =
+  (typeof RESTAURANT_REASONS)[keyof typeof RESTAURANT_REASONS]['key']
+
+/**
+ * The caption key of a stored restaurant reason, when the reason is one this
+ * product knows.
+ *
+ * The three reasons the restaurant shares with every other tenant are
+ * translated through their own keys; the five reasons of the restaurant have
+ * their own. A reason the tenant typed keeps its own text: it is not a
+ * caption this product knows.
+ */
+export function restaurantReasonKey(
+  value: string | null | undefined,
+): RestaurantReasonKey | BuiltinReasonKey | null {
+  if (!value) return null
+  for (const reason of Object.values(RESTAURANT_REASONS)) {
+    if (reason.value === value) return reason.key
+  }
+  return builtinReasonKey(value)
+}

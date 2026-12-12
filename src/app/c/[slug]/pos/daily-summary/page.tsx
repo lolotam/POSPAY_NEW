@@ -8,6 +8,7 @@ import { useRealtimeData, useCurrency } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { Input } from '@/components/ui/input'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useTranslations } from 'next-intl'
 
@@ -71,6 +72,9 @@ export default function DailySummaryPage() {
   const { branchId } = useSelectedBranch(company?.tenantId)
 
   const t = useTranslations('posCheckout')
+  // The breadcrumb of the module carries the word of the navigation, so it is
+  // never an English literal inside an Arabic screen.
+  const tNav = useTranslations('nav')
 
   // A tender the summary does not know keeps its raw code as its caption.
   const methodLabel = (method: string) =>
@@ -88,23 +92,54 @@ export default function DailySummaryPage() {
     return today.toISOString().split('T')[0]
   })
   const [data, setData] = useState<DailySummaryData | null>(null)
-  const [loading, setLoading] = useState(true)
+  // The day and the branch the numbers on the screen belong to. The print
+  // waits for them: a summary of another day is never printed under the day
+  // of the picker.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  // The day and the branch whose read failed. The failure belongs to that day
+  // only: the screen of another day never shows it.
+  const [failedKey, setFailedKey] = useState<string | null>(null)
   const [expandedShifts, setExpandedShifts] = useState<Set<string>>(new Set())
 
-  const fetchSummary = useCallback(async () => {
-    try {
-      const params = new URLSearchParams({ date: selectedDate })
-      if (branchId) params.set('branchId', branchId)
-      const res = await fetch(`/api/pos-daily-summary?${params}`)
-      if (res.ok) {
+  // The day and the branch the screen shows right now.
+  const currentKey = `${selectedDate}|${branchId ?? ''}`
+  // The key the screen is waiting for. The answer of another key is dropped:
+  // the answer of the key the screen waits for is kept, even when another read
+  // of that same key is in the air.
+  const latestKeyRef = useRef(currentKey)
+
+  const fetchSummary = useCallback(() => {
+    const requestDate = selectedDate
+    const requestKey = `${requestDate}|${branchId ?? ''}`
+    // From now on the screen waits for this key.
+    latestKeyRef.current = requestKey
+    const params = new URLSearchParams({ date: requestDate })
+    if (branchId) params.set('branchId', branchId)
+    // The answer is read in a promise: the screen is never rendered twice for
+    // the read itself, only for what the answer says.
+    fetch(`/api/pos-daily-summary?${params}`)
+      .then(async (res) => {
+        // A late answer of another day or another branch never reaches the
+        // screen.
+        if (requestKey !== latestKeyRef.current) return
+        if (!res.ok) {
+          // The read of this day failed: the screen says so. The numbers of a
+          // read that succeeded for this day stay on the screen.
+          setFailedKey(requestKey)
+          return
+        }
         const json = await res.json()
+        if (requestKey !== latestKeyRef.current) return
         setData(json)
-      }
-    } catch (error) {
-      console.error('Error fetching daily summary:', error)
-    } finally {
-      setLoading(false)
-    }
+        setLoadedKey(requestKey)
+        setFailedKey(null)
+      })
+      .catch((error) => {
+        console.error('Error fetching daily summary:', error)
+        // The read never reached the server: the failure belongs to the day
+        // the screen waits for.
+        if (requestKey === latestKeyRef.current) setFailedKey(requestKey)
+      })
   }, [selectedDate, branchId])
 
   useRealtimeData(fetchSummary, { entityType: ['pos-shift', 'pos-closing'] })
@@ -136,15 +171,34 @@ export default function DailySummaryPage() {
   }
 
   function handleDateChange(e: React.ChangeEvent<HTMLInputElement>) {
+    // The day of the picker is known right away: the numbers of the day
+    // before leave the screen, and the answer of the day before never
+    // reaches it.
     setSelectedDate(e.target.value)
-    setLoading(true)
+    setFailedKey(null)
   }
 
-  if (loading && !data) {
+  // The summary is read again when the date changes: the numbers on the
+  // screen belong to the day the cashier chose, never to the day before.
+  const selectedDateRef = useRef(selectedDate)
+  useEffect(() => {
+    if (selectedDateRef.current === selectedDate) return
+    selectedDateRef.current = selectedDate
+    void fetchSummary()
+  }, [selectedDate, fetchSummary])
+
+  // The numbers on the screen belong to the day and the branch of the picker,
+  // or to nothing: the totals of another day never stay under a new day.
+  const visibleData = data && loadedKey === currentKey ? data : null
+  // The failure of the day of the picker: the screen says so instead of the
+  // numbers of another day.
+  const failed = failedKey === currentKey
+
+  if (data === null && !failed) {
     return <PageLoading text={t('dailySummary.loading')} />
   }
 
-  const summary = data?.summary
+  const summary = visibleData?.summary
 
   // The amounts are decimal text, so a comparison against zero goes through the
   // money module instead of a float comparison.
@@ -154,31 +208,52 @@ export default function DailySummaryPage() {
 
   return (
     <ListPageLayout
-      module="Selling"
+      module={tNav('labels.selling')}
       moduleHref="/selling"
       title={t('dailySummary.title')}
       onRefresh={fetchSummary}
     >
       {/* Date Picker & Print */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex flex-wrap items-center gap-3">
           <CalendarDays size={18} className="text-pp-fg-muted" />
-          <input
+          <label htmlFor="daily-summary-date" className="sr-only">
+            {t('dailySummary.dateLabel')}
+          </label>
+          <Input
+            id="daily-summary-date"
             type="date"
+            size="sm"
             value={selectedDate}
             onChange={handleDateChange}
-            className="px-3 py-1.5 text-sm border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+            aria-label={t('dailySummary.dateLabel')}
+            className="h-auto py-1.5 xl:h-8"
           />
         </div>
+        {/* The print waits for the summary of the day in the picker: the
+            numbers it prints are never the ones of another day. */}
         <button
           onClick={() => window.print()}
-          className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 print:hidden"
+          disabled={loadedKey !== currentKey}
+          className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed print:hidden"
         >
           <Printer size={14} /> {t('dailySummary.printSummary')}
         </button>
       </div>
 
       <div>
+        {/* A failed read of the day of the picker keeps the numbers that
+            succeeded for that day, and says that the read failed. */}
+        {failed && visibleData && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center gap-2 rounded border border-pp-danger bg-pp-danger-soft px-3 py-2 text-sm text-pp-danger"
+          >
+            <AlertTriangle size={16} className="shrink-0" />
+            {t('dailySummary.loadFailed')}
+          </div>
+        )}
+
         {/* Summary Cards */}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
@@ -187,7 +262,7 @@ export default function DailySummaryPage() {
                 <DollarSign size={14} /> {t('dailySummary.totalSales')}
               </div>
               <p className="text-xl font-bold text-pp-fg">
-                {displayMoney(summary.totalSales, currency, { symbol: true })}
+                {displayMoney(summary.totalSales, currency, { symbol: 'code' })}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -195,7 +270,7 @@ export default function DailySummaryPage() {
                 <TrendingDown size={14} /> {t('dailySummary.returns')}
               </div>
               <p className="text-xl font-bold text-pp-danger">
-                {displayMoney(summary.totalReturns, currency, { symbol: true })}
+                {displayMoney(summary.totalReturns, currency, { symbol: 'code' })}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -203,7 +278,7 @@ export default function DailySummaryPage() {
                 <TrendingUp size={14} /> {t('dailySummary.netSales')}
               </div>
               <p className="text-xl font-bold text-pp-success">
-                {displayMoney(summary.netSales, currency, { symbol: true })}
+                {displayMoney(summary.netSales, currency, { symbol: 'code' })}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -222,14 +297,14 @@ export default function DailySummaryPage() {
                 totalVarianceIsZero ? 'text-pp-fg' :
                 totalVarianceIsPositive ? 'text-pp-success' : 'text-pp-danger'
               }`}>
-                {compareMoney(totalVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(totalVariance, currency, { symbol: true })}
+                {compareMoney(totalVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(totalVariance, currency, { symbol: 'code' })}
               </p>
             </div>
           </div>
         )}
 
         {/* Payment Method Breakdown */}
-        {data && data.paymentMethodBreakdown.length > 0 && (
+        {visibleData && visibleData.paymentMethodBreakdown.length > 0 && (
           <div className="bg-pp-surface border rounded mb-6">
             <div className="p-4 border-b">
               <h3 className="font-semibold text-pp-fg">{t('dailySummary.reconciliation')}</h3>
@@ -246,25 +321,25 @@ export default function DailySummaryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.paymentMethodBreakdown.map(pm => (
+                  {visibleData.paymentMethodBreakdown.map(pm => (
                     <tr key={pm.paymentMethod} className="border-b last:border-0">
                       <td className="p-3 font-medium text-pp-fg">
                         {methodLabel(pm.paymentMethod)}
                       </td>
                       <td className="p-3 text-end text-pp-fg-soft">
-                        {displayMoney(pm.openingAmount, currency, { symbol: true })}
+                        {displayMoney(pm.openingAmount, currency, { symbol: 'code' })}
                       </td>
                       <td className="p-3 text-end text-pp-fg-soft">
-                        {displayMoney(pm.expectedAmount, currency, { symbol: true })}
+                        {displayMoney(pm.expectedAmount, currency, { symbol: 'code' })}
                       </td>
                       <td className="p-3 text-end text-pp-fg font-medium">
-                        {displayMoney(pm.actualAmount, currency, { symbol: true })}
+                        {displayMoney(pm.actualAmount, currency, { symbol: 'code' })}
                       </td>
                       <td className={`p-3 text-end font-medium ${
                         isZeroMoney(pm.variance, currency) ? 'text-pp-fg-soft' :
                         compareMoney(pm.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                       }`}>
-                        {compareMoney(pm.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: true })}
+                        {compareMoney(pm.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: 'code' })}
                       </td>
                     </tr>
                   ))}
@@ -278,17 +353,33 @@ export default function DailySummaryPage() {
         <div className="bg-pp-surface border rounded">
           <div className="p-4 border-b">
             <h3 className="font-semibold text-pp-fg">
-              {t('dailySummary.shifts', { countText: String(data?.totalShifts || 0) })}
+              {t('dailySummary.shifts', { countText: String(visibleData?.totalShifts || 0) })}
             </h3>
           </div>
 
-          {(!data || data.shifts.length === 0) ? (
+          {!visibleData ? (
+            failed ? (
+              <div
+                role="alert"
+                className="p-8 text-center flex flex-col items-center gap-2 text-pp-danger"
+              >
+                {/* The read of this day failed: the screen says so, and it
+                    never shows the figures of another day. */}
+                <AlertTriangle size={20} className="shrink-0" />
+                {t('dailySummary.loadFailed')}
+              </div>
+            ) : (
+              <div className="p-8 text-center text-pp-fg-muted">
+                {t('dailySummary.loading')}
+              </div>
+            )
+          ) : visibleData.shifts.length === 0 ? (
             <div className="p-8 text-center text-pp-fg-muted">
               {t('dailySummary.noClosedShifts')}
             </div>
           ) : (
             <div className="divide-y">
-              {data.shifts.map(shift => {
+              {visibleData.shifts.map(shift => {
                 const isExpanded = expandedShifts.has(shift.id)
                 // The variance of the shift is the exact sum of its payment methods.
                 const shiftVariance = sumMoney(
@@ -325,7 +416,7 @@ export default function DailySummaryPage() {
                       <div className="flex items-center gap-6 text-sm">
                         <div className="text-end">
                           <div className="text-pp-fg-muted text-xs">{t('dailySummary.netSales')}</div>
-                          <div className="font-medium text-pp-fg">{displayMoney(shift.netSales, currency, { symbol: true })}</div>
+                          <div className="font-medium text-pp-fg">{displayMoney(shift.netSales, currency, { symbol: 'code' })}</div>
                         </div>
                         <div className="text-end">
                           <div className="text-pp-fg-muted text-xs">{t('dailySummary.txns')}</div>
@@ -337,7 +428,7 @@ export default function DailySummaryPage() {
                             isZeroMoney(shiftVariance, currency) ? 'text-pp-fg-soft' :
                             compareMoney(shiftVariance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                           }`}>
-                            {compareMoney(shiftVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: true })}
+                            {compareMoney(shiftVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: 'code' })}
                           </div>
                         </div>
                       </div>
@@ -346,35 +437,43 @@ export default function DailySummaryPage() {
                     {/* Expanded reconciliation */}
                     {isExpanded && shift.reconciliation.length > 0 && (
                       <div className="px-4 pb-4 ps-12">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="text-xs text-pp-fg-muted border-b">
-                              <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.expected')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.actual')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.variance')}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {shift.reconciliation.map((rec, idx) => (
-                              <tr key={idx} className="border-b last:border-0">
-                                <td className="py-2 text-pp-fg">
-                                  {methodLabel(rec.paymentMethod)}
-                                </td>
-                                <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: true })}</td>
-                                <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: true })}</td>
-                                <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: true })}</td>
-                                <td className={`py-2 text-end font-medium ${
-                                  isZeroMoney(rec.variance, currency) ? 'text-pp-fg-muted' :
-                                  compareMoney(rec.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
-                                }`}>
-                                  {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: true })}
-                                </td>
+                        {/* The table keeps every column and the box scrolls
+                            sideways on a phone: the table never turns into
+                            cards. */}
+                        <div
+                          className="overflow-x-auto"
+                          data-testid="shift-reconciliation-scroll"
+                        >
+                          <table className="w-full text-xs sm:text-sm">
+                            <thead>
+                              <tr className="text-xs text-pp-fg-muted border-b">
+                                <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.expected')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.actual')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.variance')}</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody>
+                              {shift.reconciliation.map((rec, idx) => (
+                                <tr key={idx} className="border-b last:border-0">
+                                  <td className="py-2 text-pp-fg">
+                                    {methodLabel(rec.paymentMethod)}
+                                  </td>
+                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: 'code' })}</td>
+                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: 'code' })}</td>
+                                  <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: 'code' })}</td>
+                                  <td className={`py-2 text-end font-medium ${
+                                    isZeroMoney(rec.variance, currency) ? 'text-pp-fg-muted' :
+                                    compareMoney(rec.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
+                                  }`}>
+                                    {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: 'code' })}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
                   </div>
