@@ -205,7 +205,7 @@ function alignScales(left: DecimalValue, right: DecimalValue): [DecimalValue, De
 }
 
 /** The exact sum of a list of decimals. */
-function sumDecimals(values: readonly DecimalValue[]): DecimalValue {
+function sumDecimalValues(values: readonly DecimalValue[]): DecimalValue {
   if (values.length === 0) return { units: ZERO, scale: 0 }
 
   const scale = values.reduce((max, value) => Math.max(max, value.scale), 0)
@@ -343,10 +343,25 @@ export function subMoney(a: MoneyInput, b: MoneyInput, currency: string): string
   return formatDecimal({ units: left.units - right.units, scale: left.scale }, decimals)
 }
 
+/**
+ * The exact sum of plain decimals, at the widest scale of the values.
+ *
+ * The sum is not rounded: a value that is not money (a quantity, a factor)
+ * keeps every decimal it was written with, and the presentation rounds it
+ * once, at its own precision. `sumMoney` is the sum of money: it rounds at
+ * the minor unit of the currency.
+ */
+export function sumDecimals(values: readonly MoneyInput[]): string {
+  if (values.length === 0) return '0'
+
+  const total = sumDecimalValues(values.map((value) => toDecimal(value)))
+  return formatDecimal(total, total.scale)
+}
+
 /** The exact sum of money values; an empty list sums to zero. */
 export function sumMoney(values: readonly MoneyInput[], currency: string): string {
   const decimals = currencyDecimals(currency)
-  const total = sumDecimals(values.map((value) => toDecimal(value)))
+  const total = sumDecimalValues(values.map((value) => toDecimal(value)))
   return formatDecimal(total, decimals)
 }
 
@@ -438,7 +453,7 @@ export function allocateInclusiveTaxes(
   }
 
   const parsedRates = ratesPercent.map((rate) => toDecimal(rate))
-  const rateSum = sumDecimals(parsedRates)
+  const rateSum = sumDecimalValues(parsedRates)
   const { net } = extractInclusiveTax(gross, formatDecimal(rateSum, rateSum.scale), currency)
 
   const scale = parsedRates.reduce((max, rate) => Math.max(max, rate.scale), 0)

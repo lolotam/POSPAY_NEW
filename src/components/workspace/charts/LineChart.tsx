@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 
 const DEFAULT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#f97316', '#ec4899']
 
@@ -55,6 +56,8 @@ function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
 
 export default function LineChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
   const t = useTranslations('workspace')
+  // The formatting of the screen: one set of formatters for the whole chart.
+  const formatting = useFormatting()
   const [hoveredPoint, setHoveredPoint] = useState<{ datasetIndex: number; pointIndex: number } | null>(null)
 
   const themeColor = THEME_COLORS[color] || THEME_COLORS.blue
@@ -98,12 +101,18 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
   const pointCount = labels.length
   const xStep = pointCount > 1 ? chartWidth / (pointCount - 1) : chartWidth / 2
 
-  const formatValue = (v: number | undefined | null) => {
-    const n = Number(v) || 0
-    if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`
-    if (n >= 1000) return `${(n / 1000).toFixed(1)}K`
-    return n.toLocaleString()
-  }
+  /**
+   * The value of a bar, a point or a tick.
+   *
+   * The chart abbreviates its values, so the abbreviation is the compact
+   * form of the language: "1.5 مليون" in Arabic and "1.5M" in English. The
+   * point itself keeps its own value: the chart draws the raw number.
+   */
+  const formatValue = (v: number | undefined | null) =>
+    formatting.formatCompact(Number(v) || 0, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1,
+    })
 
   const getPoints = (data: number[]) => {
     return data.map((value, i) => ({

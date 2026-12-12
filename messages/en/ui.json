@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
   "attachments": {
     "title": "Attachments",
     "browseTitle": "Attachments of other estimates",

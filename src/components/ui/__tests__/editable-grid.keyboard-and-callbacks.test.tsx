@@ -427,3 +427,57 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
     })
   })
 })
+
+describe('EditableGrid — the keyboard behavior with the formatting of station 2.7', () => {
+  it('keeps the keyboard of a numeric cell and reads the quantity through the shared layer', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onRowChange = jest.fn()
+    const columns: ColumnDef<TestRow>[] = [
+      { key: 'qty', label: 'Qty', type: 'number', precision: 3 },
+    ]
+
+    // The runtime of the browser writes a number with its own locale; the
+    // cell reads its quantity through the shared layer.
+    const runtimeLocale = jest
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(() => '9.999')
+
+    try {
+      function ControlledGrid() {
+        const [rows, setRows] = React.useState<TestRow[]>([{ id: '1', qty: 2 }])
+        return (
+          <EditableGrid
+            columns={columns}
+            data={rows}
+            onChange={(next) => {
+              setRows(next)
+              onChange(next)
+            }}
+            onRowChange={onRowChange}
+          />
+        )
+      }
+
+      const onChange = jest.fn()
+
+      renderWithIntl(<ControlledGrid />, { locale: 'ar' })
+
+      await user.click(screen.getByText('2'))
+      const input = screen.getByRole('spinbutton')
+      await user.clear(input)
+      await user.type(input, '12.5{Enter}')
+
+      // The value of the row is the value that was typed.
+      expect(onRowChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ qty: 12.5 }),
+        0,
+        'qty',
+        12.5,
+        undefined,
+      )
+      expect(screen.getByText('12.5')).toBeInTheDocument()
+    } finally {
+      runtimeLocale.mockRestore()
+    }
+  })
+})

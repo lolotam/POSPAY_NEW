@@ -4,6 +4,8 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
+import type { Formatting } from '@/i18n/formatting'
 import { FileDetailPanel } from '@/components/files/FileDetailPanel'
 import { CollectionSidebar } from '@/components/files/CollectionSidebar'
 import { ContextMenu, ContextMenuItem } from '@/components/ui/context-menu'
@@ -108,19 +110,35 @@ function getFileIconLarge(file: FileRecord) {
   return getFileIcon(file, 40)
 }
 
-function formatSize(bytes: number | null): string {
+/**
+ * The size of a file, in the units of the screen.
+ *
+ * The number is a count of bytes: it is grouped by the language of the
+ * screen, and the fraction of a kilobyte or of a megabyte keeps one decimal.
+ */
+function formatSize(bytes: number | null, formatting: Formatting): string {
   if (bytes === null || bytes === undefined) return '-'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024) return `${formatting.formatCount(bytes)} B`
+  if (bytes < 1024 * 1024) {
+    return `${formatting.formatQuantity(bytes / 1024, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })} KB`
+  }
+  return `${formatting.formatQuantity(bytes / (1024 * 1024), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })} MB`
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+/**
+ * The day a file was written on.
+ *
+ * The instant of the file is read in the effective zone of the screen, and
+ * the day is written in the long form of the language.
+ */
+function formatDate(dateStr: string, formatting: Formatting): string {
+  return formatting.formatCivilDate(dateStr, { style: 'long' })
 }
 
 function isImageFile(file: FileRecord): boolean {
@@ -1236,6 +1254,9 @@ const FileCard = React.memo(function FileCard({
   onToggleStar: (e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent) => void
 }) {
+  // The formatting of the screen: the size and the day of a file are read
+  // through the shared layer.
+  const formatting = useFormatting()
   const [imgError, setImgError] = useState(false)
   const showThumbnail = isImageFile(file) && !imgError
   // Prefer pre-generated thumbnail: for public files use CDN URL directly, for private use thumbnail API
@@ -1352,14 +1373,14 @@ const FileCard = React.memo(function FileCard({
         <div className="flex items-center gap-1.5 mt-1">
           {!file.isFolder && (
             <span className="text-xs text-pp-fg-muted">
-              {formatSize(file.fileSize)}
+              {formatSize(file.fileSize, formatting)}
             </span>
           )}
           {!file.isFolder && (
             <>
               <span className="text-xs text-pp-border-strong">&middot;</span>
               <span className="text-xs text-pp-fg-muted">
-                {formatDate(file.createdAt)}
+                {formatDate(file.createdAt, formatting)}
               </span>
             </>
           )}
@@ -1430,6 +1451,9 @@ const ListView = React.memo(function ListView({
   onToggleStar,
   onContextMenu,
 }: ViewProps) {
+  // The formatting of the screen: the size and the day of a file are read
+  // through the shared layer.
+  const formatting = useFormatting()
   return (
     <div className="bg-pp-surface overflow-x-auto">
       <table className="w-full text-xs sm:text-sm">
@@ -1575,13 +1599,13 @@ const ListView = React.memo(function ListView({
                     {file.isFolder ? 'Folder' : (file.fileType?.split('/')[1] || '-')}
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
-                    {file.isFolder ? '-' : formatSize(file.fileSize)}
+                    {file.isFolder ? '-' : formatSize(file.fileSize, formatting)}
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
                     {file.uploadedByUser?.fullName || '-'}
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
-                    {formatDate(file.createdAt)}
+                    {formatDate(file.createdAt, formatting)}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>

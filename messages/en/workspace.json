@@ -133,11 +133,31 @@
       "void": "Void",
       "rejected": "Rejected",
       "arrived": "Arrived",
-      "invoiced": "Invoiced"
+      "invoiced": "Invoiced",
+      "invoice_created": "Invoice Created"
     }
   },
   "charts": {
     "total": "Total",
-    "itemFallback": "Item {index}"
+    "itemFallback": "Item {index}",
+    "unknown": "Unknown",
+    "datasets": {
+      "sales": "Sales",
+      "revenue": "Revenue",
+      "paymentMethods": "Payment Methods",
+      "workOrders": "Work Orders",
+      "purchaseOrders": "Purchase Orders",
+      "qtySold": "Qty Sold",
+      "stockValue": "Stock Value"
+    },
+    "paymentMethods": {
+      "cash": "Cash",
+      "card": "Card",
+      "bank_transfer": "Bank Transfer",
+      "credit": "Credit",
+      "gift_card": "Gift Card",
+      "online": "Online",
+      "knet": "Knet"
+    }
   }
 }

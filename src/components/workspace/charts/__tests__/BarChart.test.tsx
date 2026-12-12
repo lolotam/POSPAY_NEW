@@ -1,5 +1,10 @@
+// The language of the screen: the chart writes its abbreviated values in
+// the compact form of that language.
+const mockLocaleState = { locale: 'en' }
+
 jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => mockLocaleState.locale,
 }))
 
 import React from 'react'
@@ -173,6 +178,59 @@ describe('BarChart', () => {
       }
     } finally {
       errorSpy.mockRestore()
+    }
+  })
+})
+
+describe('BarChart through the shared formatting layer (station 2.7)', () => {
+  afterEach(() => {
+    mockLocaleState.locale = 'en'
+  })
+
+  it('writes the abbreviated values of the chart in the compact form of the language', () => {
+    mockLocaleState.locale = 'ar'
+
+    const { container } = render(
+      <BarChart
+        labels={['يناير']}
+        datasets={[{ label: 'المبيعات', data: [1500000] }]}
+      />,
+    )
+
+    // The chart abbreviates its values, so the abbreviation is the compact
+    // form of the language of the screen.
+    expect(container.textContent).toContain('مليون')
+    expect(container.textContent).not.toContain('1.5M')
+  })
+
+  it('keeps the raw points of the chart and their order', () => {
+    const { container } = render(
+      <BarChart
+        labels={['a', 'b', 'c']}
+        datasets={[{ label: 'Sales', data: [100, 200, 300] }]}
+      />,
+    )
+
+    const bars = Array.from(container.querySelectorAll('g[style*="cursor: pointer"] rect'))
+    const heights = bars.map((bar) => Number(bar.getAttribute('height')))
+
+    expect(heights).toHaveLength(3)
+    expect(heights[0]).toBeLessThan(heights[1])
+    expect(heights[1]).toBeLessThan(heights[2])
+  })
+
+  it('builds one set of formatters for a chart of a hundred labels', () => {
+    const labels = Array.from({ length: 100 }, (_, index) => `L${index}`)
+    const data = Array.from({ length: 100 }, (_, index) => index + 1)
+
+    render(<BarChart labels={labels} datasets={[{ label: 'Sales', data }]} />)
+
+    const built = jest.spyOn(Intl, 'NumberFormat')
+    try {
+      render(<BarChart labels={labels} datasets={[{ label: 'Sales', data }]} />)
+      expect(built).toHaveBeenCalledTimes(0)
+    } finally {
+      built.mockRestore()
     }
   })
 })

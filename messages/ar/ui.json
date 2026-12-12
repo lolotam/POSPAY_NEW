@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "today": "اليوم",
+    "yesterday": "أمس"
+  },
   "attachments": {
     "title": "المرفقات",
     "browseTitle": "مرفقات التقديرات الأخرى",

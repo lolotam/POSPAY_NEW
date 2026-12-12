@@ -1317,6 +1317,183 @@ evidence is the output of those runs.
 
 ### The gates of the round
 
+## Phase 8 — US6: shared and remaining live screens (2.7g)
+
+> The part covers the tasks T064–T076. The review, the commit and the pull request are the orchestrator's steps and are not run here.
+
+**Branch**: `feat/i18n-2-7ghi`
+**Base of the part**: `0f3235db287b27eedb58e752735666c22a32a3c1` (the head of the branch before the part)
+**The diff of the part**: 37 files changed and 5 files added, 1267 insertions and 208 deletions (the log of the execution included).
+
+### The evidence before the fix
+
+The part is written tests first. Four suites are new and six suites that were already there are extended with the assertions of the presentation.
+
+| Suite | What it proves | Before the implementation | After |
+|---|---|---|---|
+| `src/components/ui/__tests__/pagination.test.tsx` (extended, 2 tests added, 17 in the suite) | the counts of the pager in the language of the screen and not with the default locale of the runtime; the indexes of the pages stay raw | 1 of 17 failed with a real assertion failure | PASS, 17 tests |
+| `src/components/ui/__tests__/editable-grid.cells.test.tsx` (extended, 4 tests added, 17 in the suite) | the quantity of a cell through the shared layer, the exact money of a currency cell, the precision of a number cell and the reuse of one formatter over the rows | 1 of 17 failed with a real assertion failure | PASS, 17 tests |
+| `src/components/ui/__tests__/editable-grid.keyboard-and-callbacks.test.tsx` (extended, 1 test added, 8 in the suite) | the keyboard of a numeric cell survives the migration and the quantity is read through the shared layer | 1 of 8 failed with a real assertion failure | PASS, 8 tests |
+| `src/components/workspace/blocks/__tests__/NumberCardBlock.test.tsx` (extended, 2 tests added, 7 in the suite) | the money of a money card and the count of a non-money card through the shared layer and not with the default locale of the runtime | 1 of 7 failed with a real assertion failure | PASS, 7 tests |
+| `src/components/workspace/charts/__tests__/BarChart.test.tsx` (extended, 3 tests added, 7 in the suite) | the abbreviated values of the chart in the compact form of the language, the labels of the axis and the tooltips, and the order of the points | 1 of 7 failed with a real assertion failure | PASS, 7 tests |
+| `src/lib/workspace/__tests__/formatting.pglite.test.ts` (new, 6 tests) | the weekday and the month in the language of the screen, the values of the chart and the order of its rows, the shape of the answer of the route, the zone of each tenant and the count of the reads of the settings | 3 of 6 failed with a real assertion failure | PASS, 6 tests |
+| `src/components/chat/__tests__/formatting.test.tsx` (new, 4 tests) | the distance to a conversation, the separation of the messages of today and of yesterday, the day of a message in the effective zone and the day of an older message | 4 of 4 failed with a real assertion failure | PASS, 4 tests |
+| `src/app/c/[slug]/appointments/__tests__/formatting.test.tsx` (new, 2 tests) | the civil date of an appointment in the language of the screen and the time of the appointment in the clock of the tenant | 2 of 2 failed with a real assertion failure | PASS, 2 tests |
+| `src/components/files/__tests__/FileDetailPanel.formatting.test.tsx` (new, 3 tests) | the size of a file with the grouping of the language, the timestamps of the file in the zone of the screen, and the name of the file left as it is | 1 of 3 failed with a real assertion failure | PASS, 3 tests |
+| `src/app/c/[slug]/settings/notifications/logs/__tests__/page.company-only.test.tsx` (extended, 2 tests added, 4 in the suite) | the notification logs of the company only, with the scope of the screen left as it was | a characterization suite: 4 passed before and after | PASS, 4 tests |
+
+The evidence of the failure was taken **without touching the working tree**. The files of `HEAD` (the ten changed modules of the part and the closure of their imports) were extracted with `git archive` into the ignored folder `jest-cache/failbefore/`, and a jest configuration (`jest-cache/failbefore/jest.failbefore.config.js`) maps the ten changed modules to those copies through `moduleNameMapper`. The suites of the part then run against the implementation of the base and against the tests of the part, so the failures that follow are the failures of the new tests against the code they were written for. The run of the ten suites: **9 suites failed, 1 passed; 16 tests failed, 59 passed, 75 in total**.
+
+Fifteen of the sixteen failures are the assertions of the part. The sixteenth is an artefact of the harness and not a signal of the formatting: the assertion of the barrel (`expect(BarrelPagination).toBe(Pagination)`) compares the direct import with the barrel import, and the barrel of the working tree imports the current file relatively, so the two are two modules under the harness. The assertion passes in the ordinary run of the suite.
+
+The failure of the pager and of the grid, before the implementation:
+
+```text
+FAIL src/components/ui/__tests__/pagination.test.tsx
+  ● Pagination through the shared formatting layer (station 2.7) › groups the counts of the pager with the language of the screen and not with the default locale of the runtime
+    TestingLibraryElementError: Unable to find an element with the text: 26-50 / 1,234,567. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+FAIL src/components/ui/__tests__/editable-grid.cells.test.tsx
+  ● EditableGrid — the formatting of station 2.7 › reads the quantity of a cell through the shared layer and not with the default locale of the runtime
+    TestingLibraryElementError: Unable to find an element with the text: 1,234. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+FAIL src/components/ui/__tests__/editable-grid.keyboard-and-callbacks.test.tsx
+  ● EditableGrid — the keyboard behavior with the formatting of station 2.7 › keeps the keyboard of a numeric cell and reads the quantity through the shared layer
+    TestingLibraryElementError: Unable to find an element with the text: 2. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+```
+
+The failure of the cards, of the charts and of the labels of the workspace, before the implementation:
+
+```text
+FAIL src/components/workspace/blocks/__tests__/NumberCardBlock.test.tsx
+  ● NumberCardBlock through the shared formatting layer › reads the count of a non-money card through the shared layer and not with the default locale of the runtime
+    TestingLibraryElementError: Unable to find an element with the text: 1,234,567. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+FAIL src/components/workspace/charts/__tests__/BarChart.test.tsx
+  ● BarChart through the shared formatting layer (station 2.7) › writes the abbreviated values of the chart in the compact form of the language
+    expect(received).toContain(expected) // indexOf
+    Expected substring: "مليون"
+    Received string:    "0400.0K800.0K1.2M1.6M2.0Mيناير"
+
+FAIL src/lib/workspace/__tests__/formatting.pglite.test.ts
+  ● the labels of the workspace charts (PGlite) › names the days of the week in the language of the screen
+    expect(received).not.toMatch(expected)
+    Expected pattern: not /^[A-Za-z]/
+    Received string:      "Sun"
+
+  ● the labels of the workspace charts (PGlite) › names the months in the language of the screen
+    expect(received).not.toMatch(expected)
+    Expected pattern: not /^[A-Za-z]/
+    Received string:      "Jul"
+
+  ● the labels of the workspace charts (PGlite) › keeps the values of the chart and the order of its rows
+    expect(received).toBe(expected) // Object.is equality
+    Expected: "الكمية المباعة"
+    Received: "Qty Sold"
+```
+
+The failure of the chat, of the appointments and of the files, before the implementation:
+
+```text
+FAIL src/components/chat/__tests__/formatting.test.tsx
+  ● the chat through the shared formatting layer › names the distance to a conversation in the language of the screen
+    TestingLibraryElementError: Unable to find an element with the text: قبل 5 دقائق. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+  ● the chat through the shared formatting layer › separates the messages of today and of yesterday in the language of the screen
+    TestingLibraryElementError: Unable to find an element with the text: اليوم. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+  ● the chat through the shared formatting layer › reads the day of a message in the effective zone and not in the zone of the runtime
+    TestingLibraryElementError: Unable to find an element with the text: اليوم. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+  ● the chat through the shared formatting layer › names an older message with the day it falls on
+    TestingLibraryElementError: Unable to find an element with the text: 14 ديسمبر 2023. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+FAIL src/app/c/[slug]/appointments/__tests__/formatting.test.tsx
+  ● the appointments through the shared formatting layer › names the day of an appointment in the language of the screen
+    Unable to find an element with the text: /5 يناير 2024/. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+  ● the appointments through the shared formatting layer › writes the time of an appointment in the clock of the tenant
+    Unable to find an element with the text: 2:30 م. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+FAIL src/components/files/__tests__/FileDetailPanel.formatting.test.tsx
+  ● the file panel through the shared formatting layer › writes the timestamps of a file in the language and in the zone of the screen
+    expect(received).toBeNull()
+    Received: <span class="text-pp-fg">Jan 5, 2024, 05:30 AM</span>
+```
+
+### The tasks of the part
+
+| Task | State | Evidence |
+|---|---|---|
+| T064 | done | The three suites of the pager and of the grid are extended (2, 4 and 1 tests added): the counts of the pager in the language of the screen, the quantity of a cell through the shared layer, the exact money of a currency cell, the precision of a number cell, the reuse of one formatter over the rows of the grid, and the keyboard of a numeric cell with its callbacks. |
+| T065 | done | `NumberCardBlock.test.tsx` (2 tests added) and `BarChart.test.tsx` (3 tests added): the money of a money card, the count of a non-money card, the abbreviated values of the chart in the compact form of the language, the labels of the axis, the tooltips, the order of the points, and the reuse of the initialized formatting resources by the labels with the same options. |
+| T066 | done | `src/lib/workspace/__tests__/formatting.pglite.test.ts` (new, 6 tests): two tenants with two zones, the weekday and the month in the language of the screen, the values of the chart and the order of its rows, the shape of the answer of the route, and the count of the reads of the settings (the same for a dataset of one row and for a dataset of a hundred rows). |
+| T067 | done | `src/components/chat/__tests__/formatting.test.tsx` (new, 4 tests) and `src/app/c/[slug]/appointments/__tests__/formatting.test.tsx` (new, 2 tests): the distance to a conversation, the separation of today and of yesterday, the day of a message in the effective zone, the day of an older message, the civil date of an appointment and the time of the appointment in the clock of the tenant. |
+| T068 | done | `src/components/files/__tests__/FileDetailPanel.formatting.test.tsx` (new, 3 tests) and the suite of the notification logs (2 tests added): the size of a file with the grouping of the language, the timestamps of the file in the zone of the screen, the name of the file left as it is, and the scope of the screen of the logs (the company only) left as it was. |
+| T069 | done | `src/components/ui/pagination.tsx` and `src/components/ui/editable-grid.tsx` read the shared layer: the counts of the pager are separated from the indexes of the pages, the quantities from the canonical edits, and the money from the calculation inputs. The grid builds the context of the formatting **once** and hands it to every cell of every row. |
+| T070 | done | `NumberCardBlock.tsx`, `ChartBlock.tsx`, `BarChart.tsx`, `LineChart.tsx`, `PieChart.tsx` and `DoughnutChart.tsx`: the money and the counts of the card, the abbreviations of the values, the percentages, the labels and the tooltips, all through the shared layer and not through the locale of the runtime. |
+| T071 | done | `src/lib/workspace/metrics.ts` and `src/app/api/workspace/chart-data/route.ts`: the names of the days and of the months come from the shared layer, the words of the datasets, of the statuses and of the payment methods come from the namespace `workspace` with the legacy words as a fallback, the values and the order of the rows do not change, the settings of the tenant are read once per answer (and not once per row), and the shape of the answer of the route is the shape it has always had. |
+| T072 | done | `src/app/c/[slug]/files/page.tsx` and `src/components/files/FileDetailPanel.tsx`: the size of a file, the instant of a file and the names of the files, with the names and the historical payloads left as they are. The screens `settings/page.tsx`, `settings/activities/page.tsx` and `settings/notifications/logs/page.tsx` carry no change: they read no date, no time and no number of their own (the logs read the table that 2.7c already migrated), and their suite is a characterization suite that passed before and after. |
+| T073 | done | Only the dates of `dealership/imports/page.tsx`, of `dealership/imports/[id]/page.tsx` and the mileage of `dealership/inventory/page.tsx` are migrated. `dealership/reports/page.tsx` carries no change (it reads no date, no time and no number). Every PM3 path of the dealership import (the module `src/lib/dealership/import-currencies.ts`, `formatImportMoney`, `sumImportMoney`, `toImportDbAmount` and the money of the rows) is byte-identical to the base — see the deviation 33. |
+| T074 | done | `src/app/account/messages/page.tsx`, `src/app/account/messages/[conversationId]/page.tsx`, `src/components/chat/ConversationList.tsx`, `src/components/chat/MessageList.tsx` and `src/app/sys-control/(protected)/messages/MessagesClient.tsx`: the distance to a conversation, the day of a message, the separation of today and of yesterday, and the language fallback outside the context of a tenant. The list of the messages shares one reference. |
+| T075 | done | `src/app/c/[slug]/appointments/page.tsx` and the detail of the appointment. The detail of the appointment lives in `src/app/(dashboard)/appointments/[id]/page.tsx` and the route of the tenant is a re-export of it, so the live screen is that file. The civil date, the wall time and the name of the zone follow the language of the screen and the settings of the tenant. `src/app/api/appointments/route.ts` carries no change: the calculations of the zone of the operation stay as they were. |
+| T076 | done | The trace of `src/app/(dashboard)/layout.tsx` and of the consumers that the register of T003 lists is written below. The ten suites of T064–T068 pass (75 tests), the count of the reads of the settings of the workspace is the same for one row and for a hundred rows, the formatters of the grid and of the charts are built once per screen, and the answers of the route of the chart data keep their shape. |
+| review, commit, pull request | orchestrator | Not run here, by the decision of the owner. |
+
+### The shared layer of the part
+
+The part needed three additions to the layer of 2.7a, and they are additive:
+
+| Addition | File | Why |
+|---|---|---|
+| `formatWeekday(value, { style })`, `formatMonth(value, { style })`, `formatDayNumber(value)` | `src/i18n/formatting.ts` | The names of the days and of the months of the charts of the workspace, and the comparison of the day of a message with today and with yesterday, are reads of the shared layer and not calls of `Intl` inside a consumer. The week and the month are read in the zone of the context (UTC inside the layer, as the other civil reads of the layer). |
+| `sumDecimals(values)` | `src/lib/money/money.ts` | The total of the footer of the grid is a sum of decimals: the sum is exact at the widest scale and is not rounded. The private helper of the module was renamed `sumDecimalValues` and the public one carries the name that the module of the money of the server uses. |
+| `loadNamespace(locale, namespace)` | `src/i18n/messages.ts` | The route of the chart data reads the words of the namespace `workspace` on the server, one namespace and not the whole set. |
+| `getTenantPresentationSettings(db, tenantId)` | `src/lib/utils/tenant-settings.ts` (new) | The route of the chart data reads the currency, the zone, the pattern of the date and the clock of the tenant in one query and not in four. |
+
+### The money of the part
+
+The grid of the part is the only surface of the part that computes money: the total of its footer is the sum of the decimals of its cells, computed with `sumDecimals` of the money module and written with `formatMoney` of the shared layer. No cell of the part writes the product of a float. The money of the dealership, of the charts, of the cards and of the files is read (never computed), so the behaviour of the currency does not change (K1).
+
+### The ui-sdk inventory of the part
+
+| Component | File | SDK equivalent or `none, reason` | Public contract kept |
+|---|---|---|---|
+| `Pagination` | `src/components/ui/pagination.tsx` | `@ui-sdk/react/pagination` (the wrapper of the station is already the SDK-backed one) | The named export, the props of the pager, the callbacks of the page and the index of the page |
+| `EditableGrid`, `EditableCell` | `src/components/ui/editable-grid.tsx` | `@ui-sdk/react/checkbox` for the cell of the selection; the grid is the composition of the SDK-backed local wrappers | The named exports, the columns, the rows, the callbacks of the edit and of the manual save |
+| `NumberCardBlock` | `src/components/workspace/blocks/NumberCardBlock.tsx` | none, the card is the display of one number | The named export and its props |
+| `ChartBlock` | `src/components/workspace/blocks/ChartBlock.tsx` | none, the block is the host of the chart and of its own header | The named export, the scope and the key of the chart |
+| `BarChart`, `LineChart`, `PieChart`, `DoughnutChart` | `src/components/workspace/charts/*.tsx` | none, the charts draw with the chart library of the project; the legend, the axis and the tooltip are the display of the values | The named exports, the data and the options |
+| `FileDetailPanel` | `src/components/files/FileDetailPanel.tsx` | none, the panel is the display of the metadata of a file | The named export, the file and the callbacks |
+| `ConversationList` | `src/components/chat/ConversationList.tsx` | none, the list is the display of the conversations; the search is the SDK-backed local wrapper `Input` | The named export, the conversations and the callback of the selection |
+| `MessageList` | `src/components/chat/MessageList.tsx` | none, the list is the display of the messages; the actions are the SDK-backed local wrapper `Button` | The named export and its props |
+| `MessagesClient` | `src/app/sys-control/(protected)/messages/MessagesClient.tsx` | `@ui-sdk/react/input` for the field of the search | The default export and its props |
+| `FilesPage` | `src/app/c/[slug]/files/page.tsx` | none, the screen is the list of the files; the buttons and the pager are the SDK-backed local wrappers | The default export, the filters and the rows |
+| `AppointmentsPage` | `src/app/c/[slug]/appointments/page.tsx` | none, the screen is the table of the appointments; the buttons, the inputs and the pager are the SDK-backed local wrappers | The default export, the filters, the rows and the actions |
+| `AppointmentDetailPage` | `src/app/(dashboard)/appointments/[id]/page.tsx` | none, the screen is the file of the appointment; the controls are the SDK-backed local wrappers | The default export, the appointment and the callbacks |
+
+No new component is built by the part, so no new primitive is needed. The touch targets of the touched controls keep the `min-h-[44px] xl:min-h-0` rule, and the tables of the part keep their `overflow-x-auto` box, so the columns scroll inside it.
+
+### The translations
+
+The part adds keys to its own namespaces only: `ui.chat.today` and `ui.chat.yesterday` (the words that separate the messages of today and of yesterday), and in the namespace `workspace`: `charts.unknown`, `charts.datasets.*` (7 keys), `charts.paymentMethods.*` (7 keys) and `blocks.status.invoice_created`. The files `messages/en/common.json`, `messages/ar/common.json`, `messages/en/nav.json` and `messages/ar/nav.json` carry no diff. The key sets of the two files of every namespace of the part stay identical: `ui` 171 keys on both sides, `workspace` 119 keys on both sides.
+
+### The trace of the live screens (T076)
+
+The layout `src/app/(dashboard)/layout.tsx` redirects every request of the group: to `/c/<slug>/dashboard` when the account has a company, to `/account` when it has none, and to `/login` when there is no session. The pages of the group are therefore **redirect-only**, except the ones whose implementation a route of `/c/[slug]` re-exports. The detail of the appointment is one of them (`src/app/c/[slug]/appointments/[id]/page.tsx` is `export { default } from '@/app/(dashboard)/appointments/[id]/page'`), so that implementation is a live path and the part migrated it.
+
+The consumers of the register of T003 (`docs/pospay/STATION_2_7_CALL_SITES.md`) that are still live and still carry a call of the old formatting, and where they belong:
+
+| Group | Screens | Disposition |
+|---|---|---|
+| The part (2.7g) | the pager, the grid, the cards and the charts of the workspace, the route of the chart data, the files, the panel of a file, the messages of the account and of the super admin, the appointments, the dates of the dealership import and the mileage of its inventory | migrated by this part |
+| The inventory and the purchasing (2.7e, the other team) | `items`, `items/serial-numbers`, `serial-numbers`, `stock-movements`, `stock-transfers`, `stock/temperature-zones`, `suppliers`, `restaurant/deliveries`, `restaurant/waste-log` | out of the scope of this part, not touched |
+| The accounting, the reports and the staff (2.7f, the other team) | `accounting/**`, `hr/**`, `settings/staff`, `my/advances`, `my/commissions`, `insurance-companies`, `insurance-estimates/[id]` | out of the scope of this part, not touched |
+| The dealership, outside the four files of T073 | `dealership/allocations`, `dealership/dealers/[id]`, `dealership/financing`, `dealership/inventory/[id]`, `dealership/payments`, `dealership/sales`, `dealership/test-drives`, `dealership/trade-ins`, `dealership/warranties` | T073 names the four files of the phase; these screens are left to the reconciliation of the inventory of T098 and T099 |
+| The settings and the restaurant, outside the files of T072 | `settings/ai-logs`, `settings/commissions`, `settings/gift-cards`, `settings/import-export`, `settings/notifications`, `settings/notifications/sms-log`, `settings/system-audit`, `restaurant/reservations` | out of the scope of this part, left to the reconciliation of the inventory of T098 and T099 |
+
+### The gates of the part
+
 | Gate | Command | Result |
 |---|---|---|
 | Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
@@ -1362,3 +1539,23 @@ The seven deviations are written in the Complexity Tracking of `plan.md` now
   line amounts before the route checks the sale total.
 - `/api/branches/options?includeInactive=true` accepts `createSales` for receipt
   time-zone lookup. Tenant and branch scope still apply.
+
+| Lint | `npx eslint` on the 37 changed and added TypeScript files (one batch of 60) | PASS, 0 errors and 0 warnings |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The new and the extended suites of the part | the ten suites of T064–T068 | PASS, 10 suites, 75 tests |
+| The affected areas | `src/components/ui`, `src/components/workspace`, `src/components/chat`, `src/components/files`, `src/lib/workspace`, `src/lib/money`, `src/i18n`, the appointments, the messages of the account, the messages of the super admin, the route of the chart data, the files, the dealership, the settings and the legacy copy of the appointments | PASS, 89 suites, 949 tests |
+| The whole suite | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, exit code 0: 677 suites passed (4 skipped), 8118 tests passed (8 skipped, 2 todo), 1433.079 s |
+| The journeys of the browser | the workflows of the screens of the part | SKIPPED: there is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`, `db:seed*` and `drizzle-kit` were never run.
+
+### The deviations of the part from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 32 | The evidence of the failure of the part was taken with a harness (the files of `HEAD` extracted into `jest-cache/failbefore/` and mapped through `moduleNameMapper`) and not by putting the implementation back in the working tree. | The owner asked for the evidence of the failure to be a real assertion failure, and the commands that change the working tree are not allowed in this session. The harness reads the same files of the base, and the working tree keeps the migration of the part and nothing else. The one assertion that the harness breaks (`expect(BarrelPagination).toBe(Pagination)`) is an artefact of the mapping and not a signal of the formatting: it passes in the ordinary run. |
+| 33 | The money of the dealership import is untouched: `src/lib/dealership/import-currencies.ts`, `formatImportMoney`, `sumImportMoney`, `toImportDbAmount` and the money of the rows of the imports are byte-identical to the base, and the four files of T073 carry the dates and the mileage only. | PM3 excludes every pre-existing non-GCC dealership import currency path, and T073 asks for the exclusion and the reference of the backlog ticket to be recorded. The exclusion was recorded by T025 with its ticket, and T073 reconciles the diff with it; the migration of the money of those paths is not part of this station. |
+| 34 | The cell of the grid that is calculated and that has no `render` of its own keeps the legacy branch (`String(displayValue ?? '')`); the cells that are calculated and that have a `render` read their value through the shared layer. | The branch that writes the calculated value as it was is the contract of the existing suite of the grid (`'3086.25'`); changing it would change the behaviour of a cell that the phase does not migrate. |
+| 35 | The answer of the route of the chart data takes the language of the screen from the cookie `pp_locale` and then from the parameter `locale`, and falls back to `en` (the legacy English words) when neither is there. | The route carries no layout of its own, so it has no language of the screen; the cookie is the language the browser carries, the client of the screen sends its own language in the query, and the legacy answer stays the legacy answer. The route holds no cache of its own: the settings of the tenant are read once per answer, the formatters are built once per answer, and the answer of the route is never kept between two requests. |
+| 36 | The suite `src/app/c/[slug]/dealership/imports/__tests__/legacy-lkr-display.test.tsx` was changed: it renders the screens with `renderWithIntl` and its mock of the company now carries `useCompanyOptional`. | The screens of the imports read the shared layer, and the shared layer reads the language of the screen (the provider of the tenant) and the settings of the company. The suite rendered the screens without the provider and without the optional company, so it fell over after the migration. The behaviour of the screens is unchanged, and the assertions of the suite (the badge of the legacy LKR, the formula of the import and the figures that are not calculated) still hold. |
+| 37 | The journeys of the browser of the part are not run. | There is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |

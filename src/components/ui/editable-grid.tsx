@@ -5,6 +5,10 @@ import { useTranslations } from 'next-intl'
 import { Plus, Trash2, ChevronDown, ChevronRight, Save, RotateCcw, Check } from 'lucide-react'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { cn } from '@/lib/utils'
+import { useFormatting } from '@/hooks/useFormatting'
+import type { Formatting } from '@/i18n/formatting'
+import { sumDecimals } from '@/lib/money'
+import { displayAmount } from '@/lib/utils/money-values'
 import { Button } from './button'
 import { Input } from './input'
 import { LinkField, LinkFieldOption } from './link-field'
@@ -103,6 +107,13 @@ interface EditableCellProps<T> {
   onStartEdit: () => void
   onEndEdit: () => void
   inputRef?: React.RefObject<HTMLInputElement | HTMLSelectElement | null>
+  /**
+   * The formatting of the screen.
+   *
+   * The grid builds it once and hands it to every cell, so a hundred rows
+   * read one set of formatters and not a hundred of them.
+   */
+  formatting: Formatting
 }
 
 function EditableCell<T extends Record<string, unknown>>({
@@ -117,6 +128,7 @@ function EditableCell<T extends Record<string, unknown>>({
   onStartEdit,
   onEndEdit,
   inputRef,
+  formatting,
 }: EditableCellProps<T>) {
   const t = useTranslations('ui')
   const [localValue, setLocalValue] = useState(value)
@@ -162,7 +174,10 @@ function EditableCell<T extends Record<string, unknown>>({
       )}>
         {column.render ? column.render(displayValue, row, rowIndex) : (
           column.type === 'readonly' && typeof displayValue === 'number'
-            ? displayValue.toLocaleString('en-US', { minimumFractionDigits: column.precision || 2, maximumFractionDigits: column.precision || 2 })
+            ? formatting.formatQuantity(displayValue, {
+                minimumFractionDigits: column.precision || 2,
+                maximumFractionDigits: column.precision || 2,
+              })
             : String(displayValue ?? '')
         )}
       </div>
@@ -271,8 +286,14 @@ function EditableCell<T extends Record<string, unknown>>({
           onClick={!disabled && column.editable !== false ? onStartEdit : undefined}
         >
           {column.type === 'currency'
-            ? numValue.toLocaleString('en-US', { minimumFractionDigits: column.precision || 2, maximumFractionDigits: column.precision || 2 })
-            : numValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: column.precision || 3 })
+            ? formatting.formatQuantity(numValue, {
+                minimumFractionDigits: column.precision || 2,
+                maximumFractionDigits: column.precision || 2,
+              })
+            : formatting.formatQuantity(numValue, {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: column.precision || 3,
+              })
           }
         </div>
       )
@@ -371,6 +392,9 @@ export function EditableGrid<T extends Record<string, unknown>>({
   businessType: _businessType,
 }: EditableGridProps<T>) {
   const t = useTranslations('ui')
+  // The formatting of the screen, built once for the whole grid: every row
+  // and every cell of the grid read the same formatters.
+  const formatting = useFormatting()
   const resolvedAddButtonLabel = addButtonLabel ?? t('grid.addRow')
   const resolvedEmptyMessage = emptyMessage ?? t('grid.emptyMessage')
   const [editingCell, setEditingCell] = useState<{ row: number; col: number } | null>(null)
@@ -632,18 +656,21 @@ export function EditableGrid<T extends Record<string, unknown>>({
       }, {} as Record<string, { row: T; originalIndex: number }[]>)
     : null
 
-  // Calculate footer totals
+  // Calculate footer totals.
+  //
+  // The total is an exact sum of decimals: the money module adds them, so a
+  // total is never the sum of floats, and the presentation rounds it once,
+  // at the precision of its column.
   const totals = footerTotals?.reduce((acc, { key }) => {
     const column = columns.find(c => c.key === key)
-    let total = 0
-    data.forEach(row => {
+    const values = data.map((row) => {
       const value = column?.calculate ? column.calculate(row) : row[key as keyof T]
       const numValue = typeof value === 'number' ? value : parseFloat(String(value)) || 0
-      total += numValue
+      return displayAmount(numValue)
     })
-    acc[key] = total
+    acc[key] = sumDecimals(values)
     return acc
-  }, {} as Record<string, number>)
+  }, {} as Record<string, string>)
 
   return (
     <div className={cn('border border-pp-border rounded overflow-hidden', className)}>
@@ -740,6 +767,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                             )}
                           >
                             <EditableCell
+                              formatting={formatting}
                               column={col}
                               value={row[col.key as keyof T]}
                               row={row}
@@ -809,6 +837,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                       )}
                     >
                       <EditableCell
+                        formatting={formatting}
                         column={col}
                         value={row[col.key as keyof T]}
                         row={row}
@@ -865,7 +894,10 @@ export function EditableGrid<T extends Record<string, unknown>>({
                       {totalConfig ? (
                         totalValue !== undefined ? (
                           col.type === 'currency' || col.type === 'number'
-                            ? totalValue.toLocaleString('en-US', { minimumFractionDigits: col.precision || 2, maximumFractionDigits: col.precision || 2 })
+                            ? formatting.formatMoney(totalValue, {
+                                symbol: false,
+                                decimals: col.precision || 2,
+                              })
                             : totalValue
                         ) : (totalConfig.label || '')
                       ) : ''}

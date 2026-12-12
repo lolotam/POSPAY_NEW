@@ -11,6 +11,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
 
 interface VehicleInventoryItem {
@@ -56,6 +57,9 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function VehicleInventoryPage() {
+  // The formatting of the screen: the reading of a vehicle is a count, and
+  // it is grouped by the language of the screen.
+  const formatting = useFormatting()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -269,7 +273,7 @@ export default function VehicleInventoryPage() {
                     <span className="capitalize text-pp-fg-soft">{vehicle.condition}</span>
                   </td>
                   <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
-                    {vehicle.mileage != null ? vehicle.mileage.toLocaleString() : '-'}
+                    {vehicle.mileage != null ? formatting.formatCount(vehicle.mileage) : '-'}
                   </td>
                   <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
                     {vehicle.askingPrice ? <bdi dir="ltr">{displayMoney(parseFloat(vehicle.askingPrice), currency)}</bdi> : '-'}
