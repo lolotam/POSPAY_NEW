@@ -135,12 +135,20 @@ export interface FileVersionRow extends Record<string, unknown> {
  * and a branch attachment leaves the server only through the route that
  * streams the object (R-A1). There is no streaming route for a version, so the
  * field is dropped.
+ *
+ * Station 1.9c.v (review round 1, finding 3): the state of the CURRENT row
+ * says nothing about an archived version. A file that was private when a
+ * version was archived, and that is public today, keeps an archived version
+ * under `private/` — so the stored url of the version decides on its own,
+ * whatever the caller passes as `guarded`. A raw private key never leaves the
+ * server.
  */
 export function serializeFileVersionRow(
   version: FileVersionRow,
   guarded: boolean
 ): Record<string, unknown> {
-  if (!guarded) return { ...version }
+  const hideStoredUrl = guarded || isPrivateStoredUrl(version.fileUrl)
+  if (!hideStoredUrl) return { ...version }
   const { fileUrl: _fileUrl, ...rest } = version
   return rest
 }
