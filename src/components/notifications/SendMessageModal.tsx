@@ -87,6 +87,9 @@ export function SendMessageModal({
   // The destinations of the last batch that failed. They are the destinations
   // of the next try: a message that went out is never sent again.
   const [failedDeliveries, setFailedDeliveries] = useState<PendingDelivery[] | null>(null)
+  // The contacts an earlier batch of this opening already tried. A recipient
+  // added after that batch has never been tried, so the next try carries it.
+  const [attemptedContacts, setAttemptedContacts] = useState<string[]>([])
 
   useEffect(() => {
     if (isOpen) {
@@ -96,6 +99,7 @@ export function SendMessageModal({
       setResult(null)
       setFailure(null)
       setFailedDeliveries(null)
+      setAttemptedContacts([])
     }
   }, [isOpen, defaultRecipients, defaultChannel])
 
@@ -215,8 +219,17 @@ export function SendMessageModal({
    * try after a partial failure carries the destinations that failed only: a
    * message that went out is never sent again.
    */
-  const pendingDeliveries = (): PendingDelivery[] =>
-    failedDeliveries ?? deliveriesOf(recipients, channelsOf(channel))
+  const pendingDeliveries = (): PendingDelivery[] => {
+    if (!failedDeliveries) return deliveriesOf(recipients, channelsOf(channel))
+
+    // The try follows the list as it is now: a failed recipient that was
+    // removed is not tried again, and a recipient added after the last batch
+    // is tried on every channel of the batch.
+    const current = new Set(recipients.map((r) => r.contact))
+    const retried = failedDeliveries.filter((delivery) => current.has(delivery.contact))
+    const added = recipients.filter((r) => !attemptedContacts.includes(r.contact))
+    return [...retried, ...deliveriesOf(added, channelsOf(channel))]
+  }
 
   /**
    * The recipients of one channel, in the order of the destinations.
@@ -361,6 +374,9 @@ export function SendMessageModal({
 
     // The destinations that failed are the destinations of the next try: a
     // message that went out is never sent again.
+    setAttemptedContacts((before) =>
+      Array.from(new Set([...before, ...deliveries.map((delivery) => delivery.contact)])),
+    )
     setFailedDeliveries(
       failedRecipients.map((r) => ({ contact: r.recipient, channel: r.channel })),
     )

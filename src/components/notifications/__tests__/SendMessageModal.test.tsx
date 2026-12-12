@@ -251,4 +251,27 @@ describe('SendMessageModal', () => {
     expect(requests[2].channel).toBe('email')
     expect(requests.filter((request) => request.channel === 'sms')).toHaveLength(1)
   })
+
+  it('follows the current list on the next try: removed recipients are dropped and added ones are sent', async () => {
+    const user = await openModal('sms')
+
+    await user.click(screen.getByRole('button', { name: /Send to 2 recipient/ }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Send to 1 recipient/ })).toBeInTheDocument(),
+    )
+
+    // The recipient that failed is removed, and a new one is added.
+    const removeButtons = screen.getAllByRole('button', { name: /^Remove / })
+    await user.click(removeButtons[1])
+    await user.type(screen.getByPlaceholderText('+965 5000 0000'), '+96550000003{Enter}')
+
+    await user.click(screen.getByRole('button', { name: /Send to/ }))
+    await waitFor(() => expect(sent).toHaveLength(2))
+
+    // The removed recipient is not tried again, the recipient that went out
+    // is not sent again, and the added recipient is sent.
+    expect(sent[1].channel).toBe('sms')
+    expect(sent[1].recipients.map((r) => r.contact)).toEqual(['+96550000003'])
+  })
 })
