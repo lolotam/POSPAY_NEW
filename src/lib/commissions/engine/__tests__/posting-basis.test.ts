@@ -10,6 +10,7 @@
  * pre-discount net weights, in integer thousandths.
  */
 
+import { calculateItemTaxForCurrency } from '@/lib/utils/tax-template';
 import { allocateLineShares } from '../line-shares';
 import { computeLineCommission } from '../line-commission';
 import {
@@ -17,6 +18,7 @@ import {
   computeCommissionBasis,
   type BasisLineInput,
   type BasisTaxComponent,
+  type ClientTaxComponent,
 } from '../posting-basis';
 
 const INCLUSIVE_10: BasisTaxComponent = {
@@ -382,6 +384,179 @@ describe('the order of the components a client sends', () => {
       expect(error).toBeInstanceOf(CommissionBasisError);
       expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_TAX_CONTRADICTION');
     }
+  });
+});
+
+describe('the stable id of a tax component', () => {
+  // PM decision: a component is keyed by the id of its row in tax_template_items.
+  // The name, the rate, the inclusion flag and the order are only the fallback
+  // of a legacy row that carries no id.
+  //
+  // tax_template_items carries no unique taxName: two components may share a
+  // name and differ in rate or inclusion.
+  type KeyedComponent = BasisTaxComponent & { readonly taxComponentId?: string | null };
+
+  const INCLUDED_ID = 'aaaa1111-1111-4111-8111-000000000001';
+  const EXCLUDED_ID = 'aaaa1111-1111-4111-8111-000000000002';
+  const FOREIGN_ID = 'aaaa1111-1111-4111-8111-000000000003';
+
+  const TWO_VAT: readonly KeyedComponent[] = [
+    { taxComponentId: INCLUDED_ID, taxName: 'VAT', rate: 10, accountId: null, includedInPrice: true },
+    { taxComponentId: EXCLUDED_ID, taxName: 'VAT', rate: 5, accountId: null, includedInPrice: false },
+  ];
+
+  /** The id a component of a breakdown carries, read without the type of the module. */
+  function idOf(component: unknown): string | null {
+    return (component as { taxComponentId?: string | null }).taxComponentId ?? null;
+  }
+
+  function screenBreakdown(components: readonly KeyedComponent[] = TWO_VAT) {
+    return calculateItemTaxForCurrency(
+      '110.00',
+      'USD',
+      { id: 'tpl-1', name: 'Two VAT', items: [...components] },
+      false,
+    );
+  }
+
+  function lineWithEvidence(
+    breakdown: readonly ClientTaxComponent[],
+    taxAmount: string | number,
+    facts: readonly KeyedComponent[] = TWO_VAT,
+  ) {
+    return {
+      lineId: 'a',
+      ordinal: 0,
+      gross: '110.00',
+      taxFacts: resolved(facts),
+      clientTax: {
+        taxTemplateId: 'tpl-1',
+        taxExempt: false,
+        taxAmount,
+        breakdown,
+      },
+    };
+  }
+
+  function expectContradiction(
+    breakdown: readonly ClientTaxComponent[],
+    taxAmount: string | number,
+    facts: readonly KeyedComponent[] = TWO_VAT,
+  ) {
+    try {
+      computeCommissionBasis({
+        currency: 'USD',
+        invoiceDiscount: '0.00',
+        lines: [lineWithEvidence(breakdown, taxAmount, facts)],
+      });
+      throw new Error('expected the basis to refuse the contradicting evidence');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CommissionBasisError);
+      expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_TAX_CONTRADICTION');
+    }
+  }
+
+  it('carries the id of every component into the breakdown of the screen', () => {
+    const client = screenBreakdown();
+
+    expect(client.breakdown.map((component) => idOf(component))).toEqual([INCLUDED_ID, EXCLUDED_ID]);
+    expect(client.breakdown.map((component) => component.amount)).toEqual([10, 5]);
+  });
+
+  it('accepts the breakdown of the screen when two components share a tax name', () => {
+    const client = screenBreakdown();
+
+    const result = computeCommissionBasis({
+      currency: 'USD',
+      invoiceDiscount: '0.00',
+      lines: [lineWithEvidence(client.breakdown, client.totalTax)],
+    });
+
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(100000));
+  });
+
+  it('refuses a breakdown whose ids do not name the components they describe', () => {
+    const client = screenBreakdown();
+    const swappedIds = [
+      { ...client.breakdown[0], taxComponentId: EXCLUDED_ID },
+      { ...client.breakdown[1], taxComponentId: INCLUDED_ID },
+    ];
+
+    expectContradiction(swappedIds, client.totalTax);
+  });
+
+  it('refuses an id that belongs to no component of the template', () => {
+    const client = screenBreakdown();
+    const foreign = [
+      { ...client.breakdown[0], taxComponentId: FOREIGN_ID },
+      client.breakdown[1],
+    ];
+
+    expectContradiction(foreign, client.totalTax);
+  });
+
+  it('still refuses the amounts of the two components swapped', () => {
+    const client = screenBreakdown();
+    const swapped = [
+      { ...client.breakdown[0], amount: client.breakdown[1].amount },
+      { ...client.breakdown[1], amount: client.breakdown[0].amount },
+    ];
+
+    expectContradiction(swapped, client.totalTax);
+  });
+
+  it('accepts a legacy breakdown without ids through the fallback', () => {
+    const client = screenBreakdown();
+    const legacy = client.breakdown.map((component) => ({
+      taxName: component.taxName,
+      rate: component.rate,
+      amount: component.amount,
+      accountId: component.accountId,
+      includedInPrice: component.includedInPrice,
+    }));
+
+    const result = computeCommissionBasis({
+      currency: 'USD',
+      invoiceDiscount: '0.00',
+      lines: [lineWithEvidence(legacy, client.totalTax)],
+    });
+
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(100000));
+  });
+
+  it('refuses a legacy breakdown whose amount contradicts the facts', () => {
+    const client = screenBreakdown();
+    const legacy = client.breakdown.map((component, index) => ({
+      taxName: component.taxName,
+      rate: component.rate,
+      amount: client.breakdown[1 - index].amount,
+      accountId: component.accountId,
+      includedInPrice: component.includedInPrice,
+    }));
+
+    expectContradiction(legacy, client.totalTax);
+  });
+
+  it('matches an excluded component listed before an included one by its id', () => {
+    // The template lists the excluded component first, while the screen puts
+    // the inclusive components first: the id of the component decides.
+    const TEMPLATE_ORDER: readonly KeyedComponent[] = [
+      { taxComponentId: EXCLUDED_ID, taxName: 'Municipal', rate: 5, accountId: null, includedInPrice: false },
+      { taxComponentId: INCLUDED_ID, taxName: 'VAT', rate: 10, accountId: null, includedInPrice: true },
+    ];
+    const client = screenBreakdown(TEMPLATE_ORDER);
+    expect(client.breakdown.map((component) => idOf(component))).toEqual([INCLUDED_ID, EXCLUDED_ID]);
+
+    const result = computeCommissionBasis({
+      currency: 'USD',
+      invoiceDiscount: '0.00',
+      lines: [lineWithEvidence(client.breakdown, client.totalTax, TEMPLATE_ORDER)],
+    });
+
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(100000));
   });
 });
 

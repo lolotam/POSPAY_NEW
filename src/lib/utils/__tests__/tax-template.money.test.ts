@@ -156,3 +156,43 @@ describe('the tax breakdown of a document', () => {
     expect(Number(json?.[0].amount)).toBe(0.001)
   })
 })
+
+describe('the stable id of a component', () => {
+  // PM decision: every amount is keyed by the id of its row in
+  // tax_template_items. Two components may share a taxName.
+  const ID_INCLUDED = 'aaaa1111-1111-4111-8111-000000000001'
+  const ID_EXCLUDED = 'aaaa1111-1111-4111-8111-000000000002'
+
+  const TWO_VAT: ResolvedTaxTemplate = {
+    id: 'template-5',
+    name: 'VAT 10% included and VAT 5% added',
+    items: [
+      { taxComponentId: ID_INCLUDED, taxName: 'VAT', rate: 10, accountId: null, includedInPrice: true },
+      { taxComponentId: ID_EXCLUDED, taxName: 'VAT', rate: 5, accountId: null, includedInPrice: false },
+    ],
+  }
+
+  it('carries the id of every component into the breakdown', () => {
+    const result = calculateItemTaxForCurrency('110.000', 'KWD', TWO_VAT)
+
+    expect(result.breakdown.map((item) => item.taxComponentId)).toEqual([ID_INCLUDED, ID_EXCLUDED])
+  })
+
+  it('keeps the id in the stored JSONB and writes none for a legacy component', () => {
+    const json = toTaxBreakdownJson(calculateItemTaxForCurrency('110.000', 'KWD', TWO_VAT).breakdown)
+    expect(json?.map((item) => item.taxComponentId)).toEqual([ID_INCLUDED, ID_EXCLUDED])
+
+    const legacy = toTaxBreakdownJson(calculateItemTaxForCurrency('10.999', 'KWD', MIXED_TEMPLATE).breakdown)
+    expect(legacy?.every((item) => !('taxComponentId' in item))).toBe(true)
+  })
+
+  it('writes no id on the aggregate of a document and keeps it on the line', () => {
+    // The aggregate sums components of several lines into one entry per
+    // account: an entry has no component of its own, so it carries no id.
+    const line = calculateItemTaxForCurrency('110.000', 'KWD', TWO_VAT)
+    const aggregated = aggregateTaxBreakdownForCurrency([line.breakdown], 'KWD')
+
+    expect(aggregated.every((item) => !('taxComponentId' in item))).toBe(true)
+    expect(line.breakdown.map((item) => item.taxComponentId)).toEqual([ID_INCLUDED, ID_EXCLUDED])
+  })
+})

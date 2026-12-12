@@ -872,27 +872,35 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
     // computes its breakdown with the inclusive components first. A valid sale
     // must not fail because of the position of a component.
     const TEMPLATE_ID = '9999eeee-1111-4111-8111-111111114705'
-    const template = {
-      id: TEMPLATE_ID,
-      name: 'Mixed order',
-      items: [
-        { taxName: 'Municipal', rate: 5, accountId: null, includedInPrice: false },
-        { taxName: 'VAT', rate: 10, accountId: null, includedInPrice: true },
-      ],
-    }
 
-    await withoutTenant(async (tx) => {
+    const template = await withoutTenant(async (tx) => {
       await tx.insert(schema.taxTemplates).values({
         id: TEMPLATE_ID,
         tenantId: TENANT_ID,
-        name: template.name,
+        name: 'Mixed order',
         isActive: true,
       })
-      await tx.insert(schema.taxTemplateItems).values([
-        { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'Municipal', rate: '5.00', accountId: null, includedInPrice: false },
-        { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'VAT', rate: '10.00', accountId: null, includedInPrice: true },
-      ])
+      const rows = await tx
+        .insert(schema.taxTemplateItems)
+        .values([
+          { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'Municipal', rate: '5.00', accountId: null, includedInPrice: false },
+          { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'VAT', rate: '10.00', accountId: null, includedInPrice: true },
+        ])
+        .returning()
       await tx.update(schema.items).set({ taxTemplateId: TEMPLATE_ID }).where(eq(schema.items.id, SERVICE_ITEM_ID))
+
+      // What the screen reads from the API: every component with its stable id.
+      return {
+        id: TEMPLATE_ID,
+        name: 'Mixed order',
+        items: rows.map((row) => ({
+          taxComponentId: row.id,
+          taxName: row.taxName,
+          rate: Number(row.rate),
+          accountId: row.accountId,
+          includedInPrice: row.includedInPrice,
+        })),
+      }
     })
 
     try {
@@ -983,6 +991,195 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
       }))
       expect(state.sales).toHaveLength(1)
       expect(state.entries).toHaveLength(1)
+    } finally {
+      await withoutTenant(async (tx) => {
+        await tx.update(schema.items).set({ taxTemplateId: null }).where(eq(schema.items.id, SERVICE_ITEM_ID))
+        await tx.delete(schema.taxTemplateItems).where(eq(schema.taxTemplateItems.taxTemplateId, TEMPLATE_ID))
+        await tx.delete(schema.taxTemplates).where(eq(schema.taxTemplates.id, TEMPLATE_ID))
+      })
+    }
+  })
+
+  it('posts a line whose template lists two components under one tax name, keyed by their stable id', async () => {
+    // PM decision: a component is keyed by the id of its row in
+    // tax_template_items; the name, the rate and the order are the fallback of
+    // a legacy row that carries no id. tax_template_items carries no unique
+    // taxName, so two components may share a name.
+    const TEMPLATE_ID = '9999ffff-1111-4111-8111-111111114706'
+
+    const template = await withoutTenant(async (tx) => {
+      await tx.insert(schema.taxTemplates).values({
+        id: TEMPLATE_ID,
+        tenantId: TENANT_ID,
+        name: 'Two VAT',
+        isActive: true,
+      })
+      const rows = await tx
+        .insert(schema.taxTemplateItems)
+        .values([
+          { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'VAT', rate: '10.00', accountId: null, includedInPrice: true },
+          { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'VAT', rate: '5.00', accountId: null, includedInPrice: false },
+        ])
+        .returning()
+      await tx.update(schema.items).set({ taxTemplateId: TEMPLATE_ID }).where(eq(schema.items.id, SERVICE_ITEM_ID))
+
+      // What the screen reads from the API: every component with its stable id.
+      return {
+        id: TEMPLATE_ID,
+        name: 'Two VAT',
+        items: rows.map((row) => ({
+          taxComponentId: row.id,
+          taxName: row.taxName,
+          rate: Number(row.rate),
+          accountId: row.accountId,
+          includedInPrice: row.includedInPrice,
+        })),
+      }
+    })
+
+    /** The id a component carries, read without the type of the module. */
+    const idOf = (component: unknown): string | null =>
+      (component as { taxComponentId?: string | null }).taxComponentId ?? null
+
+    try {
+      // What the screen computes: the inclusive component 10.000 and the
+      // exclusive one 5.000, both under the name VAT.
+      const client = calculateItemTaxForCurrency('110.000', 'KWD', template, false)
+      expect(client.breakdown.map((component) => component.taxName)).toEqual(['VAT', 'VAT'])
+      expect(client.breakdown.map((component) => component.amount)).toEqual([10, 5])
+      expect(client.breakdown.map((component) => idOf(component))).toEqual([
+        template.items[0].taxComponentId,
+        template.items[1].taxComponentId,
+      ])
+
+      const res = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          salePayload({
+            cartItems: [
+              {
+                itemId: SERVICE_ITEM_ID,
+                name: 'Blowout',
+                quantity: 1,
+                unitPrice: 110,
+                discount: 0,
+                taxTemplateId: TEMPLATE_ID,
+                taxAmount: client.totalTax,
+                taxBreakdown: client.breakdown,
+                performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+              },
+            ],
+            subtotal: 110,
+            tax: client.totalTax,
+            taxBreakdown: client.breakdown,
+            total: 115,
+            amountPaid: 115,
+          }),
+          { 'Idempotency-Key': '11111111-1111-4111-8111-111111114815' },
+        ),
+      )
+      expect(res.status).toBe(200)
+      const created = (await res.json()) as { id: string }
+
+      const posted = await withoutTenant(async (tx) => ({
+        entries: await tx
+          .select()
+          .from(schema.salonCommissionEntries)
+          .where(eq(schema.salonCommissionEntries.sourceSaleId, created.id)),
+        lines: await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, created.id)),
+      }))
+      expect(posted.entries).toHaveLength(1)
+      expect(posted.entries[0].baseDelta).toBe('100.000')
+      expect(posted.entries[0].commissionAmount).toBe('10.000')
+      // The breakdown the server stored keeps the id of every component.
+      const stored = (posted.lines[0].taxBreakdown ?? []) as Array<{ taxComponentId?: string | null }>
+      expect(stored.map((component) => idOf(component))).toEqual([
+        template.items[0].taxComponentId,
+        template.items[1].taxComponentId,
+      ])
+
+      // A legacy screen sends the same components without their id: the name,
+      // the rate, the inclusion flag and the order still match them.
+      const legacy = client.breakdown.map((component) => ({
+        taxName: component.taxName,
+        rate: component.rate,
+        amount: component.amount,
+        accountId: component.accountId,
+        includedInPrice: component.includedInPrice,
+      }))
+      const legacyRes = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          salePayload({
+            cartItems: [
+              {
+                itemId: SERVICE_ITEM_ID,
+                name: 'Blowout',
+                quantity: 1,
+                unitPrice: 110,
+                discount: 0,
+                taxTemplateId: TEMPLATE_ID,
+                taxAmount: client.totalTax,
+                taxBreakdown: legacy,
+                performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+              },
+            ],
+            subtotal: 110,
+            tax: client.totalTax,
+            taxBreakdown: legacy,
+            total: 115,
+            amountPaid: 115,
+          }),
+          { 'Idempotency-Key': '11111111-1111-4111-8111-111111114817' },
+        ),
+      )
+      expect(legacyRes.status).toBe(200)
+
+      // The same two components, with the amounts of the two swapped: the
+      // components still match and the amounts do not, so the checkout is
+      // refused and nothing of it is written.
+      const forged = [
+        { ...client.breakdown[0], amount: client.breakdown[1].amount },
+        { ...client.breakdown[1], amount: client.breakdown[0].amount },
+      ]
+      const bad = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          salePayload({
+            cartItems: [
+              {
+                itemId: SERVICE_ITEM_ID,
+                name: 'Blowout',
+                quantity: 1,
+                unitPrice: 110,
+                discount: 0,
+                taxTemplateId: TEMPLATE_ID,
+                taxAmount: client.totalTax,
+                taxBreakdown: forged,
+                performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+              },
+            ],
+            subtotal: 110,
+            tax: client.totalTax,
+            taxBreakdown: forged,
+            // The exclusive component now carries 10.000, so the payable total is 120.000.
+            total: 120,
+            amountPaid: 120,
+          }),
+          { 'Idempotency-Key': '11111111-1111-4111-8111-111111114816' },
+        ),
+      )
+
+      expect(bad.status).toBe(409)
+      expect(await bad.json()).toMatchObject({ code: 'COMMISSION_BASIS_TAX_CONTRADICTION' })
+
+      const state = await withoutTenant(async (tx) => ({
+        sales: await tx.select().from(schema.sales),
+        entries: await tx.select().from(schema.salonCommissionEntries),
+      }))
+      // The honest sale and the legacy one posted; the contradicting one wrote nothing.
+      expect(state.sales).toHaveLength(2)
+      expect(state.entries).toHaveLength(2)
     } finally {
       await withoutTenant(async (tx) => {
         await tx.update(schema.items).set({ taxTemplateId: null }).where(eq(schema.items.id, SERVICE_ITEM_ID))

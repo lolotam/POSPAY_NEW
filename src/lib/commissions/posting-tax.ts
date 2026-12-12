@@ -51,6 +51,7 @@ export async function resolveLineTaxFacts(
             templateId: template.id,
             exempt: request.taxExempt,
             components: template.items.map((component) => ({
+              taxComponentId: component.taxComponentId ?? null,
               taxName: component.taxName,
               rate: component.rate,
               accountId: component.accountId,

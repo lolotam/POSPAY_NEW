@@ -748,13 +748,16 @@ export default function POSPage() {
     if (ttRes?.ok) {
       try {
         const data = await ttRes.json()
-        const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
+        const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
         for (const t of list) {
           if (t.isActive) {
             map.set(t.id, {
               id: t.id,
               name: t.name,
               items: t.items.map(i => ({
+                // The stable id of the component: the breakdown the screen
+                // sends carries it, so the server keys every amount by it.
+                taxComponentId: i.id ?? null,
                 taxName: i.taxName,
                 rate: Number(i.rate),
                 accountId: i.accountId,

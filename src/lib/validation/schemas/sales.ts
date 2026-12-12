@@ -17,6 +17,9 @@ export const salesListSchema = paginatedSearchSchema.extend({
 
 // Tax breakdown item schema (per-component tax detail)
 const taxBreakdownItemSchema = z.object({
+  // The stable id of the component (tax_template_items.id); a legacy screen
+  // sends none and is matched by name, rate, inclusion and order.
+  taxComponentId: z.string().uuid().nullable().optional(),
   taxName: z.string().max(100),
   rate: z.coerce.number().min(0),
   amount: z.coerce.number(),

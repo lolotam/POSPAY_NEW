@@ -215,6 +215,57 @@ function scopePays(scope: CommissionableLines, kind: 'product' | 'service'): boo
   return scope === 'services' ? kind === 'service' : kind === 'product'
 }
 
+/** The id of a tax component as the writer keys it: text, or null on a legacy row. */
+function componentId(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+/**
+ * The tax facts of a line as the writer hands them to the basis.
+ *
+ * Every component is keyed by the stable id of its row in tax_template_items:
+ * two components may share a taxName and still be two different components. A
+ * line whose facts carry one id twice is impossible in the database and is
+ * refused here, before the basis reads it.
+ */
+function keyedTaxFacts(facts: BasisTaxFacts): BasisTaxFacts {
+  if (facts.kind !== 'resolved') return facts
+
+  const components = facts.components.map((component) => ({
+    taxComponentId: componentId(component.taxComponentId),
+    taxName: component.taxName,
+    rate: component.rate,
+    accountId: component.accountId,
+    includedInPrice: component.includedInPrice,
+  }))
+
+  const ids = components
+    .map((component) => component.taxComponentId)
+    .filter((id): id is string => id !== null)
+  if (new Set(ids).size !== ids.length) {
+    throw new SalonPostingError(
+      'REQUEST_MISMATCH',
+      'Two tax components of a line carry the same component id',
+    )
+  }
+
+  return { ...facts, components }
+}
+
+/** The tax evidence of a client as the writer hands it to the basis. */
+function keyedClientTax(evidence: ClientTaxEvidence | null | undefined): ClientTaxEvidence | null {
+  if (!evidence) return null
+  const breakdown = evidence.breakdown
+  if (!breakdown) return evidence
+  return {
+    ...evidence,
+    breakdown: breakdown.map((component) => ({
+      ...component,
+      taxComponentId: componentId(component.taxComponentId),
+    })),
+  }
+}
+
 /** The key of a period inside the writer. */
 function periodKey(userId: string, currency: string, tierMonth: string): string {
   return userId + '|' + currency + '|' + tierMonth
@@ -343,8 +394,8 @@ export async function postSalonCommission(
       lineId: line.lineId,
       ordinal: line.ordinal,
       gross: line.gross,
-      taxFacts: line.taxFacts,
-      clientTax: line.clientTax ?? null,
+      taxFacts: keyedTaxFacts(line.taxFacts),
+      clientTax: keyedClientTax(line.clientTax),
     })),
   })
 

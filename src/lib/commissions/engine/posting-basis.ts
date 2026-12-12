@@ -51,6 +51,12 @@ import { allocateInvoiceDiscount } from './invoice-discount';
 
 /** One component of the tax template the server resolved for a line. */
 export interface BasisTaxComponent {
+  /**
+   * The id of the row in tax_template_items: the stable identity of the
+   * component. Two components may share a taxName (the table has no unique
+   * taxName), so the id is what tells them apart. It is null on a legacy row.
+   */
+  readonly taxComponentId?: string | null;
   readonly taxName: string;
   /** The rate in percent, like 10 for 10%. */
   readonly rate: number;
@@ -77,6 +83,8 @@ export type BasisTaxFacts =
 
 /** One component of the tax breakdown a client sent for a line. */
 export interface ClientTaxComponent {
+  /** The id of the component the amount belongs to; absent on legacy evidence. */
+  readonly taxComponentId?: string | null;
   readonly taxName: string;
   readonly rate: number;
   readonly amount: string | number;
@@ -193,35 +201,42 @@ function resolveLineTax(gross: string, facts: BasisTaxFacts, currency: string): 
   }
 
   const components = facts.kind === 'resolved' && !facts.exempt ? facts.components : [];
-  const inclusive = components.filter((component) => component.includedInPrice);
-  const exclusive = components.filter((component) => !component.includedInPrice);
+  const inclusiveIndexes: number[] = [];
+  const exclusiveIndexes: number[] = [];
+  components.forEach((component, index) => {
+    (component.includedInPrice ? inclusiveIndexes : exclusiveIndexes).push(index);
+  });
 
   let net = roundMoney(gross, currency);
   let inclusiveTax = roundMoney('0', currency);
-  const amountsByName = new Map<string, string>();
 
-  if (inclusive.length > 0) {
+  // A template may list two components under one tax name — tax_template_items
+  // has no unique taxName, so nothing forbids a 10% inclusive VAT next to a 5%
+  // exclusive VAT. An amount is therefore keyed by the position of its
+  // component in the resolved facts and never by its name: a name is shared by
+  // every component that carries it, a position is not.
+  const componentAmounts: string[] = components.map(() => roundMoney('0', currency));
+
+  if (inclusiveIndexes.length > 0) {
     const split = allocateInclusiveTaxes(
       gross,
-      inclusive.map((component) => component.rate),
+      inclusiveIndexes.map((index) => components[index].rate),
       currency,
     );
     net = split.net;
     inclusiveTax = sumMoney(split.taxes, currency);
-    inclusive.forEach((component, index) => {
-      amountsByName.set(component.taxName, split.taxes[index]);
+    inclusiveIndexes.forEach((componentIndex, index) => {
+      componentAmounts[componentIndex] = split.taxes[index];
     });
   }
 
   // An exclusive component is added to the net and never reduces it.
-  const exclusiveAmounts = exclusive.map((component) => percentOf(net, component.rate, currency));
-  exclusive.forEach((component, index) => {
-    amountsByName.set(component.taxName, exclusiveAmounts[index]);
-  });
-
-  const componentAmounts = components.map(
-    (component) => amountsByName.get(component.taxName) ?? roundMoney('0', currency),
+  const exclusiveAmounts = exclusiveIndexes.map(
+    (componentIndex) => percentOf(net, components[componentIndex].rate, currency),
   );
+  exclusiveIndexes.forEach((componentIndex, index) => {
+    componentAmounts[componentIndex] = exclusiveAmounts[index];
+  });
 
   return {
     net,
@@ -231,13 +246,29 @@ function resolveLineTax(gross: string, facts: BasisTaxFacts, currency: string): 
   };
 }
 
-/** True when a component a client sent is the component the server resolved. */
+/**
+ * True when a component a client sent is the component the server resolved.
+ *
+ * The stable id of the component (tax_template_items.id) keys the match when
+ * both sides carry one: two components may share a taxName and still be two
+ * different components, and only the id tells them apart for certain. The name,
+ * the rate, the inclusion flag and the order are the fallback of a legacy row
+ * that carries no id, on either side.
+ *
+ * A row that names a component by its id still has to describe it correctly:
+ * the descriptive facts are checked against the component the id selects.
+ */
 function sameComponent(server: BasisTaxComponent, client: ClientTaxComponent): boolean {
-  return (
+  const serverId = server.taxComponentId ?? null;
+  const clientId = client.taxComponentId ?? null;
+
+  const sameFacts =
     server.taxName === client.taxName
     && server.includedInPrice === client.includedInPrice
-    && server.rate === client.rate
-  );
+    && server.rate === client.rate;
+
+  if (serverId !== null && clientId !== null) return serverId === clientId && sameFacts;
+  return sameFacts;
 }
 
 /**

@@ -24,6 +24,12 @@ export interface ResolvedTaxTemplate {
 }
 
 export interface ResolvedTaxTemplateItem {
+  /**
+   * The id of the row in tax_template_items: the stable identity of the
+   * component. Two components may share a taxName (the table has no unique
+   * taxName), so the id is what tells them apart. Absent on a legacy row.
+   */
+  taxComponentId?: string | null
   taxName: string
   rate: number       // percentage (e.g. 15 for 15%)
   accountId: string | null
@@ -31,6 +37,8 @@ export interface ResolvedTaxTemplateItem {
 }
 
 export interface TaxBreakdownItem {
+  /** The stable id of the component the amount belongs to; null on a legacy row. */
+  taxComponentId?: string | null
   taxName: string
   rate: number       // percentage
   amount: number     // calculated tax amount
@@ -40,6 +48,8 @@ export interface TaxBreakdownItem {
 
 /** A tax breakdown as it is stored in a JSONB column: the amounts are decimal text. */
 export interface TaxBreakdownJson {
+  /** The stable id of the component; the key is absent on a legacy row. */
+  taxComponentId?: string | null
   taxName: string
   rate: number
   amount: string
@@ -109,6 +119,7 @@ export function calculateItemTaxForCurrency(
 
     inclusiveItems.forEach((item, index) => {
       breakdown.push({
+        taxComponentId: item.taxComponentId ?? null,
         taxName: item.taxName,
         rate: item.rate,
         amount: Number(inclusive.taxes[index]),
@@ -124,6 +135,7 @@ export function calculateItemTaxForCurrency(
     const taxAmount = percentOf(baseAmount, item.rate, currency)
     exclusiveTotal = addMoney(exclusiveTotal, taxAmount, currency)
     breakdown.push({
+      taxComponentId: item.taxComponentId ?? null,
       taxName: item.taxName,
       rate: item.rate,
       amount: Number(taxAmount),
@@ -154,6 +166,12 @@ export function calculateItemTaxForCurrency(
  * Aggregate multiple per-item tax breakdowns into a single summary.
  * Groups by accountId and sums the amounts exactly. Useful for GL posting and
  * sale-level storage.
+ *
+ * The summary is the tax of the DOCUMENT, not of one component: several
+ * components of several lines are summed into one entry per account, so an
+ * entry has no component of its own. The stable id of a component is therefore
+ * never written here — it belongs to the breakdown of the line, where every
+ * amount still names its own component.
  */
 export function aggregateTaxBreakdownForCurrency(
   breakdowns: TaxBreakdownItem[][],
@@ -170,7 +188,13 @@ export function aggregateTaxBreakdownForCurrency(
           addMoney(String(existing.amount), String(item.amount), currency),
         )
       } else {
-        map.set(key, { ...item })
+        map.set(key, {
+          taxName: item.taxName,
+          rate: item.rate,
+          amount: item.amount,
+          accountId: item.accountId,
+          includedInPrice: item.includedInPrice,
+        })
       }
     }
   }
@@ -185,6 +209,7 @@ export function aggregateTaxBreakdownForCurrency(
  */
 export function toTaxBreakdownJson(
   breakdown: Array<{
+    taxComponentId?: string | null
     taxName: string
     rate: number
     amount: number | string
@@ -194,6 +219,9 @@ export function toTaxBreakdownJson(
 ): TaxBreakdownJson[] | null {
   if (!breakdown) return null
   return breakdown.map((item) => ({
+    // A legacy row carries no id and keeps none: the key is written only when
+    // the component has one.
+    ...(item.taxComponentId ? { taxComponentId: item.taxComponentId } : {}),
     taxName: item.taxName,
     rate: item.rate,
     amount: String(item.amount),
