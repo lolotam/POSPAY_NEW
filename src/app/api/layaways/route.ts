@@ -6,9 +6,13 @@ import { layaways, layawayItems, layawayPayments, customers, users } from '@/lib
 import { eq, and, ilike, sql, desc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
+import { postIfEnabled, PostingRequiredError } from '@/lib/accounting/post-if-enabled'
+import {
+  postLayawayReceiptToGL,
+  readPostingSettings,
+  type ReceiptAccounts,
+} from '@/lib/accounting/layaway-gl'
 import { addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
@@ -20,16 +24,23 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Minimum deposit percentage required (10% of total)
-const MIN_DEPOSIT_PERCENTAGE = 0.10
+const MIN_DEPOSIT_PERCENTAGE = '0.10'
 
-/**
- * A money amount must fit the decimals of the currency of the tenant: a third decimal
- * is refused for a two-decimal company instead of being rounded away. The request
- * schema cannot know the currency, so the route checks the amount once it knows it.
- */
-function moneyError(name: string, value: number | string, currency: string): string | null {
-  const parsed = parseMoneyInput(toAmountText(value), currency)
-  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+/** The refusal of an amount that is not exact for the currency of the tenant. */
+function amountsInvalid(): NextResponse {
+  return NextResponse.json(
+    {
+      error: 'Check the amounts, deductions and allocations.',
+      code: 'PAYMENT_AMOUNTS_INVALID',
+    },
+    { status: 400 }
+  )
+}
+
+/** The amount as exact text at the decimals of the currency, or null when it does not fit. */
+function readAmount(value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(typeof value === 'string' ? value : String(value), currency)
+  return parsed.ok ? parsed.value : null
 }
 
 // GET all layaways for the tenant (with pagination)
@@ -52,8 +63,8 @@ export async function GET(request: NextRequest) {
         const escaped = escapeLikePattern(search)
         conditions.push(
           or(
-            ilike(layaways.layawayNo, `%${escaped}%`),
-            ilike(customers.name, `%${escaped}%`)
+            ilike(layaways.layawayNo, '%' + escaped + '%'),
+            ilike(customers.name, '%' + escaped + '%')
           )!
         )
       }
@@ -185,7 +196,11 @@ export async function POST(request: NextRequest) {
         throw error
       }
 
-      const parsed = await validateBody(request, createLayawaySchema)
+      // Station layaway-cash (R02/P8): every money field of the raw body is
+      // checked before the schema strips, trims, coerces or defaults anything.
+      const parsed = await validateBody(request, createLayawaySchema, {
+        moneyFields: ['depositAmount', 'taxAmount', 'items[].unitPrice'],
+      })
       if (!parsed.success) return { error: parsed.response }
 
       const { customerId, items, depositAmount, taxAmount, dueDate, notes } = parsed.data
@@ -199,44 +214,56 @@ export async function POST(request: NextRequest) {
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
-      for (const [name, value] of [['depositAmount', depositAmount ?? 0], ['taxAmount', taxAmount]] as Array<[string, number]>) {
-        const error = moneyError(name, value, currency)
-        if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
-      }
+      const depositText = readAmount(depositAmount ?? '0', currency)
+      const taxText = readAmount(taxAmount ?? '0', currency)
+      if (depositText === null || taxText === null) return { error: amountsInvalid() }
 
       // Calculate totals from items
       const itemTotals: string[] = []
+      const unitPrices: string[] = []
       for (const item of items) {
-        if (!item.itemName || item.quantity <= 0 || item.unitPrice < 0) {
+        if (!item.itemName || item.quantity <= 0) {
           return { error: NextResponse.json({ error: 'Invalid item data' }, { status: 400 }) }
         }
-        const priceError = moneyError(`Unit price of "${item.itemName}"`, item.unitPrice, currency)
-        if (priceError) return { error: NextResponse.json({ error: priceError }, { status: 400 }) }
-        itemTotals.push(mulMoney(item.unitPrice, item.quantity, currency))
+        const priceText = readAmount(item.unitPrice, currency)
+        if (priceText === null || compareMoney(priceText, '0', currency) < 0) {
+          return { error: amountsInvalid() }
+        }
+        unitPrices.push(priceText)
+        itemTotals.push(mulMoney(priceText, String(item.quantity), currency))
       }
 
       const subtotal = sumMoney(itemTotals, currency)
-      const tax = moneyText(taxAmount, currency)
-      const total = addMoney(subtotal, tax, currency)
+      const total = addMoney(subtotal, taxText, currency)
 
-      // Validate deposit amount. The minimum deposit is 10% of the total: a percentage
-      // is a factor, not an amount.
-      const deposit = moneyText(depositAmount || 0, currency)
+      // Validate deposit amount. The minimum deposit is 10% of the total: a
+      // percentage is a factor, not an amount; the product is rounded once,
+      // half up, at the decimals of the currency.
       const minDeposit = mulMoney(total, MIN_DEPOSIT_PERCENTAGE, currency)
 
-      if (compareMoney(deposit, minDeposit, currency) < 0) {
+      if (compareMoney(depositText, minDeposit, currency) < 0) {
         return {
-          error: NextResponse.json({
-            error: `Minimum deposit required is ${moneyText(minDeposit, currency)} (${(MIN_DEPOSIT_PERCENTAGE * 100).toFixed(0)}% of total)`
-          }, { status: 400 }),
+          error: NextResponse.json(
+            {
+              error: 'The minimum deposit is ' + minDeposit + '.',
+              code: 'LAYAWAY_DEPOSIT_TOO_LOW',
+              amount: minDeposit,
+            },
+            { status: 400 }
+          ),
         }
       }
 
-      if (compareMoney(deposit, total, currency) > 0) {
-        return { error: NextResponse.json({ error: 'Deposit cannot exceed total amount' }, { status: 400 }) }
+      if (compareMoney(depositText, total, currency) > 0) {
+        return {
+          error: NextResponse.json(
+            { error: 'Deposit cannot exceed total amount', code: 'AMOUNT_OVER_OUTSTANDING' },
+            { status: 400 }
+          ),
+        }
       }
 
-      const balanceDue = subMoney(total, deposit, currency)
+      const balanceDue = subMoney(total, depositText, currency)
 
       // Validate customer exists (RLS filters by tenant)
       const [customer] = await tx
@@ -248,6 +275,10 @@ export async function POST(request: NextRequest) {
         return { error: NextResponse.json({ error: 'Customer not found' }, { status: 404 }) }
       }
 
+      // Station layaway-cash (R01/R05): the posting settings are read once for
+      // this operation and locked when the row exists. A missing row is OFF.
+      const settings = await readPostingSettings(tx, session.user.tenantId)
+
       // Generate layaway number with lock
       const layawayNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.layaway)
 
@@ -257,10 +288,10 @@ export async function POST(request: NextRequest) {
         layawayNo,
         customerId,
         subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
-        taxAmount: toDbAmount(tax, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxText, currency, { integerDigits: 11 }),
         total: toDbAmount(total, currency, { integerDigits: 11 }),
-        depositAmount: toDbAmount(deposit, currency, { integerDigits: 11 }),
-        paidAmount: toDbAmount(deposit, currency, { integerDigits: 11 }), // Initial payment is the deposit
+        depositAmount: toDbAmount(depositText, currency, { integerDigits: 11 }),
+        paidAmount: toDbAmount(depositText, currency, { integerDigits: 11 }), // Initial payment is the deposit
         balanceDue: toDbAmount(balanceDue, currency, { integerDigits: 11 }),
         status: 'active',
         dueDate: dueDate || null,
@@ -275,7 +306,7 @@ export async function POST(request: NextRequest) {
         itemId: item.itemId || null,
         itemName: item.itemName,
         quantity: item.quantity.toString(), // A quantity is not money
-        unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+        unitPrice: toDbAmount(unitPrices[index], currency, { integerDigits: 11 }),
         total: toDbAmount(itemTotals[index], currency, { integerDigits: 11 }),
       }))
 
@@ -291,7 +322,7 @@ export async function POST(request: NextRequest) {
       if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
         // Template configured — update with computed values
         const newTotal = addMoney(taxResult.subtotal, taxResult.totalTax, currency)
-        const newBalanceDue = subMoney(newTotal, deposit, currency)
+        const newBalanceDue = subMoney(newTotal, depositText, currency)
         await tx.update(layaways)
           .set({
             subtotal: toDbAmount(taxResult.subtotal, currency, { integerDigits: 11 }),
@@ -303,29 +334,56 @@ export async function POST(request: NextRequest) {
           .where(eq(layaways.id, newLayaway.id))
       }
 
-      // Record the initial deposit payment
-      await tx.insert(layawayPayments).values({
-        tenantId: session.user.tenantId,
-        layawayId: newLayaway.id,
-        amount: toDbAmount(deposit, currency, { integerDigits: 11 }),
-        paymentMethod: 'cash', // Default to cash for initial deposit
-        reference: 'Initial deposit',
-        receivedBy: session.user.id,
-      })
+      // A positive deposit is recorded once, as a cash receipt. A contract
+      // without a deposit writes no receipt at all.
+      if (compareMoney(depositText, '0', currency) > 0) {
+        const [receipt] = await tx
+          .insert(layawayPayments)
+          .values({
+            tenantId: session.user.tenantId,
+            layawayId: newLayaway.id,
+            amount: toDbAmount(depositText, currency, { integerDigits: 11 }),
+            paymentMethod: 'cash',
+            reference: 'Initial deposit',
+            receivedBy: session.user.id,
+          })
+          .returning()
 
-      // Post deposit to GL: Dr Cash, Cr Advance Received
-      try {
-        await postLayawayPaymentToGL(tx, session.user.tenantId, {
-          layawayId: newLayaway.id,
-          layawayNo: newLayaway.layawayNo,
-          paymentDate: new Date().toISOString().split('T')[0],
-          amount: moneyNumber(deposit, currency),
-          paymentMethod: 'cash',
-          customerId,
-          costCenterId: null,
+        // Station layaway-cash (R05): OFF skips the posting callback; ON requires
+        // one balanced journal in this transaction or the whole creation rolls
+        // back. A posting failure is never swallowed.
+        let accounts: ReceiptAccounts | null = null
+        const outcome = await postIfEnabled(settings, async () => {
+          // The helper only calls this callback when the snapshot requires posting.
+          if (!settings) throw new PostingRequiredError('No posting snapshot for a required posting')
+          const posted = await postLayawayReceiptToGL(tx, session.user.tenantId, {
+            receiptId: receipt.id,
+            layawayId: newLayaway.id,
+            layawayNo: newLayaway.layawayNo,
+            customerId,
+            paymentDate: new Date().toISOString().split('T')[0],
+            amount: depositText,
+            method: 'cash',
+            currency,
+            settings,
+          })
+          accounts = posted.accounts
+          return posted.entryIds
         })
-      } catch (glErr) {
-        console.warn('[GL] Failed to post layaway deposit GL entry:', glErr)
+
+        await tx
+          .update(layawayPayments)
+          .set({
+            autoPostSales: outcome.autoPostSales,
+            tenderAccountId: accounts ? (accounts as ReceiptAccounts).tenderAccountId : null,
+            advanceAccountId: accounts ? (accounts as ReceiptAccounts).advanceAccountId : null,
+          })
+          .where(
+            and(
+              eq(layawayPayments.id, receipt.id),
+              eq(layawayPayments.tenantId, session.user.tenantId),
+            )
+          )
       }
 
       return { data: newLayaway, tenantId: session.user.tenantId }

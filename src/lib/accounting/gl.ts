@@ -4,7 +4,7 @@
 import { eq, and, sql, lte, inArray } from 'drizzle-orm'
 import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
 
@@ -15,8 +15,9 @@ type DbOrTx = any
 
 export interface GLEntryInput {
   accountId: string
-  debit?: number
-  credit?: number
+  /** The amount as exact decimal text (or a number a legacy caller still passes). */
+  debit?: number | string
+  credit?: number | string
   partyType?: 'customer' | 'supplier' | 'employee' | null
   partyId?: string | null
   costCenterId?: string | null
@@ -138,14 +139,16 @@ export async function createGLEntries(
   const insertedIds: string[] = []
 
   for (const entry of entries) {
-    const debit = Number(entry.debit || 0)
-    const credit = Number(entry.credit || 0)
+    // The amount stays decimal text from the caller to the column: no number
+    // round-trip, so a KWD fils is never lost on the way (station layaway-cash, R02).
+    const debit = toAmountText(entry.debit ?? 0)
+    const credit = toAmountText(entry.credit ?? 0)
 
     // Skip zero entries
-    if (debit === 0 && credit === 0) continue
+    if (compareMoney(debit, '0', currency) === 0 && compareMoney(credit, '0', currency) === 0) continue
 
     // Validate debit XOR credit (not both on same entry)
-    if (debit > 0 && credit > 0) {
+    if (compareMoney(debit, '0', currency) > 0 && compareMoney(credit, '0', currency) > 0) {
       throw new Error(`GL entry for account ${entry.accountId} has both debit (${debit}) and credit (${credit}). Each entry must have only one.`)
     }
 
@@ -176,11 +179,7 @@ export async function createGLEntries(
     // For liability/income/equity, a negative stored balance = normal (credit) balance.
     // Reports interpret the sign based on rootType (see reports.ts).
     // The change is exact: it is the difference of two amounts at the currency's decimals.
-    const balanceChange = subMoney(
-      toAmountText(debit),
-      toAmountText(credit),
-      currency
-    )
+    const balanceChange = subMoney(debit, credit, currency)
     await tx.update(chartOfAccounts)
       .set({
         balance: sql`CAST(CAST(${chartOfAccounts.balance} AS numeric) + ${balanceChange} AS numeric(16,3))`,
@@ -193,7 +192,15 @@ export async function createGLEntries(
   if (insertedIds.length > 0) {
     logAndBroadcast(tenantId, 'gl-entry', 'created', voucherId)
     // Notify account updates so COA balances refresh
-    const affectedAccountIds = new Set(entries.filter(e => (Number(e.debit || 0) + Number(e.credit || 0)) > 0).map(e => e.accountId))
+    const affectedAccountIds = new Set(
+      entries
+        .filter(
+          (e) =>
+            compareMoney(toAmountText(e.debit ?? 0), '0', currency) !== 0 ||
+            compareMoney(toAmountText(e.credit ?? 0), '0', currency) !== 0
+        )
+        .map((e) => e.accountId)
+    )
     for (const accountId of affectedAccountIds) {
       logAndBroadcast(tenantId, 'account', 'updated', accountId)
     }
@@ -244,8 +251,8 @@ export async function reverseGLEntries(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const reversalEntries: GLEntryInput[] = existingEntries.map((entry: any) => ({
     accountId: entry.accountId,
-    debit: Number(entry.credit), // Swap
-    credit: Number(entry.debit), // Swap
+    debit: toAmountText(entry.credit), // Swap
+    credit: toAmountText(entry.debit), // Swap
     partyType: entry.partyType,
     partyId: entry.partyId,
     costCenterId: entry.costCenterId,

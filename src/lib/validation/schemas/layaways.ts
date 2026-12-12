@@ -7,19 +7,28 @@ export const layawaysListSchema = paginatedSearchSchema.extend({
   customerId: z.string().uuid().optional(),
 })
 
+/**
+ * A money amount of a request (station layaway-cash, R02/P8).
+ *
+ * The shape is checked on the raw body by `findInvalidMoneyInput` before the
+ * schema sees it; the schema keeps the value as it arrived, so an amount stays
+ * decimal text end to end and is never turned into a number here.
+ */
+const moneyAmount = z.union([z.number(), z.string()])
+
 const layawayItemSchema = z.object({
   itemId: optionalUuid,
   itemName: z.string().max(255),
   quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
+  unitPrice: moneyAmount,
 })
 
 // POST /api/layaways
 export const createLayawaySchema = z.object({
   customerId: uuidSchema,
   items: z.array(layawayItemSchema).min(1, 'At least one item is required').max(500),
-  depositAmount: z.coerce.number().min(0).optional(),
-  taxAmount: z.coerce.number().min(0).default(0),
+  depositAmount: moneyAmount.optional(),
+  taxAmount: moneyAmount.default('0'),
   dueDate: z.string().optional(),
   notes: z.string().max(2000).optional(),
 })
@@ -35,7 +44,7 @@ export const updateLayawaySchema = z.object({
 
 // POST /api/layaways/[id]/payments
 export const layawayPaymentSchema = z.object({
-  amount: z.coerce.number().positive('Payment amount must be greater than zero'),
+  amount: moneyAmount,
   paymentMethod: recordablePaymentMethodSchema.default('cash'),
   reference: z.string().max(500).optional(),
 })
@@ -48,7 +57,7 @@ export const layawayCompleteSchema = z.object({
 // POST /api/layaways/[id]/forfeit
 export const layawayForfeitSchema = z.object({
   refundPercentage: z.coerce.number().min(0).max(100).default(0),
-  refundAmount: z.coerce.number().min(0).optional(),
+  refundAmount: moneyAmount.optional(),
   refundToCredit: z.boolean().default(true),
   reason: z.string().max(1000).optional(),
 })

@@ -2800,6 +2800,14 @@ export const payments = pgTable('payments', {
   method: paymentMethodEnum('method').notNull(),
   reference: varchar('reference', { length: 255 }),
   receivedBy: uuid('received_by').references(() => users.id),
+  // Station layaway-cash (R06/R08/R11): the layaway this summary payment settles.
+  // NULL for every ordinary payment and for the summaries written before this
+  // column existed. One summary per layaway.
+  layawayId: uuid('layaway_id').references(() => layaways.id),
+  // Station layaway-cash (R08/R11): what the completion decided and proved, kept
+  // with the summary so a later return can verify the tenders and the omission
+  // without re-reading today's settings. NULL for ordinary payments.
+  layawayCompletionEvidence: jsonb('layaway_completion_evidence'),
   // Station 3.4: the order of the tender inside the sale, the order the
   // cashier gave the tenders in. The tenders of a sale are read in this
   // order, so the remainder of a proportional split of a refund lands on
@@ -2841,6 +2849,10 @@ export const payments = pgTable('payments', {
   index('idx_payments_tenant_shift')
     .on(table.tenantId, table.posOpeningEntryId)
     .where(sql`${table.posOpeningEntryId} IS NOT NULL`),
+  // Station layaway-cash (R11): a layaway has at most one summary payment.
+  uniqueIndex('payments_tenant_layaway_key')
+    .on(table.tenantId, table.layawayId)
+    .where(sql`${table.layawayId} IS NOT NULL`),
 ])
 
 // Refund audit trail (8K)
@@ -3216,6 +3228,9 @@ export const layaways = pgTable('layaways', {
 }, (table) => [
   index('idx_layaways_status').on(table.status),
   index('idx_layaways_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  // Station layaway-cash (R11): the pair (tenant, id) is unique, so a child row can
+  // be tied to the layaway of its own tenant.
+  uniqueIndex('layaways_tenant_id_id_key').on(table.tenantId, table.id),
 ])
 
 export const layawayItems = pgTable('layaway_items', {
@@ -3241,8 +3256,19 @@ export const layawayPayments = pgTable('layaway_payments', {
   paymentMethod: paymentMethodEnum('payment_method').notNull(),
   reference: varchar('reference', { length: 255 }),
   receivedBy: uuid('received_by').references(() => users.id),
+  // Station layaway-cash (R05/R11): the posting decision this receipt was taken
+  // under, and the accounts its journal used. Both are written explicitly on
+  // every new receipt and never changed afterwards, so a later change of the
+  // defaults cannot rewrite the history of a receipt. NULL means the row was
+  // written before these columns existed: no backfill.
+  autoPostSales: boolean('auto_post_sales'),
+  tenderAccountId: uuid('tender_account_id'),
+  advanceAccountId: uuid('advance_account_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  // The settlement proof reads the receipts of one layaway under its lock.
+  index('idx_layaway_payments_tenant_layaway').on(table.tenantId, table.layawayId),
+])
 
 // ==================== GIFT CARDS ====================
 
@@ -6798,12 +6824,21 @@ export const chartOfAccounts = pgTable('chart_of_accounts', {
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   balance: decimal('balance', { precision: 16, scale: 3 }).notNull().default('0'),
   isSystemAccount: boolean('is_system_account').notNull().default(false),
+  // Station layaway-cash (R11/U07): the immutable key of a system account the
+  // server resolves by identity instead of by number or name. NULL for every
+  // ordinary account; no default and no backfill.
+  systemKey: text('system_key'),
   isActive: boolean('is_active').notNull().default(true),
   description: text('description'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_chart_of_accounts_tenant').on(table.tenantId, table.accountNumber),
+  // One account per key and tenant: the provisioning of a system account is
+  // serialised by this uniqueness, never by a number or a name.
+  uniqueIndex('chart_of_accounts_tenant_system_key_key')
+    .on(table.tenantId, table.systemKey)
+    .where(sql`${table.systemKey} IS NOT NULL`),
 ])
 
 export const chartOfAccountsRelations = relations(chartOfAccounts, ({ one, many }) => ({

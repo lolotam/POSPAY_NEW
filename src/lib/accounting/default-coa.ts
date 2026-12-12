@@ -8,6 +8,11 @@ export interface AccountTemplate {
   accountType: string
   isGroup: boolean
   isSystemAccount: boolean
+  /**
+   * The immutable server-only key of a system account the server resolves by
+   * identity instead of by number or name (station layaway-cash, R11/U07).
+   */
+  systemKey?: string
   children?: AccountTemplate[]
 }
 
@@ -59,6 +64,13 @@ function getBaseAccounts(): AccountTemplate[] {
         leaf('2110', 'Accounts Payable', 'liability', 'payable', true),
         leaf('2120', 'Tax Payable', 'liability', 'tax', true),
         leaf('2150', 'Customer Advances', 'liability', 'current_liability'),
+        // Station layaway-cash (R08/R11, U07): the account a cash refund of a
+        // layaway that was completed without a sale journal is debited to. It is
+        // resolved by its system key, never by its number or its name.
+        {
+          ...leaf('2190', 'Returns Clearing', 'liability', 'current_liability', true),
+          systemKey: 'returns_clearing',
+        },
       ]),
       group('2200', 'Payroll Liabilities', 'liability', 'current_liability', [
         leaf('2210', 'Salary Payable', 'liability', 'payable', true),

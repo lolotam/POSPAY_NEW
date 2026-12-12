@@ -72,6 +72,7 @@ export async function POST(_request: NextRequest) {
             accountType: account.accountType as typeof chartOfAccounts.$inferInsert['accountType'],
             isGroup: account.isGroup,
             isSystemAccount: account.isSystemAccount,
+            systemKey: account.systemKey ?? null,
             parentId,
           }).returning()
 

@@ -43,7 +43,7 @@ type ZodIssue = ZodError['issues'][number]
 export async function validateBody<T>(
   request: Request,
   schema: ZodType<T>,
-  options?: { keepNulls?: boolean }
+  options?: { keepNulls?: boolean; moneyFields?: string[] }
 ): Promise<ValidationResult<T>> {
   if (!isJsonContentType(request.headers.get('content-type'))) {
     return {
@@ -67,6 +67,27 @@ export async function validateBody<T>(
         { error: 'Invalid JSON in request body' },
         { status: 400, issue: { code: 'INVALID_JSON' } }
       ),
+    }
+  }
+
+  // Station layaway-cash (R02/P8): the money fields of the raw body are checked
+  // before anything is stripped, trimmed, coerced or defaulted, so an explicit
+  // null, an empty string, padded text or a value with too much precision is
+  // refused instead of being silently repaired by the schema.
+  if (options?.moneyFields && options.moneyFields.length > 0) {
+    const invalidField = findInvalidMoneyInput(rawBody, options.moneyFields)
+    if (invalidField) {
+      return {
+        success: false,
+        response: NextResponse.json(
+          {
+            error: 'Check the amounts, deductions and allocations.',
+            code: 'PAYMENT_AMOUNTS_INVALID',
+            field: invalidField,
+          },
+          { status: 400 }
+        ),
+      }
     }
   }
 
@@ -266,6 +287,66 @@ function formatIssueCode(format: string): ErrorCode {
  */
 function fieldIssue(field: string, code: ErrorCode, params?: ErrorParams): FieldIssue {
   return params && isValidParams(code, params) ? { field, code, params } : { field, code }
+}
+
+/** A plain base-10 decimal with an optional sign and one to three decimals. */
+const MONEY_TEXT = /^-?\d+(\.\d{1,3})?$/
+
+/**
+ * The first in-scope money field of a raw JSON body that is not an exact decimal
+ * (station layaway-cash, R02/P8), or null when every field is acceptable.
+ *
+ * A field is acceptable when it is absent (only an absent property qualifies for
+ * omission) or when it is a finite JSON number whose `String(n)` is a plain
+ * decimal with at most three fractional digits, or a string of that exact shape.
+ * Everything else is refused: `null`, `""`, padded text, a leading `+`, exponent
+ * notation, a non-finite number, another type, or more precision than the money
+ * columns can hold. Nothing is rounded, truncated or coerced.
+ *
+ * A path may name a nested field (`items[].unitPrice`) and is walked through
+ * arrays and objects.
+ */
+export function findInvalidMoneyInput(raw: unknown, paths: readonly string[]): string | null {
+  for (const path of paths) {
+    const segments = path.split('.')
+    let current: unknown[] = [raw]
+
+    for (const segment of segments) {
+      const next: unknown[] = []
+      const isArraySegment = segment.endsWith('[]')
+      const key = isArraySegment ? segment.slice(0, -2) : segment
+
+      for (const node of current) {
+        if (node === null || typeof node !== 'object') continue
+        if (isArraySegment) {
+          const list = (node as Record<string, unknown>)[key]
+          if (!Array.isArray(list)) continue
+          for (const item of list) next.push(item)
+          continue
+        }
+        next.push((node as Record<string, unknown>)[key])
+      }
+
+      current = next
+    }
+
+    for (const value of current) {
+      if (value === undefined) continue
+      if (!isExactMoneyInput(value)) return path
+    }
+  }
+
+  return null
+}
+
+/** True when the raw JSON value is a number or a text an exact amount can be read from. */
+function isExactMoneyInput(value: unknown): boolean {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return false
+    return MONEY_TEXT.test(String(value))
+  }
+  if (typeof value === 'string') return MONEY_TEXT.test(value)
+  return false
 }
 
 /**

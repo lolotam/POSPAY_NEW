@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { layaways, layawayPayments, users } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
-import { addMoney, compareMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { postIfEnabled, PostingRequiredError } from '@/lib/accounting/post-if-enabled'
+import {
+  postLayawayReceiptToGL,
+  readPostingSettings,
+  type ReceiptAccounts,
+} from '@/lib/accounting/layaway-gl'
+import { addMoney, compareMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
@@ -17,14 +21,18 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
-/**
- * A money amount must fit the decimals of the currency of the tenant: a third decimal
- * is refused for a two-decimal company instead of being rounded away. The request
- * schema cannot know the currency, so the route checks the amount once it knows it.
- */
-function moneyError(name: string, value: number | string, currency: string): string | null {
-  const parsed = parseMoneyInput(toAmountText(value), currency)
-  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+/** The tenders a layaway receipt can be taken in (station layaway-cash, R03). */
+const LAYAWAY_METHODS = ['cash', 'card', 'bank_transfer', 'knet'] as const
+
+/** The refusal of an amount that is not exact for the currency of the tenant. */
+function amountsInvalid(): NextResponse {
+  return NextResponse.json(
+    {
+      error: 'Check the amounts, deductions and allocations.',
+      code: 'PAYMENT_AMOUNTS_INVALID',
+    },
+    { status: 400 }
+  )
 }
 
 // GET payments for a layaway
@@ -73,6 +81,7 @@ export async function GET(
         reference: layawayPayments.reference,
         receivedBy: layawayPayments.receivedBy,
         receivedByName: users.fullName,
+        autoPostSales: layawayPayments.autoPostSales,
         createdAt: layawayPayments.createdAt,
       })
       .from(layawayPayments)
@@ -90,7 +99,7 @@ export async function GET(
           status: layaway.status,
         },
         payments,
-      }
+      },
     }
   })
 
@@ -129,7 +138,11 @@ export async function POST(
     if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
-    const parsed = await validateBody(request, layawayPaymentSchema)
+    // Station layaway-cash (R02/P8): the amount is checked on the raw body,
+    // before the schema strips, trims or coerces anything.
+    const parsed = await validateBody(request, layawayPaymentSchema, {
+      moneyFields: ['amount'],
+    })
     if (!parsed.success) return { error: parsed.response }
 
     const { amount, paymentMethod, reference } = parsed.data
@@ -137,99 +150,197 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
     if (quotaError) return { error: quotaError }
 
-    // Get layaway with lock to prevent concurrent payment race conditions (RLS filters by tenant)
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+    // The amount is converted from the text the request sent; it is never
+    // rounded, and a value the currency cannot hold is refused.
+    const amountParsed = parseMoneyInput(
+      typeof amount === 'string' ? amount : String(amount),
+      currency
+    )
+    if (!amountParsed.ok) return { error: amountsInvalid() }
+    const paymentAmount = amountParsed.value
+
+    const method = paymentMethod || 'cash'
+    if (!(LAYAWAY_METHODS as readonly string[]).includes(method)) {
+      return {
+        error: NextResponse.json(
+          {
+            error: 'Choose cash, card, bank transfer or KNET.',
+            code: 'LAYAWAY_METHOD_UNSUPPORTED',
+          },
+          { status: 400 }
+        ),
+      }
+    }
+
+    // Station layaway-cash (R01/R05): the posting settings are read once for
+    // this operation and locked when the row exists; the lock is held to the
+    // commit. A missing row is OFF. The settings come before the document.
+    const settings = await readPostingSettings(tx, session.user.tenantId)
+
+    // Get layaway with lock to prevent concurrent payment race conditions
     const [layaway] = await tx
       .select()
       .from(layaways)
-      .where(eq(layaways.id, id))
+      .where(and(eq(layaways.id, id), eq(layaways.tenantId, session.user.tenantId)))
       .for('update')
 
     if (!layaway) {
       return { error: NextResponse.json({ error: 'Layaway not found' }, { status: 404 }) }
     }
 
-    if (layaway.status !== 'active') {
-      return { error: NextResponse.json({ error: 'Layaway is not active' }, { status: 400 }) }
-    }
+    // The receipts are locked with the contract, so the sum read here is the
+    // sum the write below adds to.
+    const receiptRows = await tx
+      .select({ id: layawayPayments.id, amount: layawayPayments.amount })
+      .from(layawayPayments)
+      .where(
+        and(
+          eq(layawayPayments.layawayId, id),
+          eq(layawayPayments.tenantId, session.user.tenantId),
+        )
+      )
+      .for('update')
 
-    // The currency of the tenant decides the decimals of every amount below.
-    const currency = await getTenantCurrency(tx, session.user.tenantId)
-
-    const amountError = moneyError('Payment amount', amount, currency)
-    if (amountError) {
-      return { error: NextResponse.json({ error: amountError }, { status: 400 }) }
-    }
-
-    const currentBalanceDue = moneyText(layaway.balanceDue, currency)
-    const paymentAmount = moneyText(amount, currency)
-
-    // Account for floating point precision with small tolerance.
-    // The tolerance is a money amount, not a percentage.
-    if (compareMoney(paymentAmount, addMoney(currentBalanceDue, '0.01', currency), currency) > 0) {
+    const total = parseMoneyInput(String(layaway.total), currency)
+    const paidStored = parseMoneyInput(String(layaway.paidAmount), currency)
+    const dueStored = parseMoneyInput(String(layaway.balanceDue), currency)
+    if (!total.ok || !paidStored.ok || !dueStored.ok) {
       return {
-        error: NextResponse.json({
-          error: `Payment amount exceeds remaining balance. Maximum payment: ${moneyText(currentBalanceDue, currency)}`
-        }, { status: 400 })
+        error: NextResponse.json(
+          { error: 'The layaway balance requires reconciliation.', code: 'LAYAWAY_BALANCE_MISMATCH' },
+          { status: 409 }
+        ),
       }
     }
 
-    // Clamp to remaining if very close (due to floating point)
-    const effectiveAmount = compareMoney(paymentAmount, currentBalanceDue, currency) > 0
-      ? currentBalanceDue
-      : paymentAmount
-    const effectiveMethod = (paymentMethod || 'cash') as 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card'
-
-    // Create payment record
-    const [payment] = await tx.insert(layawayPayments).values({
-      tenantId: session.user.tenantId,
-      layawayId: id,
-      amount: toDbAmount(effectiveAmount, currency, { integerDigits: 11 }),
-      paymentMethod: effectiveMethod,
-      reference: reference || null,
-      receivedBy: session.user.id,
-    }).returning()
-
-    // Post payment to GL: Dr Cash/Bank, Cr Advance Received
-    try {
-      await postLayawayPaymentToGL(tx, session.user.tenantId, {
-        layawayId: id,
-        layawayNo: layaway.layawayNo,
-        paymentDate: new Date().toISOString().split('T')[0],
-        amount: moneyNumber(effectiveAmount, currency),
-        paymentMethod: effectiveMethod,
-        customerId: layaway.customerId,
-        costCenterId: null,
-      })
-    } catch (glErr) {
-      console.warn('[GL] Failed to post layaway payment GL entry:', glErr)
+    // R02: the receipt sum, the paid amount and the stored due have to agree,
+    // otherwise the contract is drifted and no money is taken on it.
+    const receiptSum = sumMoney(
+      receiptRows.map((row: { amount: string }) => String(row.amount)),
+      currency
+    )
+    const liveDue = subMoney(total.value, receiptSum, currency)
+    if (
+      compareMoney(receiptSum, paidStored.value, currency) !== 0 ||
+      compareMoney(liveDue, dueStored.value, currency) !== 0
+    ) {
+      return {
+        error: NextResponse.json(
+          { error: 'The layaway balance requires reconciliation.', code: 'LAYAWAY_BALANCE_MISMATCH' },
+          { status: 409 }
+        ),
+      }
     }
 
+    // A contract that is marked fully paid but still carries a consistent
+    // positive residual can be collected on (legacy residual); a contract with
+    // nothing left cannot.
+    if (
+      layaway.status !== 'active' &&
+      !(layaway.status === 'fully_paid' && compareMoney(dueStored.value, '0', currency) > 0)
+    ) {
+      return { error: NextResponse.json({ error: 'Layaway is not active' }, { status: 400 }) }
+    }
+
+    if (compareMoney(paymentAmount, '0', currency) <= 0) {
+      return { error: amountsInvalid() }
+    }
+
+    // No tolerance and no clamping: an instalment is at most the exact live due.
+    if (compareMoney(paymentAmount, dueStored.value, currency) > 0) {
+      return {
+        error: NextResponse.json(
+          {
+            error: 'Maximum payment is ' + dueStored.value + '.',
+            code: 'AMOUNT_OVER_OUTSTANDING',
+            amount: dueStored.value,
+          },
+          { status: 400 }
+        ),
+      }
+    }
+
+    // Create payment record
+    const [payment] = await tx
+      .insert(layawayPayments)
+      .values({
+        tenantId: session.user.tenantId,
+        layawayId: id,
+        amount: toDbAmount(paymentAmount, currency, { integerDigits: 11 }),
+        paymentMethod: method as 'cash' | 'card' | 'bank_transfer' | 'knet',
+        reference: reference || null,
+        receivedBy: session.user.id,
+      })
+      .returning()
+
+    // Station layaway-cash (R05): the decision of this receipt is the decision
+    // of the locked snapshot. OFF (including a missing row) skips the posting
+    // callback entirely; ON requires one balanced journal in this transaction,
+    // or the whole operation rolls back. A posting failure is never swallowed.
+    let accounts: ReceiptAccounts | null = null
+    const outcome = await postIfEnabled(settings, async () => {
+      // The helper only calls this callback when the snapshot requires posting.
+      if (!settings) throw new PostingRequiredError('No posting snapshot for a required posting')
+      const posted = await postLayawayReceiptToGL(tx, session.user.tenantId, {
+        receiptId: payment.id,
+        layawayId: id,
+        layawayNo: layaway.layawayNo,
+        customerId: layaway.customerId,
+        paymentDate: new Date().toISOString().split('T')[0],
+        amount: paymentAmount,
+        method,
+        currency,
+        settings,
+      })
+      accounts = posted.accounts
+      return posted.entryIds
+    })
+
+    // The posting decision and the accounts of the journal are stored with the
+    // receipt, where they stay immutable; an OFF receipt stores no account.
+    await tx
+      .update(layawayPayments)
+      .set({
+        autoPostSales: outcome.autoPostSales,
+        tenderAccountId: accounts ? (accounts as ReceiptAccounts).tenderAccountId : null,
+        advanceAccountId: accounts ? (accounts as ReceiptAccounts).advanceAccountId : null,
+      })
+      .where(
+        and(
+          eq(layawayPayments.id, payment.id),
+          eq(layawayPayments.tenantId, session.user.tenantId),
+        )
+      )
+
     // Update layaway paidAmount, balanceDue, and status
-    const currentPaid = moneyText(layaway.paidAmount, currency)
-    const newPaidAmount = addMoney(currentPaid, effectiveAmount, currency)
-    const newBalanceDue = subMoney(moneyText(layaway.total, currency), newPaidAmount, currency)
+    const newPaidAmount = addMoney(paidStored.value, paymentAmount, currency)
+    const newBalanceDue = subMoney(total.value, newPaidAmount, currency)
 
-    // Check if layaway is fully paid. The tolerance is a money amount, not a percentage.
-    const isFullyPaid = compareMoney(newBalanceDue, '0.01', currency) <= 0
+    // Only an exact zero due gives fully_paid.
+    const isFullyPaid = compareMoney(newBalanceDue, '0', currency) === 0
     const newStatus = isFullyPaid ? 'fully_paid' : 'active'
-    const remainingBalance = compareMoney(newBalanceDue, '0', currency) > 0 ? newBalanceDue : '0'
 
-    await tx.update(layaways)
+    await tx
+      .update(layaways)
       .set({
         paidAmount: toDbAmount(newPaidAmount, currency, { integerDigits: 11 }),
-        balanceDue: toDbAmount(remainingBalance, currency, { integerDigits: 11 }),
+        balanceDue: toDbAmount(newBalanceDue, currency, { integerDigits: 11 }),
         status: newStatus,
         updatedAt: new Date(),
       })
-      .where(eq(layaways.id, id))
+      .where(and(eq(layaways.id, id), eq(layaways.tenantId, session.user.tenantId)))
 
     return {
       data: {
         payment,
         layawayStatus: newStatus,
-        newPaidAmount: moneyText(newPaidAmount, currency),
-        remaining: moneyText(remainingBalance, currency),
+        newPaidAmount,
+        remaining: newBalanceDue,
         autoCompleted: isFullyPaid,
+        autoPostSales: outcome.autoPostSales,
       },
       tenantId: session.user.tenantId,
       id,

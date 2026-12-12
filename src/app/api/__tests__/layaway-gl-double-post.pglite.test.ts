@@ -390,9 +390,12 @@ describe('completing a layaway with auto-posting of sales ON (PGlite)', () => {
       await tx.delete(schema.glEntries)
       await tx.delete(schema.layawayPayments)
       await tx.delete(schema.layawayItems)
+      // The summary payment of a completion points at its layaway (station
+      // layaway-cash, R11), so the payments are removed before the layaways.
+      // The assertions of this file are unchanged.
+      await tx.delete(schema.payments)
       await tx.delete(schema.layaways)
       await tx.delete(schema.saleItems)
-      await tx.delete(schema.payments)
       await tx.delete(schema.sales)
       await tx.delete(schema.stockMovements)
       await tx.delete(schema.documentCounters)

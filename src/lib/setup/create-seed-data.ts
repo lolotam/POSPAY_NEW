@@ -1101,6 +1101,7 @@ async function seedChartOfAccounts(
         accountType: account.accountType as typeof chartOfAccounts.$inferInsert['accountType'],
         isGroup: account.isGroup,
         isSystemAccount: account.isSystemAccount,
+        systemKey: account.systemKey ?? null,
         currency,
         parentId,
       }).returning()

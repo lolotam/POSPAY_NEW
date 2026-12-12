@@ -16,6 +16,11 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
+import { readPostingSettings } from '@/lib/accounting/layaway-gl'
+import {
+  postLayawayReturnToGL,
+  readLayawayReturnContext,
+} from '@/lib/accounting/layaway-return'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
 import { auditSaleCalculation } from '@/lib/ai/calculation-auditor'
@@ -3994,6 +3999,87 @@ export async function POST(request: NextRequest) {
                 return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
               }), currency), currency)
 
+              // Station layaway-cash (R08/U07): a return against a layaway that
+              // was completed while automatic posting was OFF has no sale
+              // voucher to reverse. Such a return is posted through Returns
+              // Clearing instead of reversing revenue, tax, cost and stock
+              // that were never written.
+              let layawayClearingReturn = false
+              if (isReturn && returnAgainst) {
+                const layawayReturn = await readLayawayReturnContext(
+                  tx,
+                  session.user.tenantId,
+                  returnAgainst
+                )
+
+                if (layawayReturn && !layawayReturn.postedCompletion) {
+                  if (layawayReturn.hasPostedReceipts) {
+                    // A completion that was confirmed OFF while some of its
+                    // receipts were posted needs the receipt-level consumption
+                    // ledger of R08 to split the covered and the uncovered part
+                    // of the refund. It is refused instead of being posted with
+                    // a rule this station has not settled.
+                    return {
+                      errorResponse: NextResponse.json(
+                        {
+                          error: 'Reconcile the original receipts before refunding.',
+                          code: 'LAYAWAY_TENDER_UNVERIFIED',
+                        },
+                        { status: 409 }
+                      ),
+                    }
+                  }
+
+                  if (compareMoney(receivablePartText, '0', currency) > 0) {
+                    return {
+                      errorResponse: NextResponse.json(
+                        {
+                          error: 'Reconcile the original receipts before refunding.',
+                          code: 'LAYAWAY_TENDER_UNVERIFIED',
+                        },
+                        { status: 409 }
+                      ),
+                    }
+                  }
+
+                  const returnSettings = await readPostingSettings(tx, session.user.tenantId)
+                  if (!returnSettings) {
+                    // A cash payout always needs its own balanced posting, and a
+                    // tenant without accounting settings has no account to post
+                    // it to.
+                    return {
+                      errorResponse: NextResponse.json(
+                        {
+                          error: 'Configure the required ledger accounts.',
+                          code: 'GL_ACCOUNTS_MISSING',
+                        },
+                        { status: 400 }
+                      ),
+                    }
+                  }
+
+                  await postLayawayReturnToGL(tx, session.user.tenantId, {
+                    refundSaleId: newSale.id,
+                    refundInvoiceNo: newSale.invoiceNo,
+                    originalSaleId: returnAgainst,
+                    originalInvoiceNo: layawayReturn.originalInvoiceNo,
+                    layawayId: layawayReturn.layawayId,
+                    layawayNo: layawayReturn.layawayNo,
+                    customerId: customerId || layawayReturn.customerId || null,
+                    postingDate: new Date().toISOString().split('T')[0],
+                    currency,
+                    settings: returnSettings,
+                    shares: refundShares.map((share) => ({
+                      method: share.method,
+                      amount: share.amount,
+                    })),
+                    creditShare: storeCreditPartText,
+                  })
+
+                  layawayClearingReturn = true
+                }
+              }
+
               // Station 3.4: a sale that is paid with several tenders is one
               // voucher. The tenders are debited on the account of their own
               // method, the change leaves the cash account, and the money of
@@ -4002,7 +4088,7 @@ export async function POST(request: NextRequest) {
               // never taken off the amount of the gift card items: the money
               // of the gift card items is paid by the tenders of the sale,
               // and the liability of the gift cards is what the sale creates.
-              if (tenderPlan) {
+              if (tenderPlan && !layawayClearingReturn) {
                 if (txTotal > 0 || tenderPlan.moneyTenders.length > 0) {
                   await postSaleToGL(tx, session.user.tenantId, {
                     saleId: newSale.id,
@@ -4030,7 +4116,7 @@ export async function POST(request: NextRequest) {
                     taxBreakdown: txTaxBreakdown ?? undefined,
                   })
                 }
-              } else if (regularTotal > 0 || isReturn) {
+              } else if (!layawayClearingReturn && (regularTotal > 0 || isReturn)) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the
                 // tenders settle. It never goes below zero.

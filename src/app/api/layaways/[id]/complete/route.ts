@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { layaways, layawayItems, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
+import { layaways, layawayItems, layawayPayments, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers, glEntries } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, asc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postSaleToGL } from '@/lib/accounting/auto-post'
-import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { postIfEnabled } from '@/lib/accounting/post-if-enabled'
+import {
+  postingErrorResponse,
+  proveLayawaySettlement,
+  readPostingSettings,
+  sumSettlement,
+} from '@/lib/accounting/layaway-gl'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, subMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib/money'
 import { roundDecimalValue } from '@/lib/utils/round'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -20,7 +24,7 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { layawayCompleteSchema } from '@/lib/validation/schemas/layaways'
-import { stripNullValues, validateParams } from '@/lib/validation/helpers'
+import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -28,22 +32,53 @@ import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branch
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 
+/** The refusal of a completion whose earlier journals cannot be proven (R05, P2). */
+function advanceMismatch(): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        'Earlier layaway journals could not be verified. Turn automatic posting back on or ask your accountant for help.',
+      code: 'LAYAWAY_ADVANCE_MISMATCH',
+    },
+    { status: 409 }
+  )
+}
+
+/** The refusal of a contract whose stored figures do not agree with its receipts. */
+function balanceMismatch(): NextResponse {
+  return NextResponse.json(
+    { error: 'The layaway balance requires reconciliation.', code: 'LAYAWAY_BALANCE_MISMATCH' },
+    { status: 409 }
+  )
+}
+
+/** The method of the summary payment of a completion (R08). */
+function summaryMethod(
+  receipts: { amount: string; paymentMethod: string }[],
+  currency: string
+): 'cash' | 'card' | 'bank_transfer' | 'knet' {
+  const methods = new Set(receipts.map((receipt) => receipt.paymentMethod))
+  if (methods.size === 1) {
+    return receipts[0].paymentMethod as 'cash' | 'card' | 'bank_transfer' | 'knet'
+  }
+
+  // Several methods: the largest individual tender wins; a tie goes to the
+  // first receipt in the order of the receipts.
+  let best = receipts[0]
+  for (const receipt of receipts) {
+    if (compareMoney(receipt.amount, best.amount, currency) > 0) best = receipt
+  }
+  return best.paymentMethod as 'cash' | 'card' | 'bank_transfer' | 'knet'
+}
+
 // POST complete a layaway (convert to sale)
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-  // Station 1.9b (review round 3, finding 5): the body is read inside the
-  // transaction, after the company-only refusal, so a scoped person cannot
-  // make the route parse its request before it is refused (B7).
-  let body: { warehouseId?: string | null } = {}
-
-  let result
-  try {
+  if (!paramsParsed.success) return paramsParsed.response
+  const { id } = paramsParsed.data
 
   const preSession = await authWithCompany()
   if (!preSession) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -54,470 +89,574 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  // Pre-validate accounting config before starting transaction.
-  // Station 1.9b (B6): the check reads only the accounting settings of the
-  // tenant, a table without a branch stamp, and it runs on its own tenant
-  // handle (the handle of the request is not open yet), so this route needs no
-  // privileged connection.
-  const acctError = await requireAccountingConfig(null, preSession.user.tenantId, 'sale')
-  if (acctError) return acctError
+  let result
+  try {
+    result = await withAuthTenantTransaction(async (session, tx) => {
+      // Station 1.9b, review round 2 (finding 1): a layaway carries no branch, so
+      // the completion is a company-wide screen (OD-3). A scoped person is refused
+      // before any read (B7).
+      requireCompanyScreen(scopeOf(session))
 
-  result = await withAuthTenantTransaction(async (session, tx) => {
-    // Station 1.9b, review round 2 (finding 1): a layaway carries no branch, so
-    // the completion is a company-wide screen (OD-3). A scoped person is refused
-    // before any read (B7): otherwise they could convert a layaway of another
-    // branch by sending a warehouse of their own branch in the body.
-    requireCompanyScreen(scopeOf(session))
-
-    try {
+      // Station layaway-cash (R02): the body of a completion carries the stock
+      // location and nothing else. A malformed body, an amount or a tender is
+      // refused instead of being ignored.
+      let body: { warehouseId?: string | null } = {}
       const text = await request.text()
       if (text) {
-        const raw = stripNullValues(JSON.parse(text))
-        const parsed = layawayCompleteSchema.safeParse(raw)
-        if (parsed.success) body = parsed.data
+        let raw: unknown
+        try {
+          raw = JSON.parse(text)
+        } catch {
+          return { error: NextResponse.json({ error: 'Invalid JSON in request body' }, { status: 400 }) }
+        }
+        const parsed = layawayCompleteSchema.strict().safeParse(raw)
+        if (!parsed.success) {
+          return {
+            error: NextResponse.json(
+              { error: 'Validation failed', details: parsed.error.issues },
+              { status: 400 }
+            ),
+          }
+        }
+        body = parsed.data
       }
-    } catch {
-      // Allow empty body - warehouse will be resolved to default
-    }
 
-    // Get layaway with lock (RLS filters by tenant)
-    const [layaway] = await tx
-      .select()
-      .from(layaways)
-      .where(and(
-        eq(layaways.id, id),
-        eq(layaways.tenantId, session.user.tenantId),
-      ))
-      .for('update')
+      // Station layaway-cash (R01/R05): the posting settings are read once for
+      // this operation and locked when the row exists; a missing row is OFF. The
+      // settings come before the document.
+      const settings = await readPostingSettings(tx, session.user.tenantId)
 
-    if (!layaway) {
-      return { error: NextResponse.json({ error: 'Layaway not found' }, { status: 404 }) }
-    }
+      // Get layaway with lock
+      const [layaway] = await tx
+        .select()
+        .from(layaways)
+        .where(and(eq(layaways.id, id), eq(layaways.tenantId, session.user.tenantId)))
+        .for('update')
 
-    // The currency of the tenant decides the decimals of every amount below.
-    const currency = await getTenantCurrency(tx, session.user.tenantId)
-
-    if (layaway.status !== 'active' && layaway.status !== 'fully_paid') {
-      return {
-        error: NextResponse.json({
-          error: `Layaway cannot be completed. Current status: ${layaway.status}`
-        }, { status: 400 })
+      if (!layaway) {
+        return { error: NextResponse.json({ error: 'Layaway not found' }, { status: 404 }) }
       }
-    }
 
-    // Verify all payments have been made (balance due should be 0 or very close).
-    // The tolerance is a money amount, not a percentage.
-    const balanceDue = moneyText(layaway.balanceDue, currency)
-    if (compareMoney(balanceDue, '0.01', currency) > 0) {
-      return {
-        error: NextResponse.json({
-          error: `Layaway has outstanding balance of ${moneyText(balanceDue, currency)}. All payments must be made before completing.`
-        }, { status: 400 })
+      // The currency of the tenant decides the decimals of every amount below.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+      if (layaway.status !== 'active' && layaway.status !== 'fully_paid') {
+        return {
+          error: NextResponse.json(
+            {
+              error: 'Layaway cannot be completed. Current status: ' + layaway.status,
+            },
+            { status: 400 }
+          ),
+        }
       }
-    }
 
-    // Get layaway items
-    const layawayItemsData = await tx
-      .select({
-        id: layawayItems.id,
-        itemId: layawayItems.itemId,
-        itemName: layawayItems.itemName,
-        quantity: layawayItems.quantity,
-        unitPrice: layawayItems.unitPrice,
-        total: layawayItems.total,
+      // The receipts are locked with the contract, in the order the settlement
+      // reads them (createdAt, then id).
+      const receipts = (await tx
+        .select({
+          id: layawayPayments.id,
+          amount: layawayPayments.amount,
+          paymentMethod: layawayPayments.paymentMethod,
+          autoPostSales: layawayPayments.autoPostSales,
+          tenderAccountId: layawayPayments.tenderAccountId,
+          advanceAccountId: layawayPayments.advanceAccountId,
+        })
+        .from(layawayPayments)
+        .where(
+          and(
+            eq(layawayPayments.layawayId, id),
+            eq(layawayPayments.tenantId, session.user.tenantId),
+          )
+        )
+        .orderBy(asc(layawayPayments.createdAt), asc(layawayPayments.id))
+        .for('update')) as {
+        id: string
+        amount: string
+        paymentMethod: string
+        autoPostSales: boolean | null
+        tenderAccountId: string | null
+        advanceAccountId: string | null
+      }[]
+
+      // Get layaway items
+      const layawayItemsData = await tx
+        .select({
+          id: layawayItems.id,
+          itemId: layawayItems.itemId,
+          itemName: layawayItems.itemName,
+          quantity: layawayItems.quantity,
+          unitPrice: layawayItems.unitPrice,
+          total: layawayItems.total,
+        })
+        .from(layawayItems)
+        .where(and(eq(layawayItems.layawayId, id), eq(layawayItems.tenantId, session.user.tenantId)))
+
+      // Station layaway-cash (R02/P6): the contract prices stored at creation are
+      // the prices of the sale; the completion never reauthorises them.
+      const lineItems = layawayItemsData.map((item) => ({
+        itemId: item.itemId,
+        lineTotal: mulMoney(item.quantity, item.unitPrice, currency),
+      }))
+      const taxCalcResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
+
+      const saleTaxBreakdown = taxCalcResult.taxBreakdown
+      const hasTemplateTax = !!(taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
+      const saleSubtotal = hasTemplateTax
+        ? taxCalcResult.subtotal
+        : parseMoneyInput(String(layaway.subtotal), currency).ok
+          ? (parseMoneyInput(String(layaway.subtotal), currency) as { value: string }).value
+          : null
+      const saleTaxAmount = hasTemplateTax
+        ? taxCalcResult.totalTax
+        : parseMoneyInput(String(layaway.taxAmount), currency).ok
+          ? (parseMoneyInput(String(layaway.taxAmount), currency) as { value: string }).value
+          : null
+
+      if (saleSubtotal === null || saleTaxAmount === null) return { error: balanceMismatch() }
+
+      // total = subtotal + the tax that is not included in the price.
+      const saleTotal = addMoney(saleSubtotal, saleTaxAmount, currency)
+
+      const totalStored = parseMoneyInput(String(layaway.total), currency)
+      const paidStored = parseMoneyInput(String(layaway.paidAmount), currency)
+      const dueStored = parseMoneyInput(String(layaway.balanceDue), currency)
+      if (!totalStored.ok || !paidStored.ok || !dueStored.ok) return { error: balanceMismatch() }
+
+      const receiptSum = sumMoney(
+        receipts.map((receipt) => String(receipt.amount)),
+        currency
+      )
+
+      // R02: the contract is settled only when every figure agrees exactly: the
+      // due is zero, the receipts add up to the paid amount, and the paid amount
+      // is the total of the contract as it is recalculated now.
+      if (
+        compareMoney(dueStored.value, '0', currency) !== 0 ||
+        compareMoney(receiptSum, paidStored.value, currency) !== 0 ||
+        compareMoney(paidStored.value, saleTotal, currency) !== 0 ||
+        compareMoney(totalStored.value, saleTotal, currency) !== 0
+      ) {
+        return { error: balanceMismatch() }
+      }
+
+      // Station layaway-cash (R05, P2): the earlier journals are proven before any
+      // business write. The proof lives in the layaway caller, not in the helper.
+      const proof = await proveLayawaySettlement(tx, session.user.tenantId, {
+        layawayId: id,
+        customerId: layaway.customerId,
+        receipts,
+        currency,
       })
-      .from(layawayItems)
-      .where(and(
-        eq(layawayItems.layawayId, id),
-        eq(layawayItems.tenantId, session.user.tenantId),
-      ))
+      if (!proof.ok) return { error: advanceMismatch() }
 
-    // Get warehouse - use provided or default
-    let warehouseId = body.warehouseId
-    if (!warehouseId) {
-      const defaultWarehouse = await tx.query.warehouses.findFirst({
-        where: and(
-          eq(warehouses.isDefault, true),
-          eq(warehouses.isActive, true),
-          eq(warehouses.tenantId, session.user.tenantId),
-        ),
-      })
-      if (defaultWarehouse) {
-        warehouseId = defaultWarehouse.id
-      } else {
-        // Fallback: get any active warehouse
-        const anyWarehouse = await tx.query.warehouses.findFirst({
+      // While posting is required every receipt has to be posted: an amount that
+      // was never posted cannot fund the debit of the settlement.
+      if (settings && settings.autoPostSales && proof.omitted.length > 0) {
+        return { error: advanceMismatch() }
+      }
+
+      const settledTotal = sumSettlement(proof.posted, currency)
+      if (compareMoney(settledTotal, paidStored.value, currency) !== 0 && proof.posted.length > 0) {
+        return { error: advanceMismatch() }
+      }
+
+      // Get warehouse - use provided or default
+      let warehouseId = body.warehouseId
+      if (!warehouseId) {
+        const defaultWarehouse = await tx.query.warehouses.findFirst({
           where: and(
+            eq(warehouses.isDefault, true),
             eq(warehouses.isActive, true),
             eq(warehouses.tenantId, session.user.tenantId),
           ),
         })
-        if (anyWarehouse) {
-          warehouseId = anyWarehouse.id
+        if (defaultWarehouse) {
+          warehouseId = defaultWarehouse.id
+        } else {
+          const anyWarehouse = await tx.query.warehouses.findFirst({
+            where: and(eq(warehouses.isActive, true), eq(warehouses.tenantId, session.user.tenantId)),
+          })
+          if (anyWarehouse) warehouseId = anyWarehouse.id
         }
       }
-    }
 
-    if (!warehouseId) {
-      return {
-        error: NextResponse.json({
-          error: 'No warehouse configured. Please set up a warehouse first.'
-        }, { status: 400 })
+      if (!warehouseId) {
+        return {
+          error: NextResponse.json(
+            { error: 'No warehouse configured. Please set up a warehouse first.' },
+            { status: 400 }
+          ),
+        }
       }
-    }
 
-    // Station 1.8: the branch of this operation.
-    //
-    // The layaway itself carries no branch, so the branch of the sale is the
-    // branch of the stock location the completion moves the goods from. The
-    // resolver locks that stock location FOR SHARE and validates its branch,
-    // so the stamp cannot change between the decision and the write.
-    const saleBranch = await resolveBranch(
-      tx,
-      session.user.tenantId,
-      { kind: 'warehouse', warehouseId }
-    )
-    const saleBranchId = branchIdOf(saleBranch)
-
-    // Every movement of this sale moves the goods of the stock location of the
-    // sale, so it carries the branch of THAT stock location. The branch of the
-    // movement and the branch of the sale have to agree: a stock location on
-    // another branch is refused as a site conflict instead of being stamped
-    // with the branch of the sale.
-    const movementBranchId = branchIdOf(saleBranch)
-    if (movementBranchId !== saleBranchId) {
-      throw new HierarchyConflictError(
-        'BRANCH_MISMATCH',
-        'The stock location of this layaway is on another branch than the sale.'
-      )
-    }
-
-    // Check stock availability with reservation awareness before creating the sale
-    // This prevents overselling items reserved by work orders, held sales, or estimates
-    const reservedFromWO = await tx
-      .select({
-        itemId: workOrderParts.itemId,
-        reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
+      // Station 1.8: the branch of this operation is the branch of the stock
+      // location the completion moves the goods from.
+      const saleBranch = await resolveBranch(tx, session.user.tenantId, {
+        kind: 'warehouse',
+        warehouseId,
       })
-      .from(workOrderParts)
-      .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-      .where(and(
-        eq(workOrders.status, 'draft'),
-        eq(workOrders.warehouseId, warehouseId!),
-        eq(workOrders.tenantId, session.user.tenantId),
-        eq(workOrderParts.tenantId, session.user.tenantId),
-      ))
-      .groupBy(workOrderParts.itemId)
-
-    const heldSalesData = await tx.query.heldSales.findMany({
-      where: and(
-        eq(heldSales.warehouseId, warehouseId!),
-        eq(heldSales.tenantId, session.user.tenantId),
-        sql`${heldSales.expiresAt} > NOW()`
-      ),
-    })
-
-    const reservedFromEst = await tx
-      .select({
-        itemId: insuranceEstimateItems.itemId,
-        reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
-      })
-      .from(insuranceEstimateItems)
-      .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-      .where(
-        and(
-          eq(insuranceEstimates.holdStock, true),
-          eq(insuranceEstimates.warehouseId, warehouseId!),
-          eq(insuranceEstimates.tenantId, session.user.tenantId),
-          eq(insuranceEstimateItems.tenantId, session.user.tenantId),
-          sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-          sql`${insuranceEstimateItems.itemId} IS NOT NULL`
+      const saleBranchId = branchIdOf(saleBranch)
+      const movementBranchId = branchIdOf(saleBranch)
+      if (movementBranchId !== saleBranchId) {
+        throw new HierarchyConflictError(
+          'BRANCH_MISMATCH',
+          'The stock location of this layaway is on another branch than the sale.'
         )
-      )
-      .groupBy(insuranceEstimateItems.itemId)
-
-    const reservedMap = new Map<string, number>()
-    for (const r of reservedFromWO) {
-      reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
-    }
-    for (const held of heldSalesData) {
-      const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-      if (Array.isArray(cartItems)) {
-        for (const ci of cartItems) {
-          if (ci.itemId) {
-            reservedMap.set(ci.itemId, (reservedMap.get(ci.itemId) || 0) + (ci.quantity || 0))
-          }
-        }
       }
-    }
-    for (const r of reservedFromEst) {
-      if (r.itemId) {
+
+      // Check stock availability with reservation awareness before creating the sale
+      const reservedFromWO = await tx
+        .select({
+          itemId: workOrderParts.itemId,
+          reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
+        })
+        .from(workOrderParts)
+        .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
+        .where(
+          and(
+            eq(workOrders.status, 'draft'),
+            eq(workOrders.warehouseId, warehouseId),
+            eq(workOrders.tenantId, session.user.tenantId),
+            eq(workOrderParts.tenantId, session.user.tenantId),
+          )
+        )
+        .groupBy(workOrderParts.itemId)
+
+      const heldSalesData = await tx.query.heldSales.findMany({
+        where: and(
+          eq(heldSales.warehouseId, warehouseId),
+          eq(heldSales.tenantId, session.user.tenantId),
+          sql`${heldSales.expiresAt} > NOW()`,
+        ),
+      })
+
+      const reservedFromEst = await tx
+        .select({
+          itemId: insuranceEstimateItems.itemId,
+          reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
+        })
+        .from(insuranceEstimateItems)
+        .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
+        .where(
+          and(
+            eq(insuranceEstimates.holdStock, true),
+            eq(insuranceEstimates.warehouseId, warehouseId),
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
+            sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+          )
+        )
+        .groupBy(insuranceEstimateItems.itemId)
+
+      const reservedMap = new Map<string, number>()
+      for (const r of reservedFromWO) {
         reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
       }
-    }
-
-    // Validate stock for all items before proceeding
-    const insufficientItems: string[] = []
-    for (const item of layawayItemsData) {
-      if (!item.itemId) continue
-      // A quantity is not money.
-      const quantity = parseFloat(item.quantity)
-      const [itemRecord] = await tx
-        .select({ id: itemsTable.id, trackStock: itemsTable.trackStock })
-        .from(itemsTable)
-        .where(and(
-          eq(itemsTable.id, item.itemId),
-          eq(itemsTable.tenantId, session.user.tenantId),
-        ))
-      if (itemRecord?.trackStock) {
-        const [stock] = await tx
-          .select({ currentStock: warehouseStock.currentStock })
-          .from(warehouseStock)
-          .where(and(
-            eq(warehouseStock.warehouseId, warehouseId),
-            eq(warehouseStock.itemId, item.itemId),
-            eq(warehouseStock.tenantId, session.user.tenantId),
-          ))
-        const currentStock = stock ? parseFloat(stock.currentStock) : 0
-        const reserved = reservedMap.get(item.itemId) || 0
-        const available = currentStock - reserved
-        if (available < quantity) {
-          insufficientItems.push(`${item.itemName} (need: ${quantity}, available: ${Math.max(0, available)})`)
+      for (const held of heldSalesData) {
+        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
+        if (Array.isArray(cartItems)) {
+          for (const ci of cartItems) {
+            if (ci.itemId) {
+              reservedMap.set(ci.itemId, (reservedMap.get(ci.itemId) || 0) + (ci.quantity || 0))
+            }
+          }
         }
       }
-    }
-
-    if (insufficientItems.length > 0) {
-      return {
-        error: NextResponse.json({
-          error: `Insufficient stock for: ${insufficientItems.join(', ')}`,
-          insufficientStockItems: insufficientItems,
-        }, { status: 400 })
+      for (const r of reservedFromEst) {
+        if (r.itemId) {
+          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+        }
       }
-    }
 
-    // Calculate per-item tax using template system for the sale
-    const lineItems = layawayItemsData.map(item => ({
-      itemId: item.itemId,
-      lineTotal: mulMoney(item.quantity, item.unitPrice, currency),
-    }))
-    const taxCalcResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
-
-    // Use template values if available, otherwise use stored layaway values
-    const saleTaxBreakdown = taxCalcResult.taxBreakdown
-    const hasTemplateTax = !!(taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
-    const saleSubtotal = hasTemplateTax ? moneyText(taxCalcResult.subtotal, currency) : moneyText(layaway.subtotal, currency)
-    const saleTaxAmount = hasTemplateTax ? moneyText(taxCalcResult.totalTax, currency) : moneyText(layaway.taxAmount, currency)
-    const saleTotal = hasTemplateTax
-      ? addMoney(taxCalcResult.subtotal, taxCalcResult.totalTax, currency)
-      : moneyText(layaway.total, currency)
-
-    // Lock order (station 1.10, F4/F6/F7): document -> customer ->
-    // nextCounterNumber -> the insert of the sale -> the usage row. The row of
-    // the customer is locked before the counter, so this sale and a
-    // concurrent POS sale of the same customer cannot deadlock.
-    // The lock is only as strong as the request needs: completing a layaway
-    // does not change the balance of the customer, so it locks the row for
-    // key share. A lock for update here would deadlock with
-    // PUT /api/vehicles/[id], which locks the vehicle and then inserts a row
-    // of ownership history whose foreign key takes a key share lock on the
-    // customer.
-    if (layaway.customerId) {
-      await tx
-        .select({ id: customers.id })
-        .from(customers)
-        .where(and(
-          eq(customers.id, layaway.customerId),
-          eq(customers.tenantId, session.user.tenantId),
-        ))
-        .for('key share')
-    }
-
-    // Create sale from layaway
-    // Station 1.9, K6: the sale lands in the branch of its own stock
-    // location, so that branch has to be inside the scope of the person. The
-    // movements and the payments of the sale carry the same branch. The check
-    // runs before the counter, so a refused request burns no invoice number.
-    requireBranchAccess(scopeOf(session), saleBranchId)
-
-    // The invoice number comes from the per-tenant counter, taken right before the insert.
-    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
-
-    const saleResult = await tx.insert(sales).values(salesInsert({
-      tenantId: session.user.tenantId,
-      invoiceNo,
-      customerId: layaway.customerId,
-      warehouseId,
-      // Station 1.8: the branch of the operation.
-      branchId: saleBranchId,
-      subtotal: toDbAmount(saleSubtotal, currency, { integerDigits: 11 }),
-      taxAmount: toDbAmount(saleTaxAmount, currency, { integerDigits: 11 }),
-      taxBreakdown: toTaxBreakdownJson(saleTaxBreakdown ?? null),
-      total: toDbAmount(saleTotal, currency, { integerDigits: 11 }),
-      paidAmount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }), // All paid
-      paymentMethod: 'cash', // Mark as completed via layaway
-      status: 'completed',
-      notes: `Converted from layaway ${layaway.layawayNo}`,
-      createdBy: session.user.id,
-      // Station 4.5 (section 1.8): the marks of the invoice.
-      ...(await invoiceMarksFor(tx as unknown as TenantDb, {
-        tenantId: session.user.tenantId,
-        writer: 'layaway_completion',
-        owner: 'legacy',
-      })),
-    })).returning()
-    const newSale = (saleResult as typeof sales.$inferSelect[])[0]
-
-    // Create sale items and update stock
-    let totalCOGS = '0'
-    for (let idx = 0; idx < layawayItemsData.length; idx++) {
-      const item = layawayItemsData[idx]
-      // A quantity is not money.
-      const quantity = parseFloat(item.quantity)
-      const perItem = taxCalcResult.perItemTax[idx]
-      const itemTaxAmount = perItem ? perItem.taxAmount : 0
-      const itemLineTotal = mulMoney(item.quantity, item.unitPrice, currency)
-      // The tax rate is a percentage, not money.
-      const itemTaxRate = Number(itemLineTotal) > 0
-        ? roundDecimalValue((itemTaxAmount / Number(itemLineTotal)) * 100, 2)
-        : 0
-
-      // Create sale item with per-item tax
-      await tx.insert(saleItems).values({
-        tenantId: session.user.tenantId,
-        saleId: newSale.id,
-        itemId: item.itemId,
-        itemName: item.itemName,
-        quantity: item.quantity, // A quantity is not money
-        unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
-        taxRate: String(itemTaxRate),
-        taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
-        taxBreakdown: toTaxBreakdownJson(perItem?.taxBreakdown ?? null),
-        total: toDbAmount(item.total, currency, { integerDigits: 11 }),
-      })
-
-      // Update stock if item exists and tracks stock
-      if (item.itemId) {
+      // Validate stock for all items before proceeding
+      const insufficientItems: string[] = []
+      for (const item of layawayItemsData) {
+        if (!item.itemId) continue
+        // A quantity is not money.
+        const quantity = parseFloat(item.quantity)
         const [itemRecord] = await tx
-          .select({ id: itemsTable.id, trackStock: itemsTable.trackStock, costPrice: itemsTable.costPrice })
+          .select({ id: itemsTable.id, trackStock: itemsTable.trackStock })
           .from(itemsTable)
-          .where(and(
-            eq(itemsTable.id, item.itemId),
-            eq(itemsTable.tenantId, session.user.tenantId),
-          ))
-
-        // Accumulate COGS from item cost prices
-        if (itemRecord?.costPrice) {
-          totalCOGS = addMoney(totalCOGS, mulMoney(itemRecord.costPrice, quantity, currency), currency)
-        }
-
+          .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
         if (itemRecord?.trackStock) {
-          // Lock and update warehouse stock
-          const [existingStock] = await tx
-            .select()
+          const [stock] = await tx
+            .select({ currentStock: warehouseStock.currentStock })
             .from(warehouseStock)
-            .where(and(
-              eq(warehouseStock.warehouseId, warehouseId),
-              eq(warehouseStock.itemId, item.itemId),
-              eq(warehouseStock.tenantId, session.user.tenantId),
-            ))
-            .for('update')
-
-          // Check if sufficient stock exists before deducting.
-          // A stock level is a quantity, not money.
-          const currentStock = existingStock ? parseFloat(existingStock.currentStock) : 0
-          if (currentStock < quantity) {
-            throw new Error(
-              `Insufficient stock for item "${item.itemName}". Available: ${currentStock}, Required: ${quantity}`
+            .where(
+              and(
+                eq(warehouseStock.warehouseId, warehouseId),
+                eq(warehouseStock.itemId, item.itemId),
+                eq(warehouseStock.tenantId, session.user.tenantId),
+              )
+            )
+          const currentStock = stock ? parseFloat(stock.currentStock) : 0
+          const reserved = reservedMap.get(item.itemId) || 0
+          const available = currentStock - reserved
+          if (available < quantity) {
+            insufficientItems.push(
+              item.itemName + ' (need: ' + quantity + ', available: ' + Math.max(0, available) + ')'
             )
           }
-
-          if (existingStock) {
-            await tx.update(warehouseStock)
-              .set({
-                currentStock: sql`${warehouseStock.currentStock} - ${quantity}`,
-                updatedAt: new Date(),
-              })
-              .where(and(
-                eq(warehouseStock.id, existingStock.id),
-                eq(warehouseStock.tenantId, session.user.tenantId),
-              ))
-          }
-
-          // Create stock movement record
-          await tx.insert(stockMovements).values(stockMovementInsert({
-            tenantId: session.user.tenantId,
-            warehouseId,
-            // Station 1.8: the movement carries the branch of its own stock
-            // location, which is the branch of this sale.
-            branchId: movementBranchId,
-            itemId: item.itemId,
-            type: 'out',
-            quantity: Math.abs(quantity).toString(),
-            notes: `Sale from layaway ${layaway.layawayNo}`,
-            referenceType: 'sale',
-            referenceId: newSale.id,
-            createdBy: session.user.id,
-          }))
         }
       }
-    }
 
-    // Create a payment record linking all layaway payments to the sale
-    // This creates a summary payment for audit purposes
-    await tx.insert(payments).values(paymentInsert({
-      tenantId: session.user.tenantId,
-      saleId: newSale.id,
-      // Station 1.8: the payment copies the branch of the sale it pays.
-      branchId: newSale.branchId,
-      amount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }),
-      method: 'cash', // Summary payment method
-      reference: `Layaway payments from ${layaway.layawayNo}`,
-      receivedBy: session.user.id,
-    }))
+      if (insufficientItems.length > 0) {
+        return {
+          error: NextResponse.json(
+            {
+              error: 'Insufficient stock for: ' + insufficientItems.join(', '),
+              insufficientStockItems: insufficientItems,
+            },
+            { status: 400 }
+          ),
+        }
+      }
 
-    // Post sale to GL (revenue, tax, COGS)
-    const saleTaxBreakdownForGL = saleTaxBreakdown as TaxBreakdownItem[] | undefined
-    await postSaleToGL(tx, session.user.tenantId, {
-      saleId: newSale.id,
-      invoiceNumber: invoiceNo,
-      saleDate: new Date().toISOString().split('T')[0],
-      subtotal: moneyNumber(saleSubtotal, currency),
-      tax: moneyNumber(saleTaxAmount, currency),
-      discount: 0,
-      total: moneyNumber(saleTotal, currency),
-      amountPaid: moneyNumber(layaway.paidAmount, currency),
-      creditAmount: 0,
-      costOfGoodsSold: moneyNumber(totalCOGS, currency),
-      paymentMethod: 'cash',
-      customerId: layaway.customerId || null,
-      taxBreakdown: saleTaxBreakdownForGL,
-    })
+      // Lock order (station 1.10): document -> customer -> nextCounterNumber.
+      if (layaway.customerId) {
+        await tx
+          .select({ id: customers.id })
+          .from(customers)
+          .where(and(eq(customers.id, layaway.customerId), eq(customers.tenantId, session.user.tenantId)))
+          .for('key share')
+      }
 
-    // Update layaway status to completed
-    await tx.update(layaways)
-      .set({
+      requireBranchAccess(scopeOf(session), saleBranchId)
+
+      const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
+      const method = summaryMethod(receipts, currency)
+
+      const saleResult = await tx.insert(sales).values(salesInsert({
+        tenantId: session.user.tenantId,
+        invoiceNo,
+        customerId: layaway.customerId,
+        warehouseId,
+        branchId: saleBranchId,
+        subtotal: toDbAmount(saleSubtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(saleTaxAmount, currency, { integerDigits: 11 }),
+        taxBreakdown: toTaxBreakdownJson(saleTaxBreakdown ?? null),
+        total: toDbAmount(saleTotal, currency, { integerDigits: 11 }),
+        paidAmount: toDbAmount(paidStored.value, currency, { integerDigits: 11 }),
+        paymentMethod: method,
         status: 'completed',
-        updatedAt: new Date(),
-      })
-      .where(and(
-        eq(layaways.id, id),
-        eq(layaways.tenantId, session.user.tenantId),
-      ))
+        notes: 'Converted from layaway ' + layaway.layawayNo,
+        createdBy: session.user.id,
+        ...(await invoiceMarksFor(tx as unknown as TenantDb, {
+          tenantId: session.user.tenantId,
+          writer: 'layaway_completion',
+          owner: 'legacy',
+        })),
+      })).returning()
+      const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
-    return {
-      data: {
-        layaway: { id: layaway.id, layawayNo: layaway.layawayNo, status: 'completed' },
-        sale: { id: newSale.id, invoiceNo: newSale.invoiceNo },
-      },
-      tenantId: session.user.tenantId,
-      warehouseId,
-      // The branch of the stock location the completion moves the goods from,
-      // which is the branch of the sale.
-      branchId: saleBranchId,
-    }
-  })
+      // Create sale items and update stock
+      let totalCOGS = '0'
+      for (let idx = 0; idx < layawayItemsData.length; idx++) {
+        const item = layawayItemsData[idx]
+        // A quantity is not money.
+        const quantity = parseFloat(item.quantity)
+        const perItem = taxCalcResult.perItemTax[idx]
+        const itemTaxAmount = perItem ? perItem.taxAmount : '0'
+        const itemLineTotal = mulMoney(item.quantity, item.unitPrice, currency)
+        // The tax rate is a percentage, not money.
+        const itemTaxRate = Number(itemLineTotal) > 0
+          ? roundDecimalValue((Number(itemTaxAmount) / Number(itemLineTotal)) * 100, 2)
+          : 0
+
+        await tx.insert(saleItems).values({
+          tenantId: session.user.tenantId,
+          saleId: newSale.id,
+          itemId: item.itemId,
+          itemName: item.itemName,
+          quantity: item.quantity, // A quantity is not money
+          unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+          taxRate: String(itemTaxRate),
+          taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
+          taxBreakdown: toTaxBreakdownJson(perItem?.taxBreakdown ?? null),
+          total: toDbAmount(item.total, currency, { integerDigits: 11 }),
+        })
+
+        if (item.itemId) {
+          const [itemRecord] = await tx
+            .select({ id: itemsTable.id, trackStock: itemsTable.trackStock, costPrice: itemsTable.costPrice })
+            .from(itemsTable)
+            .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
+
+          if (itemRecord?.costPrice) {
+            totalCOGS = addMoney(totalCOGS, mulMoney(itemRecord.costPrice, String(quantity), currency), currency)
+          }
+
+          if (itemRecord?.trackStock) {
+            const [existingStock] = await tx
+              .select()
+              .from(warehouseStock)
+              .where(
+                and(
+                  eq(warehouseStock.warehouseId, warehouseId),
+                  eq(warehouseStock.itemId, item.itemId),
+                  eq(warehouseStock.tenantId, session.user.tenantId),
+                )
+              )
+              .for('update')
+
+            const currentStock = existingStock ? parseFloat(existingStock.currentStock) : 0
+            if (currentStock < quantity) {
+              throw new Error(
+                'Insufficient stock for item "' + item.itemName + '". Available: ' + currentStock + ', Required: ' + quantity
+              )
+            }
+
+            if (existingStock) {
+              await tx
+                .update(warehouseStock)
+                .set({
+                  currentStock: sql`${warehouseStock.currentStock} - ${quantity}`,
+                  updatedAt: new Date(),
+                })
+                .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
+            }
+
+            await tx.insert(stockMovements).values(stockMovementInsert({
+              tenantId: session.user.tenantId,
+              warehouseId,
+              branchId: movementBranchId,
+              itemId: item.itemId,
+              type: 'out',
+              quantity: Math.abs(quantity).toString(),
+              notes: 'Sale from layaway ' + layaway.layawayNo,
+              referenceType: 'sale',
+              referenceId: newSale.id,
+              createdBy: session.user.id,
+            }))
+          }
+        }
+      }
+
+      // Station layaway-cash (R06/R08): the completion receives no money. One
+      // summary payment row carries the money the receipts brought in, on the
+      // method of those receipts, and it is linked to the layaway it settles.
+      const [summary] = await tx
+        .insert(payments)
+        .values(paymentInsert({
+          tenantId: session.user.tenantId,
+          saleId: newSale.id,
+          branchId: newSale.branchId,
+          amount: toDbAmount(paidStored.value, currency, { integerDigits: 11 }),
+          appliedAmount: toDbAmount(paidStored.value, currency, { integerDigits: 11 }),
+          method,
+          reference: 'Layaway payments from ' + layaway.layawayNo,
+          receivedBy: session.user.id,
+          layawayId: id,
+        }))
+        .returning()
+
+      // Station layaway-cash (R05/R06): OFF completes without any GL write; ON
+      // requires the sale voucher with the advance settlement in this
+      // transaction, or the whole completion rolls back.
+      const saleTaxBreakdownForGL = saleTaxBreakdown as TaxBreakdownItem[] | undefined
+      const outcome = await postIfEnabled(settings, async () => {
+        return postSaleToGL(tx, session.user.tenantId, {
+          saleId: newSale.id,
+          invoiceNumber: invoiceNo,
+          saleDate: new Date().toISOString().split('T')[0],
+          subtotal: saleSubtotal,
+          tax: saleTaxAmount,
+          discount: '0',
+          total: saleTotal,
+          // The completion takes no money: the tenders were taken by the receipts.
+          amountPaid: parseMoneyInput('0', currency).ok
+            ? (parseMoneyInput('0', currency) as { value: string }).value
+            : '0.000',
+          creditAmount: paidStored.value,
+          costOfGoodsSold: totalCOGS,
+          paymentMethod: method,
+          customerId: layaway.customerId || null,
+          taxBreakdown: saleTaxBreakdownForGL,
+          // The snapshot of this operation: postSaleToGL reads no setting itself.
+          config: settings,
+          // The settlement of the advances of the receipts, by receipt.
+          advanceSettlement: proof.posted.map((line) => ({
+            accountId: line.advanceAccountId,
+            amount: line.amount,
+            receiptId: line.receiptId,
+          })),
+        })
+      })
+
+      // Station layaway-cash (R08/R11): the completion evidence is written with
+      // the summary, in the same transaction, whether or not GL rows exist.
+      const saleLines = outcome.autoPostSales
+        ? ((await tx
+            .select({
+              accountId: glEntries.accountId,
+              debit: glEntries.debit,
+              credit: glEntries.credit,
+              againstVoucherType: glEntries.againstVoucherType,
+              againstVoucherId: glEntries.againstVoucherId,
+            })
+            .from(glEntries)
+            .where(
+              and(
+                eq(glEntries.tenantId, session.user.tenantId),
+                eq(glEntries.voucherType, 'sale'),
+                eq(glEntries.voucherId, newSale.id),
+              )
+            )) as {
+            accountId: string
+            debit: string
+            credit: string
+            againstVoucherType: string | null
+            againstVoucherId: string | null
+          }[])
+        : []
+
+      await tx
+        .update(payments)
+        .set({
+          layawayCompletionEvidence: {
+            autoPostSales: outcome.autoPostSales,
+            layawayId: id,
+            layawayNo: layaway.layawayNo,
+            saleId: newSale.id,
+            customerId: layaway.customerId,
+            receipts: receipts.map((receipt) => ({
+              receiptId: receipt.id,
+              method: receipt.paymentMethod,
+              amount: String(receipt.amount),
+              posted: receipt.autoPostSales === true,
+              tenderAccountId: receipt.tenderAccountId,
+              advanceAccountId: receipt.advanceAccountId,
+            })),
+            saleLines,
+          },
+        })
+        .where(and(eq(payments.id, summary.id), eq(payments.tenantId, session.user.tenantId)))
+
+      // Update layaway status to completed
+      await tx
+        .update(layaways)
+        .set({ status: 'completed', updatedAt: new Date() })
+        .where(and(eq(layaways.id, id), eq(layaways.tenantId, session.user.tenantId)))
+
+      return {
+        data: {
+          layaway: { id: layaway.id, layawayNo: layaway.layawayNo, status: 'completed' },
+          sale: { id: newSale.id, invoiceNo: newSale.invoiceNo },
+          autoPostSales: outcome.autoPostSales,
+        },
+        tenantId: session.user.tenantId,
+        warehouseId,
+        branchId: saleBranchId,
+      }
+    })
   } catch (err: unknown) {
+    // Station layaway-cash: a posting failure is a refusal of the contract, not
+    // a server fault; the transaction has already rolled back.
+    const postingRefusal = postingErrorResponse(err)
+    if (postingRefusal) return postingRefusal
+
     const message = err instanceof Error ? err.message : 'Failed to complete layaway'
     if (message.startsWith('Insufficient stock')) {
       return NextResponse.json({ error: message }, { status: 400 })
