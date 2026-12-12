@@ -91,6 +91,11 @@ const SERVICE_ITEM_ID = 'ffff1111-1111-4111-8111-111111114801'
 const PLAN_ID = '9999aaaa-1111-4111-8111-111111114801'
 const VERSION_ID = '9999bbbb-1111-4111-8111-111111114802'
 
+// Owner decision A of 2026-12-11: a sale that takes cash needs the open shift
+// of the cashier.
+const POS_PROFILE_SALON = 'aaaa3333-3333-4333-8333-111111114801'
+const SHIFT_SALON = 'aaaa4444-4444-4444-8444-111111114801'
+
 function planBody() {
   return {
     base: { enabled: true, calc: { kind: 'PCT' as const, bps: 1000 } },
@@ -150,6 +155,50 @@ function salePayload() {
     total: 10,
     amountPaid: 10,
   }
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): the register
+ * of the branch, the assignment of the cashier on it and the shift the cashier
+ * works in. A sale that takes cash is taken in that shift.
+ */
+async function openShiftForCashier() {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.posProfiles).values({
+      id: POS_PROFILE_SALON,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_SALON,
+      name: 'Salon POS',
+      warehouseId: WH_SALON,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_SALON,
+      userId: USER_OWNER,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: SHIFT_SALON,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_SALON,
+      entryNumber: 'OPEN-SALON-1',
+      posProfileId: POS_PROFILE_SALON,
+      userId: USER_OWNER,
+      warehouseId: WH_SALON,
+      status: 'open',
+      openingTime: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    // The cash the drawer of the shift holds when it opens: a cash refund is
+    // refused when it is more than the cash of that drawer.
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: SHIFT_SALON,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
+    })
+  })
 }
 
 describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
@@ -260,11 +309,17 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
       })
     })
 
+    // The journal of a deployment carries the migrations between the fence
+    // and 0158; the suite replays them in the order of the journal, the way
+    // drizzle-kit migrate applies them.
+    await applyJournaledMigration(pglite, '0157_payment_shift')
     await applyJournaledMigration(pglite, '0158_salon_automatic_commission')
 
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
     actAsOwner()
+
+    await openShiftForCashier()
   }, 300_000)
 
   afterAll(async () => {

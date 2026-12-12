@@ -104,6 +104,11 @@ const SERVICE_ITEM_ID = 'ffff1111-1111-4111-8111-111111115801'
 const PLAN_ID = '9999aaaa-1111-4111-8111-111111115801'
 const VERSION_ID = '9999bbbb-1111-4111-8111-111111115802'
 
+// Owner decision A of 2026-12-11: a sale that takes cash needs the open shift
+// of the cashier.
+const POS_PROFILE_SALON = 'aaaa3333-3333-4333-8333-111111115801'
+const SHIFT_SALON = 'aaaa4444-4444-4444-8444-111111115801'
+
 const PLAN_BODY = JSON.stringify({
   base: { enabled: true, calc: { kind: 'PCT', bps: 1000 } },
   tiers: { enabled: false },
@@ -202,6 +207,53 @@ function salePayload() {
   }
 }
 
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): the register
+ * of the branch, the assignment of the cashier on it and the shift the cashier
+ * works in. A sale that takes cash is taken in that shift.
+ *
+ * The rows are seeded after the migration chain, so the cutover of 0158 sees
+ * the committed companies exactly as it sees them in production.
+ */
+async function openShiftForCashier() {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.posProfiles).values({
+      id: POS_PROFILE_SALON,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_SALON,
+      name: 'Salon POS',
+      warehouseId: WH_SALON,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_SALON,
+      userId: USER_OWNER,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: SHIFT_SALON,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_SALON,
+      entryNumber: 'OPEN-SALON-1',
+      posProfileId: POS_PROFILE_SALON,
+      userId: USER_OWNER,
+      warehouseId: WH_SALON,
+      status: 'open',
+      openingTime: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    // The cash the drawer of the shift holds when it opens: a cash refund is
+    // refused when it is more than the cash of that drawer.
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: SHIFT_SALON,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
+    })
+  })
+}
+
 describe('station 4.5: migration 0158 inside the single transaction of drizzle migrate (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
@@ -240,6 +292,8 @@ describe('station 4.5: migration 0158 inside the single transaction of drizzle m
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
     actAsOwner()
+
+    await openShiftForCashier()
   }, 600_000)
 
   afterAll(async () => {

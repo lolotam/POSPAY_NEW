@@ -110,6 +110,14 @@ const PLAN_ID = '9999aaaa-1111-4111-8111-111111114701'
 const VERSION_A = '9999bbbb-1111-4111-8111-111111114702'
 const VERSION_B = '9999cccc-1111-4111-8111-111111114703'
 
+// Owner decision A of 2026-12-11: a sale that takes cash needs the open shift
+// of the cashier, so the fixture opens one register and one shift per branch
+// the suites sell in.
+const POS_PROFILE_SALON = 'aaaa3333-3333-4333-8333-111111114701'
+const POS_PROFILE_RETAIL = 'aaaa3333-3333-4333-8333-111111114702'
+const SHIFT_SALON = 'aaaa4444-4444-4444-8444-111111114701'
+const SHIFT_RETAIL = 'aaaa4444-4444-4444-8444-111111114702'
+
 function planBody(bps: number): CommissionPlanWire {
   return {
     base: { enabled: true, calc: { kind: 'PCT', bps } },
@@ -186,6 +194,12 @@ async function cleanState() {
     await tx.delete(schema.sales)
     await tx.delete(schema.documentCounters)
     await tx.delete(schema.stockMovements)
+    // The shift of the cashier is fixture state too: every test opens the one
+    // it sells in.
+    await tx.delete(schema.posOpeningBalances)
+    await tx.delete(schema.posOpeningEntries)
+    await tx.delete(schema.posProfileUsers)
+    await tx.delete(schema.posProfiles)
   })
 }
 
@@ -201,6 +215,63 @@ async function setActivation(present: boolean) {
         poolZone: 'Asia/Kuwait',
       })
     }
+  })
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): the register
+ * of the branch, the assignment of the cashier on it and the shift the cashier
+ * works in. A sale that takes cash is taken in that shift.
+ *
+ * A cashier works in one shift at a time: the route takes the open shift of the
+ * cashier, so opening the shift of another branch replaces the previous one.
+ */
+async function openShiftForCashier(input: {
+  branchId: string
+  warehouseId: string
+  posProfileId: string
+  shiftId: string
+  entryNumber: string
+}) {
+  await withoutTenant(async (tx) => {
+    await tx.delete(schema.posOpeningBalances)
+    await tx.delete(schema.posOpeningEntries)
+    await tx.delete(schema.posProfileUsers)
+    await tx.delete(schema.posProfiles)
+    await tx.insert(schema.posProfiles).values({
+      id: input.posProfileId,
+      tenantId: TENANT_ID,
+      branchId: input.branchId,
+      name: 'Salon POS',
+      warehouseId: input.warehouseId,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: input.posProfileId,
+      userId: USER_OWNER,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: input.shiftId,
+      tenantId: TENANT_ID,
+      branchId: input.branchId,
+      entryNumber: input.entryNumber,
+      posProfileId: input.posProfileId,
+      userId: USER_OWNER,
+      warehouseId: input.warehouseId,
+      status: 'open',
+      openingTime: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    // The cash the drawer of the shift holds when it opens: a cash refund is
+    // refused when it is more than the cash of that drawer.
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: input.shiftId,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
+    })
   })
 }
 
@@ -317,6 +388,7 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
         },
       ])
     })
+
   }, 240_000)
 
   afterAll(async () => {
@@ -335,6 +407,13 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
     actAsOwner()
     await cleanState()
     await setActivation(true)
+    await openShiftForCashier({
+      branchId: BRANCH_SALON,
+      warehouseId: WH_SALON,
+      posProfileId: POS_PROFILE_SALON,
+      shiftId: SHIFT_SALON,
+      entryNumber: 'OPEN-SALON-1',
+    })
   })
 
   afterEach(() => {
@@ -643,6 +722,16 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
   })
 
   it('posts nothing for a sale of a branch that is not a salon activity', async () => {
+    // The cashier sells in the retail branch here, so the open shift of the
+    // cashier is the one of that branch.
+    await openShiftForCashier({
+      branchId: BRANCH_RETAIL,
+      warehouseId: WH_RETAIL,
+      posProfileId: POS_PROFILE_RETAIL,
+      shiftId: SHIFT_RETAIL,
+      entryNumber: 'OPEN-RETAIL-1',
+    })
+
     const res = await createSale(
       makeRequest(
         'http://localhost/api/sales',

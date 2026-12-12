@@ -125,6 +125,14 @@ const PLAN_ID = '9999aaaa-1111-4111-8111-111111114711'
 const VERSION_A = '9999bbbb-1111-4111-8111-111111114712'
 const VERSION_B = '9999cccc-1111-4111-8111-111111114713'
 
+// Owner decision A of 2026-12-11: a sale that takes cash needs the open shift
+// of the cashier, so the fixture opens one register and one shift per branch
+// the suite sells in.
+const POS_PROFILE_SALON = 'aaaa3333-3333-4333-8333-111111114711'
+const POS_PROFILE_AUTO = 'aaaa3333-3333-4333-8333-111111114712'
+const SHIFT_SALON = 'aaaa4444-4444-4444-8444-111111114711'
+const SHIFT_AUTO = 'aaaa4444-4444-4444-8444-111111114712'
+
 const FY_ID = '7777aaaa-1111-4111-8111-111111114711'
 const ACC_CASH = '7777bbbb-1111-4111-8111-111111114712'
 const ACC_AR = '7777cccc-1111-4111-8111-111111114713'
@@ -225,6 +233,12 @@ async function cleanState() {
     await tx.delete(schema.sales)
     await tx.delete(schema.documentCounters)
     await tx.delete(schema.stockMovements)
+    // The shift of the cashier is fixture state too: every test opens the one
+    // it sells in.
+    await tx.delete(schema.posOpeningBalances)
+    await tx.delete(schema.posOpeningEntries)
+    await tx.delete(schema.posProfileUsers)
+    await tx.delete(schema.posProfiles)
   })
 }
 
@@ -302,6 +316,63 @@ async function periodReconciliation(): Promise<PeriodReconciliation[]> {
       ORDER BY p.user_id, p.tier_month
     `)
     return result.rows as unknown as PeriodReconciliation[]
+  })
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): the register
+ * of the branch, the assignment of the cashier on it and the shift the cashier
+ * works in. A sale that takes cash is taken in that shift.
+ *
+ * A cashier works in one shift at a time: the route takes the open shift of the
+ * cashier, so opening the shift of another branch replaces the previous one.
+ */
+async function openShiftForCashier(input: {
+  branchId: string
+  warehouseId: string
+  posProfileId: string
+  shiftId: string
+  entryNumber: string
+}) {
+  await withoutTenant(async (tx) => {
+    await tx.delete(schema.posOpeningBalances)
+    await tx.delete(schema.posOpeningEntries)
+    await tx.delete(schema.posProfileUsers)
+    await tx.delete(schema.posProfiles)
+    await tx.insert(schema.posProfiles).values({
+      id: input.posProfileId,
+      tenantId: TENANT_ID,
+      branchId: input.branchId,
+      name: 'Branch POS',
+      warehouseId: input.warehouseId,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: input.posProfileId,
+      userId: USER_OWNER,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: input.shiftId,
+      tenantId: TENANT_ID,
+      branchId: input.branchId,
+      entryNumber: input.entryNumber,
+      posProfileId: input.posProfileId,
+      userId: USER_OWNER,
+      warehouseId: input.warehouseId,
+      status: 'open',
+      openingTime: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    // The cash the drawer of the shift holds when it opens: a cash refund is
+    // refused when it is more than the cash of that drawer.
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: input.shiftId,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
+    })
   })
 }
 
@@ -463,6 +534,7 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
         autoPostSales: true,
       })
     })
+
   }, 240_000)
 
   afterAll(async () => {
@@ -479,6 +551,13 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
     actAsOwner()
     await cleanState()
     await setActivation(true)
+    await openShiftForCashier({
+      branchId: BRANCH_SALON,
+      warehouseId: WH_SALON,
+      posProfileId: POS_PROFILE_SALON,
+      shiftId: SHIFT_SALON,
+      entryNumber: 'OPEN-SALON-1',
+    })
   })
 
   afterEach(() => {
@@ -795,6 +874,16 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
   })
 
   it('keeps the calculate and pay path of the auto service unchanged', async () => {
+    // The cashier sells in the garage here, so the open shift of the cashier is
+    // the one of that branch.
+    await openShiftForCashier({
+      branchId: BRANCH_AUTO,
+      warehouseId: WH_AUTO,
+      posProfileId: POS_PROFILE_AUTO,
+      shiftId: SHIFT_AUTO,
+      entryNumber: 'OPEN-AUTO-1',
+    })
+
     const sold = await createSale(
       makeRequest('http://localhost/api/sales', salePayload({
         warehouseId: WH_AUTO,

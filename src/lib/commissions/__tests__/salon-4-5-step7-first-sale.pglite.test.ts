@@ -189,6 +189,8 @@ async function makeCompanySellable(tenantId: string) {
     itemId: randomUUID(),
     planId: randomUUID(),
     versionId: randomUUID(),
+    posProfileId: randomUUID(),
+    shiftId: randomUUID(),
   }
   const suffix = ids.userId.slice(0, 8)
 
@@ -239,6 +241,42 @@ async function makeCompanySellable(tenantId: string) {
       version: 1,
       effectiveFrom: '2020-01-01',
       plan: planBody(1000),
+    })
+    // Owner decision A of 2026-12-11: a sale that takes cash needs the open
+    // shift of the cashier, so the company gets the register of its branch and
+    // the open shift the cashier sells in.
+    await tx.insert(schema.posProfiles).values({
+      id: ids.posProfileId,
+      tenantId,
+      branchId: branch.id,
+      name: 'Salon POS',
+      warehouseId: ids.warehouseId,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId,
+      posProfileId: ids.posProfileId,
+      userId: ids.userId,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: ids.shiftId,
+      tenantId,
+      branchId: branch.id,
+      entryNumber: 'OPEN-SALON-1',
+      posProfileId: ids.posProfileId,
+      userId: ids.userId,
+      warehouseId: ids.warehouseId,
+      status: 'open',
+      openingTime: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    // The cash the drawer of the shift holds when it opens.
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId,
+      openingEntryId: ids.shiftId,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
     })
   })
 
