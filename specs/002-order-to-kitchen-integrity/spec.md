@@ -94,7 +94,7 @@ As a cashier or kitchen worker, I want finished and cancelled bills to leave the
 
 1. **Given** a table with no order, **When** the cashier selects it and leaves without adding an item, **Then** no active order or kitchen ticket remains and the table retains its previous availability.
 2. **Given** an order with unsent items only, **When** the cashier removes its last item, **Then** the order stops occupying the table and no kitchen ticket appears.
-3. **Given** a dine-in order with several sent batches, **When** POS payment succeeds, **Then** every batch the kitchen already had leaves the active kitchen screen and the table becomes available.
+3. **Given** a dine-in order with several sent batches, **When** POS payment succeeds and the order completes, **Then** every batch the kitchen already had leaves the active kitchen screen and the table becomes available. If completion is interrupted after payment, the table stays with the paid bill, shown as paid and awaiting completion, until recovery completes it against the original sale.
 4. **Given** a closed, unpaid dine-in order with sent items, **When** an authorized user completes it from Orders, **Then** its kitchen work leaves the active screen and the table becomes available.
 5. **Given** an unpaid order with sent items, **When** an authorized user cancels it with a reason, **Then** the kitchen receives the retractions, no active ticket remains, the table becomes available and no sale is created.
 6. **Given** a payment that has already produced a sale, **When** order completion must be retried, **Then** the original sale is reused and the guest is charged only once.
@@ -275,7 +275,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 
 - **FR-059**: Every changed screen and receipt MUST support Arabic RTL and English LTR. All new labels, confirmations, instructions and errors MUST be translated.
 - **FR-060**: Every changed screen MUST work at 390, 820, 1024 and 1440 px in both languages without horizontal page scrolling. Touch targets MUST be at least 44 × 44 px below 1024 px.
-- **FR-061**: On phones, tabular lists MUST retain their columns and scroll horizontally within their own container when necessary.
+- **FR-061**: On phones, tabular lists MUST retain every column, scroll horizontally within their own container when necessary, and use a smaller font than on larger screens. They MUST NOT be turned into cards.
 - **FR-062**: Numbers MUST use Latin digits. Dates MUST use the Gregorian calendar. Dates and times MUST follow the tenant's display and time-zone settings.
 
 ### Key Entities *(include if feature involves data)*
@@ -292,11 +292,11 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 
 ### Measurable Outcomes
 
-- **SC-001**: In a scripted dinner service of 60 orders, including 30 dine-in, 15 takeaway and 15 delivery orders, 100% of confirmed sent quantities appear on the kitchen screen within 2 seconds of sending under normal online conditions. Zero unsent quantities appear.
-- **SC-002**: Across at least 100 successful sends, including second and third batches for existing orders, the kitchen receives exactly one batch and one submission event per send. No previously sent quantity is duplicated.
-- **SC-003**: Across 30 corrections covering removals, reductions, increases, modifier replacements and note changes, 100% of affected sent quantities are correctly retracted within 2 seconds. Zero removed quantities remain as active kitchen work.
+- **SC-001**: In a scripted dinner service of 60 orders, including 30 dine-in, 15 takeaway and 15 delivery orders, 100% of confirmed sent quantities appear on the kitchen screen within 2 seconds, measured from the moment the POS receives the confirmed send to the moment the batch shows on a kitchen screen connected on the same local network with its live connection up. If a live notification is lost while the connection stays up, the batch still appears within 20 seconds. Zero unsent quantities appear.
+- **SC-002**: Across at least 100 successful sends, including second and third batches for existing orders, the server records exactly one batch and publishes exactly one submission notification per send, and each kitchen screen shows each batch exactly once even if a notification is delivered twice. No previously sent quantity is duplicated.
+- **SC-003**: Across 30 corrections covering removals, reductions, increases, modifier replacements and note changes, 100% of affected sent quantities are correctly retracted within 2 seconds, measured as in SC-001 (20 seconds if a live notification is lost). Zero removed quantities remain as active kitchen work.
 - **SC-004**: For every settled order in the dinner service, the restaurant order, final cart, sale and receipt agree on billable quantities and amounts. The monetary difference is KWD 0.000. No voided quantity appears on a sale or receipt.
-- **SC-005**: Across 20 completed or cancelled orders with multiple kitchen batches, all active kitchen work disappears and every associated table becomes available within 2 seconds. No empty ticket remains after 20 abandoned table selections.
+- **SC-005**: Across 20 completed or cancelled orders with multiple kitchen batches, the kitchen screen follows FR-032 within 2 seconds: cancelled work and dine-in batches sent before settlement disappear, while paid takeaway and delivery work and any batch sent by the settlement itself stay until bumped. Every associated table becomes available within 2 seconds of completion or cancellation. No empty ticket remains after 20 abandoned table selections.
 - **SC-006**: Across 20 "All Ready" actions on tickets with mixed preparation statuses, every eligible line reaches ready when updates succeed. Every deliberately failed update is reported. Zero failed bulk actions display full success.
 - **SC-007**: Across 20 table handovers between devices, every reopened bill restores its correct quantities, sent state, preparation instructions and amounts. Each bill can be settled once through the POS without re-entering its items.
 - **SC-008**: Across 20 interrupted or repeated sends and 10 repeated settlement attempts, zero kitchen batches, billable quantities, sales, tenders or cash movements are duplicated.
@@ -304,7 +304,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - **SC-010**: Every tested kitchen card, original receipt and reprinted receipt shows the correct modifiers, notes, table and assigned server when present. Missing optional details produce no blank or misleading labels.
 - **SC-011**: Tests with two tenants and separate branch access confirm zero unauthorized reads, changes, submissions, retractions, receipts or live updates.
 - **SC-012**: All changed screens pass the eight combinations of Arabic and English at 390, 820, 1024 and 1440 px. No page scrolls horizontally. Every touch target below 1024 px meets the 44 × 44 px minimum.
-- **SC-013**: For a shift with sent-item voids by two users, the shift-close summary and the daily summary show each user's void count and value, and the totals match the audited voids exactly (KWD 0.000 difference).
+- **SC-013**: Two users each void sent items during their own open shifts, and a third user with the void permission voids without an open shift. Each shift-close summary shows its own user's void count and value. The daily summary shows all three users. All totals match the audited voids exactly (KWD 0.000 difference).
 - **SC-014**: In 10 settlements where the automatic send of unsent items is made to fail, zero sales, tenders, cash movements or kitchen batches are recorded.
 
 ## Assumptions
