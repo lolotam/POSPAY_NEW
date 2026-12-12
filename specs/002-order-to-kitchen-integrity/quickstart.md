@@ -459,7 +459,7 @@ Reject unauthorized staff and invalid totals.
 8. Reapply deliberately.
 9. Settle once.
 
-Repeat with unassigned dine-in, takeaway, delivery and closed unpaid bills.
+Repeat steps 1–9 with unassigned dine-in, takeaway and delivery. For a closed unpaid bill, repeat steps 2–4 and 9 only: B reopens the bill for settlement, additions and corrections are refused on both devices, and settlement succeeds once.
 
 Open a running bill while another cart contains unrelated input. Require deliberate switching or cancellation. Preserve the original input.
 

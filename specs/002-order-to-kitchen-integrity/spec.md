@@ -177,7 +177,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - **Nothing new to send:** An empty order or a fully sent order creates no ticket and no submission event.
 - **Mixed sent and unsent quantities:** Reducing a line removes its unsent quantities first. Only the reduction beyond those quantities produces a retraction.
 - **Quantity increase after send:** Additional units remain unsent. The next batch contains only the increase.
-- **Modifier or note change after send:** The original preparation instruction is retracted for the affected quantity. The corrected quantity waits for an explicit resend.
+- **Modifier or note change after send:** The original preparation instruction is retracted for the affected quantity. The corrected quantity waits for an explicit resend, or is sent by settlement under FR-031.
 - **Voiding the last line:** Removing the final billable quantity retracts any sent work, removes the empty bill from active service and releases its table. No zero-value sale is created.
 - **Sending again after a void:** A new send includes only new or corrected unsent quantities. It never restores a voided quantity or repeats the retraction.
 - **Void during preparation:** A retraction remains visible to kitchen staff even if the item was already preparing or ready. The removed quantity no longer counts as active work.
@@ -206,8 +206,8 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 #### Kitchen submission
 
 - **FR-008**: The cashier MUST be able to explicitly send unsent items for every supported restaurant order type.
-- **FR-009**: One successful send MUST create exactly one kitchen batch containing every confirmed unsent quantity on that order at submission time.
-- **FR-010**: Each successful send MUST be recorded as exactly one batch. The server MUST publish at most one live notification per batch, carrying the order and batch identity. Each connected kitchen screen and device MUST observe each batch exactly once, with its submitted lines, quantities, modifiers and notes read from the recorded batch; a lost notification is recovered by reconciliation and a duplicate one is ignored. (This is the PRD's "kitchen submission per batch"; no separate event store is added, because nothing consumes one today.)
+- **FR-009**: One successful send that has unsent quantities MUST create exactly one kitchen batch containing every confirmed unsent quantity on that order at submission time.
+- **FR-010**: For each batch created under FR-009, the server MUST publish at most one live notification per batch, carrying the order and batch identity. Each connected kitchen screen and device MUST observe each batch exactly once, with its submitted lines, quantities, modifiers and notes read from the recorded batch; a lost notification is recovered by reconciliation and a duplicate one is ignored. (This is the PRD's "kitchen submission per batch"; no separate event store is added, because nothing consumes one today.)
 - **FR-011**: Every new batch MUST have a distinct identity within its restaurant order. Later submissions MUST preserve earlier batches and their preparation progress.
 - **FR-012**: A send MUST succeed for the whole batch or leave the batch unsent. The POS MUST report success only after the submission is confirmed.
 - **FR-013**: Repeating the same send after a double tap, concurrent submission or lost response MUST NOT create duplicate batches, events or kitchen quantities.
@@ -219,7 +219,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - **FR-016**: Increasing a previously sent quantity MUST leave the original quantity sent and the increase unsent.
 - **FR-017**: Reducing a quantity MUST consume unsent units first. Any remaining reduction MUST retract exactly the affected sent quantity from its original kitchen batch or batches.
 - **FR-018**: Removing a sent line MUST retract all its remaining sent quantities. A retraction MUST identify the original order, batch, item, preparation instructions and quantity to stop preparing.
-- **FR-019**: Changing modifiers or preparation notes for a sent quantity MUST retract its original instructions and create an unsent replacement with the corrected instructions.
+- **FR-019**: Changing modifiers or preparation notes for a sent quantity MUST retract its original instructions and create an unsent replacement with the corrected instructions. The replacement is sent by an explicit send or, if still unsent at settlement, by the settlement send under FR-031.
 - **FR-020**: A retraction MUST be visibly distinguishable from a new preparation request. It MUST reach the kitchen without another send and MUST NOT count as active preparation work.
 - **FR-021**: Retrying a confirmed correction MUST NOT retract the same quantity twice. The order MUST retain a record of the affected quantity, original batch, responsible user and time.
 - **FR-022**: Only a user with the restaurant-order management permission MAY void or reduce a sent quantity. Each such void MUST carry a reason chosen from the existing cancellation-reason list and MUST be audited (user, time, item, quantity, value, reason). Voids after payment MUST be refused.
@@ -239,7 +239,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 #### Settlement and cancellation
 
 - **FR-031**: Settling a bill (POS payment or completion from Orders) MUST send every remaining unsent quantity as one batch in the same action. If that send fails, the settlement MUST fail as a whole and record no sale, tender, cash movement or kitchen batch.
-- **FR-032**: After settlement, takeaway and delivery kitchen work MUST stay on the active kitchen screen, marked paid, until the kitchen bumps it. For dine-in, batches sent before settlement MUST leave the active screen at settlement; a batch sent by the settlement itself MUST stay until bumped. Leaving the screen this way MUST NOT record the work as served.
+- **FR-032**: After settlement, takeaway and delivery kitchen work MUST stay on the active kitchen screen, marked paid, until the kitchen bumps it or all its remaining lines are served (FR-030). For dine-in, batches sent before settlement MUST leave the active screen at settlement; a batch sent by the settlement itself MUST stay until the kitchen bumps it or all its lines are served, because fully served tickets never stay on the active screen (FR-030). Leaving the screen this way MUST NOT record the work as served.
 - **FR-033**: Closing an unpaid bill for settlement MUST NOT by itself mark the bill paid or clear outstanding kitchen work.
 - **FR-034**: Cancelling an unpaid restaurant order MUST require the existing cancellation reason. It MUST retract all remaining sent quantities, clear active kitchen work, release the table and create no sale.
 - **FR-035**: Successful completion MUST release the associated table. Completing, cancelling or retrying an already settled action MUST NOT release a table belonging to a newer bill.
@@ -328,7 +328,7 @@ As a kitchen worker, I want to see each item's modifiers and notes. As a guest, 
 - Removing the last billable quantity ends the empty bill. Any required retraction history is retained. A later order for the same table starts a new bill.
 - Sending always includes all outstanding unsent quantities. Selective submission and scheduled preparation are outside this station.
 - A reduction consumes unsent quantities first. If the remaining reduction spans several sent batches, it retracts the most recently sent quantities first.
-- A change to preparation instructions follows the same correction rules as a modifier replacement. The replacement requires an explicit send.
+- A change to preparation instructions follows the same correction rules as a modifier replacement. The replacement requires an explicit send, unless settlement sends it under FR-031.
 - A sent-item retraction is communicated immediately. Its notice remains distinguishable from active work until kitchen staff acknowledge it. Acknowledgement does not change the bill.
 - A correction to an already served quantity on an unpaid bill preserves its served history. The correction is communicated to the kitchen and excluded from billing without reopening preparation.
 - The existing unpaid `closed` status is an intermediate settlement step. Cancellation ends active kitchen work; an unpaid close alone does not. Settlement follows FR-031 and FR-032.
