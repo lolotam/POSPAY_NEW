@@ -120,7 +120,7 @@ The caller cannot override the stored source branch.
 
 ## 4. KDS visibility and printing location
 
-The KDS displays work only from branches with an enabled kitchen screen. Every active ticket, reconciliation result and withdrawal notice returned to the KDS carries the `branchId` of its 5.0 batch (`kitchen_orders.branch_id`), so the client applies each record's own branch mode. This is a small addition to the planned 5.0 kitchen read contract; revalidate it when 5.0 merges.
+The KDS displays work only from branches with an enabled kitchen screen. Every active ticket, reconciliation result and withdrawal notice returned to the KDS carries the `branchId` of its parent restaurant order (`restaurant_orders.branch_id`, read through the tenant-qualified join from the 5.0 batch to its order; `kitchen_orders` has no branch column), so the client applies each record's own branch mode. This is a small addition to the planned 5.0 kitchen read contract; revalidate it when 5.0 merges.
 
 Preserve the 5.0 authorization, quantity, paid-state, departure and reconciliation rules.
 
@@ -325,7 +325,7 @@ For every candidate:
 7. Exclude withdrawn, served or departed work that has no active preparation.
 8. Check the current branch output mode.
 9. Prepare its localized HTML.
-10. Claim its batch ID using the coordinated local operation. Under the same lock, re-read the batch's current state and require it is still confirmed, not departed and has active remaining preparation, and that its version matches the prepared document; otherwise discard the prepared document without printing. A pruned ID belongs only to departed work, so this recheck also stops a stale competing candidate.
+10. Claim its batch ID using the coordinated local operation. Under the same lock, re-read the batch's current state and require it is still confirmed, not departed and has active remaining preparation, and that its version matches the prepared document. If the batch is no longer eligible, discard without printing. If only the version changed (for example a partial withdrawal) and active preparation remains, release the lock, prepare a fresh document from the current detail and repeat the claim, so the batch still gets exactly one automatic invocation with the corrected quantities. A pruned ID belongs only to departed work, so this recheck also stops a stale competing candidate.
 11. Request one browser print invocation.
 
 Do not automatically print an older submission discovered only through historical overlap.
