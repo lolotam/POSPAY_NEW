@@ -54,3 +54,17 @@ export const prepareSalonStatementSchema = z
     currency: supportedCurrencySchema,
   })
   .strict()
+
+// POST /api/salon-statements/{id}/approve
+//
+// The request carries the digest of the evidence the actor reviewed and nothing
+// else: no actor, no instant, no state, no disposition, no amount, no membership
+// and no identifier of the statement. The digest is the 64 lowercase
+// hexadecimal characters of data-model.md section 6.
+export const approveSalonStatementSchema = z
+  .object({
+    reviewDigest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, 'The review digest must be 64 lowercase hexadecimal characters'),
+  })
+  .strict()

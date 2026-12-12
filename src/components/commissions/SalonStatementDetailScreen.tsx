@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { useRealtimeData } from '@/hooks'
+import { StatementApproval } from '@/components/commissions/StatementApproval'
 import {
   StatementEvidence,
   type StatementEvidenceEvent,
@@ -37,6 +38,9 @@ interface StatementDetail {
     pageSize: number
     total: number
   }
+  approvalEligible: boolean
+  earliestApprovalAt?: string | null
+  approval: { actorId: string; at: string } | null
   reviewDigest: string
 }
 
@@ -182,41 +186,30 @@ export function SalonStatementDetailScreen() {
             </dl>
           </section>
 
-          {detail.carrySources.length > 0 && (
-            <section className="mt-6">
-              <h2 className="text-lg font-semibold">{t('salonStatements.carry.title')}</h2>
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full min-w-[480px] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th scope="col" className="px-3 py-2 text-start font-medium">
-                        {t('salonStatements.carry.number')}
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-start font-medium">
-                        {t('salonStatements.carry.month')}
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-start font-medium">
-                        {t('salonStatements.carry.edition')}
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-start font-medium">
-                        {t('salonStatements.carry.amount')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.carrySources.map((source) => (
-                      <tr key={source.id} className="border-b last:border-b-0">
-                        <td className="px-3 py-2">{source.number}</td>
-                        <td className="px-3 py-2">{source.month}</td>
-                        <td className="px-3 py-2">{source.edition}</td>
-                        <td className="px-3 py-2">{source.amount}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+          <StatementApproval
+            statement={{
+              id: detail.id,
+              number: detail.number,
+              month: detail.month,
+              edition: detail.edition,
+              currency: detail.currency,
+              status: detail.status,
+              disposition: detail.disposition,
+              totals: {
+                net: detail.totals.net,
+                carryIn: detail.totals.carryIn,
+                due: detail.totals.due,
+              },
+              carrySources: detail.carrySources,
+              reviewDigest: detail.reviewDigest,
+              approvalEligible: detail.approvalEligible,
+              approval: detail.approval,
+              earliestApprovalAt: detail.earliestApprovalAt,
+            }}
+            showIdentity={false}
+            onRefresh={() => void load()}
+            onApproved={() => void load()}
+          />
 
           <StatementEvidence events={detail.events} />
         </>

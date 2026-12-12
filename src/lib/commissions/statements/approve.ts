@@ -1,0 +1,287 @@
+/**
+ * Station 4.6, T025: the approval of a salon commission statement
+ * (specs/003-salon-commission-statement/contracts/api.md section 7,
+ * data-model.md sections 2.2, 3.2-3.3, 5.2 and 6).
+ *
+ * The approval is the single write that turns the preview of a draft into the
+ * claimed evidence of an approved statement. It runs inside the tenant
+ * transaction of its route and does, in this order:
+ *
+ *   1. take the advisory lock of the stream, so two approvals of the same
+ *      employee, currency and month wait for each other;
+ *   2. lock the header of the statement, so the state it reads is the state it
+ *      writes;
+ *   3. recompute the current candidate (the unclaimed events of the month and
+ *      the outstanding carry) and its review digest, and refuse a digest that
+ *      does not describe that candidate;
+ *   4. refuse a draft whose preview membership is not the candidate any more,
+ *      or whose header no longer agrees with it;
+ *   5. sample the operation clock AFTER the locks, in a statement of its own,
+ *      so an approval that waited across midnight decides for the instant it
+ *      was granted, and refuse the month while it is still open in one of the
+ *      earning timezones the evidence recorded;
+ *   6. classify the exact amount due and persist the disposition, the approval
+ *      and the claim of every line as one atomic unit.
+ *
+ * An approval never writes payment evidence, never creates an accounting entry
+ * and never moves a historical statement.
+ */
+
+import { sql } from 'drizzle-orm'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import {
+  classifyApprovalResult,
+  statementTotalsOf,
+  toThousandths,
+  type SalonStatementDisposition,
+} from './money'
+import {
+  findStatementEmployee,
+  lockStatementStream,
+  rowsOf,
+  selectCandidateEvents,
+  selectOutstandingCarry,
+  type SalonStatementStream,
+} from './repository'
+import { recordedZonesOf, salonStatementMonthCutoff } from './cutoff'
+import { salonStatementReviewDigest } from './review'
+
+/** The answer of an approved statement (contracts/api.md section 7). */
+export interface SalonStatementApprovalBody {
+  id: string
+  status: 'APPROVED'
+  disposition: SalonStatementDisposition
+  due: string
+  currency: string
+  approvedBy: string
+  approvedAt: string
+}
+
+export type ApproveSalonStatementResult =
+  | { kind: 'approved'; body: SalonStatementApprovalBody }
+  | { kind: 'not_found' }
+  | { kind: 'stale_review' }
+  | { kind: 'month_open'; earliestApprovalAt: string }
+  | { kind: 'invalid_transition' }
+
+export interface ApproveSalonStatementInput {
+  tenantId: string
+  /** The tenant user of the actor; the approver the header records. */
+  actorId: string
+  statementId: string
+  /** The digest of the evidence the actor reviewed. */
+  reviewDigest: string
+}
+
+interface HeaderRow {
+  id: string
+  payout_no: string
+  user_id: string
+  employee_name: string
+  currency: string
+  period_start: string
+  period_end: string
+  edition: number
+  status: string
+  commissions_count: number
+  total_amount: string
+}
+
+/** The header of a statement of the company, optionally locked for the write. */
+async function readHeader(
+  db: TenantDb,
+  tenantId: string,
+  statementId: string,
+  lock: boolean,
+): Promise<HeaderRow | null> {
+  const [header] = await rowsOf<HeaderRow>(
+    db,
+    sql`
+      SELECT id, payout_no, user_id, employee_name, currency,
+             period_start::text AS period_start, period_end::text AS period_end,
+             edition, status, commissions_count, total_amount::text AS total_amount
+        FROM commission_payouts
+       WHERE tenant_id = ${tenantId} AND origin = 'salon' AND id = ${statementId}
+       ${lock ? sql`FOR UPDATE` : sql``}
+    `,
+  )
+  return header ?? null
+}
+
+/** The preview membership of a statement. */
+async function membershipOf(
+  db: TenantDb,
+  tenantId: string,
+  statementId: string,
+): Promise<Array<{ event_id: string | null; carry_from_id: string | null }>> {
+  return rowsOf<{ event_id: string | null; carry_from_id: string | null }>(
+    db,
+    sql`
+      SELECT event_id, carry_from_id
+        FROM salon_statement_lines
+       WHERE tenant_id = ${tenantId} AND payout_id = ${statementId}
+       ORDER BY event_id NULLS LAST, carry_from_id NULLS LAST
+    `,
+  )
+}
+
+/** The identifiers of a list of lines, in a stable order. */
+function identityOf(values: readonly (string | null)[]): string[] {
+  return values.filter((value): value is string => value !== null).sort()
+}
+
+/** True when both lists carry exactly the same identifiers. */
+function sameIdentities(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+/**
+ * Approves one draft of the company, inside the tenant transaction of its
+ * route.
+ */
+export async function approveSalonStatement(
+  db: TenantDb,
+  input: ApproveSalonStatementInput,
+): Promise<ApproveSalonStatementResult> {
+  const { tenantId, actorId, statementId, reviewDigest } = input
+
+  // The stream of the statement decides the lock: it is read before the lock is
+  // taken, and the header is read again under the lock.
+  const seen = await readHeader(db, tenantId, statementId, false)
+  if (!seen) return { kind: 'not_found' }
+
+  const stream: SalonStatementStream = {
+    tenantId,
+    userId: seen.user_id,
+    currency: seen.currency,
+    periodStart: seen.period_start,
+  }
+  await lockStatementStream(db, stream)
+
+  const header = await readHeader(db, tenantId, statementId, true)
+  if (!header) return { kind: 'not_found' }
+
+  // Only a draft may be approved; an approved or a paid statement is terminal.
+  if (header.status !== 'draft') return { kind: 'invalid_transition' }
+
+  const employee = await findStatementEmployee(db, tenantId, header.user_id)
+  if (!employee) return { kind: 'not_found' }
+
+  // One candidate snapshot, read under the locks of this transaction.
+  const events = await selectCandidateEvents(db, stream)
+  const carrySources = await selectOutstandingCarry(db, stream)
+  if (events.length === 0) return { kind: 'stale_review' }
+
+  const totals = statementTotalsOf(
+    events.map((event) => ({ kind: event.kind, amount: event.amount })),
+    carrySources.map((source) => source.amount),
+  )
+
+  const currentDigest = salonStatementReviewDigest({
+    tenantId,
+    statementId: header.id,
+    employeeId: employee.id,
+    employeeName: employee.name,
+    currency: header.currency,
+    periodStart: header.period_start,
+    periodEnd: header.period_end,
+    edition: header.edition,
+    events: events.map((event) => ({
+      id: event.id,
+      amount: event.amount,
+      postingZone: event.postingZone,
+    })),
+    carrySources: carrySources.map((source) => ({ id: source.id, amount: source.amount })),
+    totals,
+  })
+
+  // The digest describes the evidence the actor reviewed; anything else is a
+  // stale review (contracts/api.md section 7).
+  if (currentDigest !== reviewDigest) return { kind: 'stale_review' }
+
+  // The membership the approval claims is the candidate, and the header of the
+  // draft still agrees with it (data-model.md section 3.2).
+  const membership = await membershipOf(db, tenantId, statementId)
+  if (
+    !sameIdentities(
+      identityOf(membership.map((line) => line.event_id)),
+      identityOf(events.map((event) => event.id)),
+    ) ||
+    !sameIdentities(
+      identityOf(membership.map((line) => line.carry_from_id)),
+      identityOf(carrySources.map((source) => source.id)),
+    ) ||
+    header.commissions_count !== events.length ||
+    toThousandths(header.total_amount) !== toThousandths(totals.due)
+  ) {
+    return { kind: 'stale_review' }
+  }
+
+  // The instant of the operation, sampled once, after the locks.
+  const instant = await sampleOperationClock(db)
+
+  const cutoff = await salonStatementMonthCutoff(
+    db,
+    header.period_start,
+    recordedZonesOf(events),
+    instant,
+  )
+  if (!cutoff.closed) {
+    return { kind: 'month_open', earliestApprovalAt: cutoff.earliestApprovalAt }
+  }
+
+  const result = classifyApprovalResult(totals.due, header.currency)
+
+  const [approved] = await rowsOf<{ approved_at: string }>(
+    db,
+    sql`
+      UPDATE commission_payouts
+         SET status = 'approved',
+             approved_by = ${actorId},
+             approved_at = ${instant}::timestamptz,
+             disposition = ${result.disposition},
+             total_amount = ${totals.due},
+             commissions_count = ${events.length}
+       WHERE tenant_id = ${tenantId} AND id = ${statementId} AND status = 'draft'
+       RETURNING to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
+    `,
+  )
+  if (!approved) return { kind: 'invalid_transition' }
+
+  // The claim of the membership is the same atomic unit as the header. A second
+  // claimed destination of a source is refused by the partial unique index of
+  // data-model.md section 3.1, and the whole transaction rolls back with it.
+  await db.execute(sql`
+    UPDATE salon_statement_lines
+       SET claimed = true
+     WHERE tenant_id = ${tenantId} AND payout_id = ${statementId} AND claimed = false
+  `)
+
+  const [claimed] = await rowsOf<{ rows: number }>(
+    db,
+    sql`
+      SELECT count(*)::int AS rows
+        FROM salon_statement_lines
+       WHERE tenant_id = ${tenantId} AND payout_id = ${statementId} AND claimed
+    `,
+  )
+  if ((claimed?.rows ?? 0) !== membership.length) {
+    throw new Error(
+      `The approval of statement ${statementId} claimed ${claimed?.rows ?? 0} lines instead of ${membership.length}`,
+    )
+  }
+
+  return {
+    kind: 'approved',
+    body: {
+      id: header.id,
+      status: 'APPROVED',
+      disposition: result.disposition,
+      due: totals.due,
+      currency: header.currency,
+      approvedBy: actorId,
+      approvedAt: approved.approved_at,
+    },
+  }
+}

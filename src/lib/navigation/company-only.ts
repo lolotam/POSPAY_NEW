@@ -255,6 +255,7 @@ export const COMPANY_ONLY_API: readonly string[] = [
   'src/app/api/salary-slips/route.ts',
   'src/app/api/salary-structures/[id]/route.ts',
   'src/app/api/salary-structures/route.ts',
+  'src/app/api/salon-statements/[id]/approve/route.ts',
   'src/app/api/salon-statements/[id]/route.ts',
   'src/app/api/salon-statements/route.ts',
   'src/app/api/salon-statements/staff/route.ts',

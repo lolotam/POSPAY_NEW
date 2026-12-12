@@ -15,7 +15,9 @@ import { sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { absThousandths, addThousandths, classifyApprovalResult, fromThousandths, sumThousandths, toThousandths } from './money'
 import { rowsOf } from './repository'
+import { recordedZonesOf, salonStatementMonthCutoff } from './cutoff'
 import { salonStatementReviewDigest } from './review'
+import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 
 /** The lifecycle of a statement, as the API speaks it. */
 export type SalonStatementState = 'DRAFT' | 'APPROVED' | 'PAID'
@@ -260,6 +262,12 @@ export interface SalonStatementDetail {
   carryDestinations: SalonStatementCarryDestination[]
   events: { items: SalonStatementEvent[]; page: number; pageSize: number; total: number }
   approvalEligible: boolean
+  /**
+   * The authoritative instant the month of a draft closes in every recorded
+   * earning timezone, while it is still open (contracts/api.md section 6);
+   * null once the month is closed, and for every other state.
+   */
+  earliestApprovalAt: string | null
   approval: { actorId: string; at: string } | null
   payment: {
     actorId: string
@@ -405,6 +413,21 @@ export async function readSalonStatement(
   )
 
   const state = stateOf(header.status)
+
+  // The cutoff of the month, read the way the approval decides it: a draft of a
+  // month that is still open in one recorded earning timezone carries the
+  // instant the approval becomes possible.
+  let earliestApprovalAt: string | null = null
+  if (state === 'DRAFT' && reviewed.length > 0) {
+    const cutoff = await salonStatementMonthCutoff(
+      db,
+      header.period_start,
+      recordedZonesOf(reviewed.map((event) => ({ postingZone: event.posting_zone }))),
+      await sampleOperationClock(db),
+    )
+    earliestApprovalAt = cutoff.closed ? null : cutoff.earliestApprovalAt
+  }
+
   const gross = aggregates?.gross ?? '0.000'
   const deductions = absThousandths(aggregates?.deductions ?? '0.000')
   const net = aggregates?.net ?? '0.000'
@@ -486,6 +509,7 @@ export async function readSalonStatement(
       total: Number(aggregates?.events ?? 0),
     },
     approvalEligible: state === 'DRAFT',
+    earliestApprovalAt,
     approval:
       header.approved_by && header.approved_at
         ? { actorId: header.approved_by, at: header.approved_at }

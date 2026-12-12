@@ -361,6 +361,33 @@
         "void": "Void",
         "other": "Event"
       }
+    },
+    "approval": {
+      "title": "The approval of the statement",
+      "approve": "Approve the statement",
+      "confirm": "Confirm the approval",
+      "cancel": "Cancel",
+      "approved": "The statement was approved.",
+      "refresh": "Refresh the evidence",
+      "supplement": "This edition is a supplement of the month: it adds the late activity of the same month to the first statement.",
+      "cutoff": "The month closes at",
+      "pending": "Approving the statement",
+      "error": {
+        "title": "The statement could not be approved"
+      },
+      "monthOpen": {
+        "title": "The month is still open",
+        "description": "The month of this statement is not closed yet in every earning timezone, so it cannot be approved before the cutoff instant."
+      },
+      "stale": {
+        "title": "The statement changed",
+        "description": "The evidence of this statement is not the one that was reviewed. Refresh it and review the new evidence before approving."
+      },
+      "dispositions": {
+        "payable": "Approved: the amount is payable to the employee.",
+        "closed_zero": "Approved: the month closes at zero, so nothing is payable.",
+        "carry_forward": "Approved: the amount is carried forward to the next month."
+      }
     }
   }
 }

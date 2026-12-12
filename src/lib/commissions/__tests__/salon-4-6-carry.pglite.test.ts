@@ -641,7 +641,11 @@ describe('station 4.6 US2: the persistence of a carried result (PGlite)', () => 
     await earn(ids.stylistA, '100.000')
     const december = await prepare({ userId: ids.stylistA, month: '2026-12' })
     expect(december).toMatchObject({ carryIn: '-2.500', due: '7.500' })
-    expect((await linesOf(december.id)).map((line) => line.carry_from_id)).toEqual([november.id])
+    expect(
+      (await linesOf(december.id))
+        .filter((line) => line.carry_from_id !== null)
+        .map((line) => line.carry_from_id),
+    ).toEqual([november.id])
 
     // A second claimed destination of the October source is refused by the
     // partial unique index of data-model.md section 3.1.
