@@ -94,22 +94,52 @@
     "coaPreview": {
       "title": "Chart of Accounts Preview",
       "accounts": "{count} accounts"
+    },
+    "timezones": {
+      "midway": "Midway Island",
+      "honolulu": "Hawaii",
+      "anchorage": "Alaska",
+      "pacificTime": "Pacific Time (US)",
+      "mountainTime": "Mountain Time (US)",
+      "centralTime": "Central Time (US)",
+      "easternTime": "Eastern Time (US)",
+      "brasilia": "Brasilia",
+      "azores": "Azores",
+      "london": "London, Dublin",
+      "paris": "Paris, Berlin, Rome",
+      "istanbul": "Istanbul",
+      "kuwait": "Kuwait",
+      "riyadh": "Riyadh",
+      "doha": "Doha",
+      "manama": "Manama",
+      "dubai": "Dubai, Abu Dhabi",
+      "muscat": "Muscat",
+      "karachi": "Karachi",
+      "india": "India",
+      "dhaka": "Dhaka",
+      "bangkok": "Bangkok, Jakarta",
+      "singapore": "Singapore, Kuala Lumpur",
+      "beijing": "Beijing, Shanghai",
+      "tokyo": "Tokyo, Seoul",
+      "sydney": "Sydney, Melbourne",
+      "auckland": "Auckland"
     }
   },
   "categories": {
-"salon": {  "title": "Service Categories",
-  "subtitle": "Every new salon starts with these service categories. Add more if you need them.",
-  "addPlaceholder": "Add custom category...",
-  "addAria": "Add category",
-  "removeAria": "Remove {name}",
-  "categories": {
-    "hairServices": "Hair Services",
-    "colourTreatment": "Colour & Treatment",
-    "stylingBlowDry": "Styling & Blow-dry",
-    "nailCare": "Nail Care",
-    "skinFacial": "Skin & Facial"
-  }
-},
+    "salon": {
+      "title": "Service Categories",
+      "subtitle": "Every new salon starts with these service categories. Add more if you need them.",
+      "addPlaceholder": "Add custom category...",
+      "addAria": "Add category",
+      "removeAria": "Remove {name}",
+      "categories": {
+        "hairServices": "Hair Services",
+        "colourTreatment": "Colour & Treatment",
+        "stylingBlowDry": "Styling & Blow-dry",
+        "nailCare": "Nail Care",
+        "skinFacial": "Skin & Facial"
+      }
+    },
     "heading": "{type} Setup",
     "subtitle": "Configure defaults for your {type}.",
     "retail": {
@@ -189,7 +219,7 @@
     "address": "Address",
     "phone": "Phone",
     "email": "Email",
-    "namePlaceholder": "e.g. Main Warehouse",
+    "namePlaceholder": "Enter warehouse name",
     "codePlaceholder": "AUTO",
     "addressPlaceholder": "Street address, city, etc.",
     "phonePlaceholder": "+965 xxxx xxxx",
@@ -439,7 +469,7 @@
   "page": {
     "errorTitle": "Setup Error",
     "errorMessage": "Unable to load setup wizard. Please check your database connection and try again.",
-      "unknownError": "Unknown error"
+    "unknownError": "Unknown error"
   },
   "defaults": {
     "warehouseName": "Main Warehouse",

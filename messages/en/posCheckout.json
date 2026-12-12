@@ -305,13 +305,15 @@
     "actual": "Actual",
     "shifts": "Shifts ({countText})",
     "noClosedShifts": "No closed shifts found for this date.",
+    "loadFailed": "The summary of this day could not be loaded.",
     "txns": "Txns",
     "unknown": "Unknown",
     "status": {
       "draft": "Draft",
       "submitted": "Submitted",
       "cancelled": "Cancelled"
-    }
+    },
+    "dateLabel": "Summary date"
   },
   "giftCards": {
     "title": "Gift Cards",

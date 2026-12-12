@@ -6,6 +6,7 @@ import {
   Bot, Send, Loader2, Sparkles, Trash2,
 } from 'lucide-react'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useStaffChat } from '@/hooks/useStaffChat'
@@ -145,6 +146,9 @@ export function ChatHub() {
   // Session & routing
   const { data: session } = useSession()
   const pathname = usePathname()
+  // The accessible names of the floating button are translated: a screen
+  // reader reads the same words as the screen shows.
+  const tCommon = useTranslations('common')
 
   // Hub view state
   const [view, setView] = useState<ChatHubView>('closed')
@@ -674,7 +678,7 @@ export function ChatHub() {
                 ? 'bg-gradient-to-br from-pp-primary to-pp-accent hover:shadow-pp-lg hover:scale-105 active:scale-95'
                 : 'bg-pp-fg-soft hover:bg-pp-fg'
             )}
-            aria-label={view === 'closed' ? 'Open chat' : 'Close chat menu'}
+            aria-label={view === 'closed' ? tCommon('openChat') : tCommon('closeChatMenu')}
           >
             <div className={cn('transition-transform duration-200', view === 'menu' && 'rotate-[135deg]')}>
               {view === 'closed' ? <MessageCircle size={20} /> : <Plus size={20} />}

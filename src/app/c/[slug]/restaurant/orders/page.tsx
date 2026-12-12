@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
+import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 
 interface Table {
@@ -79,6 +80,7 @@ export default function RestaurantOrdersPage() {
   const t = useTranslations('restaurant')
   const tNav = useTranslations('nav')
   const tPos = useTranslations('pos')
+  const tSales = useTranslations('sales')
   const { currency } = useCurrency()
   const params = useParams()
   const { data: session } = useSession()
@@ -386,11 +388,17 @@ export default function RestaurantOrdersPage() {
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                         {statusLabels[order.status] || order.status}
                       </span>
-                      {order.status === 'cancelled' && order.cancellationReason && (
-                        <p className="text-xs text-pp-danger mt-1" title={order.cancellationReason}>
-                          {order.cancellationReason.length > 20 ? `${order.cancellationReason.slice(0, 20)}...` : order.cancellationReason}
-                        </p>
-                      )}
+                      {order.status === 'cancelled' && order.cancellationReason && (() => {
+                        // The caption of a reason the product knows, before it
+                        // is shortened for the list.
+                        const key = restaurantReasonKey(order.cancellationReason)
+                        const caption = key ? tSales(key) : order.cancellationReason
+                        return (
+                          <p className="text-xs text-pp-danger mt-1" title={caption}>
+                            {caption.length > 20 ? `${caption.slice(0, 20)}...` : caption}
+                          </p>
+                        )
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm">
                       {new Date(order.createdAt).toLocaleDateString()}{' '}

@@ -6,6 +6,8 @@ import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@ui-sdk/react/textarea'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
 import { 
@@ -271,31 +273,32 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
 
           <div>
             <label className="block text-sm font-medium mb-1">{t('shiftClose.notesLabel')}</label>
-            <textarea
+            <Textarea
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              onChange={(event) => setNotes(event.currentTarget.value)}
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring min-h-[44px]"
               rows={2}
               placeholder={t('shiftClose.notesPlaceholder')}
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <button
+          <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
+            <Button
               type="button"
+              variant="outline"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               {t('shiftClose.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={loading || !hasActualAmounts}
-              className="px-4 py-2 bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftClose.submit')}
-            </button>
+            </Button>
           </div>
         </form>
       )}

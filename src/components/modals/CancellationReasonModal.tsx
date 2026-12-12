@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
-import { BUILTIN_REASONS } from '@/components/modals/cancellation-reasons'
+import { BUILTIN_REASONS, restaurantReasonKey } from '@/components/modals/cancellation-reasons'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { AlertTriangle } from 'lucide-react'
 
 interface CancellationReasonModalProps {
@@ -18,6 +19,10 @@ interface CancellationReasonModalProps {
   children?: React.ReactNode
   confirmDisabled?: boolean // Additional validation from parent
   documentType?: string // If provided, fetches tenant-specific reasons from API
+  // The order of the restaurant carries the captions of the restaurant. Only
+  // the callers of that order set it: a layaway or a purchase order of a
+  // restaurant tenant keeps the text of the tenant.
+  restaurantCaptions?: boolean
 }
 
 /**
@@ -48,8 +53,20 @@ export function CancellationReasonModal({
   children,
   confirmDisabled = false,
   documentType,
+  restaurantCaptions = false,
 }: CancellationReasonModalProps) {
   const t = useTranslations('sales')
+  // The restaurant carries its own reasons (the seed of the setup): they are
+  // known to this product, so they carry a caption. The caption belongs to
+  // the order of the restaurant: the caller of that order says so, because
+  // the kind of the document alone does not tell it apart (a layaway asks
+  // for the reasons of a sales order, but it is not an order of the
+  // restaurant). A document of another kind (a layaway, a purchase order, an
+  // invoice, a work order) keeps the text the tenant gave it, the way it
+  // does for every other tenant.
+  const company = useCompanyOptional()
+  const isRestaurantOrder =
+    company?.businessType === 'restaurant' && restaurantCaptions
   const [selectedId, setSelectedId] = useState('')
   const [customReason, setCustomReason] = useState('')
   const [tenantReasons, setTenantReasons] = useState<string[] | null>(null)
@@ -109,22 +126,27 @@ export function CancellationReasonModal({
   }, [isOpen])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Tenant reasons render and submit exactly as the tenant entered them.
+  // Tenant reasons render and submit exactly as the tenant entered them. The
+  // reasons of the order of the restaurant carry their caption; a reason of
+  // another document keeps its own text.
   const options = useMemo<ReasonOption[]>(() => {
     const base = tenantReasons
-      ? tenantReasons.map((reason, index) => ({
-          id: `tenant:${index}`,
-          value: reason,
-          label: reason,
-          source: 'tenant' as const,
-        }))
+      ? tenantReasons.map((reason, index) => {
+          const key = isRestaurantOrder ? restaurantReasonKey(reason) : null
+          return {
+            id: `tenant:${index}`,
+            value: reason,
+            label: key ? t(key) : reason,
+            source: 'tenant' as const,
+          }
+        })
       : builtinOptions
 
     return [
       ...base,
       { id: FREE_TEXT_ID, value: '', label: t('cancellation.other'), source: 'builtin', freeText: true },
     ]
-  }, [tenantReasons, builtinOptions, t])
+  }, [tenantReasons, builtinOptions, t, isRestaurantOrder])
 
   // Derive reason from the selected option and customReason
   const reason = useMemo(() => {

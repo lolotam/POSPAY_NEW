@@ -63,5 +63,39 @@
     "body": "Your account is limited to specific branches, and this screen shows the whole company.",
     "hint": "Ask a company administrator if you need it.",
     "back": "Back to dashboard"
+  },
+  "openChat": "Open chat",
+  "closeChatMenu": "Close chat menu",
+  "bugReport": {
+    "title": "Report a Bug",
+    "instructions": "Help us improve by reporting bugs you encounter. Your report will be reviewed by the system administrator.",
+    "titleLabel": "Title *",
+    "titlePlaceholder": "Brief summary of the issue...",
+    "descriptionLabel": "Description",
+    "descriptionPlaceholder": "What happened? What were you trying to do? Steps to reproduce...",
+    "improveWithAi": "Improve with AI",
+    "improving": "Improving...",
+    "aiAnalysis": "AI Analysis",
+    "severityLabel": "Severity",
+    "severity": {
+      "info": "Low",
+      "warning": "Medium",
+      "error": "High",
+      "critical": "Critical"
+    },
+    "severityDescription": {
+      "info": "Minor issue, not blocking",
+      "warning": "Noticeable but has workaround",
+      "error": "Blocks a feature or workflow",
+      "critical": "System unusable or data loss"
+    },
+    "pageLabel": "Page:",
+    "submit": "Submit Report",
+    "submitting": "Submitting...",
+    "titleRequired": "Please enter a title first",
+    "aiFailed": "AI rewrite failed",
+    "improved": "Bug report improved by AI",
+    "submitted": "Bug report submitted successfully",
+    "submitFailed": "Failed to submit bug report"
   }
 }
