@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { NumberCardBlock } from '@/components/workspace/blocks/NumberCardBlock'
 import { getCurrencySymbol } from '@/lib/money'
@@ -24,7 +25,7 @@ function renderCard(data: NumberCardBlockType['data'], value = 1234.5, company: 
     data,
   }
 
-  return render(
+  return renderWithIntl(
     <CompanyContextProvider value={company}>
       <NumberCardBlock
         block={block}
@@ -105,5 +106,47 @@ describe('NumberCardBlock', () => {
 
     expect(screen.getByText('#')).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
+  })
+})
+
+describe('NumberCardBlock through the shared formatting layer', () => {
+  it('reads the count of a non-money card through the shared layer and not with the default locale of the runtime', () => {
+    const runtimeLocale = jest
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(() => '9.999')
+
+    try {
+      renderCard(
+        {
+          label: "Today's Sales",
+          metricKey: 'today_sales_count',
+          color: 'green',
+          href: '/sales',
+          icon: 'Receipt',
+        },
+        1234567,
+      )
+
+      expect(screen.getByText('1,234,567')).toBeInTheDocument()
+    } finally {
+      runtimeLocale.mockRestore()
+    }
+  })
+
+  it('shows the amount of a money card with the symbol and the decimals of the currency of the company', () => {
+    const { container } = renderCard(
+      {
+        label: "Today's Revenue",
+        metricKey: 'today_sales_total',
+        color: 'blue',
+        href: '/sales',
+        icon: 'DollarSign',
+        money: true,
+      },
+      1234.5,
+    )
+
+    expect(container.textContent).toContain(getCurrencySymbol('KWD'))
+    expect(container.textContent).toContain('1,234.500')
   })
 })

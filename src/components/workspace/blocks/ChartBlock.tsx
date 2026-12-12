@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 import type { ChartBlock as ChartBlockType, ChartData } from '@/lib/workspace/types'
 import BarChart from '../charts/BarChart'
 import LineChart from '../charts/LineChart'
@@ -16,13 +16,16 @@ interface ChartBlockProps {
 
 export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
   const t = useTranslations('workspace')
+  // The language of the screen: the labels of the chart are built by the
+  // server, in the language the screen asks for.
+  const locale = useLocale()
   const { title, chartKey, chartType, color, height } = block.data
   const [data, setData] = useState<ChartData | null>(null)
   const [loading, setLoading] = useState(true)
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(`/api/workspace/chart-data?key=${chartKey}`)
+      const res = await fetch(`/api/workspace/chart-data?key=${chartKey}&locale=${locale}`)
       if (res.ok) {
         const result = await res.json()
         setData(result)
@@ -34,7 +37,7 @@ export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
     } finally {
       setLoading(false)
     }
-  }, [chartKey])
+  }, [chartKey, locale])
 
   useEffect(() => {
     fetchData()

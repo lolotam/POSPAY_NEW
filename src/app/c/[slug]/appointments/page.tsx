@@ -15,6 +15,9 @@ import { Pagination } from '@/components/ui/pagination'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useLocale } from 'next-intl'
+import { intlLocaleOf } from '@/i18n/config'
 
 interface Customer {
   id: string
@@ -110,6 +113,10 @@ function formatDuration(minutes: number): string {
 }
 
 export default function AppointmentsPage() {
+  // The formatting of the screen: the day of an appointment is the civil
+  // day it names, and the time of an appointment is the wall time it
+  // carries, read in the clock of the tenant.
+  const formatting = useFormatting()
   const router = useRouter()
   const params = useParams()
   const slug = params.slug as string
@@ -129,6 +136,8 @@ export default function AppointmentsPage() {
 
   // 8L: Tenant timezone for display
   const [timezoneAbbr, setTimezoneAbbr] = useState('IST')
+  // The language of the screen decides the name of the zone.
+  const locale = useLocale()
 
   useEffect(() => {
     fetch('/api/tenant')
@@ -136,7 +145,7 @@ export default function AppointmentsPage() {
       .then(data => {
         if (data?.timezone) {
           try {
-            const abbr = new Intl.DateTimeFormat('en-US', { timeZone: data.timezone, timeZoneName: 'short' })
+            const abbr = new Intl.DateTimeFormat(intlLocaleOf(locale), { timeZone: data.timezone, timeZoneName: 'short' })
               .formatToParts(new Date())
               .find(p => p.type === 'timeZoneName')?.value || 'IST'
             setTimezoneAbbr(abbr)
@@ -144,7 +153,7 @@ export default function AppointmentsPage() {
         }
       })
       .catch(() => { /* use default */ })
-  }, [])
+  }, [locale])
 
   // Build additionalParams for list view pagination
   const listViewParams = useMemo(() => {
@@ -438,7 +447,7 @@ export default function AppointmentsPage() {
                   <div className="px-4 py-3 bg-pp-surface-2 border-b border-pp-border flex flex-wrap items-center gap-2">
                     <Calendar size={18} className="text-pp-fg-muted" />
                     <span className="font-medium text-pp-fg">
-                      {new Date(date).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                      {`${formatting.formatWeekday(date, { style: 'long' })}, ${formatting.formatCivilDate(date, { style: 'long' })}`}
                     </span>
                     <span className="text-sm text-pp-fg-muted">
                       ({groupedAppointments[date].length} appointment{groupedAppointments[date].length !== 1 ? 's' : ''})
@@ -459,7 +468,7 @@ export default function AppointmentsPage() {
                               <div className="text-center min-w-[80px] shrink-0">
                                 <div className="flex items-center gap-1 text-pp-fg-soft">
                                   <Clock size={14} />
-                                  <span className="font-medium"><bdi dir="ltr">{apt.scheduledTime.slice(0, 5)}</bdi></span>
+                                  <span className="font-medium"><bdi dir="ltr">{formatting.formatWallTime(apt.scheduledTime)}</bdi></span>
                                   <span className="text-xs text-pp-fg-muted">{timezoneAbbr}</span>
                                 </div>
                                 <div className="text-xs text-pp-fg-muted">{formatDuration(apt.durationMinutes)}</div>

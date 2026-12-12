@@ -16,6 +16,7 @@ import {
 } from '@ui-sdk/react/pagination'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useFormatting } from '@/hooks/useFormatting'
 
 interface PaginationProps {
   page: number
@@ -98,6 +99,10 @@ export function Pagination({
   className,
 }: PaginationProps) {
   const t = useTranslations('ui')
+  // The counts of the pager are counts of rows: they are grouped by the
+  // language of the screen, while the page numbers stay the indexes they
+  // are.
+  const formatting = useFormatting()
   const pageSizeId = useId()
 
   if (!total || total === 0) {
@@ -114,7 +119,8 @@ export function Pagination({
       {showInfo && (
         <div className="text-xs text-pp-fg-soft order-2 sm:order-1 tabular-nums">
           <bdi dir="ltr">
-            {startItem.toLocaleString()}-{endItem.toLocaleString()} / {total.toLocaleString()}
+            {formatting.formatCount(startItem)}-{formatting.formatCount(endItem)} /{' '}
+            {formatting.formatCount(total)}
           </bdi>
         </div>
       )}

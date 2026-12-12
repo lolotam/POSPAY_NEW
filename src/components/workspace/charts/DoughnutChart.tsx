@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 
 const DEFAULT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#f97316', '#ec4899']
 
@@ -60,6 +61,8 @@ function describeArc(
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default function DoughnutChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
   const t = useTranslations('workspace')
+  // The formatting of the screen: one set of formatters for the whole chart.
+  const formatting = useFormatting()
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
 
   const dataset = datasets[0]
@@ -113,12 +116,14 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
 
   const isSingleSegment = segments.length === 1
 
-  const formatTotal = (v: number | undefined | null) => {
-    const n = Number(v) || 0
-    if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`
-    if (n >= 1000) return `${(n / 1000).toFixed(1)}K`
-    return n.toLocaleString()
-  }
+  /**
+   * The total of the ring, in the compact form of the language.
+   */
+  const formatTotal = (v: number | undefined | null) =>
+    formatting.formatCompact(Number(v) || 0, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1,
+    })
 
   return (
     <div style={{ height, display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'center' }}>
@@ -221,7 +226,10 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
                 fontSize={10}
                 fontWeight={500}
               >
-                {segments[hoveredIndex].label}: {segments[hoveredIndex].percentage.toFixed(1)}%
+                {segments[hoveredIndex].label}: {formatting.formatPercent(
+                  segments[hoveredIndex].percentage,
+                  { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+                )}
               </text>
             </>
           )}
@@ -260,7 +268,10 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
                 {seg.label}
               </span>
               <span style={{ fontSize: 11, color: 'var(--pp-fg-muted)', whiteSpace: 'nowrap' }}>
-                {seg.percentage.toFixed(1)}%
+                {formatting.formatPercent(seg.percentage, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                })}
               </span>
             </div>
           ))}
