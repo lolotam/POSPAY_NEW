@@ -845,7 +845,7 @@ export function createFormatting(context: FormattingContext): Formatting {
     if (typeof value === 'string') {
       const trimmed = value.trim()
       if (DATE_ONLY.test(trimmed)) return formatCivilDate(trimmed)
-      if (TIME_ONLY.test(trimmed)) return formatWallTime(trimmed)
+      if (TIME_ONLY.test(trimmed)) return formatWallTime(trimmed, options)
     }
 
     const instant = toInstant(value)

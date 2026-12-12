@@ -171,3 +171,13 @@ describe('2.7b review round 5: the rows of a list share their formatters', () =>
     expect(constructions()).toBeGreaterThan(0)
   })
 })
+
+describe('2.7b GitHub bot P3: a bare time honours the seconds option', () => {
+  it('formatDateTime shows the seconds of a bare time when asked', () => {
+    const formatting = createFormatting(CONTEXT)
+    expect(formatting.formatDateTime('14:30:45', { seconds: true })).toBe(
+      formatting.formatWallTime('14:30:45', { seconds: true }),
+    )
+    expect(formatting.formatDateTime('14:30:45', { seconds: true })).toContain('45')
+  })
+})
