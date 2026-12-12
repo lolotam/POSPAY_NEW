@@ -9,7 +9,10 @@ import {
   SCOPE_RECONNECTED_EVENT,
 } from '@/lib/websocket/client'
 import { bumpSharedReadContext } from '@/lib/client/shared-read'
-import { cancelAllRealtimeRefreshes } from '@/lib/client/realtime-refresh'
+import {
+  flushPostponedRealtimeRefreshes,
+  postponeAllRealtimeRefreshes,
+} from '@/lib/client/realtime-refresh'
 
 /**
  * The branch scope of the caller, as the client learns it (station 1.9c, part
@@ -209,11 +212,15 @@ function readScope(
     const next = await requestScope()
     const current = entries.get(identityKey)
     if (!current || current.generation !== generation) return null
-    // The scope changed: nothing read under the old scope may be served,
-    // and a refresh that waits for its window is dropped.
-    if (next && lastKnownScope && scopeKeyOf(next) !== scopeKeyOf(lastKnownScope)) {
+    // The scope changed: nothing read under the old scope may be served.
+    // A refresh that waits for its window is not dropped: it waits for the
+    // new scope and is asked once more, so a change that arrived before the
+    // change of the scope is not lost.
+    const scopeChanged =
+      !!next && !!lastKnownScope && scopeKeyOf(next) !== scopeKeyOf(lastKnownScope)
+    if (scopeChanged) {
       bumpSharedReadContext()
-      cancelAllRealtimeRefreshes()
+      postponeAllRealtimeRefreshes()
     }
     if (next) lastKnownScope = next
     current.scope = next
@@ -222,6 +229,9 @@ function readScope(
     current.keeping = false
     current.inflight = null
     notify()
+    // The new scope is known: the surfaces that were waiting for a refresh
+    // read again under it.
+    flushPostponedRealtimeRefreshes()
     return next
   })()
 

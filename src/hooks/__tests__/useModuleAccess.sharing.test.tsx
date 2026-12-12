@@ -5,7 +5,7 @@ import {
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
-import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
+import { __resetMyScopeCacheForTests, invalidateMyScope } from '@/hooks/useMyScope'
 import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 
 jest.mock('next-auth/react', () => ({
@@ -116,6 +116,74 @@ describe('the module table of the shell', () => {
     expect(countFetch('/api/module-access')).toBe(1)
     expect(screen.getByTestId('sidebar')).toHaveAttribute('data-status', 'ready')
     expect(screen.getByTestId('workspace')).toHaveAttribute('data-status', 'ready')
+  })
+
+  it('does not stay unknown when a consumer mounts after the scope is company', async () => {
+    // The first consumer reads the scope and the table of the company.
+    render(
+      <CompanyContextProvider value={COMPANY}>
+        <Consumer name="warm" />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('warm')).toHaveAttribute('data-status', 'ready')
+    })
+
+    // The sidebar mounts while the shared scope is already the company
+    // scope: the table is read for it too, and not left unknown.
+    render(
+      <StrictMode>
+        <CompanyContextProvider value={COMPANY}>
+          <Consumer name="sidebar" />
+        </CompanyContextProvider>
+      </StrictMode>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sidebar')).toHaveAttribute('data-status', 'ready')
+    })
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-stock', 'false')
+    // The answer of the table is shared: the server is asked once.
+    expect(countFetch('/api/module-access')).toBe(1)
+  })
+
+  it('does not keep the table ready while the scope is read again', async () => {
+    const pendingScope = deferred<{ mode: string }>()
+    let scopeCalls = 0
+    fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/my/scope') {
+        scopeCalls += 1
+        if (scopeCalls === 1) {
+          return { ok: true, status: 200, json: async () => ({ mode: 'company' }) } as Response
+        }
+        return { ok: true, status: 200, json: async () => pendingScope.promise } as Response
+      }
+      if (url === '/api/module-access') {
+        return { ok: true, status: 200, json: async () => MODULE_ACCESS } as Response
+      }
+      return { ok: false, status: 404, json: async () => ({ error: url }) } as Response
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    render(
+      <CompanyContextProvider value={COMPANY}>
+        <Consumer name="shell" />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shell')).toHaveAttribute('data-status', 'ready')
+    })
+
+    // The scope is read again: nothing is known about the modules until
+    // the new answer arrives.
+    await act(async () => {
+      void invalidateMyScope()
+    })
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-status', 'unknown')
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-stock', 'false')
   })
 
   it('skips the module-access read while the scope is unknown', async () => {

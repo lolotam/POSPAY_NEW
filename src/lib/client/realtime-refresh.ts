@@ -9,6 +9,10 @@
  * The listeners are called with the moment the last event of the window
  * happened: a read that started after that moment already carries the change,
  * so it is shared; a read that started before it is followed by one more read.
+ *
+ * A change of the context of the shell (the scope was narrowed) does not
+ * throw the refreshes away: they wait for the new scope and are asked once
+ * more, so a change that arrived before the change of the scope is not lost.
  */
 
 /** A listener that refreshes one surface. */
@@ -24,6 +28,12 @@ interface CoalesceState {
   listeners: Set<RealtimeRefreshListener>
   /** The moment the last event of the window happened. */
   since: number
+  /**
+   * True when the window was put off because the context of the shell
+   * changed. The listeners are asked once more when the new context is
+   * known.
+   */
+  postponed: boolean
 }
 
 const states = new Map<string, CoalesceState>()
@@ -31,7 +41,7 @@ const states = new Map<string, CoalesceState>()
 function ensureState(key: string, since: number): CoalesceState {
   let state = states.get(key)
   if (!state) {
-    state = { timer: null, listeners: new Set(), since }
+    state = { timer: null, listeners: new Set(), since, postponed: false }
     states.set(key, state)
   }
   return state
@@ -52,14 +62,19 @@ export function scheduleRealtimeRefresh(
   const state = ensureState(key, since)
   state.listeners.add(listener)
   state.since = Math.max(state.since, since)
+  state.postponed = false
 
   if (state.timer) clearTimeout(state.timer)
   state.timer = setTimeout(() => {
     const current = states.get(key)
     if (!current) return
     current.timer = null
+    current.postponed = false
     const listeners = Array.from(current.listeners)
     current.listeners.clear()
+    // The state of a key nobody listens to any more is dropped, so the map
+    // does not grow with every conversation of the session.
+    if (current.listeners.size === 0) states.delete(key)
     for (const registered of listeners) {
       registered({ fresh: true, since: current.since })
     }
@@ -71,27 +86,51 @@ export function cancelRealtimeRefresh(key: string, listener: RealtimeRefreshList
   const state = states.get(key)
   if (!state) return
   state.listeners.delete(listener)
-  if (state.listeners.size === 0 && state.timer) {
-    clearTimeout(state.timer)
-    state.timer = null
+  if (state.listeners.size === 0) {
+    if (state.timer) clearTimeout(state.timer)
     states.delete(key)
   }
 }
 
 /**
- * Forgets every open window.
+ * Puts every open window off.
  *
  * The context of the shell changed (the scope was narrowed): a refresh that
- * was waiting for its window would read data of the old context, so it is
- * dropped.
+ * was waiting for its window would read the data of the old context, so it
+ * waits for the new one instead of being dropped. The listeners are kept, and
+ * they are asked once more when the new context is known.
  */
-export function cancelAllRealtimeRefreshes(): void {
+export function postponeAllRealtimeRefreshes(): void {
   for (const state of states.values()) {
     if (state.timer) clearTimeout(state.timer)
     state.timer = null
-    state.listeners.clear()
+    if (state.listeners.size > 0) state.postponed = true
   }
-  states.clear()
+}
+
+/**
+ * Asks the refreshes that waited for a new context once more.
+ *
+ * Called when the new scope is known: every surface that was waiting for its
+ * window reads again under the new scope, so the change that arrived before
+ * the change of the scope is not lost.
+ */
+export function flushPostponedRealtimeRefreshes(): void {
+  for (const [key, state] of [...states]) {
+    if (!state.postponed) continue
+    state.postponed = false
+    const listeners = Array.from(state.listeners)
+    state.listeners.clear()
+    if (state.listeners.size === 0) states.delete(key)
+    for (const registered of listeners) {
+      registered({ fresh: true, since: state.since })
+    }
+  }
+}
+
+/** Test-only: the number of the keys the coalescer keeps in memory. */
+export function getRealtimeRefreshStateCount(): number {
+  return states.size
 }
 
 /** Test-only: forget every open window. */

@@ -12,13 +12,22 @@
  *     the first answer instead of asking again;
  *   - a successful answer stays for three seconds, so a surface that mounts a
  *     moment later is served from it;
- *   - a failure is never kept: the next caller asks again;
+ *   - a failure is never kept: the next caller asks again, and a refusal
+ *     drops the last success of the same key, so a revoked permission is not
+ *     served from the cache;
  *   - the key carries the person, the company, the version of the branch
  *     scope, the method and the whole URL, so an answer is never served to
  *     another person, another company or another scope.
  *
  * A change that arrives while a read is in flight is not lost: a read that
  * started before the change is followed by exactly one more read.
+ *
+ * An answer that arrives late never overwrites a newer one: every entry and
+ * every read carry a token, and only the answer of the read that is still the
+ * current one may be written. The read that follows a read in flight checks
+ * the context before it starts: when the context changed in the meantime, the
+ * answer of the old context may not be read any more, and the read is
+ * dropped.
  */
 
 /** The person and the company a read belongs to. */
@@ -58,10 +67,20 @@ export interface SharedReadResult<T> {
 export const SHARED_READ_TTL_MS = 3000
 
 interface CacheEntry {
+  /**
+   * The identity of the entry. A new entry is a new one, so an answer of an
+   * entry that was forgotten never lands in the entry that replaced it.
+   */
+  id: number
   /** The promise of the read in flight, if any. */
   inflight: Promise<SharedReadResult<unknown>> | null
   /** The moment the read in flight started. */
   startedAt: number
+  /**
+   * The token of the read in flight. A read that is not the current one may
+   * not write its answer.
+   */
+  readToken: number
   /** The last successful answer and the moment it was read. */
   cached: { at: number; status: number; data: unknown } | null
   /** The one extra read that follows a read that started too early. */
@@ -69,6 +88,10 @@ interface CacheEntry {
 }
 
 const entries = new Map<string, CacheEntry>()
+/** The identity of the entries never repeats. */
+let entryCounter = 0
+/** The token of the reads never repeats. */
+let readCounter = 0
 
 /**
  * The version of the context the answers were read under.
@@ -85,7 +108,14 @@ let currentPerson = ''
 function ensureEntry(key: string): CacheEntry {
   let entry = entries.get(key)
   if (!entry) {
-    entry = { inflight: null, startedAt: 0, cached: null, trailing: null }
+    entry = {
+      id: ++entryCounter,
+      inflight: null,
+      startedAt: 0,
+      readToken: 0,
+      cached: null,
+      trailing: null,
+    }
     entries.set(key, entry)
   }
   return entry
@@ -93,6 +123,29 @@ function ensureEntry(key: string): CacheEntry {
 
 function personKey(identity: SharedReadIdentity): string {
   return [identity.userId ?? '', identity.tenantId ?? ''].join('::')
+}
+
+/**
+ * Drops the answers that nobody reads any more.
+ *
+ * Every URL the shell reads is a key of the cache, and every conversation and
+ * every page of older messages is a new one. The answers that are older than
+ * their lifetime are dropped on the next read, so the cache does not grow for
+ * the whole life of the session.
+ */
+function sweep(now: number): void {
+  for (const [key, entry] of entries) {
+    if (entry.inflight || entry.trailing) continue
+    const at = entry.cached?.at
+    if (at === undefined || now - at >= SHARED_READ_TTL_MS) {
+      entries.delete(key)
+    }
+  }
+}
+
+/** The answer of a read that may not be used any more. */
+function dropped<T>(): SharedReadResult<T> {
+  return { ok: false, status: 0, data: null }
 }
 
 /**
@@ -118,9 +171,12 @@ export async function sharedRead<T>(
   }
   currentPerson = person
 
+  const now = Date.now()
+  // The answers nobody reads any more are dropped.
+  sweep(now)
+
   const key = [person, contextVersion, method, url].join('|')
   const entry = ensureEntry(key)
-  const now = Date.now()
 
   if (options.fresh) {
     const since = options.since ?? now
@@ -131,9 +187,11 @@ export async function sharedRead<T>(
       }
       // The read in flight started before the change: one more read follows.
       if (!entry.trailing) {
+        const entryId = entry.id
+        const version = contextVersion
         entry.trailing = entry.inflight.then(
-          () => startRead<T>(key, url, method),
-          () => startRead<T>(key, url, method),
+          () => startTrailingRead<T>(key, url, method, entryId, version),
+          () => startTrailingRead<T>(key, url, method, entryId, version),
         )
       }
       return entry.trailing as Promise<SharedReadResult<T>>
@@ -152,26 +210,60 @@ export async function sharedRead<T>(
   return startRead<T>(key, url, method)
 }
 
+/**
+ * Starts the read that follows a read that started too early.
+ *
+ * The context of the read is checked before it starts: when the session, the
+ * company or the scope changed in the meantime, the answer of the old
+ * context may not be read any more, and the read is dropped instead of
+ * answering the caller of the old context with the data of the new one.
+ */
+function startTrailingRead<T>(
+  key: string,
+  url: string,
+  method: string,
+  entryId: number,
+  version: number,
+): Promise<SharedReadResult<T>> {
+  if (contextVersion !== version) return Promise.resolve(dropped<T>())
+  const current = entries.get(key)
+  if (!current || current.id !== entryId) return Promise.resolve(dropped<T>())
+  return startRead<T>(key, url, method)
+}
+
 /** Asks the server and keeps the answer for a short while. */
 function startRead<T>(key: string, url: string, method: string): Promise<SharedReadResult<T>> {
   const entry = ensureEntry(key)
+  const entryId = entry.id
+  const readToken = ++readCounter
+  entry.readToken = readToken
   const startedAt = Date.now()
 
   const promise = (async (): Promise<SharedReadResult<T>> => {
     try {
       const response = method === 'GET' ? await fetch(url) : await fetch(url, { method })
+      // Only the answer of the read that is still the current one is written:
+      // a late answer never overwrites a newer one.
+      const current = entries.get(key)
+      const isCurrent =
+        !!current && current.id === entryId && current.readToken === readToken
       if (!response.ok) {
-        // A refusal is not kept: the next caller asks again.
+        // A refusal is not kept: the last success of the same key may not be
+        // served any more, the permission behind it may be gone.
+        if (isCurrent) current.cached = null
         return { ok: false, status: response.status, data: null }
       }
       const data = (await response.json()) as T
-      const current = entries.get(key)
-      if (current) {
+      if (isCurrent) {
         current.cached = { at: Date.now(), status: response.status, data }
       }
       return { ok: true, status: response.status, data }
     } catch {
       // A network failure is not kept either.
+      const current = entries.get(key)
+      if (current && current.id === entryId && current.readToken === readToken) {
+        current.cached = null
+      }
       return { ok: false, status: 0, data: null }
     }
   })()
@@ -182,7 +274,7 @@ function startRead<T>(key: string, url: string, method: string): Promise<SharedR
 
   void promise.then(() => {
     const current = entries.get(key)
-    if (current && current.inflight === promise) {
+    if (current && current.id === entryId && current.inflight === promise) {
       current.inflight = null
     }
   })
@@ -225,9 +317,21 @@ export function bumpSharedReadContext(): void {
   invalidateSharedReads()
 }
 
+/** The version of the context the answers are read under. */
+export function getSharedReadContextVersion(): number {
+  return contextVersion
+}
+
+/** The number of the answers the shell keeps in memory. */
+export function getSharedReadEntryCount(): number {
+  return entries.size
+}
+
 /** Test-only: forget every answer, the context version and the person. */
 export function __resetSharedReadsForTests(): void {
   entries.clear()
   contextVersion = 0
   currentPerson = ''
+  entryCounter = 0
+  readCounter = 0
 }

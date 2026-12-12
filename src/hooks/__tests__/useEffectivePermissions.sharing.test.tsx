@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { TrialBanner } from '@/components/layout/TrialBanner'
 import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
@@ -16,6 +16,14 @@ jest.mock('next-auth/react', () => ({
   useSession: () => mockSession(),
 }))
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 function PermissionProbe({ name }: { name: string }) {
   const { permissions, loading, hasPermission } = useEffectivePermissions()
   return (
@@ -31,9 +39,12 @@ function PermissionProbe({ name }: { name: string }) {
 describe('the effective permissions', () => {
   const originalFetch = global.fetch
   let fetchMock: jest.Mock
+  /** The grants the server answers with. */
+  let grants: () => Promise<unknown>
 
   beforeEach(() => {
     __resetSharedReadsForTests()
+    grants = async () => ({ permissions: { managePOS: true, viewReports: false } })
     mockSession.mockReturnValue({
       data: { user: { id: 'user-1', tenantId: 'tenant-1', role: 'owner' } },
       status: 'authenticated',
@@ -44,7 +55,7 @@ describe('the effective permissions', () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ permissions: { managePOS: true, viewReports: false } }),
+          json: async () => grants(),
         } as Response
       }
       if (url === '/api/auth/ws-token') {
@@ -85,6 +96,73 @@ describe('the effective permissions', () => {
     expect(countFetch('/api/role-permissions/effective')).toBe(1)
     expect(screen.getByTestId('shell')).toHaveAttribute('data-manage-pos', 'true')
     expect(screen.getByTestId('sidebar')).toHaveAttribute('data-manage-pos', 'true')
+  })
+
+  it('does not keep the grants of the previous identity', async () => {
+    const { rerender } = render(
+      <PermissionProbe name="shell" />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shell')).toHaveAttribute('data-manage-pos', 'true')
+    })
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-keys', '2')
+
+    // The identity changes: the read of the new identity is still on its
+    // way, and the grants of the old one may not stay on the screen.
+    const pending = deferred<{ permissions: Record<string, boolean> }>()
+    grants = async () => pending.promise
+    mockSession.mockReturnValue({
+      data: { user: { id: 'user-2', tenantId: 'tenant-2', role: 'cashier' } },
+      status: 'authenticated',
+    })
+    rerender(<PermissionProbe name="shell" />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shell')).toHaveAttribute('data-keys', '0')
+    })
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-manage-pos', 'false')
+
+    // The grants of the new identity arrive: they are the ones on the screen.
+    pending.resolve({ permissions: { viewReports: true } })
+    await waitFor(() => {
+      expect(screen.getByTestId('shell')).toHaveAttribute('data-keys', '1')
+    })
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-manage-pos', 'false')
+  })
+
+  it('ignores the answer of a read that a newer one superseded', async () => {
+    const slow = deferred<{ permissions: Record<string, boolean> }>()
+    grants = async () => slow.promise
+
+    const { rerender } = render(
+      <PermissionProbe name="shell" />
+    )
+    await waitFor(() => {
+      expect(countFetch('/api/role-permissions/effective')).toBe(1)
+    })
+
+    // The identity changes and the read of the new identity answers first.
+    grants = async () => ({ permissions: { viewReports: true } })
+    mockSession.mockReturnValue({
+      data: { user: { id: 'user-2', tenantId: 'tenant-2', role: 'cashier' } },
+      status: 'authenticated',
+    })
+    rerender(<PermissionProbe name="shell" />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shell')).toHaveAttribute('data-keys', '1')
+    })
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-manage-pos', 'false')
+
+    // The read of the old identity answers late: it may not bring its
+    // answer back over the grants of the new identity.
+    slow.resolve({ permissions: { managePOS: true, viewReports: false } })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-keys', '1')
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-manage-pos', 'false')
   })
 
   it('skips the subscription request of a cashier', async () => {

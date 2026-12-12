@@ -14,6 +14,7 @@ import {
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { ALL_BRANCHES_VALUE, useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
+import { useMyScope } from '@/hooks/useMyScope'
 import { sharedRead } from '@/lib/client/shared-read'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +24,19 @@ interface BranchOption {
   nameAr: string | null
   code: string
   isDefault: boolean
+}
+
+/**
+ * The scope of the person as a key, to tell two scopes apart.
+ *
+ * The branches of a scoped person are not the branches of the company, so
+ * the options of the list belong to the scope they were read for.
+ */
+function scopeKeyOf(scope: { mode: string; branchIds?: unknown } | null | undefined): string {
+  if (!scope) return ''
+  if (scope.mode === 'company') return 'company'
+  const branchIds = Array.isArray(scope.branchIds) ? scope.branchIds.map(String) : []
+  return ['scoped', ...branchIds].join(':')
 }
 
 /** The name of a branch in the language of the interface. */
@@ -51,6 +65,11 @@ function branchLabel(locale: string, branch: BranchOption): string {
  * waits for them, because the role of the session alone does not tell: a
  * custom role may hold a permission the role does not, and a revoked one
  * takes it away.
+ *
+ * The server also filters the branches by the scope of the person. The scope
+ * is part of the read: the options carry the scope they were read for, so a
+ * branch the person may not use any more never stays on the screen, and the
+ * list is read again under the new scope.
  */
 export function BranchSwitcher({ className }: { className?: string }) {
   const company = useCompanyOptional()
@@ -59,9 +78,12 @@ export function BranchSwitcher({ className }: { className?: string }) {
   const tenantId = company?.tenantId
   const userId = company?.userId
   const { value, setBranchId } = useSelectedBranch(tenantId)
-  const [branches, setBranches] = useState<BranchOption[]>([])
-  const [loaded, setLoaded] = useState(false)
   const { permissions } = useEffectivePermissions()
+  const { scope } = useMyScope({
+    userId,
+    tenantId,
+    tenantSlug: company?.tenantSlug,
+  })
 
   // The effective permissions carry the grants and the revocations of the
   // company: the switcher is read by the people who read the reports or who
@@ -71,11 +93,35 @@ export function BranchSwitcher({ className }: { className?: string }) {
     ? permissions.managePOS === true || permissions.viewReports === true
     : false
 
+  /**
+   * The context the options on the screen belong to: the scope of the
+   * person and the grants of the company. When it changes, the options of
+   * the old context are not the options of this one.
+   */
+  const contextKey = [
+    scopeKeyOf(scope),
+    permissionsLoaded ? (canReadBranches ? 'allow' : 'deny') : 'unknown',
+  ].join('|')
+
+  /** The last read of the options, with the context it was made for. */
+  const [read, setRead] = useState<{
+    contextKey: string
+    branches: BranchOption[]
+    loaded: boolean
+  }>({ contextKey, branches: [], loaded: false })
+
+  // The options of another context are not the options of this one.
+  const current =
+    read.contextKey === contextKey ? read : { contextKey, branches: [] as BranchOption[], loaded: false }
+  const branches = current.branches
+  const loaded = current.loaded
+
   useEffect(() => {
     if (!tenantId) return
     // The effective permissions are not read yet: the person may be one who
     // may read the branches, so the request waits for them.
     if (!permissionsLoaded) return
+    // The person may not read the branches any more: nothing is asked.
     if (!canReadBranches) return
 
     let cancelled = false
@@ -87,14 +133,13 @@ export function BranchSwitcher({ className }: { className?: string }) {
       )
       if (cancelled) return
       if (!result.ok || !Array.isArray(result.data)) return
-      setBranches(result.data)
-      setLoaded(true)
+      setRead({ contextKey, branches: result.data, loaded: true })
     })()
 
     return () => {
       cancelled = true
     }
-  }, [tenantId, userId, permissionsLoaded, canReadBranches])
+  }, [tenantId, userId, permissionsLoaded, canReadBranches, contextKey])
 
   const items = useMemo(
     () => [
@@ -117,6 +162,8 @@ export function BranchSwitcher({ className }: { className?: string }) {
     setBranchId(null)
   }, [branches, loaded, setBranchId, tenantId, value])
 
+  // The person may not read the branches: the switcher is not shown.
+  if (!canReadBranches) return null
   // One branch needs no switcher: the reports are already of that branch.
   if (!loaded || branches.length <= 1) return null
 

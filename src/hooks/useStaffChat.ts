@@ -21,6 +21,26 @@ function messagesKey(conversationId: string): string {
   return ['staff-chat', 'messages', conversationId].join(':')
 }
 
+/**
+ * Merges the list of the server with the list on the screen.
+ *
+ * A message that arrived while the list was read is counted locally, and the
+ * answer of the server may not know of it yet: the count of a conversation
+ * never goes down because of a read that started before the message arrived.
+ */
+function mergeConversations(
+  incoming: ChatConversation[],
+  previous: ChatConversation[],
+): ChatConversation[] {
+  if (previous.length === 0) return incoming
+  return incoming.map((conversation) => {
+    const before = previous.find((item) => item.id === conversation.id)
+    if (!before) return conversation
+    const unreadCount = Math.max(conversation.unreadCount ?? 0, before.unreadCount ?? 0)
+    return unreadCount === conversation.unreadCount ? conversation : { ...conversation, unreadCount }
+  })
+}
+
 export function useStaffChat() {
   const store = useChatStore()
   const { status } = useWebSocket()
@@ -30,20 +50,33 @@ export function useStaffChat() {
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const failCountRef = useRef(0)
   const storeRef = useRef(store)
+  /**
+   * The person and the company of the session. A read that was started for
+   * another one may not write its answer in the store.
+   */
+  const identityRef = useRef('')
   useEffect(() => {
     storeRef.current = store
+    // The identity of the session as it is now: a read that was started for
+    // another one may not write its answer in the store.
+    identityRef.current = [currentUserId, tenantId ?? ''].join('::')
   })
 
   // Fetch conversations list. Every read but the one of the mount wants the
   // list as it is now: a conversation may have been created since.
   const fetchConversations = useCallback(async (context?: RealtimeRefreshContext) => {
+    const identity = [currentUserId, tenantId ?? ''].join('::')
     const result = await sharedRead<{ data?: ChatConversation[] }>(
       { userId: currentUserId, tenantId },
       '/api/chat/conversations',
       { fresh: context?.fresh ?? true, since: context?.since },
     )
+    // The session changed while the read was on its way: the answer belongs
+    // to the other person and may not be shown.
+    if (identityRef.current !== identity) return
     if (!result.ok || !result.data) return
-    storeRef.current.setConversations(result.data.data || [])
+    const previous = useChatStore.getState().conversations
+    useChatStore.getState().setConversations(mergeConversations(result.data.data || [], previous))
   }, [currentUserId, tenantId])
 
   // Fetch messages for active conversation
@@ -52,6 +85,7 @@ export function useStaffChat() {
     before?: string,
     context?: RealtimeRefreshContext,
   ) => {
+    const identity = [currentUserId, tenantId ?? ''].join('::')
     storeRef.current.setMessagesLoading(true)
     const params = new URLSearchParams({ limit: '50' })
     if (before) params.set('before', before)
@@ -60,18 +94,29 @@ export function useStaffChat() {
       `/api/chat/conversations/${conversationId}/messages?${params}`,
       { fresh: context?.fresh ?? true, since: context?.since },
     )
-    if (result.ok && result.data) {
+    // The session changed while the read was on its way: the answer belongs
+    // to the other person and may not be shown.
+    if (identityRef.current !== identity) {
+      // The loading of the old session may not stay on the screen.
+      storeRef.current.setMessagesLoading(false)
+      return null
+    }
+    // The person opened another conversation while the read was on its way:
+    // the answer belongs to the conversation that was read, and the messages
+    // of the conversation on the screen may not be replaced by them.
+    const isActive = useChatStore.getState().activeConversationId === conversationId
+    if (result.ok && result.data && isActive) {
       if (before) {
         storeRef.current.prependMessages(result.data.messages || [])
       } else {
         storeRef.current.setMessages(result.data.messages || [])
       }
     }
-    storeRef.current.setMessagesLoading(false)
-    return result.ok ? result.data : null
+    if (isActive) storeRef.current.setMessagesLoading(false)
+    return result.ok && isActive ? result.data : null
   }, [currentUserId, tenantId])
 
-  // Send a message
+  // Send message
   const sendMessage = useCallback(async (conversationId: string, content: string): Promise<ChatMessage | null> => {
     try {
       const res = await fetch(`/api/chat/conversations/${conversationId}/messages`, {
@@ -163,6 +208,12 @@ export function useStaffChat() {
     if (!listener) {
       listener = ({ fresh, since }) => {
         void fetchMessages(conversationId, undefined, { source: 'event', fresh, since })
+          .finally(() => {
+            // The listener of a conversation is not kept after its read: the
+            // next event of the conversation asks for a new one, so the map
+            // does not grow with every conversation of the session.
+            if (listeners.get(conversationId) === listener) listeners.delete(conversationId)
+          })
       }
       listeners.set(conversationId, listener)
     }

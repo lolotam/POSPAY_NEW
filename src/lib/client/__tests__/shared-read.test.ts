@@ -2,7 +2,9 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import {
   __resetSharedReadsForTests,
   bumpSharedReadContext,
+  getSharedReadEntryCount,
   invalidateSharedReads,
+  invalidateSharedRead,
   sharedRead,
 } from '@/lib/client/shared-read'
 import {
@@ -189,7 +191,7 @@ describe('the shared read helper', () => {
     expect(second.data).toEqual({ url: '/api/thing' })
   })
 
-  it('drops the cached data and the pending refreshes when the scope is narrowed', async () => {
+  it('drops the cached data and asks the pending refresh once more when the scope is narrowed', async () => {
     let scopeCalls = 0
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -226,11 +228,110 @@ describe('the shared read helper', () => {
     await sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
     expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThan(readsBefore)
 
-    // The refresh that waited for its window is dropped.
+    // The refresh that waited for its window is asked once more under the
+    // new scope: the change it carries may not be lost.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400))
     })
-    expect(refreshed).not.toHaveBeenCalled()
+    expect(refreshed).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let a late answer overwrite a newer one', async () => {
+    const first = deferred<unknown>()
+    const second = deferred<unknown>()
+    let call = 0
+    global.fetch = jest.fn(async () => {
+      call += 1
+      return jsonResponse(await (call === 1 ? first.promise : second.promise))
+    }) as unknown as typeof fetch
+
+    const old = sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    await Promise.resolve()
+
+    // A write changed what the URL answers: the answer that is on its way
+    // may not be served any more.
+    invalidateSharedRead('/api/thing')
+    const fresh = sharedRead(
+      { userId: 'u1', tenantId: 't1' },
+      '/api/thing',
+      { fresh: true, since: Date.now() },
+    )
+
+    second.resolve({ value: 2 })
+    await fresh
+    // The old read answers late.
+    first.resolve({ value: 1 })
+    await old
+
+    const served = await sharedRead<{ value: number }>({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    expect(served.data).toEqual({ value: 2 })
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops the last success when the refresh is refused', async () => {
+    global.fetch = jest.fn(async () => jsonResponse({ value: 7 })) as unknown as typeof fetch
+    await sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+
+    // The permission behind the answer is gone: the server refuses.
+    global.fetch = jest.fn(async () => jsonResponse({ error: 'forbidden' }, 403)) as unknown as typeof fetch
+    const refused = await sharedRead(
+      { userId: 'u1', tenantId: 't1' },
+      '/api/thing',
+      { fresh: true, since: Date.now() },
+    )
+    expect(refused.ok).toBe(false)
+    expect(refused.data).toBeNull()
+
+    // The last success may not be served any more: the server is asked again.
+    global.fetch = jest.fn(async () => jsonResponse({ value: 9 })) as unknown as typeof fetch
+    const again = await sharedRead<{ value: number }>({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    expect(again.data).toEqual({ value: 9 })
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not run the read that follows a change when the context changed', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    const body = deferred<unknown>()
+    global.fetch = jest.fn(async () => jsonResponse(await body.promise)) as unknown as typeof fetch
+
+    const inFlight = sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing')
+    await Promise.resolve()
+
+    // A change arrives while the read is in flight: one more read follows it.
+    jest.advanceTimersByTime(100)
+    const changed = sharedRead(
+      { userId: 'u1', tenantId: 't1' },
+      '/api/thing',
+      { fresh: true, since: Date.now() },
+    )
+
+    // The context of the shell changes before the read in flight is answered.
+    bumpSharedReadContext()
+    body.resolve({ value: 1 })
+
+    await inFlight
+    const result = await changed
+    expect(result.ok).toBe(false)
+    expect(result.data).toBeNull()
+    // The read that follows the change did not run under the old context.
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the answers that are older than their lifetime', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    global.fetch = jest.fn(async () => jsonResponse({ value: 7 })) as unknown as typeof fetch
+
+    for (let index = 0; index < 5; index += 1) {
+      await sharedRead({ userId: 'u1', tenantId: 't1' }, `/api/thing/${index}`)
+    }
+    expect(getSharedReadEntryCount()).toBe(5)
+
+    jest.advanceTimersByTime(3001)
+    await sharedRead({ userId: 'u1', tenantId: 't1' }, '/api/thing/0')
+
+    // The answers nobody reads any more are dropped.
+    expect(getSharedReadEntryCount()).toBe(1)
   })
 
   it('forgets every answer when the reads are invalidated', async () => {

@@ -16,34 +16,64 @@ import type { Permission } from '@/lib/auth/roles'
  *
  * The mount read happens here and not in the realtime hook, so there is one
  * read on mount and not two.
+ *
+ * The grants belong to one identity: the answer carries the identity it was
+ * read for, so the grants of another one are never shown, and a read that
+ * answers late may not bring its answer back.
  */
 export function useEffectivePermissions() {
   const { data: session } = useSession()
-  const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null)
-  const [loading, setLoading] = useState(true)
   const tenantId = session?.user?.tenantId
   const userId = session?.user?.id
   /** The person and the company the permissions were read for. */
   const loadedForRef = useRef<string | null>(null)
+  /**
+   * The generation of the read whose answer may still be applied. A read
+   * that a newer one superseded is ignored.
+   */
+  const generationRef = useRef(0)
+
+  /** The person and the company the answer on the screen belongs to. */
+  const identity = [userId ?? '', tenantId ?? ''].join('::')
+
+  /** The last answer of the server, with the identity it was read for. */
+  const [read, setRead] = useState<{
+    identity: string
+    permissions: Record<string, boolean> | null
+    loading: boolean
+  }>({ identity, permissions: null, loading: true })
+
+  // The grants of another identity are not the grants of this one.
+  const isCurrent = read.identity === identity
+  const permissions = isCurrent ? read.permissions : null
+  const loading = isCurrent ? read.loading : true
 
   const fetchPermissions = useCallback(async (context?: RealtimeRefreshContext) => {
-    if (!tenantId) return
+    if (!tenantId) {
+      setRead({ identity, permissions: null, loading: false })
+      return
+    }
+    const generation = ++generationRef.current
     const result = await sharedRead<{ permissions?: Record<string, boolean> }>(
       { userId, tenantId },
       '/api/role-permissions/effective',
       { fresh: context?.fresh, since: context?.since },
     )
+    // A read that a newer one superseded may not bring its answer back.
+    if (generationRef.current !== generation) return
     if (result.ok && result.data?.permissions) {
-      setPermissions(result.data.permissions)
+      setRead({ identity, permissions: result.data.permissions, loading: false })
+    } else {
+      // The read failed: the grants of the other identity may not stay.
+      setRead({ identity, permissions: null, loading: false })
     }
-    setLoading(false)
-  }, [tenantId, userId])
+  }, [tenantId, userId, identity])
 
   // Initial read: once for the company of the session, and again when the
   // company changes.
   useEffect(() => {
     if (!tenantId) return
-    const loadedFor = `${userId ?? ''}::${tenantId}`
+    const loadedFor = [userId ?? '', tenantId].join('::')
     if (loadedForRef.current === loadedFor) return
     loadedForRef.current = loadedFor
     void (async () => {

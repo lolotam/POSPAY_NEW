@@ -43,6 +43,9 @@ interface ModuleAccessRead {
  *     is closed (fail closed);
  *   - 'unknown': the table is not read yet. Every module is closed as well,
  *     because nothing is known about the modules yet.
+ *
+ * The table belongs to one identity: the answer carries the identity it was
+ * read for, so the table of another one is never shown.
  */
 export function useModuleAccess() {
   const { data: session } = useSession()
@@ -53,25 +56,40 @@ export function useModuleAccess() {
     tenantSlug: session?.user?.tenantSlug ?? company?.tenantSlug,
   })
 
-  const [read, setRead] = useState<ModuleAccessRead>({ status: 'unknown', entries: [] })
-  /** True while the table of this identity is on its way. */
-  const requestedRef = useRef(false)
-
   const userId = session?.user?.id ?? company?.userId ?? null
   const tenantId = session?.user?.tenantId ?? company?.tenantId ?? null
   const scopeMode = scope?.mode ?? null
+  /** The person and the company the answer on the screen belongs to. */
+  const identity = [userId ?? '', tenantId ?? ''].join('::')
+
+  /** The last answer of the server, with the identity it was read for. */
+  const [read, setRead] = useState<{ identity: string } & ModuleAccessRead>({
+    identity,
+    status: 'unknown',
+    entries: [],
+  })
+  /**
+   * The identity whose table is on its way. It is cleared when the read is
+   * cancelled, so the next run asks for the table again instead of waiting
+   * for an answer that will never be applied.
+   */
+  const requestedRef = useRef<string | null>(null)
+
+  // The table of another identity is not the table of this one.
+  const current: ModuleAccessRead =
+    read.identity === identity ? read : { status: 'unknown', entries: [] }
 
   useEffect(() => {
     if (scopeMode === 'scoped') {
       // The server refuses the table for a branch-limited person: nothing is
       // asked, and every module is closed.
-      requestedRef.current = false
+      requestedRef.current = null
       return
     }
     if (scopeMode !== 'company') return
 
-    if (requestedRef.current) return
-    requestedRef.current = true
+    if (requestedRef.current === identity) return
+    requestedRef.current = identity
 
     let cancelled = false
     void (async () => {
@@ -82,25 +100,36 @@ export function useModuleAccess() {
       if (cancelled) return
       if (!result.ok) {
         // A refusal is a closed table, not an empty one.
-        setRead({ status: 'denied', entries: [] })
+        setRead({ identity, status: 'denied', entries: [] })
         return
       }
       const body = result.data
       const rows = Array.isArray(body) ? body : body?.data ?? []
-      setRead({ status: 'ready', entries: rows })
+      setRead({ identity, status: 'ready', entries: rows })
     })()
 
     return () => {
       cancelled = true
+      // The read of this run is not the current one any more: the next run
+      // asks for the table again.
+      requestedRef.current = null
     }
-  }, [scopeMode, userId, tenantId])
+  }, [scopeMode, userId, tenantId, identity])
 
   // The scope decides the state of the table: a branch-limited person is
   // refused, and a scope that could not be read closes every module as well.
+  // While the scope is read again, the table of the old scope may not be
+  // shown: nothing is known about the modules yet.
   const status: ModuleAccessStatus =
-    scopeMode === 'scoped' || (scope === null && !scopeLoading) ? 'denied' : read.status
+    scopeMode === 'scoped'
+      ? 'denied'
+      : scope === null
+        ? scopeLoading
+          ? 'unknown'
+          : 'denied'
+        : current.status
 
-  const entries = read.entries
+  const entries = current.entries
 
   const isModuleEnabled = useCallback(
     (moduleKey: string, role?: string): boolean => {

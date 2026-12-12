@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useStaffChat } from '@/hooks/useStaffChat'
 import { useChatStore } from '@/lib/stores/chat-store'
 import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
@@ -65,6 +65,7 @@ const CONVERSATION = {
 }
 
 const MESSAGES_URL = '/api/chat/conversations/conv-1/messages?limit=50'
+const MESSAGES_URL_2 = '/api/chat/conversations/conv-2/messages?limit=50'
 
 function ChatSurface() {
   const chat = useStaffChat()
@@ -80,6 +81,37 @@ function ChatSurface() {
       <span data-testid="unread">{chat.totalUnreadCount}</span>
       <span data-testid="conversation-unread">{conversation?.unreadCount ?? -1}</span>
       <span data-testid="messages">{chat.messages.length}</span>
+      <span data-testid="message-id">{chat.messages[0]?.id ?? ''}</span>
+      <button type="button" data-testid="refresh-list" onClick={() => { void chat.fetchConversations() }}>
+        refresh
+      </button>
+    </div>
+  )
+}
+
+/** A surface that reads one conversation and may open another one. */
+function SwitchSurface() {
+  const chat = useStaffChat()
+  const { fetchMessages } = chat
+
+  useEffect(() => {
+    useChatStore.getState().setActiveConversation('conv-1')
+    void fetchMessages('conv-1')
+  }, [fetchMessages])
+
+  return (
+    <div>
+      <span data-testid="message-id">{chat.messages[0]?.id ?? ''}</span>
+      <button
+        type="button"
+        data-testid="open-conv-2"
+        onClick={() => {
+          useChatStore.getState().setActiveConversation('conv-2')
+          void chat.fetchMessages('conv-2')
+        }}
+      >
+        open
+      </button>
     </div>
   )
 }
@@ -92,7 +124,8 @@ describe('the staff chat', () => {
   beforeEach(() => {
     __resetSharedReadsForTests()
     __resetRealtimeRefreshForTests()
-    FakeWebSocket.instances = []
+    // The client of the shell is a singleton: the socket of the first test
+    // is the one the next tests use.
     global.WebSocket = FakeWebSocket as unknown as typeof WebSocket
     useChatStore.setState({
       conversations: [],
@@ -114,6 +147,13 @@ describe('the staff chat', () => {
           ok: true,
           status: 200,
           json: async () => ({ messages: [{ id: 'msg-1', conversationId: 'conv-1' }], hasMore: false }),
+        } as Response
+      }
+      if (url === MESSAGES_URL_2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ messages: [{ id: 'msg-conv-2', conversationId: 'conv-2' }], hasMore: false }),
         } as Response
       }
       if (url === '/api/chat/unread') {
@@ -151,6 +191,90 @@ describe('the staff chat', () => {
     })
     return socket
   }
+
+  it('does not let a deferred refresh of another conversation replace the open one', async () => {
+    render(<SwitchSurface />)
+
+    await waitFor(() => {
+      expect(countFetch(MESSAGES_URL)).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('message-id')).toHaveTextContent('msg-1')
+    })
+
+    const socket = await connectedSocket()
+
+    // A message arrives for the open conversation: the read waits for its
+    // window of 300 ms.
+    await act(async () => {
+      socket.serverMessage({
+        type: 'staff-chat',
+        action: 'created',
+        id: 'msg-2',
+        tenantId: 'tenant-1',
+        data: {
+          conversationId: 'conv-1',
+          senderId: 'user-2',
+          senderName: 'Omar Hassan',
+          preview: 'Stock arrived',
+        },
+      })
+    })
+
+    // The person opens another conversation before the window closes.
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('open-conv-2'))
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('message-id')).toHaveTextContent('msg-conv-2')
+    })
+
+    // The window closes and the answer of the other conversation arrives.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    })
+
+    expect(countFetch(MESSAGES_URL)).toBe(2)
+    // The messages of the open conversation are still the ones on screen.
+    expect(screen.getByTestId('message-id')).toHaveTextContent('msg-conv-2')
+  })
+
+  it('keeps the unread count a message raised locally when the list is read again', async () => {
+    render(<ChatSurface />)
+
+    await waitFor(() => {
+      expect(countFetch('/api/chat/conversations')).toBe(1)
+    })
+
+    const socket = await connectedSocket()
+
+    await act(async () => {
+      socket.serverMessage({
+        type: 'staff-chat',
+        action: 'created',
+        id: 'msg-1',
+        tenantId: 'tenant-1',
+        data: {
+          conversationId: 'conv-1',
+          senderId: 'user-2',
+          senderName: 'Omar Hassan',
+          preview: 'Stock arrived',
+        },
+      })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+
+    expect(screen.getByTestId('conversation-unread')).toHaveTextContent('1')
+
+    // The list is read again and the server does not know of the message yet.
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('refresh-list'))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(countFetch('/api/chat/conversations')).toBe(2)
+    expect(screen.getByTestId('conversation-unread')).toHaveTextContent('1')
+  })
 
   it('coalesces staff-chat reads per conversation while retaining every unread increment', async () => {
     render(<ChatSurface />)
