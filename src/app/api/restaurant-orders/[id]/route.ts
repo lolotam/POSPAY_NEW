@@ -10,7 +10,7 @@ import { eq, and, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { roundDecimalValue } from '@/lib/utils/round'
@@ -451,7 +451,6 @@ export async function PUT(
           subtotal: string
           taxAmount: string
           total: string
-          discountAmount: string
         }
 
         const saleTotalsOf = async (saleId: string): Promise<SaleTotals | null> => {
@@ -461,7 +460,6 @@ export async function PUT(
               subtotal: sales.subtotal,
               taxAmount: sales.taxAmount,
               total: sales.total,
-              discountAmount: sales.discountAmount,
             })
             .from(sales)
             .where(and(
@@ -472,18 +470,13 @@ export async function PUT(
           return row ?? null
         }
 
-        // The tip of a sale: the part of its total that is neither the subtotal nor the
-        // tax (the discount of the sale is not a tip).
-        const tipOfSale = (
-          sale: { subtotal: string; taxAmount: string; total: string; discountAmount: string },
-        ): string => {
-          const tip = subMoney(
-            addMoney(sale.total, sale.discountAmount, currency),
-            addMoney(sale.subtotal, sale.taxAmount, currency),
-            currency,
-          )
-          return compareMoney(tip, '0', currency) < 0 ? '0' : tip
-        }
+        // The tip of an order that a sale invoices is the tip stored on the order: the
+        // path that wrote the invoice stored it there when the invoice was created (the
+        // POS stores it in the transaction of the sale, the drawer before the invoice is
+        // written). It is never derived from the totals of the sale: the total of a sale
+        // also carries a loyalty redemption, a rounding and whatever else the sale priced,
+        // so the part of the total that is neither the subtotal nor the tax is not the tip.
+        const storedTipText = roundMoney(currentOrder.tipAmount || '0', currency)
 
         // The sale the order is already invoiced by.
         const orderSale = currentOrder.saleId ? await saleTotalsOf(currentOrder.saleId) : null
@@ -545,7 +538,7 @@ export async function PUT(
           updateData.subtotal = toDbAmount(totalsSource.subtotal, currency, { integerDigits: 11 })
           updateData.taxAmount = toDbAmount(totalsSource.taxAmount, currency, { integerDigits: 11 })
           updateData.total = toDbAmount(totalsSource.total, currency, { integerDigits: 11 })
-          updateData.tipAmount = toDbAmount(tipOfSale(totalsSource), currency, { integerDigits: 11 })
+          updateData.tipAmount = toDbAmount(storedTipText, currency, { integerDigits: 11 })
         } else if (tipAmountText !== undefined) {
           // Handle tip amount update
           updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
@@ -686,7 +679,7 @@ export async function PUT(
                 updateData.subtotal = toDbAmount(linkedSaleTotals.subtotal, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(linkedSaleTotals.taxAmount, currency, { integerDigits: 11 })
                 updateData.total = toDbAmount(linkedSaleTotals.total, currency, { integerDigits: 11 })
-                updateData.tipAmount = toDbAmount(tipOfSale(linkedSaleTotals), currency, { integerDigits: 11 })
+                updateData.tipAmount = toDbAmount(storedTipText, currency, { integerDigits: 11 })
               } else if (orderItems.length > 0) {
                 updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })

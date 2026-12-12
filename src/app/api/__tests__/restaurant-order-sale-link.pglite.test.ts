@@ -802,4 +802,152 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(persisted.total).toBe('9.300')
     expect(persisted.updatedAt?.toISOString()).toBe(completed.updatedAt)
   })
+
+  it('stores the tip of the linked sale on the order and recovers it when the total of the sale is not subtotal + tax + tip', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-LOYALTY', 'open')
+
+    // A loyalty redemption takes 1.000 off the total of the sale and has no column of
+    // its own: the part of the total that is neither the subtotal nor the tax is
+    // tip - 1.000, never the tip.
+    await db.insert(schema.loyaltyPrograms).values({
+      tenantId: TENANT_A.tenantId,
+      name: 'Diner Points',
+      conversionFactor: '0.0100',
+      status: 'active',
+    })
+    await db.insert(schema.loyaltyTiers).values({
+      tenantId: TENANT_A.tenantId,
+      name: 'Bronze',
+      tier: 'bronze',
+      minPoints: 0,
+      earnRate: '1.00',
+      redeemRate: '1.00',
+      isActive: true,
+    })
+    await db
+      .update(schema.customers)
+      .set({ loyaltyPoints: 100 })
+      .where(eq(schema.customers.id, TENANT_A.customerId))
+
+    const saleRes = await createSale(
+      saleRequest(
+        validSaleBody(TENANT_A, {
+          restaurantOrderId: order.id,
+          subtotal: 10,
+          tax: 0,
+          tipAmount: 0.5,
+          loyaltyPointsRedeemed: 100,
+          total: 9.5,
+          amountPaid: 9.5,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    // The sale stored its tip on the order it invoices, in the transaction of the sale.
+    const [linked] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(linked.tipAmount).toBe('0.500')
+
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, {
+        status: 'completed',
+        skipSaleCreation: true,
+        saleId: saleJson.id,
+      }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const completed = (await putRes.json()) as {
+      status: string
+      subtotal: string
+      taxAmount: string
+      tipAmount: string
+      total: string
+    }
+    expect(completed.status).toBe('completed')
+    expect(completed.subtotal).toBe('10.000')
+    expect(completed.taxAmount).toBe('0.000')
+    expect(completed.total).toBe('9.500')
+    // The tip the sale was paid with, not the 0.000 the totals of the sale would give.
+    expect(completed.tipAmount).toBe('0.500')
+
+    // The loyalty rows of this sale go with it: the next test starts from a clean company.
+    await db.delete(schema.loyaltyTransactions)
+    await db.delete(schema.loyaltyTiers)
+    await db.delete(schema.loyaltyPrograms)
+    await db
+      .update(schema.customers)
+      .set({ loyaltyPoints: 0 })
+      .where(eq(schema.customers.id, TENANT_A.customerId))
+  })
+
+  it.each([
+    { storedTip: '0.500', recoveredTip: '0.500', orderNo: 'ORD-ROUNDING-TIP' },
+    { storedTip: '0.000', recoveredTip: '0.000', orderNo: 'ORD-ROUNDING-NO-TIP' },
+  ])(
+    'recovers the tip stored on an order a sale already invoices ($storedTip) when the total of the sale carries a rounding of a fils',
+    async ({ storedTip, recoveredTip, orderNo }) => {
+      const order = await seedOrder(TENANT_A, orderNo, 'closed')
+      await db
+        .update(schema.restaurantOrders)
+        .set({ tipAmount: storedTip })
+        .where(eq(schema.restaurantOrders.id, order.id))
+
+      // subtotal 10.000, discount 2.000, tax 0.800 and a total of 9.301: the total is a
+      // fils above subtotal - discount + tax + 0.500, so the part of the total that is
+      // neither the subtotal nor the tax is 0.501 and not the tip of the sale.
+      const [sale] = await db
+        .insert(schema.sales)
+        .values({
+          tenantId: TENANT_A.tenantId,
+          branchId: TENANT_A.branchId,
+          invoiceNo: `INV-${orderNo}`,
+          subtotal: '10.000',
+          discountAmount: '2.000',
+          taxAmount: '0.800',
+          total: '9.301',
+          paidAmount: '9.301',
+          status: 'completed',
+          restaurantOrderId: order.id,
+          createdBy: TENANT_A.userId,
+        })
+        .returning()
+      await db
+        .update(schema.restaurantOrders)
+        .set({ saleId: sale.id })
+        .where(eq(schema.restaurantOrders.id, order.id))
+
+      const putRes = await updateRestaurantOrder(
+        putOrderRequest(order.id, { status: 'completed' }),
+        { params: Promise.resolve({ id: order.id }) },
+      )
+      expect(putRes.status).toBe(200)
+      const completed = (await putRes.json()) as {
+        status: string
+        saleId: string | null
+        subtotal: string
+        taxAmount: string
+        tipAmount: string
+        total: string
+      }
+      expect(completed.status).toBe('completed')
+      expect(completed.saleId).toBe(sale.id)
+      expect(completed.subtotal).toBe('10.000')
+      expect(completed.taxAmount).toBe('0.800')
+      expect(completed.total).toBe('9.301')
+      expect(completed.tipAmount).toBe(recoveredTip)
+
+      const [persisted] = await db
+        .select()
+        .from(schema.restaurantOrders)
+        .where(eq(schema.restaurantOrders.id, order.id))
+      expect(persisted.tipAmount).toBe(recoveredTip)
+      expect(await db.select().from(schema.sales)).toHaveLength(1)
+    },
+  )
 })

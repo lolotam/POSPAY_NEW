@@ -1565,6 +1565,13 @@ export async function POST(request: NextRequest) {
         let salonLoyaltyRedeemed = '0'
         let storedBreakdown = (bodyTaxBreakdown || null) as TaxBreakdownItem[] | null
 
+        // The tip of this sale, at the decimals of the currency. It is derived once, here,
+        // while the total is priced, and stored on the restaurant order the sale invoices
+        // (see the link below). A tip is never reconstructed from the totals of a sale:
+        // a loyalty redemption, a rounding of the total or any other amount inside the
+        // total would give another number.
+        let saleTipText = '0'
+
         // Issue #4: Server-side total validation
         if (!isReturn) {
           const calculatedSubtotal = moneyNumber(sumMoney(expandedCartItems.map(item => item.total), currency), currency)
@@ -1655,6 +1662,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
           }
           const tip = toAmountText(tipAmount ?? 0)
+          saleTipText = moneyText(tip, currency)
           let serverTotal = addMoney(
             subMoney(addMoney(subMoney(calculatedSubtotal, finalDiscount, currency), exclusiveTax, currency), loyaltyValue, currency),
             tip,
@@ -3035,7 +3043,17 @@ export async function POST(request: NextRequest) {
             if (linkedRestaurantOrderId) {
               const updatedOrders = await tx
                 .update(restaurantOrders)
-                .set({ saleId: newSale.id, updatedAt: new Date() })
+                .set({
+                  saleId: newSale.id,
+                  // The tip of the invoice is stored on the order in the transaction that
+                  // writes the sale, so the completion of the order reads it back instead
+                  // of deriving it from the totals of the sale. A return settles an earlier
+                  // invoice and leaves the tip of the order alone.
+                  ...(isReturn
+                    ? {}
+                    : { tipAmount: toDbAmount(saleTipText, currency, { integerDigits: 11 }) }),
+                  updatedAt: new Date(),
+                })
                 .where(and(
                   eq(restaurantOrders.id, linkedRestaurantOrderId),
                   eq(restaurantOrders.tenantId, session.user.tenantId),
