@@ -4,7 +4,7 @@ import { dealershipCategories, autoServiceGroups } from '@/lib/setup/seed-data'
 import { moneyInputStep } from '@/lib/money'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { Plus, X, ChevronDown, ChevronUp, Wrench, Check } from 'lucide-react'
 import { AISuggestionBanner, AISuggestionChip } from './AISuggestionChip'
@@ -35,7 +35,12 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null)
 
   // Initialize with defaults if empty
+  // The defaults are offered once, when the step opens. A company may start with no category,
+  // so unticking everything afterwards must stay empty (QA-007).
+  const offeredDefaults = useRef(false)
   useEffect(() => {
+    if (offeredDefaults.current) return
+    offeredDefaults.current = true
     if (data.selectedCategories.length === 0) {
       const defaults = dealershipCategories.filter(c => c.selected).map(c => c.name)
       onChange({ selectedCategories: defaults })

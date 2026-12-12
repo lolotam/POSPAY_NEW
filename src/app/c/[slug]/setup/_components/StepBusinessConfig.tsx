@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { RetailConfig } from './RetailConfig'
 import { RestaurantConfig } from './RestaurantConfig'
@@ -61,6 +62,14 @@ export function StepBusinessConfig({
 
   const typeLabel = t(`businessTypes.${businessTypeKeyOf(businessType)}`)
 
+  // The category lists offer their defaults in an effect when the step opens. The hint waits for
+  // that, so a fresh step never flashes it before the defaults arrive.
+  const [defaultsOffered, setDefaultsOffered] = useState(false)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDefaultsOffered(true)
+  }, [])
+
   return (
     <div className="space-y-5">
       <div>
@@ -72,7 +81,7 @@ export function StepBusinessConfig({
         </p>
       </div>
 
-      {(data.selectedCategories ?? []).length === 0 && (
+      {defaultsOffered && (data.selectedCategories ?? []).length === 0 && (
         <p role="note" className="text-sm text-pp-fg-muted">
           {t('categories.emptyHint')}
         </p>

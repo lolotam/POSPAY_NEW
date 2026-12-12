@@ -4,7 +4,7 @@ import { autoServiceGroups, autoServicePartCategories } from '@/lib/setup/seed-d
 import { moneyInputStep } from '@/lib/money'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { ChevronDown, ChevronUp, Plus, X, Check } from 'lucide-react'
 import { AISuggestionBanner, AISuggestionChip } from './AISuggestionChip'
@@ -34,7 +34,12 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
   const [customCategory, setCustomCategory] = useState('')
 
   // Initialize with defaults only if no data has been loaded (e.g. fresh setup)
+  // The defaults are offered once, when the step opens. A company may start with no category,
+  // so unticking everything afterwards must stay empty (QA-007).
+  const offeredDefaults = useRef(false)
   useEffect(() => {
+    if (offeredDefaults.current) return
+    offeredDefaults.current = true
     const hasServiceGroups = data.selectedServiceGroups && data.selectedServiceGroups.length > 0
     const hasCategories = data.selectedCategories && data.selectedCategories.length > 0
     if (!hasServiceGroups && !hasCategories) {

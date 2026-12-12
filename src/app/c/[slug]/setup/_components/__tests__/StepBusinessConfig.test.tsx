@@ -34,7 +34,7 @@ function renderStep(selectedCategories: string[], locale: 'en' | 'ar') {
 describe('StepBusinessConfig with no category selected (QA-007)', () => {
   it.each([
     ['en', 'No categories selected yet. You can continue now and add categories later.'],
-    ['ar', 'لم تختر أي تصنيف بعد. تقدر تكمل الآن وتضيف التصنيفات لاحقاً.'],
+    ['ar', 'لم تختر أي فئة بعد. يمكنك المتابعة الآن وإضافة الفئات لاحقًا.'],
   ] as const)('tells the user in %s that categories can be added later', (locale, text) => {
     renderStep([], locale)
     expect(screen.getByRole('note')).toHaveTextContent(text)
