@@ -35,14 +35,14 @@ Checked before research and again against the proposed design. PASS describes th
 | Principle | Before research | After design |
 | --- | --- | --- |
 | I. Tenant isolation | PASS. Require tenant transactions, explicit predicates, validated references and branch scope. | PASS. Lock the scoped parent order before child writes. Derive the branch of tickets and notices from it. Validate replay, sale, table, staff and report access. Add two-tenant PGlite coverage for every persistence change. |
-| II. Money correctness | PASS. Preserve invoice, tender, shift, stock and GL behaviour. Reproduce B3's incorrect amount. | PASS. Compute billable totals once with exact money. Check the complete confirmed bill at settlement. Send and payment share a transaction. Retractions have no independent cash or GL effect. Resolve the reporting and delivery questions below before implementing the affected calculations. |
+| II. Money correctness | PASS. Preserve invoice, tender, shift, stock and GL behaviour. Reproduce B3's incorrect amount. | PASS. Compute billable totals once with exact money. Check the complete confirmed bill at settlement. Send and payment share a transaction. Retractions have no independent cash or GL effect. The reporting and delivery questions are settled (see Decisions after the draft). |
 | III. Test-backed delivery | PASS. Reproduce B1–B7 before fixing them. | PASS. [Quickstart](quickstart.md) specifies route, migration, arithmetic, component, failure, race and browser checks. Run all four gates before review. |
 | IV. Migration discipline | PASS. The PM owns migration numbering and merge order. | PASS. One coordinated migration, next free number, assigned by the PM. Transaction-compatible, journalled and replay-tested. Declare the bounded data change. No production cleanup. |
 | V. Arabic-first, responsive UI | PASS. Use ui-sdk and paired translations. | PASS. Preserve component exports and existing props. Check Arabic and English at 390, 820, 1024 and 1440 px. Keep phone tables intact. Require 44 × 44 px targets below 1024 px. |
 | VI. Production and secret safety | PASS. Read-only planning. | PASS. Local disposable fixtures only. No credentials, production writes, deployment changes or cleanup. Future pushes use `pospay` only. Ops retains the post-merge read-only check. |
-| VII. Spec-driven delivery | PASS. The approved stories and dated PM answers define station 5.0. | PASS for the proposed architecture and slicing. Retain the clarification gate for the decisions below. Record answers in the spec before final plan approval and task generation. Use the heavy review pipeline on each PR. |
+| VII. Spec-driven delivery | PASS. The approved stories and dated PM answers define station 5.0. | PASS for the proposed architecture and slicing. The draft's open questions are answered and recorded in the spec. Use the heavy review pipeline on each PR. |
 
-No constitutional exception is proposed. The unresolved product decisions are approval gates. They are not permission to implement an assumed policy.
+No constitutional exception is proposed.
 
 ## Project Structure
 
@@ -206,18 +206,15 @@ Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and Constitution VII.
 | WebSocket delivery fails after commit | Reconcile by batch ID and server state on reconnect. Do not repeat the write to repair a missed notification. |
 | Partial delivery of dependent PRs leaves a payment gap | Coordinate PR 1 and PR 2 as described above. Require the failed-send test before exposing the new held-order payment path. |
 
-## Open questions
+## Decisions after the draft
 
-The PM's Q1–Q3 and accepted defaults are settled. The following details need decisions before the affected behaviour is implemented.
+The plan's three open questions were settled by the PM on 2026-12-12 and recorded in [spec.md](spec.md#clarifications):
 
-1. **Void value and count.** The specification requires count and value per user. It does not define whether value means the removed quantity at its accepted modifier-inclusive unit price, or the guest's net charge after allocated discount and tax. It also does not define whether count means units or void actions. Recommend one count per affected order line per correction, with the modifier-inclusive value before header discount and tax. A cancellation can affect several lines. A correction spanning several batches still counts once for that line.
-2. **Shift attribution and day boundary.** `restaurant_orders` currently has no shift stamp. An authorized waiter can correct another cashier's bill. An unpaid order can outlive its original shift. Recommend attributing the void to the bill's validated open service shift when available, preserving the actual actor separately. Define the rule for a closed original shift, overlapping shifts and a permitted void without an open shift. Confirm whether the daily audit follows the event's tenant-local day or the closing day used by the existing daily summary. No new payment or shift prerequisite for Q2 is assumed.
-3. **Delivery fee arithmetic.** The order routes store `delivery_fee`, while the existing order recalculation and drawer completion paths omit it from their arithmetic. The POS has no corresponding fee input in its checkout body. Confirm the existing intended financial treatment of a nonzero fee, including tax and discount treatment. Preserve the observed behaviour until the decision is recorded. Do not introduce a new service-charge policy.
-
-Record the answers in [spec.md](spec.md) with their date and decision authority. Route product and money choices through the PM's owner decision process. Technical implementation choices remain with the PM.
+1. **Void value and count (Q4).** One count per affected order line per correction. The value is the removed quantity times the modifier-inclusive unit price, before header discount and tax, using `@/lib/money` (3 decimals, half-up per line).
+2. **Shift and day (Q5).** Store the voiding user's open shift at void time (nullable). Shift close groups the voids recorded against that shift by user. The daily summary groups all voids by their tenant-local day and user. No new shift prerequisite for voiding.
+3. **Delivery fee (Q6).** Out of scope. Preserve today's behaviour. A separate ticket went to the payments lead.
 
 ## Complexity Tracking
 
 No constitutional deviations are requested. No exception rows are required.
 
-This read-only plan draft creates no files, changes no Git state and runs no implementation gates.

@@ -170,7 +170,7 @@ Use exact decimal text through the restaurant calculation, sale comparison and s
 
 Keep inclusive taxes inside the price. Add exclusive tax once. Preserve the existing discount, tip, customer exemption, loyalty and tender policies. Reject any restaurant mismatch at currency precision, including one fils. Compare the full line set even if the total matches.
 
-The observed `delivery_fee` treatment is inconsistent. See the open question in the plan.
+The observed `delivery_fee` treatment is inconsistent. The PM kept it out of 5.0 (Q6); today's behaviour is preserved and a separate ticket went to the payments lead.
 
 **Alternative considered.** Copying the browser total into the order allows B3 to remain hidden until checkout. Repricing all submitted items from the current menu loses the accepted bill after a handover.
 
