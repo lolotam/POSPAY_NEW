@@ -1,5 +1,4 @@
 import Image from 'next/image'
-import { ChartNoAxesCombined, Store, UsersRound } from 'lucide-react'
 import { ReceiptCard } from './ReceiptCard'
 
 interface PrinterProps {
@@ -13,6 +12,8 @@ interface PrinterProps {
   total: string
   /** The accessible name of the figure. */
   label: string
+  /** The departments the slip prints under the total, in the language of the page. */
+  printedLabels?: string[]
 }
 
 /**
@@ -25,6 +26,9 @@ interface PrinterProps {
  *
  * The room above the machine is reserved in the stylesheet, because the slip
  * is taller than the picture and has to rise out of the slot.
+ *
+ * The shadow of the machine on the counter is drawn by the stylesheet, on
+ * the wood under its feet.
  */
 export function Printer({
   companyName,
@@ -32,25 +36,10 @@ export function Printer({
   totalLabel,
   total,
   label,
+  printedLabels = [],
 }: PrinterProps) {
   return (
     <figure className="lp-printer" aria-label={label}>
-      <span className="lp-printer__glow" aria-hidden="true">
-        <span className="lp-printer__sun" />
-        <span className="lp-printer__orbit">
-          <span className="lp-printer__medallion lp-printer__medallion--one">
-            <Store aria-hidden="true" />
-          </span>
-          <span className="lp-printer__medallion lp-printer__medallion--two">
-            <UsersRound aria-hidden="true" />
-          </span>
-          <span className="lp-printer__medallion lp-printer__medallion--three">
-            <ChartNoAxesCombined aria-hidden="true" />
-          </span>
-        </span>
-        <span className="lp-printer__ticks" />
-      </span>
-
       <Image
         className="lp-printer__image"
         src="/landing/pospay-printer.webp"
@@ -69,6 +58,7 @@ export function Printer({
           title={title}
           totalLabel={totalLabel}
           total={total}
+          printedLabels={printedLabels}
         />
       </div>
     </figure>

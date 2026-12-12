@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface ReceiptCardProps {
@@ -9,21 +10,29 @@ interface ReceiptCardProps {
   totalLabel: string
   /** The total, already written the way the currency is written. */
   total: string
+  /** The departments the slip prints under the total, in the language of the page. */
+  printedLabels?: string[]
   className?: string
 }
 
 /**
  * The slip of paper that comes out of the printer.
  *
- * It is DOM, not a picture, so the amount stays readable and stays in the
+ * It is DOM, not picture, so the amount stays readable and stays in the
  * language of the page. The paper is white and the ink is dark in both
  * colour schemes: a receipt does not change with the theme.
+ *
+ * Under the total the slip prints the departments of the till, one line
+ * each, and the barcode of the sale. Those lines come out of the slot while
+ * the chapter scrolls, so they sit under the line of the slot until the slip
+ * has fed enough.
  */
 export function ReceiptCard({
   companyName,
   title,
   totalLabel,
   total,
+  printedLabels = [],
   className,
 }: ReceiptCardProps) {
   return (
@@ -41,6 +50,17 @@ export function ReceiptCard({
           {total}
         </bdi>
       </div>
+
+      {printedLabels.length > 0 ? (
+        <ul className="lp-slip__rows">
+          {printedLabels.map((label) => (
+            <li key={label} className="lp-slip__row">
+              <Check aria-hidden="true" className="lp-slip__tick" />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <span className="lp-slip__barcode" aria-hidden="true" />
     </div>

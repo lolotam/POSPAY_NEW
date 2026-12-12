@@ -1,9 +1,12 @@
+import Image from 'next/image'
+import type { CSSProperties } from 'react'
 import { getDictionary } from '@/components/landing/i18n'
 import { dirOf } from '@/components/landing/i18n/locale'
 import type { LandingLocale } from '@/components/landing/i18n/types'
 import { ParallaxHeading } from '@/components/landing/motion/ParallaxHeading'
 import { Reveal } from '@/components/landing/motion/Reveal'
 import { CompanyCard } from './CompanyCard'
+import './chapters.css'
 
 /**
  * The band that shows one account and several companies.
@@ -17,7 +20,7 @@ export function Companies({ locale }: { locale: LandingLocale }) {
   const dir = dirOf(locale)
 
   return (
-    <section className="lp-band lp-band--ink lp-companies-band">
+    <section className="lp-band lp-band--ink lp-companies-band" data-sc-act="flow">
       <div className="lp-inner lp-spread">
         <div className="lp-spread__copy">
           <Reveal>
@@ -57,8 +60,25 @@ export function Companies({ locale }: { locale: LandingLocale }) {
           </div>
 
           <ol className="lp-map__list">
-            {dictionary.companies.companies.map((company) => (
-              <li key={company.address} className="lp-map__row">
+            {dictionary.companies.companies.map((company, index) => (
+              <li
+                key={company.address}
+                className="lp-map__row"
+                style={{ '--branch': index } as CSSProperties}
+              >
+                <span className="lp-map__thumb">
+                  <Image
+                    src={`/landing/type-${company.kind}-800.webp`}
+                    alt=""
+                    width={64}
+                    height={64}
+                    sizes="64px"
+                    unoptimized
+                    loading="lazy"
+                    style={{ objectFit: 'cover' }}
+                  />
+                </span>
+
                 <CompanyCard company={company} labels={dictionary.companies} />
               </li>
             ))}

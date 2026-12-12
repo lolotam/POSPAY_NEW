@@ -41,6 +41,8 @@ export function Modules({ locale }: { locale: LandingLocale }) {
     return (
       <div className="lp-modules">
         <div className="lp-modules__copy">
+          <h3 className="lp-h2 lp-modules__title">{tab.label}</h3>
+
           <p className="lp-section__lead">{tab.description}</p>
 
           <ul className="lp-modules__features">
@@ -53,13 +55,17 @@ export function Modules({ locale }: { locale: LandingLocale }) {
           </ul>
         </div>
 
-        <ModuleStage tab={tab} previews={dictionary.modules.previews} />
+        <div className="lp-modules__stage">
+          <span className="lp-modules__plane" aria-hidden="true" data-sc-parallax="-0.38" />
+
+          <ModuleStage tab={tab} previews={dictionary.modules.previews} />
+        </div>
       </div>
     )
   }
 
   return (
-    <section className="lp-band lp-band--surface lp-modules-band">
+    <section className="lp-band lp-band--surface lp-modules-band" data-sc-act="flow">
       <div className="lp-inner">
         <Reveal>
           <h2 className="lp-h2">{dictionary.modules.title}</h2>
@@ -117,8 +123,6 @@ function ModuleStage({ tab, previews }: { tab: ModuleTab; previews: PreviewLabel
           <span className="lp-demo__dot" />
           <span className="lp-demo__dot" />
         </span>
-
-        <span className="lp-demo__title">{tab.label}</span>
 
         {mock ? null : (
           <span className="lp-demo__example">{exampleLabel(tab.id, previews)}</span>

@@ -4,11 +4,12 @@ import { getDictionary } from '@/components/landing/i18n'
 import { dirOf, localizedHref } from '@/components/landing/i18n/locale'
 import { appHref } from '@/components/landing/shell/app'
 import { BusinessTypes } from '../BusinessTypes'
+import { Companies } from '../Companies'
 import { Hero } from '../Hero'
 import { Modules } from '../Modules'
 
 describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
-  const { hero, types, modules, money } = getDictionary(locale)
+  const { hero, types, modules, money, companies } = getDictionary(locale)
 
   it('keeps a readable three-decimal receipt and both destinations in the opening scene', () => {
     render(<Hero locale={locale} />)
@@ -21,6 +22,31 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
     expect(screen.getByRole('link', { name: hero.secondaryCta })).toHaveAttribute(
       'href', localizedHref('/features', locale),
     )
+  })
+
+  it('keeps the sale and its departments in the receipt without waiting for motion', () => {
+    render(<Hero locale={locale} />)
+    const paper = within(screen.getByRole('figure'))
+    expect(paper.getByText(companies.companies[0].name)).toBeVisible()
+    expect(paper.getByText(`124.500 ${money.currencyLabel}`)).toBeVisible()
+    for (const id of ['inventory', 'accounting', 'marketing']) {
+      const tab = modules.tabs.find(item => item.id === id)
+      if (!tab) throw new Error(`Missing department ${id}`)
+      expect(paper.getByText(tab.label)).toBeVisible()
+    }
+  })
+
+  it('pairs each company address with its own business and currency', () => {
+    render(<Companies locale={locale} />)
+    const cards = screen.getAllByRole('article')
+    expect(cards).toHaveLength(companies.companies.length)
+    for (const [index, company] of companies.companies.entries()) {
+      const card = within(cards[index])
+      expect(card.getByRole('heading', { name: company.name })).toBeVisible()
+      expect(card.getByText(company.address)).toBeVisible()
+      expect(card.getByText(company.currency)).toBeVisible()
+      expect(cards[index]).toHaveTextContent(company.type)
+    }
   })
 
   it('links to all seven examples and only offers detail pages where they exist', () => {

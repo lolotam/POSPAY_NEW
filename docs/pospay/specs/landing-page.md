@@ -37,6 +37,19 @@ Verify the receipt in both directions, its slot alignment during scroll, the sev
 the five detail destinations and each department tab. Check 390, 820, 1024 and 1440 px in both
 languages, with additional dark, reduced-motion and script-disabled passes.
 
+### ScrollCraft delivery revision
+
+The opening scene pairs a photographic café counter with an independent printer and a real
+HTML receipt. As the visitor scrolls, the paper moves through the slot to show the names of
+three departments. These are illustrative links to the work behind a sale. No transaction
+is sent. The four-company ledger pairs each workspace with its own trade photograph.
+
+Use the supplied MIT-licensed ScrollCraft runtime for the home story. Keep it local to this
+route and clean up its listeners and animation frame work on navigation. The page must still
+read in order with scripting disabled or reduced motion enabled. Reserve the sticky treatment
+for taller desktops with precise pointing devices. Mobile gets its own image crop and a normal
+reading flow. The home page retains all seven trade toggles and seven department panels.
+
 ## 1. Scope
 
 - `src/app/(landing)/**` and `src/components/landing/**`: home (main deliverable), features, pricing,

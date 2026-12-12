@@ -101,8 +101,6 @@ const TRADE_ICONS: Record<SceneId, LucideIcon> = {
 /** One kind of business, as the band shows it. */
 interface Scene {
   id: string
-  /** The place of the kind in the order of the band. */
-  index: number
   label: string
   tagline: string
   claims: string[]
@@ -134,7 +132,7 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
 
   /** The scene of one kind of business, taken from the dictionary. */
-  function buildScene(id: SceneId, index: number): Scene {
+  function buildScene(id: SceneId): Scene {
     const page = dictionary.types.items.find((item) => item.id === id)
 
     if (page) {
@@ -142,7 +140,6 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
 
       return {
         id: page.id,
-        index,
         label: page.label,
         tagline: page.tagline,
         claims: page.claims,
@@ -165,7 +162,6 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
 
     return {
       id: kind.id,
-      index,
       label: kind.label,
       tagline: kind.tagline,
       claims: kind.claims,
@@ -177,8 +173,8 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
     }
   }
 
-  const scenes: PinnedScene[] = SCENE_ORDER.map((id, index) => {
-    const scene = buildScene(id, index)
+  const scenes: PinnedScene[] = SCENE_ORDER.map((id) => {
+    const scene = buildScene(id)
 
     return {
       id: scene.id,
@@ -188,7 +184,7 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
   })
 
   return (
-    <section className="lp-band lp-band--paper lp-types-band">
+    <section className="lp-band lp-band--paper lp-types-band" data-sc-act="flow">
       <div className="lp-inner">
         <Reveal>
           <h2 className="lp-h2">{dictionary.types.title}</h2>
@@ -238,9 +234,6 @@ function sceneNode(scene: Scene, locale: LandingLocale) {
 
       <div className="lp-scene__copy">
         <p className="lp-scene__eyebrow">
-          <span className="lp-scene__index" aria-hidden="true">
-            {String(scene.index + 1).padStart(2, '0')}
-          </span>
           <Icon size={16} aria-hidden="true" />
           <span>{scene.label}</span>
         </p>
