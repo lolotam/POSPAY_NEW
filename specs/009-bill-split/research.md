@@ -2,276 +2,292 @@
 
 **Station**: 5.1  
 **Date**: 2026-12-12  
-**Status**: Revised Phase 0 findings
+**Status**: Revised after independent critique and final owner decisions.
 
 ## 1. Integration baseline
 
 **Decision.** Start implementation after [station 5.0](../002-order-to-kitchen-integrity/plan.md) merges.
 
-The current restaurant order has `sale_id`. The existing sales route checks that pointer and other sales linked through `restaurant_order_id`.
+The current restaurant order has `sale_id`. The sales route checks that pointer and other sales linked through `restaurant_order_id`.
 
-POS `runPostSaleSteps` requests linked completion after a restaurant sale. The Orders writer creates the sale and performs recipe deduction in `src/app/api/restaurant-orders/[id]/route.ts`.
+POS `runPostSaleSteps` performs linked completion. The current Orders writer creates sales and performs recipe deduction in `src/app/api/restaurant-orders/[id]/route.ts`.
 
-Station 5.0 plans `restaurant-bill.ts`, `restaurant-kitchen.ts`, accepted monetary projections, `expectedUpdatedAt`, running bills, automatic kitchen submission, sale snapshots and protected linked completion.
+Station 5.0 plans `restaurant-bill.ts`, `restaurant-kitchen.ts`, accepted projections, `expectedUpdatedAt`, running bills, automatic submission, sale snapshots and protected completion.
 
 Those service files are absent from this checkout.
 
-Preserve the merged B9 tender implementation, drawer stock and GL comparison, and linked-tip recovery. Recheck both writers after integration.
+Preserve merged B9, drawer stock and GL parity, and linked-tip recovery. Repeat the POS-versus-Orders comparison with split invoices.
 
-**Alternative rejected.** Implementing against the current single-sale drawer would duplicate station 5.0 work and preserve known payment differences.
+**Alternative rejected.** Implementing against the current single-sale drawer would duplicate planned 5.0 functionality and preserve known differences.
 
-## 2. Allocation storage
+## 2. Allocation storage and scope
 
-**Decision.** Add `restaurant_bill_parts` and `restaurant_bill_part_lines`. Link each original sale through `sales.restaurant_bill_part_id`.
+**Decision.** Add `restaurant_bill_parts` and `restaurant_bill_part_lines`. Associate each original part sale through `sales.restaurant_bill_part_id`.
 
-The restaurant order owns the active allocation and its version. Existing sales, payments, returns, stock and activity records retain their financial responsibilities.
+The original order owns the allocation and version. Existing sales, payments, returns, inventory and activity records retain their financial responsibilities.
 
-`restaurant_order_items` stores integer quantity and source instructions. It has no persisted seat identity.
+`restaurant_order_items` has integer quantity and source instructions. It has no persisted seat identity.
 
-**Alternatives rejected.** Separate restaurant orders would manufacture kitchen and table work. Premature unpaid sales would create financial documents during editing. A JSON-only allocation would weaken source and financial ancestry.
+Q1-A, owner (card), 2026-12-12, confirms item and equal division only. Seat assignment is outside station 5.1.
 
-Seat assignment requires a separate scope and persistence decision.
+Q4-A confirms redistribution of the unpaid balance, including direct redistribution of a single unpaid part.
+
+**Alternatives rejected.** Separate restaurant orders would manufacture table and kitchen work. Premature unpaid sales would create financial records during editing. A JSON-only allocation would weaken financial ancestry.
 
 ## 3. Exact financial authority
 
-**Decision.** Freeze station 5.0's accepted financial projection when confirming a split.
+**Decision.** Freeze station 5.0's accepted projection when confirming a split.
 
 `src/lib/money/money.ts` supplies `toMinor`, `fromMinor`, `roundMoney`, `mulMoney`, `mulDivMoney`, `allocate`, `allocateInclusiveTaxes` and `toDbAmount`.
 
-`src/lib/money/currencies.ts` defines the supported currency precision.
+`src/lib/money/currencies.ts` determines currency precision.
 
-Station 5.0 plans `allocateDiscount` and exact-text line tax calculations.
+Station 5.0 plans `allocateDiscount` and exact-text tax output.
 
-The current `createSaleSchema` and additional-payment schema coerce monetary inputs to numbers. The POS converts some credit and tip values. The generic sales route also contains a tolerant tax comparison.
+The existing sale and additional-payment schemas coerce some monetary values to numbers. The POS also converts some credit and tip values. The generic sales route contains a tolerant tax comparison.
 
-Use strict split-specific validation before coercion. Preserve decimal text and integer intermediates through settlement, refunds and GL adapters.
+Validate split amounts before coercion. Preserve exact text and integer intermediates throughout affected adapters.
 
-**Alternative rejected.** Independent invoice repricing changes fixed discounts, tax rounding and accepted modifier prices.
+**Alternative rejected.** Independent invoice repricing repeats adjustments and changes accepted tax rounding.
 
 ## 4. Item and equal allocation
 
-**Decision.** Preserve each eligible source line's original discount. For an item split, divide gross and discount by quantity with capacity limits. Allocate tax over discounted taxable shares. Allocate the original tip proportionally.
+**Decision.** Preserve each source line's accepted discount. Divide gross and discount by allocated quantities with capacity limits. Apply tax to discounted eligible shares. Allocate the original tip proportionally.
 
 For equal division, distribute nonnegative payable contributions through one continuous remainder cursor. Divide discounts separately and reconstruct gross.
 
-Three one-unit contributions divided among three parts must give `1, 1, 1`. Independently restarting the remainder for every component gives `3, 0, 0`.
+Three one-unit contributions divided among three parts produce `1, 1, 1`. Restarting the remainder for every component would produce `3, 0, 0`.
 
-For Q4, redistribute only the saved unpaid vector. If a residual tax component has no positive discounted basis, allocate it by remaining exact quantities of the same source line.
+For Q4, redistribute only the saved unpaid vector. Allocate inherited positive exclusive tax by exact residual source quantities when the remaining discounted basis is zero.
 
-That exception applies only to inherited residual components. A new original projection still requires valid tax eligibility.
+Preserve source identity and the original component's eligibility.
 
-**Alternative rejected.** An artificial balancing line would hide the financial origin of a difference.
+**Alternative rejected.** A balancing line would hide the financial source of a difference.
 
-See [data-model.md](data-model.md) for the proof and counterexamples.
+See [data-model.md](data-model.md) for the proof.
 
 ## 5. Bounded confirmation
 
-**Decision.** Return a canonical server-generated preview digest and require it at confirmation.
+**Decision.** Return a server-generated canonical preview digest and require it at confirmation.
 
-The order timestamp alone cannot detect an unexpected change to a derived component if the displayed grand total still matches.
+An order timestamp and grand total alone cannot prove that every displayed component is unchanged.
 
-Use `hashRequest`'s canonical hashing approach with a separate preview domain. Bind source facts, quantities, currency, adjustments, components, ordered parts and the version. Rebuild under lock.
+Use the canonical hashing approach from `hashRequest` with a separate preview domain. Bind source identities, financial evidence, quantities, ordered parts, components, currency and version.
 
-Set provisional server bounds of 50 current parts and 2,000 expanded part lines. Measure the worst accepted request before finalizing the PM-owned technical limits.
+Use initial technical bounds of 50 active parts, 2,000 allocation lines and 128 digits per rational integer. Measure the largest accepted request before delivery.
 
-**Alternative rejected.** A payable-minor-unit limit alone permits 100,000 equal parts on KWD 100.000.
+**Alternative rejected.** Limiting equal division only by payable minor units would permit 100,000 parts on KWD 100.000.
 
 ## 6. Quantities and inventory
 
-**Decision.** Store rational quantities separately from finite inventory posting quantities.
+**Decision.** Store rational allocations separately from finite inventory quantities.
 
-`restaurant_order_items.quantity` is an integer. `sale_items.quantity` and `warehouse_stock.current_stock` use scale 3. `items.unit` is free text. `items.trackSerialNumbers` provides an explicit serial constraint.
+`restaurant_order_items.quantity` is an integer. `sale_items.quantity` and `warehouse_stock.current_stock` use scale 3. `items.unit` is free text. `items.trackSerialNumbers` supplies an explicit serial constraint.
 
-There is no general whole-unit precision policy established by the inspected item fields.
+Use thousandth ticks for regular inventory and whole units for serial-tracked goods and indivisible issuance.
 
-Use thousandth ticks for regular inventory and whole-unit ticks for serial-tracked inventory. Preserve existing indivisible per-unit side effects, including gift-card product issuance, without inferring policy from a unit label.
+The current sales writer uses cart quantities for inventory, serials and COGS. It multiplies cost price by finite quantity.
 
-The sales writer currently uses cart quantity for inventory, serials and COGS. It computes COGS using `costPrice` multiplied by finite quantity.
+The POS return builder reads finite sale quantities. Sales reports aggregate those quantities.
 
-The POS return builder reads `sale_items.quantity`. `src/lib/reports/sales.ts` sums the same finite quantity.
+Extend financial consumers to use exact rational evidence. Preserve positive financial shares with zero posting ticks.
 
-Extend both consumers to use rational evidence for split financial quantities. Preserve zero-tick financial lines.
+Allocate accepted source cost once using exact weights. Save and reuse it through reverse settlement, redistribution and returns.
 
-Allocate one accepted source cost proportionally in minor units. Persist cost before the first affected invoice and retain remaining cost through redistribution.
-
-**Alternative rejected.** Storing three `0.333` quantities loses stock and cannot reconstruct exact financial ownership.
+**Alternative rejected.** Three `0.333` quantities lose one thousandth and cannot reproduce exact financial shares.
 
 ## 7. Financial lock ordering
 
-**Decision.** Use one payment-owned hierarchy across ordinary checkout, restaurant settlement and returns.
+**Decision.** Coordinate the established financial hierarchy across ordinary sales, returns and both restaurant writers.
 
-`src/app/api/sales/route.ts` documents the parent or original sale, customer, gift card, counter, insertion and usage ordering. The writer takes `nextCounterNumber` before inventory locks.
+`src/app/api/sales/route.ts` documents parent or original sale, customer, gift card, counter, insertion and usage ordering. It takes the document counter before inventory locks.
 
 `drizzle/0096_comprehensive_storage_tracking.sql` installs storage tracking triggers. `drizzle/0097_align_storage_byte_estimates.sql` includes kitchen headers and items and updates `tenant_usage`.
 
-An automatic kitchen insert can acquire the tenant usage lock.
+Automatic kitchen insertion can acquire the usage lock.
 
-Reserve `INV` or `RTN` transactionally before any applicable storage-triggering insertion and before inventory locks. Ensure the transaction acquires the usage lock before inventory. Roll back the counter on failure.
+Reserve `INV` or `RTN` transactionally before applicable usage-triggering kitchen inserts and inventory locks. Preserve rollback on failure.
 
-Review station 5.0's automatic submission ordering against the same hierarchy. Preserve ordinary linked completion without an invoice counter.
+Keep existing customer lock strength and ordering for the financial operation being performed.
 
-**Alternative rejected.** Holding inventory or `tenant_usage` while requesting the counter can deadlock against existing checkout.
+**Alternative rejected.** Holding inventory or `tenant_usage` while requesting the counter can deadlock against ordinary checkout.
 
-Prove ordering through K2 races with ordinary sales and shared-stock returns.
+Prove the ordering through K2 races with ordinary sales and shared-stock returns.
 
 ## 8. Idempotency and Orders admission
 
-**Decision.** Authorize and resolve replay before current opening, version, availability or payment eligibility checks.
+**Decision.** Resolve authorized replay before current opening, version, stock or balance admission.
 
-`src/lib/idempotency/server.ts` supplies membership resolution, request hashing, reservation, replay authorization, successful completion and `AbortWrite`.
+`src/lib/idempotency/server.ts` supplies membership resolution, request hashing, reservations, replay authorization, successful completion and `AbortWrite`.
 
-The helper returns `Idempotent-Replay: true` for successful replay, 422 for a changed request and 503 while the original request is in progress.
+An authorized recorded replay returns `Idempotent-Replay: true`. Changed evidence returns 422. A request in progress returns 503.
 
-`src/lib/pos/checkout-intent.ts` maintains sending, unknown and conflict states.
+`src/lib/pos/checkout-intent.ts` preserves sending, unknown and conflict states.
 
-A replay after shift closure must recover the accepted sale. New money still requires current financial admission.
+A replay after shift closure must recover its original successful invoice.
 
-Station 5.0's Orders contract requires a closed unpaid order for a new invoice. Permit an operational close of an open partially settled split. Preserve issued invoices, unpaid allocations and kitchen work.
+Station 5.0 requires a closed unpaid order for new Orders collection. Permit operational close of an open partially settled bill. Preserve all allocations, invoices and kitchen work.
 
-**Alternative rejected.** Requiring a current open shift before replay can strand a valid historical invoice.
+**Alternative rejected.** Checking the current opening before replay can strand an accepted historical invoice.
 
-## 9. Tender eligibility
+## 9. Existing tenders and reductions
 
-**Decision.** Apply one operation-aware rule to POS, Orders and later collections.
+**Decision.** Apply every existing eligible tender separately to each part under its existing rules.
 
-`src/lib/sales/tenders.ts` distinguishes cash, card, KNET, bank transfer and gift-card money from on-account `credit`.
+Q5 was decided by the owner on 2026-12-12.
 
-The original sale request supports `creditAmount`, `loyaltyPointsRedeemed`, gift-card references and ordered `payments`.
+`src/lib/sales/tenders.ts` distinguishes cash, card, KNET, bank transfer and gift-card money from the on-account `credit` tender.
 
-`addSalePaymentSchema` accepts the broader recordable method enum. `src/app/api/sales/[id]/payments/route.ts` reads `amount`, `method`, `reference`, `creditAmount` and `addOverpaymentToCredit`. Its monetary branch does not identify and debit a gift card.
+The original sale request also supports `creditAmount`, `loyaltyPointsRedeemed`, applicable gift-card references and ordered `payments`.
 
-For split later collections, allow cash, card, KNET and bank transfer where eligible. Allow balance-backed store credit separately. Reject monetary `credit` and `gift_card`. Do not accept later loyalty redemption or a new receivable as collection.
+Use one operation-aware eligibility rule across POS, Orders and later split-invoice collections.
 
-**Alternative rejected.** Passing every checkout method through the existing later-payment endpoint can settle debt without consuming the corresponding balance.
+The current additional-payment schema accepts the wider recordable method enum. Its monetary writer does not identify and debit a gift card.
 
-## 10. D1 customer exposure
+Preserve the existing eligible checkout methods. For later collections, permit applicable cash, card, KNET, bank transfer and balance-backed store credit. Reject monetary `credit`, unsupported gift-card collection, new loyalty redemption and additional tips on an issued invoice.
 
-**Decision.** Require a positive configured credit limit for a split on-account obligation.
+**Alternative rejected.** Treating a monetary method label as proof of a gift-card or customer balance movement can reduce an invoice without receiving the corresponding value.
 
-`customers.balance` is spendable customer credit. `customers.credit_limit` is the debt limit.
+## 10. D1-B on-account settlement
 
-The current sale writer's `customerRowChanges` condition can leave a pure on-account sale with `FOR KEY SHARE`.
+**Decision.** Reuse today's credit check unchanged.
 
-Use `FOR UPDATE` for every applicable customer debt increase. Calculate exposure after taking that lock.
+Owner (card), 2026-12-12, relayed by PM.
 
-`readSalePaymentAllocationsBatch` and `saleOutstanding` from `src/lib/sales/outstanding.ts` account for direct payments, payment-entry allocations, journal allocations, historical header payments and return receivable reductions.
+An eligible named customer with no configured credit limit is unlimited. A configured limit follows the existing financial writer's behaviour.
 
-Use all nonvoid original sales of the customer across the tenant. Include active offline credit reservations when station 5.6 supplies them.
+`customers.balance` represents spendable customer credit. `customers.credit_limit` is a separate field.
 
-Follow [station 5.6's credit design](../006-offline-pos/research.md). Use a narrowly bounded `withScopeElevated` read and `COMPANY_SCOPE`. Restore scope before writes. Return only the eligibility result to the cashier.
+Preserve the distinction between store-credit use and accepting a receivable. A receivable covers only the selected invoice. It creates no cash collection.
 
-**Alternative rejected.** Reading only the current branch or subtracting `sales.paid_amount` ignores real exposure. A shared lock permits concurrent debt increases.
+Use the existing invoice outstanding calculation for subsequent payments and returns.
+
+Verify parity with ordinary checkout. Do not introduce split-specific limit calculations, additional admission locks or changes to unrelated financial writers.
+
+Concurrency locking of the existing credit-limit check belongs to the general payments ticket.
 
 ## 11. D2 loyalty
 
-**Decision.** Preserve the existing pre-tip redemption maximum and minimum. Reject excessive redemption.
+**Decision.** Preserve the current minimum and pre-tip ceiling. Reject excessive redemption. Use exact scaled integers for earning and cumulative reversal.
+
+PM, 2026-12-12.
 
 `POSPaymentModal.tsx` checks `minRedemptionPoints` and compares redemption value with the pre-tip total.
 
-The sales route currently calculates redemption before tips and clamps negative final totals. Earning uses floating-point conversion and multiplication. Reversal floors each individual return proportion.
+The current sales route calculates redemption before tips and clamps negative totals. Earning uses floating-point conversion and multiplication. Reversal floors each separate return proportion.
 
 `loyalty_programs.collection_factor` and `conversion_factor` use scale 4. `loyalty_tiers.earn_rate` and `redeem_rate` use scale 2.
 
-Use integer rate coefficients. Preserve the existing original-sale earning basis of the accepted invoice total after loyalty and including accepted tips.
+Use integer coefficients. Preserve the eligible original-sale earning basis of the accepted invoice total after loyalty and including accepted tips.
 
-Reverse points using cumulative eligible monetary returns less recorded previous reversals.
+Calculate reversal using cumulative eligible return amounts less previous reversals.
 
-An invoice earning one point and returned in two equal halves reverses zero points on the first half and one on the second.
+An invoice earning one point and returned in two equal halves reverses zero points and then one point.
 
-**Alternative rejected.** Per-return flooring can leave earned points after a complete return.
+**Alternative rejected.** Independent return flooring can leave earned points after a complete return.
 
-## 12. Standalone terminal collection
+## 12. Standalone terminals
 
-**Decision.** Protect the complete immutable financial intent before operating a standalone card or KNET terminal.
+**Decision.** Protect the complete immutable financial intent before standalone card or KNET terminal use.
 
-`POSPaymentModal.tsx` records the terminal reference. The existing payment-link check route loads an existing sale and its gateway transactions. It cannot verify a new pre-invoice standalone terminal charge.
+`POSPaymentModal.tsx` collects terminal references. The existing payment-link check route loads an existing sale and its gateway transactions. It cannot verify a new standalone pre-invoice terminal payment.
 
-Use the physical terminal result and an authorized manager-confirmed terminal report for uncertain outcomes. Preserve the exact prepared tender plan and append actual terminal evidence separately.
+Use physical terminal results and authorized manager-confirmed reports for uncertain outcomes. Preserve immutable preparation and append actual outcome evidence separately.
 
 Require `manageSales`, original branch access and applicable financial authority for resolution.
 
-Use the [offline terminal and M1 design](../006-offline-pos/contracts/review-and-recovery.md) as the reconciliation precedent. The online split remains outside offline intake.
+Use the [offline terminal and M1 design](../006-offline-pos/contracts/review-and-recovery.md) as the reconciliation precedent.
 
-A closed opening requires explicit late reconciliation. Never reopen it or change its submitted figures.
+An already closed opening requires explicit late reconciliation. Never reopen it or change submitted figures.
 
-**Alternatives rejected.** An unbound single-method protection request cannot protect a mixed payment. A browser pending flag cannot protect another register. A new generic provider abstraction has no current caller.
+**Alternatives rejected.** A single-method protection request cannot bind a mixed payment. A browser-only pending flag cannot protect another register.
 
-## 13. Shift and cash refunds
+## 13. Shift attribution and cash refunds
 
 **Decision.** Preserve [F3](../../docs/pospay/specs/f3-shift-expected-cash.md) and correct split-specific attribution.
 
-`loadShiftDrawerEntry` assigns null opening pointers through the sale. It discovers collections against another opening's sale through explicit payment pointers.
+`loadShiftDrawerEntry` assigns null opening pointers through the original sale. It discovers collections against another opening's invoice through explicit payment pointers.
 
-The later-payment route currently stamps cash and leaves noncash pointers null.
+The additional-payment route currently stamps later cash and leaves noncash pointers null.
 
-Stamp the applicable collecting opening for later split-invoice money. Mark a genuinely unassigned noncash collection explicitly. Preserve historical null handling for other records.
+For later split-invoice money, stamp the applicable collecting opening. Explicitly mark genuinely unassigned eligible noncash collections.
 
-The current cash admission check supplies zero for returns. The subsequent refund cash check is conditional on an existing opening and drawer.
+Preserve unrelated legacy null handling. General non-split attribution remains a separate payments ticket.
 
-Derive final refund shares before deciding whether cash is involved. Require a locked valid opening and readable sufficient drawer for every positive cash share.
+The sale cash admission check supplies zero for returns. The subsequent refund cash check is conditional on an existing opening and readable drawer.
 
-**Alternative rejected.** Checking only user-supplied refund methods misses automatic cash allocations.
+Derive final refund shares first. Require the previously locked applicable opening, readable drawer and sufficient cash for every positive cash share.
 
-## 14. Return components
+**Alternative rejected.** Inspecting only user-supplied refund methods misses automatic cash allocations.
+
+## 14. Return arithmetic
 
 **Decision.** Calculate cumulative nonnegative contributions before reconstructing gross.
 
-`computeReturnAmount` currently reads finite quantity mills and computes line and header refund amounts. It uses a final remaining-total correction.
+`computeReturnAmount` reads finite quantities and calculates line and header refund amounts. Its final return uses the remaining invoice total.
 
-Independent cumulative rounding of two gross fils and one discount fil gives `(1,0)` after one third and `(1,1)` after two thirds. The second payable increment would be negative.
+Independently rounding two gross fils and one discount fil yields cumulative pairs `(1,0)` and `(1,1)` after one third and two thirds. The second payable increment becomes negative.
 
-Calculate net, included tax and exclusive tax separately. Allocate discount independently and restore gross. Preserve a cumulative loyalty reduction and final eligible tip residual.
+Calculate discounted net, included tax and exclusive tax independently. Allocate discounts separately and reconstruct gross. Preserve cumulative loyalty reduction and the final eligible tip residual.
 
-Use `computeRefundedByMethod`, `computeTenderChannels`, `computeReturnRefundPlan`, `computeStoreCreditRefundPlan`, `splitRefundByTender` and `validateRefundSplit`.
+Reuse `computeRefundedByMethod`, `computeTenderChannels`, `computeReturnRefundPlan`, `computeStoreCreditRefundPlan`, `splitRefundByTender` and `validateRefundSplit`.
 
-**Alternative rejected.** A final invoice cap cannot repair a negative intermediate component or a duplicated financial share.
+**Alternative rejected.** A final invoice cap cannot correct a negative intermediate entitlement.
 
 ## 15. GL coverage
 
-**Decision.** Use the pending shared `postIfEnabled` operation for every applicable split financial path.
+**Decision.** Apply the shared `postIfEnabled` operation to every applicable split financial posting.
 
-The posting functions live in `src/lib/accounting/auto-post.ts`.
+C2 is approved. Constitution 1.1.1 amendment PR is pending merge.
+
+The underlying posting functions live in `src/lib/accounting/auto-post.ts`.
 
 `postSaleToGL` checks `autoPostSales`. The inspected `postPaymentToGL` checks configuration without the equivalent sales setting. `postCreditPaymentToGL` checks sales auto-posting.
 
-The current sales writer can skip an original zero-price invoice carrying positive tracked cost. Existing sale and refund posting functions accept COGS.
+The current sales writer can skip zero-price original sales carrying positive tracked cost.
 
-Pass saved allocated cost into sale and return posting. A zero-price tracked part can require a cost-only voucher.
+Supply saved allocated cost to sale and return posting. A zero-price tracked part may require a cost-only voucher.
 
-The shared helper determines posting behaviour. Ensure enabled missing results fail the operation. No second rule belongs in 5.1.
+Post at most once and exactly once when auto-post is on. The shared helper owns that rule. Require successful applicable enabled results.
 
-**Alternative rejected.** Testing only positive invoice totals or assuming every posting function enforces identical settings leaves gaps.
+**Alternative rejected.** Checking only positive invoice totals or assuming identical posting guards would leave accounting gaps.
 
 ## 16. Isolation and lifecycle
 
-**Decision.** Enforce financial ancestry in the database and qualify every reused financial statement explicitly.
+**Decision.** Enforce complete financial ancestry in the database and qualify reused financial statements.
 
-`drizzle/0150_branch_rls_operational.sql` demonstrates restrictive branch policies. `drizzle/0158_salon_automatic_commission.sql` contains composite tenant, branch, sale and line keys.
+`drizzle/0150_branch_rls_operational.sql` demonstrates restrictive branch policies. `drizzle/0158_salon_automatic_commission.sql` demonstrates composite tenant, branch, sale and line keys.
 
-The existing sales writer contains ID-only reads or updates for some gift cards, customers, items and inventory. The refund list relies on RLS for tenant filtering.
+The inspected financial writers contain some ID-only predicates. The refund list relies on RLS for tenant filtering.
 
-Correct applicable shared statements. Match sales, parts, original orders, branches, source lines and return invoices through composite relationships.
+Correct applicable shared statements. Validate original order, part, sale, line, return and branch ancestry.
 
-`cascadeDeleteTenant` removes restaurant records before sales. Preserve deferred financial checks and direct allocation tenant cascades.
+`cascadeDeleteTenant` removes restaurant records before sales. Preserve deferred financial checks and direct tenant cascades.
 
-**Alternative rejected.** A tenant-only foreign key cannot reject a same-tenant cross-branch link or an unrelated invoice.
+**Alternative rejected.** A tenant-only reference cannot reject an unrelated invoice or another branch of the same tenant.
 
-## 17. Receipts, reporting and offline boundaries
+## 17. Receipts, reporting and offline operation
 
-**Decision.** Use saved invoice facts and aggregate operational and financial records independently.
+**Decision.** Print saved invoice facts. Aggregate operational and financial records independently.
 
-`printReceiptForSale` fetches `/api/sales/{id}`. [Station 5.3](../004-kitchen-ticket-printing/contracts/documents.md) defines browser formats, authorized payment evidence and COPY behaviour.
+`printReceiptForSale` loads `/api/sales/{id}`. [Station 5.3](../004-kitchen-ticket-printing/contracts/documents.md) specifies browser formats, authorized payment evidence and COPY marking.
 
-`getTableTurnover` aggregates restaurant orders. Sales reporting separates original invoices and returns.
+`getTableTurnover` aggregates restaurant orders. Sales reporting distinguishes original invoices and returns.
 
-Preserve exact financial shares in quantity reports. Preserve finite quantities for inventory movement reporting.
+Use exact financial shares in quantity reports. Keep inventory movements at their finite posting precision.
 
-Keep split creation, editing, payment and receipts online-only. Reject conflicting offline unsplit actions through the existing reconciliation path.
+Keep split creation, changes, settlement and receipts online-only. Preserve conflicting offline evidence through the existing reconciliation path.
 
 ## 18. Review disposition
 
-All fifteen critique findings are addressed by the revised design and corresponding acceptance cases.
+The revised design retains the independent critique's allocation, locking, terminal, shift, return, accounting, lifecycle and recovery corrections.
 
-The [plan](plan.md#open-questions) records outstanding recommendations and the approval hold. The inspected migration journal ends at `0159_attachment_branch_scope`. The PM assigns the implementation migration after intervening merges.
+D1-B follows the final owner decision. Existing credit eligibility is preserved.
 
-No implementation, migration or runtime test was performed during this research revision.
+The inspected migration journal ends at `0159_attachment_branch_scope`. The PM assigns the implementation migration after intervening merges.
+
+Deliver the complete feature in one heavy PR.
+
+### Open questions
+
+None.

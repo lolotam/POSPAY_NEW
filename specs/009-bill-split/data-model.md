@@ -3,7 +3,7 @@
 **Station**: 5.1  
 **Database**: PostgreSQL 18 and Drizzle ORM
 
-The following schema changes are proposed for 5.1. Verify the final station 5.0 schema before creating the migration.
+These schema changes are proposed for 5.1. Verify actual station 5.0 columns and constraints after its implementation merges.
 
 ## 1. Ownership
 
@@ -23,11 +23,11 @@ restaurant_orders
                     └── refunds
 ```
 
-The original restaurant order owns the current allocation and version.
+The original order owns the active allocation and version.
 
-Existing financial records own invoices, payments, returns, customer balances, inventory and vouchers.
+Existing financial records own invoices, collections, receivables, returns, inventory and accounting.
 
-Use two new allocation tables. Reuse the existing transactional activity log for history.
+Use two new allocation tables. Reuse the transactional activity log for allocation history.
 
 ## 2. Restaurant order
 
@@ -35,25 +35,25 @@ Extend `restaurant_orders`.
 
 | Proposed column | Type | Purpose |
 |---|---|---|
-| `split_mode` | nullable text | `item`, `equal` or Q4 `remaining`. Null means unsplit. |
-| `split_currency` | nullable varchar(3) | Frozen accepted currency. |
-| `split_automatic_batch_id` | nullable uuid | Automatic batch created by first settlement. |
+| `split_mode` | nullable text | `item`, `equal` or `remaining`. Null means unsplit. |
+| `split_currency` | nullable varchar(3) | Frozen accepted GCC currency. |
+| `split_automatic_batch_id` | nullable uuid | Automatic batch created during first settlement. |
 
 Reuse existing `tenant_id`, `branch_id`, `id`, `order_no`, `order_type`, `table_id`, `customer_id`, `server_id`, `status`, `sale_id`, `subtotal`, `tax_amount`, `tax_breakdown`, `tip_amount`, `total` and `updated_at`.
 
-Reuse station 5.0's planned header discount fields.
+Reuse station 5.0's planned `discount_type`, `discount_value`, `discount_amount` and `discount_reason`.
 
 Rules:
 
 - A split belongs to one dine-in order.
-- Keep the original financial projection and source instructions unchanged.
-- `sale_id` remains the unsplit association. It stays null on a split order.
-- Derive financial state from verified original part sales.
-- A zero-value or authorized on-account invoice counts as settlement.
-- Retain table ownership through financial completion until successful operational completion.
-- Require a supported `split_currency` when `split_mode` is present.
-- Qualify the automatic batch by tenant and order.
-- Advance `updated_at` monotonically at station 5.0's exposed precision on every accepted state change.
+- Preserve the accepted original financial projection and source instructions.
+- Keep `sale_id` null on a split order. It remains the unsplit association.
+- Derive financial state from current parts and verified original sales.
+- Zero-value and authorized on-account invoices count as settlements.
+- Preserve original table ownership until successful operational completion.
+- Require a supported currency when `split_mode` is present.
+- Qualify the automatic batch by tenant and original order.
+- Advance `updated_at` monotonically at station 5.0's returned precision after accepted mutations.
 
 ## 3. Bill parts
 
@@ -63,56 +63,57 @@ New table `restaurant_bill_parts`.
 |---|---|---|
 | `id` | uuid | Server-generated primary key. |
 | `tenant_id` | uuid | Required direct tenant ownership. |
-| `branch_id` | uuid | Required parent branch. |
-| `order_id` | uuid | Required original order. |
-| `part_no` | integer | Positive current part number. |
+| `branch_id` | uuid | Required original branch. |
+| `order_id` | uuid | Required original restaurant order. |
+| `part_no` | integer | Positive stable visible number. |
 | `mode` | text | Actual allocation method. |
-| `subtotal` | numeric(14,3) | Allocated gross merchandise amount. |
-| `discount_amount` | numeric(14,3) | Allocated accepted discount. |
-| `tax_amount` | numeric(14,3) | Included and exclusive components. |
-| `tax_breakdown` | jsonb | Component identity, rate, treatment, account and exact decimal amounts. |
-| `tip_amount` | numeric(14,3) | Share of the original bill tip. |
-| `total` | numeric(14,3) | Original allocated payable before part-specific changes. |
+| `subtotal` | numeric(14,3) | Gross merchandise allocation. |
+| `discount_amount` | numeric(14,3) | Accepted discount allocation. |
+| `tax_amount` | numeric(14,3) | Included and exclusive tax. |
+| `tax_breakdown` | jsonb | Exact component identities, rates, treatment, accounts and amounts. |
+| `tip_amount` | numeric(14,3) | Share of the original tip. |
+| `total` | numeric(14,3) | Allocated original payable before guest-specific changes. |
 | `pending_attempt_key` | nullable uuid | Active protected financial intent. |
 | `pending_attempt` | nullable jsonb | Immutable preparation and appended terminal evidence. |
 | `created_by` | uuid | Authenticated tenant user. |
-| `created_at` | timestamptz | Database time. |
+| `created_at` | timestamptz | Database creation time. |
 
 ### Constraints
 
 - Unique `(tenant_id, id)`.
 - Unique `(tenant_id, branch_id, order_id, id)`.
 - Unique `(tenant_id, order_id, part_no)`.
-- Unique active `(tenant_id, pending_attempt_key)` where present.
-- At most one active protected collection per order through a partial unique index on `(tenant_id, order_id)` where `pending_attempt_key IS NOT NULL`.
-- Require matching presence of both pending fields.
-- Require nonnegative monetary values and supported mode.
-- Qualify the parent order and branch through a composite foreign key.
+- Partial unique `(tenant_id, pending_attempt_key)` when present.
+- Partial unique `(tenant_id, order_id)` where `pending_attempt_key IS NOT NULL`.
+- Both pending fields must be present or absent together.
+- Require nonnegative monetary amounts and supported mode.
+- Require composite order and branch ownership.
 - Qualify `created_by` through the tenant user relationship.
 - Index `(tenant_id, branch_id, order_id)`.
 
-Settlement is derived from the existing original sale association. A refund cannot remove that association.
+A part is settled when one valid original sale identifies it. Returns leave that association intact.
 
 ### Protected intent
 
-Persist the complete validated preparation for the current attempt:
+Persist the complete validated active preparation:
 
-- Operation, target endpoint, settlement key and immutable intent digest.
-- Tenant, branch, user, membership, order, part and applicable original invoice.
+- Operation, endpoint, settlement key and immutable intent digest.
+- Tenant, branch, operator, membership, order, part and applicable original invoice.
 - Original order version and protected version.
-- Currency, allocation digest, exact quantities and component evidence.
-- Customer, opening, register, warehouse and applicable profile facts.
-- Ordered money tenders, on-account amount, gift-card references, store credit, loyalty, additional tip and change or advance disposition.
+- Currency, allocation digest, source quantities and financial components.
+- Customer, opening, register, warehouse and profile evidence.
+- Ordered monetary tenders, gift-card identities, on-account amount, store credit, loyalty, extra tip, change and advance disposition.
 - Expected amount and identity of each terminal leg.
-- Terminal ID, method, business date and server preparation time.
+- Terminal identity, method, business date and server preparation time.
+- Independent revision for appended evidence and review.
 
-Store later terminal results separately within the protected evidence. Preserve the immutable preparation.
+Preserve immutable preparation separately from subsequently appended terminal results.
 
-Record each transition in `activity_logs`. Retain final approved or declined evidence and resolution identity after the active fields clear.
+Record every lifecycle transition through `activity_logs`. Preserve final evidence and the manager decision identity after active protection clears.
 
-Never store PANs, card security codes, tracks, provider secrets or unrestricted slip images.
+Never store card numbers, security codes, tracks, provider credentials or unrestricted slip images.
 
-A failed settlement preserves the existing protection if external money might have been accepted.
+A failed financial transaction preserves existing protection when external money may have been accepted.
 
 ## 4. Bill part lines
 
@@ -122,25 +123,25 @@ New table `restaurant_bill_part_lines`.
 |---|---|---|
 | `id` | uuid | Primary key. |
 | `tenant_id` | uuid | Direct tenant ownership. |
-| `branch_id` | uuid | Parent branch. |
+| `branch_id` | uuid | Original branch. |
 | `order_id` | uuid | Original restaurant order. |
 | `part_id` | uuid | Current part. |
 | `restaurant_order_item_id` | uuid | Original accepted source line. |
 | `quantity_numerator` | numeric | Positive integer numerator. |
 | `quantity_denominator` | numeric | Positive integer denominator. |
-| `posting_quantity` | numeric(12,3) | Finite inventory and sale quantity. |
-| `gross_amount` | numeric(14,3) | Allocated original gross. |
-| `discount_amount` | numeric(14,3) | Allocated accepted discount. |
-| `tax_amount` | numeric(16,3) | Included and exclusive tax. |
+| `posting_quantity` | numeric(12,3) | Finite sale and inventory quantity. |
+| `gross_amount` | numeric(14,3) | Original gross allocation. |
+| `discount_amount` | numeric(14,3) | Accepted discount allocation. |
+| `tax_amount` | numeric(16,3) | Allocated included and exclusive taxes. |
 | `tax_breakdown` | jsonb | Exact accepted component evidence. |
 | `total` | numeric(14,3) | Discounted amount plus exclusive tax. |
 | `allocated_cost` | nullable numeric(16,3) | Frozen source cost share once established. |
 
-Use decimal integer strings at the application boundary and `bigint` internally.
+Use decimal integer strings at boundaries and `bigint` internally.
 
-Require positive integral numerator and denominator. Normalize using the greatest common divisor. Reject noncanonical, nonfinite and excessively large inputs.
+Require positive integer numerators and denominators. Reduce fractions using the greatest common divisor.
 
-Limit each persisted rational integer to 128 decimal digits. Check the resulting bound before accepting repeated redistribution. This is a technical storage and computation limit.
+Reject noncanonical, nonfinite or oversized values. Limit each rational integer to 128 decimal digits, including after redistribution.
 
 ### Constraints
 
@@ -148,15 +149,15 @@ Limit each persisted rational integer to 128 decimal digits. Check the resulting
 - Unique `(tenant_id, part_id, restaurant_order_item_id)`.
 - Unique `(tenant_id, branch_id, order_id, part_id, id, restaurant_order_item_id)`.
 - Composite ownership reference to the matching part.
-- Composite source reference to `(tenant_id, order_id, restaurant_order_item_id)` on the original restaurant line.
+- Composite source reference to `(tenant_id, order_id, restaurant_order_item_id)` on the original line.
 - Positive exact quantity and nonnegative posting quantity.
 - `0 <= discount_amount <= gross_amount`.
-- Nonnegative financial components and cost.
+- Nonnegative components and cost.
 - Index `(tenant_id, order_id, restaurant_order_item_id)`.
 
-Every current part requires a positive rational allocation. An equal share with zero finite stock ticks is still a valid financial line.
+Every part requires a positive rational allocation. A financial share with zero posting ticks remains valid.
 
-Enforce cross-row quantity and financial sums under the restaurant parent lock.
+Enforce cross-row quantity and financial conservation while holding the restaurant parent lock.
 
 ## 5. Financial ancestry and snapshots
 
@@ -166,34 +167,36 @@ Extend `sales`.
 
 | Proposed column | Type | Purpose |
 |---|---|---|
-| `restaurant_bill_part_id` | nullable uuid | Original invoice's part. |
+| `restaurant_bill_part_id` | nullable uuid | Original part association. |
 | `restaurant_part_no` | nullable integer | Issue-time number. |
-| `restaurant_part_count` | nullable integer | Issue-time part count. |
+| `restaurant_part_count` | nullable integer | Issue-time count. |
 | `restaurant_part_mode` | nullable text | Issue-time allocation method. |
 | `restaurant_allocated_total` | nullable numeric(14,3) | Original part obligation. |
-| `restaurant_allocated_tip` | nullable numeric(14,3) | Original shared tip. |
-| `restaurant_added_tip` | nullable numeric(14,3) | Guest-added tip. |
+| `restaurant_allocated_tip` | nullable numeric(14,3) | Original tip share. |
+| `restaurant_added_tip` | nullable numeric(14,3) | Additional guest tip. |
 | `restaurant_loyalty_reduction` | nullable numeric(14,3) | Accepted loyalty value. |
-| `restaurant_receipt_evidence` | nullable jsonb | Missing original receipt and financial facts. |
+| `restaurant_receipt_evidence` | nullable jsonb | Required saved facts without equivalent merged fields. |
 
-Reuse equivalent merged fields where available.
+Reuse equivalent fields supplied by earlier stations.
 
-Keep `restaurant_order_id` on every original part invoice. Use station 5.0's saved order, table, server and source instructions.
+Keep `restaurant_order_id` on every original part invoice. Preserve station 5.0's original order number, table, service type and server snapshots.
 
-Preserve accepted currency, discount selection, original checkout tender identities, credit obligation, applicable loyalty program and rate evidence, and terminal resolution references.
+Save accepted currency, discount input and reason, checkout tender identities, authorized receivable, loyalty program and rate evidence, and applicable terminal resolution references.
 
-Require matching `(tenant_id, branch_id, restaurant_order_id, restaurant_bill_part_id)` against the part.
+Require a qualified relationship to the matching `(tenant_id, branch_id, restaurant_order_id, restaurant_bill_part_id)`.
 
-Replace station 5.0's single-sale restriction with:
+### Original sale uniqueness
+
+Replace the planned single-sale index from 5.0 with:
 
 | Unique key | Predicate |
 |---|---|
-| `(tenant_id, restaurant_order_id)` | Restaurant order present, no part, original nonvoid sale. |
-| `(tenant_id, restaurant_bill_part_id)` | Part present and `is_return = false`. |
+| `(tenant_id, restaurant_order_id)` | Original nonvoid restaurant sale with no part association. |
+| `(tenant_id, restaurant_bill_part_id)` | Non-null part association and `is_return = false`. |
 
-Retain the original part invoice permanently. Reject direct voiding of an issued split invoice.
+Prevent a mixture of original whole-bill sales and part invoices through the locked financial admission rule.
 
-Every settlement path checks under the parent lock that unsplit and split original sales cannot coexist.
+Reject direct voiding of issued split invoices. Preserve the original association through authorized returns.
 
 ### Sale items
 
@@ -203,19 +206,17 @@ Extend `sale_items`.
 |---|---|---|
 | `restaurant_bill_part_line_id` | nullable uuid | Original allocation line. |
 | `restaurant_bill_part_id` | nullable uuid | Owning financial part. |
-| `restaurant_order_id` | nullable uuid | Original bill. |
-| `restaurant_branch_id` | nullable uuid | Original operation branch. |
+| `restaurant_order_id` | nullable uuid | Original order. |
+| `restaurant_branch_id` | nullable uuid | Original branch. |
 | `restaurant_return_quantity_numerator` | nullable numeric | Positive exact returned quantity numerator. |
 | `restaurant_return_quantity_denominator` | nullable numeric | Positive exact returned quantity denominator. |
-| `restaurant_allocated_cost` | nullable numeric(16,3) | Original cost or positive magnitude of reversed cost. |
+| `restaurant_allocated_cost` | nullable numeric(16,3) | Original allocated cost or reversed cost magnitude. |
 
 Reuse station 5.0's `restaurant_order_item_id`, `restaurant_modifiers` and `restaurant_notes`.
 
-Require the ancestry columns together on split lines.
+Require the split ancestry fields together.
 
-Create compatible composite unique keys on the referenced tables.
-
-For original invoice lines, enforce both relationships:
+For original invoice items, enforce both relationships with compatible composite keys:
 
 ```text
 (tenant_id, restaurant_branch_id, sale_id,
@@ -234,62 +235,60 @@ restaurant_bill_part_lines(tenant_id, branch_id, order_id,
                            part_id, id, restaurant_order_item_id)
 ```
 
-Use one original sale item per allocation line. Preserve `original_sale_item_id` on every split return line.
+Use one original sale item per allocation line.
 
-For a split return:
+For a return:
 
-- The return sale's `return_against` names the original invoice.
-- Its branch matches the original invoice branch.
-- Its original sale item belongs to that exact invoice.
-- The returned source, part and allocation line match that original item.
-- Both rational return fields are required, positive integral values and reduced.
-- The original invoice line has null return quantity fields.
-- The signed `sale_items.quantity` represents the finite posting reversal. It may be zero.
+- `sales.return_against` identifies the original invoice.
+- The return branch matches the original branch.
+- `original_sale_item_id` belongs to that exact original invoice.
+- The source line, part and allocation identity match the original item.
+- Both rational return fields are required, positive, integral and reduced.
+- Original sale lines have null rational return fields.
+- `sale_items.quantity` contains the signed finite posting reversal and may be zero.
 
-Use composite foreign keys where the existing columns directly support them. Use a deferred constraint trigger for the conditional original-versus-return ancestry checks that require joining the return header to its original sale item.
+Use composite relationships where possible. For conditional original-versus-return checks, use a deferred constraint trigger that verifies the header, original invoice and source line together.
 
-Check relevant parent changes as well as child inserts and updates. Reject repointing an issued financial relationship.
+Check relevant parent changes as well as child writes. Reject repointing financial history.
 
-Index all new referencing keys used for settlement, returns and lifecycle checks.
-
-A same-tenant foreign branch must fail. A different invoice in the same branch must also fail.
+Index the new referencing keys.
 
 ### Payment attribution and terminal identity
 
-Extend `payments` with:
+Extend `payments`.
 
 | Proposed column | Type | Purpose |
 |---|---|---|
-| `split_collection_unassigned` | boolean, default false | An eligible later split-invoice collection had no applicable opening. |
+| `split_collection_unassigned` | boolean, default false | Eligible later split-invoice money had no applicable collecting opening. |
 | `terminal_id` | nullable text | Verified standalone terminal identity. |
 | `terminal_business_date` | nullable date | Terminal business date. |
 
-Reuse existing `reference`, `method`, `pos_opening_entry_id`, `sale_id`, `tenant_id`, `branch_id`, `amount`, `applied_amount` and `received_by`.
+Reuse `reference`, `method`, `pos_opening_entry_id`, `sale_id`, `tenant_id`, `branch_id`, `amount`, `applied_amount` and `received_by`.
 
-Require a null opening for an explicitly unassigned collection. Permit that marker only for eligible noncash later collections on split invoices.
+Require a null opening for an explicitly unassigned payment. Permit that marker only for eligible later noncash split collections.
 
-Require the terminal identity, business date and reference together on new verified split terminal payments. Keep meaningful leading zeros.
+Require terminal identity, business date and reference together for new verified split terminal receipts. Preserve meaningful leading zeros.
 
-Prevent duplicate final terminal assignment using a partial unique key on `(tenant_id, branch_id, terminal_id, terminal_business_date, method, reference)` for those records.
+Use a partial unique key on `(tenant_id, branch_id, terminal_id, terminal_business_date, method, reference)` for those verified assignments.
 
-Validate the payments and refunds against the matching invoice branch. Enforce original and return sale ancestry with compatible composite checks for split financial records.
+Validate payment and refund branch ancestry against the matching original or return invoice.
 
 Preserve historical null opening behaviour. Do not backfill existing payment rows.
 
 ## 6. Accepted financial projection
 
-Use `@/lib/money`. Calculate in integer minor units. Transport decimal strings. Persist money at scale 3.
+Use `@/lib/money`. Calculate in integer minor units. Transport exact decimal strings. Persist money at scale 3.
 
 | Currency | Minor-unit decimals |
 |---|---|
 | KWD, BHD, OMR | 3 |
 | SAR, AED, QAR | 2 |
 
-Use `toMinor`, `fromMinor` and `toDbAmount` with the appropriate capacity.
+Use `toMinor`, `fromMinor` and `toDbAmount` with the appropriate column capacity.
 
-Reject invalid precision, overflow and conflicting amounts.
+Reject invalid precision, overflow and conflicting client amounts.
 
-For each accepted original line `l`:
+For each accepted original source line `l`:
 
 ```text
 Q_l = original exact quantity
@@ -314,13 +313,15 @@ P = G - D + E + T
 
 Included tax remains inside the discounted amount.
 
-Use station 5.0's accepted line calculation, stable source identity, `allocateDiscount` and exact-tax results. Never reapply a percentage or fixed header adjustment to an invoice.
+Use station 5.0's accepted line calculation, stable source identity, `allocateDiscount` and exact tax results.
 
-When station 5.2 supplies accepted charges, preserve their net, included and exclusive components as additional nonnegative contributions. Add each charge once.
+Never reapply a percentage or fixed adjustment to a part.
+
+When station 5.2 provides an accepted charge, preserve its net, included and exclusive contributions separately. Add its payable contribution once.
 
 ## 7. Proportional allocation
 
-For an integer amount `A`, eligible weights `w_i` and positive total `W`:
+For nonnegative amount `A`, eligible weights `w_i` and positive total `W`:
 
 ```text
 floor_i = (A × w_i) div W
@@ -328,45 +329,49 @@ remainder_i = (A × w_i) mod W
 unassigned = A - sum(floor_i)
 ```
 
-Assign remaining minor units by descending fractional remainder. Resolve ties by ascending part number and stable source-line identity.
+Assign remaining units by descending fractional remainder.
 
-Use exact common-denominator weights for fractions. Exclude ineligible recipients.
+Resolve ties by ascending part number and stable source identity.
 
-Use the existing `allocate` helper where its behaviour satisfies the calculation.
+Use exact common-denominator weights for rational quantities. Exclude ineligible recipients.
+
+Reuse `allocate` where its behaviour satisfies the requirement.
 
 ### Capacity
 
-For a discount or included tax:
+For a limited allocation:
 
-1. Check that eligible capacity covers the target.
-2. Compute exact weighted quotas.
+1. Verify eligible total capacity.
+2. Calculate exact weighted quotas.
 3. Allocate and remove saturated recipients.
-4. Recalculate the remaining quotas over eligible unsaturated recipients.
-5. Apply floors and largest remainders without exceeding capacity.
-6. Assert the exact target sum.
+4. Recalculate remaining quotas over eligible unsaturated recipients.
+5. Apply floors and largest remainders within remaining capacities.
+6. Assert all capacities and the exact target.
 
-Discount capacity is allocated gross. Included-tax capacity is the remaining discounted amount after previously allocated included components.
+Discount capacity is allocated gross.
+
+Included-tax capacity is the discounted amount remaining after earlier included components.
 
 A zero target produces zero allocations.
 
-A positive original component requires the applicable accepted financial basis. The residual exception in section 11 applies only to previously confirmed unpaid components.
+A positive original tax component requires a valid accepted basis. The residual exception in section 11 applies only to inherited confirmed amounts.
 
 ## 8. Item allocation
 
 1. Sort original lines by stable ID and parts by ascending number.
-2. Validate every assigned positive quantity and its source.
-3. Require exact coverage of every positive billable source line.
-4. Allocate each original gross by assigned quantities.
-5. Allocate each accepted discount by the same quantities, capped by gross.
+2. Validate positive assigned quantities and source precision.
+3. Require exact coverage of every positive source line.
+4. Allocate original gross by assigned quantity.
+5. Allocate the accepted discount by the same quantities, capped by gross.
 6. Calculate discounted shares.
-7. Allocate included tax by eligible discounted taxable shares, capped by available discounted amounts.
-8. Allocate exclusive tax by the applicable discounted taxable shares.
-9. Allocate the original tip by discounted subtotals.
-10. If all tip weights are zero, use eligible gross subtotals. If those are zero, divide equally among non-empty parts.
-11. Preserve applicable accepted service-charge weights and tax treatment.
-12. Sum each part's component amounts.
+7. Allocate included tax by eligible discounted taxable shares, within capacity.
+8. Allocate exclusive tax by eligible discounted taxable shares.
+9. Allocate the original tip by each part's discounted subtotal.
+10. If all tip weights are zero, use eligible gross subtotals. If those are also zero, divide equally among non-empty parts.
+11. Preserve applicable accepted charge weights and tax treatment.
+12. Sum financial components for each part.
 
-Ordinary restaurant quantities are integers. Inherited fractional shares under Q4 follow section 11.
+Ordinary restaurant item quantities use the existing integer precision. Inherited fractions follow section 11.
 
 ### Example
 
@@ -381,39 +386,39 @@ Ordinary restaurant quantities are integers. Inherited fractional shares under Q
 
 All amounts are KWD.
 
-Every allocation preserves the source total. Each capped discount remains within its gross. Included tax remains within the discounted share. Each payable amount is nonnegative.
+Each allocation preserves the original component total. Discounts remain within gross. Included taxes remain within discounted shares. Every payable amount is nonnegative.
 
 ## 9. Equal allocation
 
-Require `n >= 2` and at least `n` positive payable minor units.
+Require an integer `n >= 2` and at least `n` payable minor units.
 
-For each source, assign exact quantity `Q_l / n` to every part.
+Allocate the exact quantity `Q_l / n` of every source to each part.
 
-Process payable contributions in stable order:
+Process nonnegative payable contributions in stable order:
 
-1. Source lines by stable ID.
-2. Discounted net amount excluding included tax.
-3. Included components in accepted stable order.
-4. Exclusive components in accepted stable order.
+1. Original lines by stable source ID.
+2. Discounted net excluding included tax.
+3. Included components in accepted order.
+4. Exclusive components in accepted order.
 5. Applicable accepted charge components.
 6. Original tip.
 
-Start one cursor at the first numbered part.
+Start one cursor at the first part.
 
-For each nonnegative contribution `C`:
+For each contribution `C`:
 
 ```text
 base = C div n
 r = C mod n
 ```
 
-Give every part `base`.
+Give `base` to every part.
 
-Give one additional unit to the next `r` parts starting at the cursor. Wrap around the ordered parts. Advance the cursor by `r`.
+Give one additional unit to each of the next `r` parts starting at the cursor. Wrap around the ordered parts.
 
-Do not restart the cursor between payable components.
+Advance the cursor by `r`. Continue from that position for the next payable component.
 
-Allocate each accepted discount separately across equal shares. Assign its remainder in ascending part order.
+Allocate discounts separately with ascending remainder assignment.
 
 Reconstruct:
 
@@ -423,13 +428,15 @@ G_li = B_li + D_li
 linePayable_li = B_li + sum(E_lik)
 ```
 
+Discounts do not advance the payable cursor.
+
 ### Proof
 
-Every contribution preserves its total because `C = n × base + r`.
+Every contribution satisfies `C = n × base + r`. Its shares sum exactly to `C`.
 
-The cursor distributes all leftover payable units in one continuous sequence.
+The combined remainder units form one uninterrupted sequence over the ordered recipients.
 
-Every full cycle gives one unit to every part. The final incomplete cycle gives one unit to the first parts.
+Every complete cycle gives one unit to every part. The final incomplete cycle gives one unit to the first parts.
 
 Therefore:
 
@@ -438,7 +445,9 @@ P_i = P div n + 1    for the first P mod n parts
 P_i = P div n        for the remaining parts
 ```
 
-Every financial component is conserved independently. Reconstructing gross preserves the original subtotal and discounts without counting included tax twice.
+The largest and smallest payable shares differ by at most one minor unit.
+
+Each original component is conserved. Reconstructing gross preserves subtotal and discount separately. Included tax is never added twice.
 
 | Original | Parts | Result |
 |---|---:|---|
@@ -447,15 +456,15 @@ Every financial component is conserved independently. Reconstructing gross prese
 | Three one-unit contributions | 3 | 1, 1, 1 minor units |
 | KWD 0.002 | 3 | Refuse |
 
-Payment order cannot change the result.
+Payment order and display order cannot change the result.
 
 ## 10. Quantity, inventory and cost
 
 ### Exact quantities
 
-A fraction `a/b` represents an actual allocated source quantity.
+A reduced fraction `a/b` represents an allocated source quantity.
 
-For item allocations, use the accepted integer quantity over one. For equal allocations and inherited fractions, reduce the exact result.
+Ordinary item assignments use the accepted integer quantity over one.
 
 Require:
 
@@ -463,22 +472,22 @@ Require:
 sum(q_li) = Q_l
 ```
 
-No financial calculation uses a rounded display quantity.
+Use rational addition and comparison for receipts, returns and financial quantity reporting.
 
-Use exact rational addition and comparison for receipt, return and financial quantity reporting. Preserve a positive financial line when its posting quantity is zero.
+Never derive financial amounts from rounded display quantities.
 
 ### Inventory ticks
 
-Use the existing inventory storage capability:
+Use the existing storage capability and explicit product behaviour:
 
-- Regular tracked stock uses thousandth ticks.
+- Regular tracked inventory uses thousandth ticks.
 - Serial-tracked goods use whole-unit ticks.
-- Per-unit issuance, including eligible gift-card products, requires a whole physical assignment.
-- Stock-free lines create no stock movements.
+- Applicable indivisible issuance requires a unique whole physical assignment.
+- Stock-free lines create no inventory movement.
 
-Never infer stock precision from `items.unit`.
+Do not infer product precision from `items.unit`.
 
-For a source with `M` finite ticks and cumulative ordered exact quantities `C_i`:
+For source posting ticks `M` and cumulative ordered exact quantities `C_i`:
 
 ```text
 postedThrough_i = floor(M × C_i / Q_l)
@@ -487,105 +496,105 @@ postingTicks_i = postedThrough_i - postedThrough_(i-1)
 
 Start with zero ticks.
 
-For one ordinary tracked dish shared three ways:
-
 | Part | Exact quantity | Posting quantity |
 |---|---|---:|
 | 1 | 1/3 | 0.333 |
 | 2 | 1/3 | 0.333 |
 | 3 | 1/3 | 0.334 |
 
-For an indivisible physical unit, the corresponding tick assignment is zero, zero and one.
+For one indivisible unit, the corresponding assignment is zero, zero and one.
 
-Assign actual serials uniquely in stable source order. Validate availability and ownership. Never issue the same serial or physical gift card through multiple shares.
+Assign actual serials uniquely. Validate availability. Preserve original warehouse and branch ownership.
 
-A zero-tick sale line retains its financial facts. Skip its zero inventory movement.
+Never issue the same serial or physical gift card through multiple financial shares.
 
-The final cumulative quantity equals `Q_l`. The telescoping sum of posting ticks equals `M`.
+Skip zero stock movements while retaining the financial lines.
+
+The last cumulative quantity equals `Q_l`. The telescoping sum of posting ticks equals `M`.
 
 ### Cost
 
-At the first settlement affecting a tracked source, acquire the applicable item and inventory locks after the counter and usage locks.
+At the first settlement affecting a tracked source, acquire the applicable inventory locks after the counter and usage locks.
 
-Derive the source cost once from the applicable exact stored cost and original quantity. Round half-up once at currency precision.
+Establish source cost from the exact applicable cost and original quantity. Round half-up once at currency precision.
 
-For source cost `K_l`, allocate `K_l` over exact source shares by largest remainder in stable part order. Persist all shares together.
+Allocate source cost over exact financial shares using stable largest remainders. Persist all affected shares together.
 
-Use the saved `allocated_cost` on every invoice. Preserve it when the current item cost changes or parts settle in reverse order.
+Reuse saved `allocated_cost` on each invoice. Later menu cost changes and payment order cannot alter it.
 
-A zero-price invoice can carry positive cost. A positive cost remains postable even when revenue and monetary tenders are zero.
+A zero-price tracked invoice can carry positive cost. Supply that cost to accounting.
 
-Use cumulative cost reversal from the original saved invoice line on returns.
+Reverse cumulative cost from saved evidence on approved returns.
 
 ### Ownership
 
-The existing sale writer owns tracked-product inventory and financial cost.
+The sale writer owns tracked-product stock and financial cost.
 
-The original restaurant completion owns recipe ingredients. Consume the original positive billable recipe quantities once.
+The original order completion owns recipe ingredients. Apply recipe movements once against original positive billable quantities.
 
-An issued invoice's financial refund cannot rerun recipe completion.
+A financial return cannot execute recipe completion again.
 
 ## 11. Editing and Q4 redistribution
 
 ### Before settlement
 
-Permit full replacement or undo when no invoice or unresolved attempt exists.
+Permit replacement or undo when no issued invoice or unresolved attempt exists.
 
-Require the original version, a fresh preview digest and complete allocation coverage for replacement.
+Require the current version, complete allocation coverage and fresh preview digest for replacement.
 
-Preserve identifiers of retained parts. Assign new UUIDs to new parts.
+Preserve retained part identities. Assign new UUIDs to new parts.
 
-Write the previous and new allocation through `logActivityTx`.
+Write previous and new allocation evidence through `logActivityTx`.
 
-Undo removes the current allocation and clears split metadata. Preserve original lines, customer, assigned server, accepted amounts, table and kitchen history.
+Undo removes the current allocation and split metadata. Preserve original customer, server, financial facts, table and kitchen history.
 
 ### After the first settlement
 
-Freeze issued parts, their invoice associations and the original order contents.
+Q4-A was decided by the owner on 2026-12-12.
 
-Under Q4 working default A:
+Freeze original order contents and every issued part.
 
-1. Require `manageSales` and ordinary split authority.
+1. Require `manageSales` and ordinary split permissions.
 2. Lock the original order and current parts.
 3. Reject unresolved collection protection.
-4. If multiple unpaid parts remain, merge all of them into one exact remaining balance.
-5. If one unpaid part remains, permit direct redistribution without a merge.
-6. Allow eligible item or equal division of the remaining vector.
-7. Preserve every paid part, issued invoice and historical receipt.
-8. Record old and new quantities, components, stock ticks and costs.
+4. When multiple unpaid parts remain, merge all of them into one remaining balance.
+5. When exactly one unpaid part remains, permit direct redistribution without a merge.
+6. Permit item or equal division of the remaining vector.
+7. Preserve all original paid parts, invoices, identifiers and receipt snapshots.
+8. Record before and after evidence for each accepted operation.
 
-The merge result uses Q4 `remaining` mode. It can be settled as one part.
+The merged `remaining` allocation can also be settled as one part.
 
 ### Residual inputs
 
 For each original source, sum only unpaid:
 
-- Exact source quantities.
-- Gross and discounts.
+- Rational quantities.
+- Gross and discount.
 - Discounted net amounts.
-- Included and exclusive tax components by identity.
-- Finite inventory ticks.
-- Frozen cost allocations.
+- Included and exclusive components by identity.
+- Finite posting ticks.
+- Frozen allocated costs.
 
-Preserve the remaining original tip and applicable charge components.
+Preserve the unpaid original tip and any applicable accepted charge components.
 
-Never derive residual amounts from payments, invoice totals, returns or a newly calculated original bill.
+Never derive the residual from invoice amounts, collections, refunds or recalculated prices.
 
-For item reassignment, preserve original integer moves where possible. A remaining inherited fraction can move as its exact residual share. Permit no arbitrary increase in source quantity.
+Permit ordinary integer item moves where possible. An inherited fractional remainder may move as its exact remaining share.
 
-For equal redistribution, run the continuous cursor over the remaining nonnegative components.
+Use the continuous cursor over residual payable contributions for equal redistribution.
 
 ### Residual tax fallback
 
 For item redistribution, first use the remaining eligible discounted taxable weights of the original source.
 
-If an inherited positive exclusive tax component has zero discounted weights, use the exact remaining quantities of that same eligible source.
+If an inherited positive exclusive tax component has zero discounted weights, use the remaining exact quantities of that same eligible source.
 
-Preserve the original component identity, rate and account. Use ascending replacement part numbers for ties.
+Preserve the component identity, rate and account. Break ties by replacement part number.
 
-For included tax, first preserve the residual discounted net and included components. If ordinary gross and discount apportionment leaves insufficient eligible included capacity, allocate the residual net and included contributions by exact source quantities and reconstruct discounted and gross amounts.
+If ordinary gross and discount apportionment leaves insufficient capacity for inherited included tax, allocate the residual discounted net and included contributions by exact source quantities. Reconstruct discounted and gross amounts.
 
-Never allocate a residual tax to another line or an exempt recipient.
+Never allocate to an unrelated source or exempt recipient.
 
 ### Required counterexample
 
@@ -600,53 +609,55 @@ Tip                    1 fils
 Payable               12 fils
 ```
 
-Equal division into twelve produces ten discounted one-fils contributions, one tax contribution and one tip contribution.
+Equal allocation into twelve gives ten discounted one-fils contributions, one tax contribution and one tip contribution.
 
 Settle parts 1–10.
 
-The remaining two source units carry zero discounted basis, one exclusive tax fils and one tip fils.
+The remaining two units have zero discounted basis, one exclusive tax fils and one tip fils.
 
-Merge and redistribute them by item.
+Merge and redistribute by item.
 
-Allocate the tax by the two remaining source quantities. Allocate the tip using its existing fallback. Preserve exactly two payable fils, the original tax identity and both source units.
+Allocate the tax by the two remaining source quantities. Allocate the tip through its fallback. Preserve two payable fils, the original tax identity and both exact units.
 
-A zero-value non-empty replacement part remains eligible for explicit settlement.
+A non-empty zero-value replacement part requires explicit settlement.
 
-Repeat equal-to-item redistribution without changing any paid evidence.
+Repeat equal-to-item redistribution without changing paid evidence.
 
 ### Residual stock and cost
 
 Repartition only the remaining finite posting ticks and saved costs.
 
-Use the residual exact quantity as the denominator for the cumulative tick formula. Allocate remaining cost by residual weights.
+Use the residual exact quantity as the denominator in the cumulative tick projection.
 
-Never change the original invoice's existing stock or cost assignment.
+Allocate remaining cost by residual weights.
+
+Keep earlier invoice stock and cost assignments immutable.
 
 ### Numbering
 
-Preserve paid part IDs and numbers permanently.
+Preserve paid UUIDs and numbers.
 
-Assign replacement numbers from available positive positions in ascending order.
+Assign available positive replacement numbers in ascending order.
 
-Save the visible number and count on each issued invoice. If numbering becomes sparse, show the stable part number and current part count separately. Never renumber an issued guest.
+Store issue-time number and count on every invoice. Where numbers become sparse, display stable part identity separately from the current allocation count.
 
 ### Conservation
 
-For any original component, quantity, posting tick or cost `X`:
+For each original component, quantity, posting tick or cost `X`:
 
 ```text
 X = sum(settled allocations of X)
   + sum(current unpaid allocations of X)
 ```
 
-Redistribution preserves the first term and repartitions the second. The equality holds after repeated redistribution.
+Redistribution preserves the first term and repartitions the second. The equality survives repeated redistribution.
 
 ## 12. Settlement, credit and loyalty
 
 For part `i`:
 
 ```text
-A_i = accepted original payable allocation
+A_i = original allocated payable
 T_i = allocated original tip
 H_i = additional part tip
 B_i = A_i - T_i
@@ -654,7 +665,7 @@ L_i = accepted loyalty reduction
 V_i = B_i - L_i + T_i + H_i
 ```
 
-`B_i` is the eligible pre-tip invoice amount under the current policy.
+`B_i` is the applicable pre-tip invoice amount.
 
 For a fully settled bill:
 
@@ -663,48 +674,39 @@ sum(A_i) = P
 sum(V_i) + sum(L_i) = P + sum(H_i)
 ```
 
-For partial settlement:
+For a partly settled bill:
 
 ```text
 sum(issued V_i) + sum(issued L_i) + sum(unpaid A_i)
     = P + sum(issued H_i)
 ```
 
-Store credit, monetary tenders and authorized receivables cover the obligation. They do not alter the original allocated amount.
+Store credit, money tenders and authorized receivables cover the invoice obligation. They do not change the original allocation.
 
-Outstanding restaurant balance equals the sum of unpaid `A_i`. Earlier returns and later invoice collections do not change that balance.
+Outstanding table balance is the sum of unpaid original allocations.
 
-### D1. Credit exposure
+### D1. Existing on-account rules
 
-Require an eligible customer and positive configured `credit_limit` for any new split receivable.
+D1-B was decided by the owner on 2026-12-12.
 
-Take the customer row `FOR UPDATE` before reading exposure or increasing debt. This includes pure on-account sales without loyalty or store-credit use.
+Use the existing customer credit check exactly as ordinary checkout applies it.
 
-Calculate under the lock:
+- Require the existing eligible named customer and applicable authorization.
+- A customer with no configured credit limit is unlimited.
+- Preserve existing behaviour for configured limits.
+- Record only the selected invoice's accepted receivable.
+- Do not create a cash collection for uncollected debt.
+- Keep subsequent collection and return activity linked to the original invoice.
 
-```text
-L = positive configured credit limit
-O = sum of positive outstanding nonvoid original customer sales
-R = active offline credit reservations when available
-X = new accepted receivable
-headroom = max(0, L - O - R)
-```
+Existing customer balance consumption remains a separate operation with its existing financial protections.
 
-Require `X <= headroom`.
-
-Use tenant-qualified non-return sales, `readSalePaymentAllocationsBatch` and `saleOutstanding`.
-
-Read tenant-wide exposure with a bounded `withScopeElevated` operation and `COMPANY_SCOPE`. Filter by tenant and customer before loading allocation evidence. Restore caller scope before writing.
-
-Do not reveal other branches' invoice details.
-
-Do not use `customers.balance` as a debt limit. Do not subtract an already recognized return twice.
-
-Every participating connected writer that increases customer debt must take the same exclusive customer lock. Include ordinary sales and applicable invoice writers in the integration inventory. Coordinate reservation creation, consumption, release and limit changes with station 5.6 when available.
+No new credit-limit policy, exposure calculation, customer locking requirement or reservation integration belongs to this station.
 
 ### D2. Loyalty
 
-Lock the customer and revalidate the active program, current tier, point balance and rates.
+PM decision, 2026-12-12.
+
+Use the existing protected customer operation to revalidate the active program, current tier, point balance, minimum and rates.
 
 Let:
 
@@ -715,48 +717,52 @@ r = integer redeemRate coefficient at scale 2
 s = 10 ^ currency minor-unit decimals
 ```
 
-Use the applicable existing tier default when no tier row applies.
+Use the applicable existing tier default where needed.
 
-For a positive redemption require:
+For positive redemption require:
 
 ```text
 p >= minRedemptionPoints
-p <= locked point balance
+p <= available locked point balance
 L_i = halfUp(p × c × r × s / 10^6)
 0 <= L_i <= B_i
 ```
 
-Use the same calculation in preview and settlement. Reject excess redemption before applying the original or additional tip. Never trim an excessive request.
+Use the same exact calculation for preview and settlement.
 
-For earning, use the accepted eligible invoice total in minor units, including accepted tips after loyalty under the current sale policy.
+Reject excessive redemption before adding either tip. Never silently reduce the redemption.
+
+For earning:
 
 ```text
-v = eligible V_i in minor units
+v = eligible accepted V_i in minor units
 f = integer collectionFactor coefficient at scale 4
 e = integer earnRate coefficient at scale 2
 earned = floor(v × f × e / (s × 10^6))
 ```
 
-Use exact integer division. Preserve the existing applicable loyalty eligibility, transaction and tier-update behaviour.
+Preserve the applicable existing earning basis, including accepted tips after loyalty.
 
-Store the actual earned and redeemed point movements once. Preserve their original invoice association.
+Use exact integer division. Preserve existing eligibility, tier updates and invoice-linked movements.
 
 ## 13. Partial and final returns
 
-Use the original sale lock, saved part lines, exact previous return fractions and nonvoid financial history.
+Lock the selected original invoice. Load saved allocations, exact previous return quantities and nonvoid financial history.
 
-For an original allocation line with quantity `q`, let `u` be its cumulative returned quantity.
+For original allocated quantity `q` and cumulative returned quantity `u`, require:
 
-Require `0 <= u <= q`.
+```text
+0 <= u <= q
+```
 
-For each saved nonnegative contribution `C`:
+For each nonnegative original contribution `C`:
 
 ```text
 entitlement(C,u) = halfUp(C × u / q)
 increment(C) = entitlement(C,u_new) - entitlement(C,u_old)
 ```
 
-Apply this independently to discounted net, each included component, each exclusive component and the accepted discount.
+Apply independently to discounted net, each included component, each exclusive component and accepted discount.
 
 Reconstruct:
 
@@ -766,13 +772,13 @@ returnedGross = returnedDiscounted + returnedDiscount
 returnedMerchandise = returnedDiscounted + returnedExclusiveTax
 ```
 
-Each cumulative contribution is monotone. Every increment is nonnegative. At `u = q`, each original contribution is recovered exactly.
+Every cumulative contribution is monotone. Every increment is nonnegative. At full quantity, each original component is recovered exactly.
 
-Never compute a payable increment by subtracting independently rounded gross and discount amounts.
+Never subtract independently rounded cumulative gross and discount to calculate payable increments.
 
 ### Counterexample
 
-Original gross is two fils. Discount is one fils. Net is one fils.
+Original gross is two fils. Discount is one fils. Discounted net is one fils.
 
 | Cumulative return | Net | Discount | Reconstructed gross | Payable |
 |---|---:|---:|---:|---:|
@@ -780,13 +786,13 @@ Original gross is two fils. Discount is one fils. Net is one fils.
 | 2/3 | 1 | 1 | 2 | 1 |
 | Full | 1 | 1 | 2 | 1 |
 
-The second increment is positive. The final residual is zero. Exact returned quantities still advance.
+All increments are nonnegative. Exact returned quantities advance even where no money is due.
 
 ### Loyalty and tips
 
-Preserve the invoice's accepted redemption and existing return entitlement.
+Preserve the original accepted loyalty reduction and existing return entitlement.
 
-Let `B` be the original pre-tip base, `L` the accepted loyalty reduction and `M` the cumulative eligible returned merchandise amount before loyalty.
+Let `B` be the original pre-tip amount, `L` the accepted reduction and `M` the cumulative eligible returned merchandise before loyalty.
 
 For `B > 0`:
 
@@ -797,17 +803,19 @@ cumulativeMerchandiseRefund = M - cumulativeLoyaltyReduction
 
 Use zero reduction when `B = 0`.
 
-Because `0 <= L <= B`, the rounded cumulative reduction cannot grow faster than the integer merchandise amount. The resulting cumulative refund is monotone.
+Because `0 <= L <= B`, the reduction cannot increase faster than the cumulative integer merchandise amount.
 
-Keep the original and additional tip outside intermediate merchandise refunds. Apply the existing final-return remaining-total policy once all returnable original quantities are exhausted.
+Keep the original and additional tips outside intermediate merchandise refunds.
 
-The final eligible total cannot exceed the original invoice less previous nonvoid return amounts. Preserve any independent nonrefundable restrictions.
+Apply the existing final remaining-total policy once every eligible original quantity has been returned.
 
-Do not refund redeemed loyalty as cash or restore redeemed points through a new entitlement.
+The final eligible refund cannot exceed the original invoice less prior nonvoid return amounts. Preserve nonrefundable restrictions.
+
+Do not introduce a new entitlement to redeemed points or monetary reimbursement of redeemed loyalty.
 
 ### Earned-point reversal
 
-Let `E` be the original actual earned points, `V` the original eligible invoice amount and `R` the cumulative eligible monetary return amount including this return.
+Let `E` be actual original earned points, `V` the original eligible invoice amount and `R` the cumulative eligible monetary returns.
 
 ```text
 targetReversed = floor(E × min(R,V) / V)
@@ -816,137 +824,137 @@ newReversal = targetReversed - previousReversals
 
 Use zero when `V = 0`. A complete eligible return targets all `E`.
 
-Read prior reversals from the original invoice's linked nonvoid returns. Reject inconsistent history. Write the incremental reversal once with the return sale ID.
+Read prior reversals from nonvoid linked returns. Reject inconsistent history. Record each incremental reversal once through the return sale.
 
-Preserve the existing nonnegative customer point balance rule. Record the full required reversal in loyalty history even where available customer points are lower.
+Preserve existing nonnegative customer point balance behaviour. Record the full required reversal in loyalty history.
 
-An invoice earning one point and returned in two equal halves reverses zero points followed by one point.
+One earned point returned in two halves reverses zero points followed by one point.
 
-### Stock and cost reversal
+### Stock and cost
 
-Calculate cumulative original posting ticks by `floor(originalTicks × u / q)`.
+Calculate cumulative returned stock ticks by `floor(originalTicks × u / q)`.
 
-Calculate cumulative cost by half-up rounding the saved original cost times `u / q`.
+Calculate cumulative reversed cost by half-up rounding the original allocated cost times `u / q`.
 
-Subtract the amounts already restored. The last eligible return consumes exactly the remaining assigned ticks and cost.
+Subtract previously restored values.
 
-A zero-tick share can have a positive return value. Preserve its rational return and financial effects without creating stock.
+The last eligible return consumes exactly the remaining assigned ticks and cost.
+
+A zero-tick financial line can have a positive return amount. Preserve its exact quantity without creating stock.
 
 ## 14. Lifecycle and transaction boundaries
 
 | State | Action | Result |
 |---|---|---|
 | Unsplit unpaid | Confirm split | Confirmed unpaid allocation. |
-| Split unpaid | Replace or undo | Revised allocation or original running bill. |
-| Unpaid or partly settled | Protect terminal attempt | Current financial intent frozen. |
-| Protected | Verified decline | Clear protection. Preserve unpaid allocation. |
-| Protected | Accepted settlement | Original invoice issued once. |
-| Protected | Unknown or inconsistent outcome | Remain protected pending verified reconciliation. |
-| First part settled | Successful settlement | Submit original outstanding kitchen quantities once. |
+| Split unpaid | Replace or undo | Revised allocation or restored original running bill. |
+| Unpaid or partly settled | Protect terminal intent | Financial intent frozen. |
+| Protected | Verified decline | Clear protection after confirming no money remains accepted. |
+| Protected | Verified success | Original financial operation committed once. |
+| Protected | Unknown or conflicting outcome | Remain protected. |
+| First part settled | Successful settlement | Original outstanding kitchen quantities submitted once. |
 | Open partly settled | Operational close | Closed with unchanged allocation and kitchen history. |
-| Partly settled | Q4 redistribution | Repartition only unpaid components. |
-| Last part accepted | Financial completion | Apply kitchen departure. Retain table until completion. |
+| Partly settled | Authorized redistribution | Repartition unpaid components only. |
+| Last part accepted | Financial completion | Apply departure. Retain table until completion. |
 | Paid awaiting completion | Linked recovery | Complete original order and recipe movements once. |
-| Completed | Retry | Return existing result without mutation. |
-| Any issued invoice | Return | Linked return. Original settlement remains. |
+| Completed | Retry | Existing result without additional effects. |
+| Issued invoice | Authorized return | Linked return. Original settlement retained. |
 
 ### Shared financial lock hierarchy
 
-Confirm this ordering with payments and the merged station 5.0 writer.
+Confirm the hierarchy against the merged payments and restaurant writers.
 
 1. Authenticate, validate request shape and resolve membership.
-2. Resolve the station 1.10 reservation and authorized recorded replay.
+2. Resolve the station 1.10 reservation and authorized replay.
 3. For a new financial write, resolve and lock the applicable opening. For reviewed late money, lock the original opening and closure.
-4. Lock the applicable financial parent. For checkout, lock the original restaurant order and part. For returns or later payments, lock the original invoice before its customer. Acquire any needed restaurant parent before the invoice consistently.
-5. Lock affected original order, table, part and existing kitchen rows in stable order. Perform reads and validation only.
-6. Lock the customer with the required strength. Use `FOR UPDATE` for debt, balance and loyalty changes.
-7. Lock gift cards in stable identity order.
-8. Validate all available evidence and calculate the financial projection.
+4. Lock the applicable financial parent. For checkout, lock the restaurant order and selected part. For later payment and returns, lock the original invoice before its customer. Acquire any required restaurant parent consistently before the invoice.
+5. Lock affected existing table, allocation and kitchen rows in stable order. Perform reads and validation only.
+6. Preserve the existing financial writer's customer lock strength and credit admission behaviour.
+7. Lock applicable gift cards in stable identity order.
+8. Validate balances and accepted financial evidence.
 9. Reserve `INV` or `RTN` transactionally through `nextCounterNumber`.
-10. Perform the first storage-triggering write. This includes automatic kitchen header or line insertion. Establish the applicable `tenant_usage` lock before inventory locks.
-11. Insert the sale and perform the existing writer's remaining applicable usage-triggering work.
-12. Lock product and warehouse inventory in the agreed existing financial order. Revalidate stock and establish the applicable exact cost.
-13. Write line, payment, balance, inventory, accounting, audit and original association facts.
+10. Perform the first applicable storage-triggering write, including automatic kitchen insertion. Establish the usage lock before inventory locks.
+11. Insert the sale and perform remaining applicable usage-triggering work.
+12. Lock product and warehouse inventory in the agreed financial order. Revalidate stock and establish saved cost.
+13. Write lines, tenders, balances, inventory, accounting, audit and original association facts.
 14. Apply final kitchen departure and any in-transaction completion.
 15. Finish idempotency and commit.
 16. Flush deferred effects after commit.
 
-Do not insert kitchen, activity or other usage-triggering rows before requesting the document counter.
+Do not insert kitchen or activity rows that acquire `tenant_usage` before reserving the document counter.
 
-Use transaction rollback through the existing abort path for any failed validation after counter reservation. Roll back the counter, batch and financial effects together.
+Use `AbortWrite` or the corresponding transaction abort path on failure. Roll back the counter, kitchen and financial effects together.
 
-Ordinary checkout, returns and 5.0 settlement must agree on counter-before-usage-before-inventory ordering.
+Counter-free operations preserve the applicable relative ordering. They must not request a document counter after acquiring usage or inventory locks.
 
-Operations without a new invoice never request `INV` or `RTN`. Preserve the applicable relative lock order and prevent a counter-free operation from acquiring a counter later.
-
-Do not hold a database transaction open during terminal interaction.
+Do not hold a database transaction during physical terminal interaction.
 
 ## 15. Audit and visibility
 
-Use `logActivityTx` and existing supported activity actions.
+Use `logActivityTx` and existing supported actions.
 
 Record:
 
-- Tenant, original branch, user and database confirmation time.
-- Original order and part identities.
-- Previous and new exact allocation evidence.
-- Saved preview and intent digests.
-- Terminal evidence, protected versions and resolution decision.
-- Original and collecting openings where applicable.
-- Original invoice, return, payment and accounting references.
-- Original automatic batch and completion outcome.
+- Tenant, original branch, operator and database confirmation time.
+- Original order and affected parts.
+- Previous and new exact allocations.
+- Preview and financial intent digests.
+- Protected payment evidence, revisions and verification disposition.
+- Original and collecting opening references.
+- Invoice, return, payment and accounting identities.
+- Automatic batch and completion results.
 
-Use scoped activity reads. Never broadcast unrestricted financial evidence.
+Require scoped activity reads. Never broadcast unrestricted payment evidence.
 
-An audit failure rolls back its mutation. A replay creates no additional successful financial activity.
+A failed audit aborts its associated mutation. An authorized replay creates no second success entry.
 
-Publish authorized change identities after commit. Reload the current projection on notifications, reconnect and station 5.0 reconciliation.
+Publish authorized change identities after commit. Rehydrate on notification, reconnect and station 5.0 reconciliation.
 
 ## 16. Migration and lifecycle
 
-Create one PM-numbered `drizzle/NNNN_restaurant_bill_split.sql` migration and its entry in `drizzle/meta/_journal.json`.
+Create one PM-numbered `drizzle/NNNN_restaurant_bill_split.sql` migration and its `drizzle/meta/_journal.json` entry.
 
-The inspected journal ends at `0159_attachment_branch_scope`. Recheck after the implementation dependencies merge.
+The inspected journal ends at `0159_attachment_branch_scope`. Recheck after dependencies merge.
 
-- Use the next contiguous assigned number.
+- Use the next contiguous PM-assigned number.
 - Require a strictly later journal `when`.
-- Do not edit applied migrations.
+- Never edit applied migrations.
 - Do not include `BEGIN` or `COMMIT`.
-- Add nullable extension fields and the two owned tables.
-- Preserve all historical unsplit orders, invoices and payments.
-- Do not infer historical parts or opening attribution.
-- Validate legacy relationships and actual 5.0 index names before changing uniqueness.
-- Install composite constraints, deferred checks and indexes in the migration transaction.
-- Register applicable existing storage accounting behaviour for the new tables.
-- Update schema coverage and migration replay tests.
+- Add the two owned tables and nullable extensions.
+- Preserve historical unsplit orders, invoices and payments.
+- Do not infer historical allocations or opening attribution.
+- Validate legacy relationships and actual station 5.0 indexes before changing uniqueness.
+- Install ancestry constraints, deferred checks and supporting indexes transactionally.
+- Register applicable storage accounting for new tables.
+- Update schema and migration replay tests.
 
 ### Deletion
 
-| Reference | Action |
+| Relationship | Action |
 |---|---|
 | Each allocation table to `tenants` | Direct `ON DELETE CASCADE`. |
 | Part to original order | Qualified ownership cascade. |
-| Part line to part and original source | Qualified ownership cascade. |
+| Part line to part and source | Qualified ownership cascade. |
 | Sale to part | `NO ACTION DEFERRABLE INITIALLY DEFERRED`. |
-| Sale item to allocation line | Qualified `NO ACTION DEFERRABLE INITIALLY DEFERRED`. |
+| Sale item to allocation line | Qualified deferred `NO ACTION`. |
 | Conditional financial ancestry | Deferred verification against surviving financial rows. |
-| Order to automatic batch | Qualified nullable pointer. Preserve tenant and original order identity when clearing it. |
+| Order to automatic batch | Qualified nullable reference preserving order and tenant identity. |
 
-Never cascade ordinary restaurant deletion into sales.
+Never cascade ordinary restaurant deletion into financial documents.
 
-Keep `src/lib/billing/delete-tenant.ts` unchanged. Deferred checks must allow its existing restaurant-before-sales deletion sequence.
+Leave `src/lib/billing/delete-tenant.ts` unchanged. Deferred checks must permit its existing restaurant-before-sales deletion sequence.
 
-### RLS and application predicates
+### RLS and predicates
 
 Enable and force RLS on both new tables.
 
-Use the tenant predicate for `USING` and `WITH CHECK`:
+Apply the tenant predicate to `USING` and `WITH CHECK`:
 
 ```sql
 tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid
 ```
 
-Apply the restrictive branch policy for `app_user`:
+Use the restrictive `app_user` branch predicate:
 
 ```sql
 pospay_branch_scope_all()
@@ -955,26 +963,26 @@ OR branch_id = ANY (pospay_branch_scope_ids())
 
 Grant only required operations.
 
-Use explicit tenant predicates on all reused split reads, joins, updates and deletes, including customer, gift-card, item, stock, sale, payment, refund, return, audit, opening and drawer records.
+Apply explicit tenant predicates to every applicable read, join, update and delete, including customers, gift cards, products, inventory, invoices, payments, returns, refunds, audit records, openings and drawer records.
 
-Apply branch predicates and validated parent ancestry before returning data or writing financial effects.
+Validate authorized parent and branch ancestry before disclosing data or accepting effects.
 
-### Migration tests
+### Migration verification
 
-Use migrated PGlite with two tenants and two branches in each.
+Use migrated PGlite with two tenants and two branches each.
 
 Verify:
 
-- Correct restrictive policies and application qualification.
-- Rejection of cross-tenant references.
-- Rejection of same-tenant cross-branch sale-item references.
-- Rejection of a same-branch unrelated part, original invoice or return item.
+- Correct policies and explicit tenant qualification.
+- Rejection of foreign tenant references.
+- Rejection of same-tenant cross-branch financial links.
+- Rejection of same-branch unrelated invoices and return lines.
 - Rejection of changed financial ancestry.
 - Original invoice uniqueness and ordinary unsplit uniqueness.
-- Preserved historical payment attribution.
+- Historical payment attribution preservation.
 - Unpaid allocation deletion and issued invoice protection.
-- Populated upgrade and transactional failure rollback.
-- Successful unchanged `cascadeDeleteTenant` with station 5.0's supported no-shift, no-profile lifecycle fixture.
-- Preservation of the other tenant's operational and financial data.
+- Populated upgrade and migration rollback.
+- Successful unchanged `cascadeDeleteTenant` with the supported no-shift, no-profile fixture.
+- Preservation of every operational and financial record belonging to the other tenant.
 
 Exercise opening-linked financial fixtures separately from the existing company deletion limitation.
