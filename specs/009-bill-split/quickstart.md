@@ -1,34 +1,39 @@
 # Validation guide: Restaurant bill split
 
-Run after station 5.1 implementation on an isolated local checkout.
+Run after implementation in an isolated local checkout.
 
-**Never use a shared or production database.** Use synthetic tenants, users, menu items, balances and payment references. Never operate a real payment terminal or live payment provider.
+**Never use production or a shared database.** Use synthetic customers, balances, orders, terminal evidence and accounting configurations.
+
+Do not operate a real terminal or live payment provider.
 
 The [specification](spec.md), [data model](data-model.md), [split contract](contracts/bill-split.md) and [settlement contract](contracts/settlement-and-returns.md) define the expected results.
 
 ## 1. Prerequisites
 
-1. Confirm the owner answers to Q1, Q4 and Q5 are recorded. The scenarios below use working default A.
-2. Confirm station 5.0 has merged with B9, the stock and GL comparison, and linked-tip recovery.
-3. Confirm the applicable B8 behaviour.
-4. Confirm the shared `postIfEnabled` dependency and applicable posting decision.
-5. Record the implementation revision, PM-assigned migration number and preceding journal entry.
-6. Install dependencies with `npm ci` in the isolated checkout if needed.
-7. Prepare disposable local PostgreSQL 18 for browser rehearsal.
-8. Prepare a separate disposable local PostgreSQL target for K2 races.
-9. Verify the effective database host, port and database name without displaying credentials or connection strings.
-10. Verify every browser base URL and E2E target points to the local environment.
-11. Use restricted `app_user` access through normal tenant and branch settings.
+1. Record the final owner and PM decisions. This guide assumes the recommendations in [plan.md](plan.md#open-questions).
+2. Verify station 5.0 is implemented and merged.
+3. Confirm B9, tracked-product and GL parity, linked-tip recovery and B8.
+4. Confirm the shared `postIfEnabled` helper and accounting decision.
+5. Confirm the payment and restaurant leads have agreed the counter and inventory lock hierarchy.
+6. Record the implementation revision, migration number and preceding journal entry.
+7. Prepare disposable local PostgreSQL 18.
+8. Prepare a separate disposable K2 PostgreSQL target.
+9. Verify effective database host, port and database name without printing connection strings.
+10. Verify all browser and E2E targets are local.
 
-Stop if any effective target is shared, remote production or uncertain.
+Stop if any target is shared, production or uncertain.
 
 ## 2. Local setup
 
-Use the repository's normal local configuration.
+Install dependencies if required:
 
-Follow `CLAUDE.md` for the database login role and `app_user` membership. On a fresh disposable instance, provision `app_user` as a `NOLOGIN` role before applying migrations.
+```text
+npm ci
+```
 
-Use the journaled migration process.
+Use the repository's local database role configuration. On a fresh disposable instance, provision `app_user` as a `NOLOGIN` role and configure the normal login membership.
+
+Use the journaled migration path.
 
 ```text
 npm run validate:migrations
@@ -36,9 +41,9 @@ npm run db:migrate
 npm run db:seed-system-defaults
 ```
 
-Where a fresh local administrator is required, use the approved local-only administrator setup and `npm run db:seed-admin`. Keep its credentials outside the repository.
+If required, use the approved local-only administrator setup and `npm run db:seed-admin`. Keep credentials outside the repository.
 
-Do not hand-apply the station migration or use `db:push` as its substitute.
+Do not hand-apply station SQL or substitute `db:push`.
 
 Start the custom development server:
 
@@ -46,34 +51,34 @@ Start the custom development server:
 npm run dev
 ```
 
-Use the local tenant subdomains. Verify the browser has an established WebSocket connection.
+Open the local tenant subdomains. Confirm established WebSocket connections.
 
-Prepare independent browser contexts for two cashiers, a manager, the kitchen display and users outside the permitted scope.
+Prepare independent browser contexts for two cashiers, a manager, kitchen staff and unauthorized users.
 
 ## 3. Fixtures
 
-Create two synthetic restaurant tenants, A and B.
+Create synthetic restaurant tenants A and B.
 
-| Fixture | Required setup |
+| Fixture | Setup |
 |---|---|
 | Branches | A1, A2, B1 and B2. |
-| Cashier 1 | A1, effective restaurant management and checkout permission, personal opening and register. |
-| Cashier 2 | A1, same permissions, separate device and opening. |
-| Manager | A1, restaurant, checkout, `manageSales`, return and report authority. |
-| Restricted operator | A1, checkout permission without restaurant management. |
-| Restaurant-only operator | A1, restaurant permission without checkout. |
-| Other branch | A2-only operator. |
-| Other tenant | B1-only operator. |
-| Kitchen | Authorized A1 kitchen user and separate unauthorized branch context. |
-| Tables | T7, an available second table and a table with an applicable reservation. |
-| Currency | KWD primary. Prepare BHD, OMR, SAR, AED and QAR fixtures for automated coverage. |
-| Payments | Cash, card, KNET and other eligible methods. Synthetic gift card, loyalty program, store credit and customer receivable. |
-| Stock | One tracked product with known stock and cost. One recipe with known ingredient quantities. |
-| Accounting | Valid local accounts and settings. Exercise enabled and disabled posting cases separately. |
+| Cashier 1 | A1, effective restaurant and checkout permission, personal opening and register. |
+| Cashier 2 | A1, separate opening, register and device. |
+| Manager | Applicable restaurant, checkout, `manageSales`, return and reporting permissions. |
+| Restricted operator | A1 with checkout permission only. |
+| Restaurant-only operator | Restaurant management without checkout. |
+| Other branch user | A2 only. |
+| Other tenant user | B1 only. |
+| Tables | T7, another available table and one with an applicable reservation. |
+| Payments | Cash, card, KNET, bank transfer, synthetic gift cards, customer credit and loyalty. |
+| Inventory | Tracked ordinary stock, serial-tracked stock, zero-price tracked product and recipe ingredients. |
+| Accounting | Valid local configuration with enabled and disabled auto-post variants. |
+| Customers | Positive, zero and missing credit limits. Include a customer with debt in A2. |
+| Currency | KWD primary fixture. Prepare BHD, OMR, SAR, AED and QAR cases. |
 
-Set the opening cash for Cashier 1 to KWD 20.000.
+Open Cashier 1 with KWD 20.000 cash.
 
-Prepare the following menu.
+Prepare the menu:
 
 | Item | Price | Quantity |
 |---|---:|---:|
@@ -83,23 +88,23 @@ Prepare the following menu.
 | Shared dish | 10.000 | 1 |
 | Free item | 0.000 | 1 |
 
-Prepare two otherwise identical burgers with different modifiers and preparation notes.
+Prepare two otherwise identical burgers with different instructions.
 
-Record initial customer balances, points, gift-card balances, stock, invoice counters, payment rows and accounting evidence.
+Record starting balances, points, stock, costs, payment counts, invoice counters and voucher counts.
 
-## 4. Automated discovery
+## 4. Test discovery and baseline
 
-Verify the implementation's browser workflow is discovered.
+Use migrated PGlite for ordinary persistence tests.
+
+Verify the proposed browser workflow is discovered:
 
 ```text
 npx playwright test --list --project=ui-workflows
 ```
 
-Use a filename matching the project's two-digit workflow convention under `e2e/tests/ui-workflows/`.
+Use the existing two-digit workflow filename convention under `e2e/tests/ui-workflows/`.
 
-Confirm the inventory includes the bill-split scenarios. A missing workflow is a failed check.
-
-Use the proposed test naming convention for focused runs after the files exist.
+After implementation, run the focused tests using the final registered names.
 
 ```text
 npx jest --ci --runInBand restaurant-bill-split
@@ -108,112 +113,136 @@ npx jest --ci --runInBand return-amount shift-drawer-cash
 npx jest --ci --runInBand sale-idempotency receipt-i18n
 ```
 
-Confirm each command discovers the intended tests. Record any changes to final file names.
+Confirm that each run discovers the intended tests.
 
-Use migrated PGlite for all ordinary persistence tests.
+Before fixing existing financial behaviour, record reproductions for excessive loyalty, repeated point reversal, unsupported later payment, missing refund opening, noncash attribution and zero-price cost posting.
 
-## 5. Item split
+Do not weaken existing tests.
 
-1. Open T7 and ring the burger, salad and three teas.
-2. Confirm the saved original total is KWD 5.250.
-3. Send the burger and one tea under station 5.0's applicable service workflow. Add the remaining items afterward if needed to create a partly submitted bill.
-4. Record the original line IDs and kitchen allocations.
-5. Open Split bill.
-6. Move the salad and two teas to part 2.
-7. Review the preview.
+## 5. Item split and confirmation
 
-Expected:
+Ring the burger, salad and three teas on T7.
 
-| Part | Items | Amount |
+Create a mix of submitted and held quantities through the station 5.0 workflow.
+
+Record original source IDs, accepted prices and kitchen allocations.
+
+Move the salad and two teas to part 2.
+
+| Part | Items | KWD |
 |---|---|---:|
 | 1 | Burger and one tea | 3.250 |
 | 2 | Salad and two teas | 2.000 |
 | Combined | Original items | 5.250 |
 
-Confirm the split.
+Review and confirm the server preview.
 
-Verify one restaurant order, two parts, correct source references and unchanged kitchen allocations.
+Verify one restaurant order, two parts, preserved quantities and unchanged kitchen work.
 
-Verify no invoice, payment, loyalty movement, stock deduction or GL entry has been created.
+Verify no financial movement, invoice, loyalty movement, stock deduction or voucher.
 
-Reopen the same table on Cashier 2. Verify both devices show identical amounts.
+Reopen on the second device. Compare the complete accepted allocation.
 
-Repeat with different burger modifiers and notes. Verify each selected source retains its own instructions.
+Repeat with distinct burger modifiers and notes.
 
-Attempt missing, duplicate, excessive, unrelated and voided quantities. Verify every invalid allocation is refused without replacing the last confirmed split.
+Attempt missing, excessive, duplicated, unrelated and voided quantities. Verify the previous confirmed allocation remains intact.
 
-## 6. Separate invoices and kitchen integrity
+### Preview integrity
 
-1. Pay part 2 first using KWD 2.000 card.
-2. Confirm exactly one original invoice appears.
-3. Verify part 1 remains KWD 3.250 and T7 stays occupied.
-4. Inspect kitchen work.
-5. Verify the first settlement submitted all outstanding quantities once.
-6. Verify earlier batches remain visible according to their existing preparation state.
-7. Pay part 1 using KWD 1.000 cash and KWD 2.250 card.
-8. Confirm its independent invoice contains both tenders.
-9. Verify final completion and table release.
+1. Obtain a valid preview.
+2. Alter one authorized source component in a controlled test fixture while keeping the same total.
+3. Submit the previous digest.
+4. Expect `PREVIEW_CHANGED` or a stale-version refusal.
+5. Verify no partial replacement.
+6. Re-preview and confirm the new reviewed projection.
 
-Expected:
+Test an altered tax identity, discount distribution, source-line identity, currency and exact quantity.
 
-- One original restaurant order.
-- Two original sales.
-- No additional whole-bill sale.
-- No duplicate kitchen submission.
-- Earlier dine-in batches depart without being marked served.
-- The automatic settlement batch retains its station 5.0 visibility until bump or full service.
-- Original product stock and recipe effects occur once under their respective writers.
-- No duplicate posting.
+### Expansion limits
 
-Repeat with Orders as the first settlement entry point. Repeat with POS as the last entry point.
+Verify the configured technical limits before running these cases.
 
-Repeat with all items submitted before splitting. Expect no new kitchen batch.
+With the proposed limits:
 
-Run an ordinary unsplit checkout with multiple tenders. Expect one invoice under station 5.0.
+- Fifty active parts and 2,000 expanded rows are the upper boundaries.
+- Fifty-one active parts must fail.
+- Fifty equal parts across forty-one source lines must fail before expansion.
+- KWD 100.000 divided into 100,000 parts must fail immediately.
+- An oversized fraction must fail without changing the current split.
 
-## 7. Equal division
+Measure the largest accepted preview and confirmation locally. Record memory, query count and response time for PM review.
 
-1. Ring one KWD 10.000 shared dish.
-2. Divide it into three equal parts.
-3. Confirm the allocation.
-4. Reopen on the second device.
-5. Settle in the order 3, 2, 1.
+## 6. POS and Orders settlement
 
-Expected amounts:
+### POS first, Orders last
 
-| Part | Exact share | KWD |
-|---|---|---:|
-| 1 | 1/3 | 3.334 |
-| 2 | 1/3 | 3.333 |
-| 3 | 1/3 | 3.333 |
+1. Confirm the two-part T7 split.
+2. Pay part 2 by card through POS using the protected terminal fixture.
+3. Confirm one original invoice for KWD 2.000.
+4. Verify the outstanding KWD 3.250 and occupied table.
+5. Attempt a new Orders collection while the order is open. Expect `ORDER_CLOSE_REQUIRED`.
+6. Close the order operationally.
+7. Verify identical invoices, allocations, outstanding balance and kitchen history.
+8. Settle part 1 from Orders with KWD 1.000 cash and KWD 2.250 card.
+
+Expect two invoices and one completed original restaurant order.
+
+### Orders first, POS last
+
+1. Create another saved split bill.
+2. Close the unpaid order before using Orders.
+3. Settle the first part through Orders.
+4. Confirm the original order remains closed and occupied.
+5. Reopen the bill in POS.
+6. Settle its last unpaid part.
+7. Complete through verified linked recovery.
+
+Compare both workflows for identical financial, stock, loyalty, accounting and kitchen outcomes.
+
+Repeat ordinary unsplit multiple-tender checkout. Expect one invoice.
+
+## 7. Equal division and finite quantities
+
+Divide one KWD 10.000 shared dish into three parts.
+
+Settle in order 3, 2, 1.
+
+| Part | Exact share | Posting quantity | KWD |
+|---|---|---:|---:|
+| 1 | 1/3 | 0.333 | 3.334 |
+| 2 | 1/3 | 0.333 | 3.333 |
+| 3 | 1/3 | 0.334 | 3.333 |
 
 Verify:
 
-- The combined exact quantity is one.
-- The combined inventory posting quantity is one.
-- The combined allocated cost equals the accepted source cost.
-- Every invoice identifies its financial share.
-- The first part keeps the extra fils regardless of payment order.
+- Exact quantities sum to one.
+- Inventory posting quantities sum to one.
+- Allocated costs sum to the original source cost.
+- Original invoice order does not change the remainder.
+- Financial reports show one sold dish.
+- Receipts distinguish each exact share.
 
-Repeat with AED 10.00. Expect 3.34, 3.33 and 3.33.
+Change item cost after the first settlement. Verify later part COGS uses the frozen allocations.
 
-Divide KWD 0.002 among three guests. Expect a refusal explaining the insufficient minor units.
+Repeat with one serial-tracked unit shared financially.
 
-Divide KWD 0.003 among three guests. Expect KWD 0.001 each.
+Verify zero, zero and one physical tick. Confirm all three financial lines remain visible in the sale detail, receipt, return picker and quantity report.
 
-Use three separate one-minor-unit payable contributions. Expect one unit per part. This checks the continuous remainder cursor.
+Return an eligible zero-tick share. Verify the financial return and exact returned quantity without an inventory movement.
 
-## 8. Discounts, tax and tips
+Verify the serial is assigned and restored at most once.
 
-Create two items worth KWD 6.000 and KWD 4.000.
+Repeat with AED 10.00 divided into three. Expect 3.34, 3.33 and 3.33.
 
-Apply:
+Reject KWD 0.002 divided into three. Accept KWD 0.003 divided into three.
 
-- Header discount KWD 1.000.
-- Exclusive 5% tax on both discounted items.
-- Original tip KWD 0.500.
+Verify three independent one-fils contributions yield one fils per part.
 
-Split by item.
+## 8. Discounts, taxes and tips
+
+Create KWD 6.000 and KWD 4.000 items.
+
+Apply KWD 1.000 header discount, 5% exclusive tax and KWD 0.500 original tip.
 
 | Component | Part 1 | Part 2 |
 |---|---:|---:|
@@ -223,332 +252,521 @@ Split by item.
 | Original tip | 0.300 | 0.200 |
 | Total | 5.970 | 3.980 |
 
-Add KWD 0.100 to part 2 during payment. Verify its invoice is KWD 4.080. Part 1 remains KWD 5.970.
+Add KWD 0.100 to part 2.
+
+Expect its invoice to be KWD 4.080. Part 1 remains KWD 5.970.
+
+Verify:
+
+```text
+5.970 + 4.080 = 9.950 + 0.100
+```
 
 Repeat with:
 
-- Fixed and percentage header discounts.
+- Fixed and percentage discounts.
 - One taxable and one exempt item.
-- A tax-exempt customer.
-- An included-tax line divided between parts.
-- Multiple included and exclusive components.
-- KWD 0.001 discount across three equally eligible lines.
-- A shared line with a full discount.
-- Zero discounted subtotals and positive original tip.
+- An exempt customer.
+- Included tax split across quantities.
+- Multiple tax components.
+- One discount fils across three eligible source lines.
+- A fully discounted line.
+- Zero discounted weights and a positive original tip.
 - Free items only.
 
-Change display order. Verify stable source-line remainder assignment.
+Reorder the display. Verify stable source allocation.
 
-Compare gross, each discount, each tax component, original tip and total against the accepted bill.
+Explicitly settle a non-empty zero-value part. Verify its original invoice without a fabricated payment or drawer movement.
 
-Verify included tax is never added twice.
+## 9. Editing and Q4 redistribution
 
-Explicitly settle a non-empty zero-value part. Verify one invoice and receipt, no tender and no drawer movement.
+Confirm a three-part bill. Move quantities, change the count, switch modes and undo.
 
-Verify an entirely free item split works. Equal division of an entirely free bill must fail.
+Verify the original accepted bill, customer, prices, server, table and kitchen history are restored.
 
-## 9. Editing, undo and manager redistribution
+Verify previous and new allocations remain audited. No financial record should exist.
 
-1. Confirm a three-part bill.
-2. Move an available quantity before settlement.
-3. Change the part count and switch modes.
-4. Undo the split.
-5. Compare the restored order with its original state.
+Create a KWD 10.000 three-way split. Settle part 1 at KWD 3.334.
 
-Verify identical accepted items, prices, discounts, customer, server, table and kitchen history.
+Attempt ordinary editing, undo, whole-bill checkout, cancellation, table merging and direct invoice void. Expect refusal.
 
-Verify no financial movements and a complete audit history.
+Under Q4:
 
-Confirm a new three-way split of KWD 10.000.
+1. Attempt redistribution without `manageSales`. Expect refusal.
+2. Merge both unpaid parts.
+3. Verify a remaining KWD 6.666.
+4. Re-split equally.
+5. Expect KWD 3.333 and KWD 3.333.
+6. Verify the original paid invoice and receipt are unchanged.
 
-Settle part 1 at KWD 3.334.
+Repeat after paying the highest-numbered part first.
 
-Attempt:
+### Direct single-part redistribution
 
-- Ordinary item editing.
-- Price, customer, original tip or discount editing.
-- Undo.
-- Whole-order cancellation.
-- Whole-bill payment.
-- Table or bill merging.
-- Direct invoice void.
+Create two parts and settle one.
 
-Expect refusal.
+As an authorized manager, divide the single remaining unpaid part directly.
 
-Under Q4 working default A:
+Verify no preliminary merge command is required.
 
-1. Attempt unpaid merge as a cashier without `manageSales`. Expect refusal.
-2. Merge as an authorized manager.
-3. Verify the remaining amount is KWD 6.666.
-4. Re-split the remainder equally.
-5. Verify KWD 3.333 and KWD 3.333.
-6. Verify the original paid invoice, quantity fractions and receipt remain unchanged.
+Verify paid UUIDs and numbers remain unchanged.
 
-Repeat after settling the last-numbered part first. Check historical number and count stability.
+### Zero-basis residual
 
-Repeat after a zero-value and an on-account settlement.
+Create twelve units worth one fils each, a two-fils discount, 5% exclusive tax and one fils original tip.
 
-## 10. Lost responses and competing actions
+Confirm the original payable is twelve fils.
 
-Use local test interception and independent connections. Never use real payment credentials.
+Divide into twelve equal parts. Settle the first ten.
 
-### Same payment key
+Verify the two unpaid source units retain one exclusive tax fils and one tip fils with zero discounted basis.
 
-1. Submit a part payment and allow the transaction to commit.
-2. Suppress the client response.
-3. Reopen the original pending attempt.
-4. Retry the exact endpoint, body and key.
+Merge and redistribute by item.
 
-Expect the same sale ID and `Idempotent-Replay: true`.
+Require:
 
-Verify one invoice, one tender set, one balance effect, one stock effect and the applicable single posting.
+- The original tax identity survives.
+- The residual tax uses exact remaining source quantities.
+- Combined unpaid amount stays two fils.
+- All original paid invoices remain unchanged.
+- No unrelated exempt line receives tax.
 
-Change the body under the same key. Expect 422.
+Repeat equal-to-item redistribution several times. Compare every component, rational quantity, posting tick and saved cost.
 
-### Different payment keys
+If the owner selects a freeze, replace Q4 success cases with refusal and absence-of-controls checks.
 
-Submit the same part from two authorized devices.
+## 10. Terminal protection and recovery
 
-Expect one successful collection. The other device receives a conflict and recovers the original invoice.
+Use synthetic physical terminal reports and test evidence.
 
-Repeat with POS competing against Orders.
+### Mixed payment preparation
 
-### Payment versus editing
+Prepare a part using cash and KNET, an additional tip and applicable loyalty.
 
-Submit a payment and allocation replacement using the same original version.
+Verify the complete original intent, settlement key, terminal legs and protected version are persisted before terminal instructions appear.
 
-Expect one winning change. The other action must reload the current accepted state.
+Change each of the following after preparation:
 
-Repeat with payment versus undo, cancellation and manager redistribution.
+- Customer.
+- Selected part or source allocation.
+- Cash amount.
+- Terminal amount.
+- Method or tender order.
+- Loyalty redemption.
+- Additional tip.
+- Gift-card reference where applicable.
 
-### Unresolved electronic payment
+Expect a mismatch refusal and retained protection.
 
-Protect an eligible test electronic attempt. Simulate interruption before the outcome is known.
+Verify the original version cannot be used as the protected settlement version.
 
-Verify both devices show the unresolved state. Attempt another payment and a split change. Both must fail.
+Use the returned protected version and exact original intent. Verify successful settlement once.
 
-Verify a confirmed decline preserves the unpaid allocation. Verify an accepted outcome creates one invoice.
+### Unknown terminal outcome
 
-### Genuine PostgreSQL races
+1. Prepare a card payment.
+2. Interrupt the browser after the simulated physical collection.
+3. Reopen on the second register.
+4. Verify visible protection and the original terminal leg.
+5. Attempt a replacement payment, cancellation and redistribution.
+6. Confirm every conflicting action is refused.
 
-Use only the separate verified disposable local `TEST_PG_URL`.
+Provide an unmatched, incomplete or conflicting terminal report. Verify protection remains.
 
-Run the proposed concurrency suite after implementation:
+Resolve with an authorized manager and a matching approved report.
+
+Verify one financial operation, original reference and audit decision. Preserve leading zeros in references.
+
+Repeat the decision ID and the original cashier request. Recover the existing invoice.
+
+Test a verified decline with no accepted money. Verify the unpaid allocation becomes available.
+
+Test one approved and one unknown terminal leg. Verify the approved leg is never charged again and replacement collection remains blocked.
+
+### Closed-opening recovery
+
+Use a controlled fixture where an original protected attempt outlives its submitted opening.
+
+Verify ordinary finalization is refused.
+
+Require the manager's original opening, closing entry, decision ID, terminal report and applicable cash reconciliation.
+
+Verify a noncash-only operation requires zero physical cash fields.
+
+Complete the reviewed operation once. Confirm separate late activity. Compare the original expected cash, actual cash and variance before and after recovery.
+
+Verify they are unchanged.
+
+## 11. Idempotency and genuine concurrency
+
+### Replay after closing
+
+1. Submit a part payment.
+2. Let the transaction commit.
+3. Suppress the client response.
+4. Close the original opening through the applicable permitted workflow.
+5. Retry the original exact request and key.
+
+Expect the same invoice with `Idempotent-Replay: true`.
+
+A changed body under the same key returns 422.
+
+Revoke access before another replay. Verify sensitive cached data is withheld.
+
+### Competing requests
+
+Exercise:
+
+- Two different keys paying the same part.
+- POS versus Orders on the same closed bill.
+- Payment versus replacement, undo and cancellation.
+- Payment versus authorized redistribution.
+- Two competing final settlements.
+- Cash payment versus opening closure.
+- Simultaneous refunds against one remaining invoice share.
+
+Expect one accepted operation for every exclusive resource. The losing device must recover the current state without making another collection.
+
+### Counter and inventory ordering
+
+Use separate real PostgreSQL connections.
+
+Race a first split settlement containing unsent kitchen quantities against an ordinary checkout in the same tenant.
+
+Repeat with shared tracked stock and an ordinary return.
+
+Verify:
+
+- The document counter is acquired before triggered kitchen storage and inventory locks.
+- No circular lock wait or deadlock occurs.
+- Successful invoice numbers are unique.
+- Stock and costs reconcile to actual committed movements.
+- A failed automatic submission rolls back its counter reservation.
+
+### Dedicated K2 suite
+
+Use only a verified disposable local `TEST_PG_URL`.
+
+Run the proposed suite after implementation:
 
 ```text
 npx jest --ci --runInBand --runTestsByPath src/lib/pos/__tests__/restaurant-bill-split-concurrency.pg.test.ts
 ```
 
-Confirm it actually executed.
+Confirm the tests actually executed.
 
-Use independent transactions to prove:
+Use explicit transaction barriers and lock observations. Do not rely on arbitrary sleeps.
 
-- Same-part payments serialize.
-- Payment and allocation replacement serialize.
-- Competing final settlements complete once.
-- Cash settlement versus shift close preserves the existing lock order.
-- Concurrent refunds cannot consume the same remaining share or tender.
-- Two invoices cannot spend the same remaining customer or gift-card balance.
+Use PGlite for ordinary persistence, validation, replay and stale-version cases.
 
-Use PGlite for stale versions, ordinary replay and all other database behaviour.
+## 12. Customer credit and later collections
 
-## 11. Failed submission and interrupted completion
+### D1 exposure
 
-Use a local test-only failure fixture.
+Create a customer with:
 
-### Automatic submission failure
+```text
+Configured limit                       KWD 10.000
+Outstanding original sales in A1      KWD  3.000
+Outstanding original sales in A2      KWD  4.000
+Remaining headroom                     KWD  3.000
+```
 
-Create a split with outstanding kitchen quantities.
+Verify a KWD 3.000 new receivable is permitted. Verify KWD 3.001 is refused.
 
-Cause the transaction-bound submission to fail during the first settlement.
+Use original invoices with direct payment, payment-entry allocation, journal allocation and receivable-reducing returns.
 
-Verify no additional invoice, payment, financial movement, posting or kitchen batch remains.
+Verify the result agrees with `saleOutstanding`. A stale sale header must not change admission.
 
-Remove the failure and retry the original valid operation.
+Repeat with null, zero and negative configured limits. Expect refusal.
 
-### Interrupted completion
+When station 5.6 reservations exist, reserve KWD 1.000. Confirm remaining capacity becomes KWD 2.000.
 
-Accept the final POS invoice and interrupt the subsequent completion request.
+### Customer race
 
-Reopen T7.
+Use two different restaurant orders and independent connections.
 
-Expect:
+Give the same customer KWD 3.000 remaining headroom. Submit KWD 2.000 on account from each order concurrently.
 
-- Every part shows its original invoice.
-- Remaining amount is zero.
-- The order shows paid and awaiting completion.
+Expect at most one new KWD 2.000 obligation. Verify the second operation rereads committed exposure after acquiring the exclusive customer lock.
+
+Repeat against an applicable ordinary connected credit writer.
+
+Confirm the scoped cashier receives no unrelated branch invoice details.
+
+### Later collections
+
+Collect an authorized part receivable using eligible cash, card, KNET and bank transfer.
+
+Try `method: "gift_card"` and `method: "credit"`.
+
+Expect refusal with unchanged:
+
+- Invoice outstanding amount.
+- Customer and gift-card balances.
+- Payment count.
+- Drawer results.
+- Accounting entries.
+
+Use positive `creditAmount` against a valid locked customer balance. Verify one corresponding customer credit movement.
+
+Attempt an excessive balance-backed collection. Expect refusal.
+
+## 13. Loyalty
+
+Configure an active loyalty program with known exact rates and minimum redemption.
+
+Check:
+
+- A redemption below the minimum fails.
+- A redemption above available points fails.
+- A redemption above the pre-tip total fails even when a tip would cover the difference.
+- A redemption exactly equal to the pre-tip total leaves only applicable tips payable.
+- Different customer tiers use their applicable scaled rates.
+- An intervening tier or point balance change requires revalidation.
+- Retrying the accepted invoice creates no additional point movement.
+
+Use a KWD 0.290 eligible invoice with collection factor `100.0000` and earn rate `1.00`.
+
+Expect exactly 29 earned points using integer arithmetic.
+
+Configure an invoice earning one point. Return it in two equal monetary halves.
+
+Expect zero reversed points after the first half and exactly one reversed point after the second.
+
+Repeat with more than two returns and a final rounding remainder.
+
+Verify:
+
+```text
+issued invoice totals + loyalty reductions
+    = original allocated bill + additional tips
+```
+
+## 14. Kitchen failure and completion
+
+Create a partly submitted bill.
+
+Use a test-only fixture to fail the first automatic submission after transactional numbering.
+
+Verify no committed additional batch, invoice, payment, balance change, stock movement, posting or consumed counter increment.
+
+Remove the failure and retry the valid original operation.
+
+Verify all outstanding original quantities are submitted once.
+
+Settle an intermediate part and check that earlier kitchen work remains visible.
+
+Accept the final POS invoice and interrupt operational completion.
+
+Reopen the table. Expect:
+
+- Every original invoice is present.
+- No unpaid part remains.
+- The order is paid and awaiting completion.
 - The table remains occupied.
 - Only authorized completion recovery is available.
 
-Complete through Orders without another payment.
+Finish from Orders without another collection.
 
-Verify one recipe deduction and one table release.
+Verify original recipe usage once and final kitchen departure. The first automatic batch retains its applicable visibility until bump or full service.
 
-Repeat the completion. Verify no additional effect.
+Repeat completion. Verify no duplicate effect.
 
-Reuse T7 for a new running bill. Replay an old completion or return against the former order. Verify the new table assignment remains unchanged.
+Reuse T7 for another order. Retry the old completion and refund an old invoice. Verify the new order and table remain unchanged.
 
-Repeat with an applicable active reservation. Verify station 5.0 restores `reserved`.
+Repeat with an active reservation and verify station 5.0 restores `reserved`.
 
-## 12. Shift reconciliation
+## 15. Shift reconciliation
 
-Start from KWD 20.000 cash.
+Start with KWD 20.000 cash.
 
 | Event | Expected cash | Card kept |
 |---|---:|---:|
 | Opening | 20.000 | 0.000 |
-| KWD 3.250 part paid with KWD 5.000 cash and KWD 1.750 change | 23.250 | 0.000 |
-| KWD 2.000 part paid with KWD 0.500 cash and KWD 1.500 card | 23.750 | 1.500 |
+| KWD 3.250 part with KWD 5.000 cash and KWD 1.750 change | 23.250 | 0.000 |
+| KWD 2.000 part with KWD 0.500 cash and KWD 1.500 card | 23.750 | 1.500 |
 
-Compare the shift detail, `ShiftCloseModal` and stored closing figures.
+Compare shift detail, `ShiftCloseModal` and stored closing figures.
 
-Verify the drawer uses actual payment rows and deducts change once.
+Repeat with customer advances, gift cards, store credit, receivables, loyalty and refunds.
 
-Repeat with:
+### Different openings
 
-- Multiple parts on different shifts.
-- An outstanding part at close under B8.
-- A permitted later cash collection.
-- A later card or KNET collection.
-- An eligible credited overpayment to Customer Advances.
-- Store credit and loyalty.
-- Original and partial cash refunds.
-- A sale with no collected cash.
-- A closed shift viewed after a later collection.
+1. Issue a split invoice on account during opening A.
+2. Settle another part during opening B.
+3. Collect part of the original receivable by card during B.
+4. Collect another amount by KNET during B.
+5. Inspect payment opening references and both drawer projections.
 
-Verify outstanding allocations do not increase expected cash.
+Verify the later collections belong to B. Opening A must not include their amounts.
 
-Verify cash settlement and cash refund without an applicable open shift fail without changing balances.
+Repeat after A closes. Verify its submitted closing figures remain unchanged.
 
-Confirm each applicable later collection belongs to the collecting shift and preserves the historical closing snapshot.
+Create an eligible later noncash collection without an applicable opening.
 
-## 13. Credit, loyalty and gift cards
+Verify its payment has a null opening and `split_collection_unassigned = true`. It appears in authorized financial reporting and no drawer.
 
-Use an authorized customer.
+Load a historical payment with its original null pointer and no unassigned marker. Verify existing fallback behaviour is unchanged.
 
-1. Settle one part on account within the applicable limit.
-2. Confirm its invoice identifies the accepted receivable.
-3. Verify it no longer appears as an unsettled table part.
-4. Collect later against that invoice.
-5. Verify the table allocation remains unchanged.
+Attempt cash collection without an opening. Expect refusal.
 
-Attempt excessive exposure. Confirm the limit is enforced under lock.
+Verify B8 shows one original outstanding order and the exact unpaid amount.
 
-Redeem an eligible gift card on a second part. Verify its balance changes once.
-
-Use store credit on another part. Verify the correct customer balance and payment representation.
-
-Redeem loyalty on one part. Verify the reduction, eligible earning and remaining points exactly once.
-
-Compare the combined invoice totals plus loyalty reductions with the original accepted bill plus guest-added tips.
-
-Attempt to apply an excessive noncash tender, another customer's balance and an unauthorized credit. Expect refusal.
-
-## 14. Returns
+## 16. Returns
 
 Create an invoice containing two teas and another containing one tea.
 
 Return one tea against the first invoice.
 
-Verify:
+Verify only the selected invoice's remaining entitlement changes.
 
-- Only that invoice's returnable quantity decreased.
-- The second invoice remains unchanged.
-- The original table balance and kitchen history remain unchanged.
-- The refund uses the original allocated components.
+Repeat with an equal-share invoice and exact fractional returns.
 
-Repeat against an equal-share invoice. Verify the exact remaining fraction and finite inventory restoration.
+Attempt excess quantity, an unrelated original sale item and an earlier fully returned share. Expect refusal.
 
-Attempt to return more than the remaining quantity or financial share. Expect refusal.
+### Nonnegative component increments
 
-For an invoice paid KWD 1.000 cash and KWD 2.250 card:
+Use an allocated line with two gross fils, one discount fils and one net fils.
 
-1. Request a KWD 1.500 cash refund. Expect refusal.
-2. Request an eligible refund within the remaining method limits.
-3. Repeat the return with the original key. Expect the original return.
-4. Attempt a further refund exceeding the remaining tender. Expect refusal.
-
-Verify available drawer cash is enforced.
-
-Return one paid part while another remains unpaid. Verify the settled part remains settled, the other part remains payable and cancellation is still forbidden.
-
-Test authorized receivable and store-credit return treatment through the existing return policy.
-
-## 15. Receipts
-
-Print a successful part receipt from POS and Orders.
+Return one third, another third and the final third.
 
 Verify:
 
-- Correct original order, table, part number, issue-time part count and invoice.
-- Only the selected guest's items or exact financial shares.
-- Original modifiers and preparation notes.
-- Accepted prices and discounts.
-- Included and exclusive tax breakdown.
-- Original and additional tip.
-- Loyalty, credit, tenders and positive change.
-- No unrelated payment details.
+- Each exact quantity advances correctly.
+- Every payable increment is nonnegative.
+- Cumulative gross equals cumulative net plus cumulative discount.
+- Combined final gross is two fils.
+- Combined final discount and payable are one fils each.
 
-Change menu prices and reuse the table.
+Repeat with included and exclusive tax, accepted loyalty reduction, allocated tip and additional tip.
 
-Reopen the original invoice and explicitly reprint it.
+Verify partial merchandise refunds exclude the final tip residual. Verify the final eligible return consumes the exact remaining invoice entitlement.
 
-Verify unchanged saved financial facts and translated COPY marking.
+### Cash refund guard
 
-Test Arabic and English on 58 mm, 80 mm and A4 browser formats.
+Use an invoice originally paid KWD 1.000 cash and KWD 2.250 card.
 
-Simulate print cancellation and a browser printing error. Verify the invoice remains settled without another collection.
+Request KWD 1.500 cash. Expect refusal.
 
-Verify a failed settlement offers no sale receipt.
+Run each case with an absent or closed opening:
 
-## 16. Reporting
+- Explicit cash refund.
+- Mixed cash and card refund.
+- Omitted `refundTenders` causing automatic cash allocation.
+- Single-method cash fallback.
 
-Prepare twenty restaurant orders producing sixty original part invoices.
+Every positive derived cash share must fail.
 
-Include customer credit, different payment shifts and linked returns.
+Repeat with an unreadable drawer fixture and insufficient available cash. Verify complete rollback.
+
+Repeat with a valid opening and sufficient drawer. Verify the actual refund is counted once.
+
+Verify an eligible purely noncash refund follows its existing rules.
+
+### Repeated returns
+
+Return one paid part while another remains unpaid.
+
+Verify original settlement, the outstanding allocation and kitchen history remain unchanged.
+
+Verify cumulative stock, cost, point reversals and tender refunds never exceed their original assigned entitlements.
+
+## 17. Accounting
+
+Exercise the merged shared posting helper independently for:
+
+- Monetary part sale.
+- On-account original invoice.
+- Zero-price tracked product with positive cost.
+- Monetary return and corresponding cost reversal.
+- Later monetary collection.
+- Customer store-credit application.
+- Applicable gift-card and advance paths.
+
+For each applicable operation, test:
+
+| Configuration or result | Expected outcome |
+|---|---|
+| Enabled and valid | Exactly one applicable balanced posting. |
+| Enabled with missing required result | Complete financial rollback. |
+| Enabled with missing required posting component | Complete financial rollback. |
+| Disabled | Shared disabled disposition. No additional posting. |
+| Successful replay | Same accepted result. No repeated voucher. |
+
+Compare COGS with saved allocated cost, including reverse settlement, zero-tick shares and subsequent item cost changes.
+
+Verify the zero-price tracked part posts applicable cost without a fabricated revenue or cash movement.
+
+## 18. Receipts and reports
+
+Print original receipts from POS and Orders.
+
+Verify original table, order, part number, count, mode, invoice, exact shares, modifiers, notes and financial components.
+
+Verify additional tip, loyalty, permitted credit, gross monetary tenders and saved change.
+
+A zero-tick financial line must remain printable.
+
+Change menu prices and reuse the table. Explicitly reprint the earlier invoice.
+
+Verify saved values and translated COPY marking in Arabic and English.
+
+Exercise 58 mm, 80 mm and A4 browser printing.
+
+A printing failure must preserve the accepted sale. A protected or failed collection must not produce a sale receipt.
+
+### Reporting rehearsal
+
+Prepare twenty original restaurant orders producing sixty original invoices.
+
+Include linked returns, loyalty, different closing periods and later collections.
 
 Verify:
 
-- Restaurant reporting counts twenty original orders.
-- Sales reporting counts sixty original invoices.
-- Returns remain separately identifiable.
-- Guest and table counts are not multiplied.
-- Original gross, discounts, tax, tips, loyalty, accepted receivables, payment methods and returns reconcile.
-- Each invoice links to its original order.
-- Each order links to all authorized original invoices and returns.
-- The original bill is never counted as another sale.
+- Twenty original restaurant orders.
+- Sixty original sales.
+- Independently identifiable linked returns.
+- Exact sold and returned rational quantities.
+- No duplicated guest, order or payment counts.
+- Reconciled financial components, actual collections, advances, additional tips and remaining receivables.
+- Original order and invoice links in both directions.
 
-Test a partly settled order across reporting periods. Distinguish the operational order date from invoice, collection and return dates.
+Compare operational order dates and financial transaction dates separately.
 
-## 17. Isolation and migration
+## 19. Isolation and migration
 
-Use restricted PGlite tenant transactions.
+Use two migrated PGlite tenants with two branches each.
 
-Attempt access from A1 to:
+Attempt:
 
-- A2's order, part or invoice.
-- B1's source line or allocation.
-- A different tenant's customer, gift card, opening or warehouse.
-- A foreign original sale item during a return.
-- Another branch's saved receipt.
-- An idempotent result after branch access is revoked.
-- An unauthorized running-bill event.
+- Cross-tenant order and line references.
+- Same-tenant cross-branch sale-item references.
+- A different original invoice in the same branch.
+- A same-branch unrelated part line.
+- A return linked to the wrong original sale item.
+- A foreign customer, gift card, warehouse or opening.
+- Unauthorized receipt, refund list and refund count reads.
+- A replay after membership or branch permission loss.
+- Unauthorized live update delivery.
 
-Expect concealed reads, rejected writes and no unauthorized updates.
+Require rejection without unrelated record disclosure.
 
-Exercise users with only restaurant management, only checkout and checkout without `manageSales`.
+Exercise direct database constraint failures separately from route authorization.
 
-Verify the migrated schema rejects cross-tenant and cross-branch foreign-key mismatches even when the supplied IDs are valid UUIDs.
+Verify the customer exposure guard can consider debt across A1 and A2 without returning A2 invoice details to an A1-only cashier.
 
-Upgrade a populated unsplit fixture. Confirm historical sales and unchanged invoice associations survive.
+Upgrade an existing unsplit fixture. Verify historical invoices, quantities, opening attribution and original associations remain intact.
 
-Use station 5.0's supported company deletion fixture without POS openings or profiles. Create allocation rows and an opening-free financial fixture where supported.
+Test transactional migration failure on contradictory ancestry.
 
-Execute the existing `cascadeDeleteTenant` in the test transaction.
+Use the supported company deletion fixture without POS openings or profiles.
 
-Verify both new tables are cleared for the deleted tenant. Verify the other tenant remains intact. Confirm no new deletion statement is required.
+Execute the unchanged `cascadeDeleteTenant` inside the test transaction.
 
-## 18. Responsive and connectivity checks
+Verify both allocation tables are cleared for the deleted tenant and no other tenant's operational or financial records change.
+
+## 20. Responsive and connectivity checks
 
 Run every changed screen in all eight combinations.
 
@@ -561,56 +779,57 @@ Run every changed screen in all eight combinations.
 
 Check:
 
-- Split creation, preview, payment, manager correction and recovery.
-- Running bills and Orders.
-- Receipt preview and reprint.
-- Return entry and remaining tender limits.
+- Preview, confirmation, settlement, direct redistribution and undo.
+- POS and Orders transitions.
+- Terminal protection, manager review and uncertain states.
+- Running bills and linked completion.
+- Receipt, return picker, exact financial shares and remaining tender limits.
 - Shift detail, close and applicable reports.
 - Keyboard navigation, focus restoration and translated errors.
-- Latin digits, Gregorian dates and tenant time settings.
+- Latin digits and tenant date and time settings.
 - No horizontal page scrolling.
-- At least 44 × 44 px targets below 1024 px.
+- Minimum 44 × 44 px targets below 1024 px.
 - Complete internally scrolling phone tables with 12 px cells and 11 px headers.
-- No replacement of tables with cards.
+- No conversion of tables into cards.
 
-Disconnect before confirmation, after confirmation, during payment and after a committed payment with a lost response.
+Disconnect before confirmation, after confirmation, during terminal preparation, after a terminal result and after a committed payment with a lost response.
 
-Verify no offline split command, invoice, receipt or automatic whole-bill fallback.
+Verify no offline split invoice, mutation, receipt or automatic whole-bill fallback.
 
-Reconnect. Verify the confirmed allocation and original payment outcome before enabling collection.
+Reconnect and recover the confirmed allocation and original financial attempt before enabling new collection.
 
-Submit a conflicting synthetic offline unsplit action. Confirm existing reconciliation preserves the confirmed split.
+Submit a conflicting synthetic offline unsplit action. Verify the reconciliation path preserves the confirmed server allocation.
 
 Repeat ten interruption cases.
 
-## 19. Acceptance record
+## 21. Acceptance record
 
 Record actual results against the specification.
 
 | Criteria | Required sample |
 |---|---|
-| SC-001 | 60 bills across all six currencies. Zero financial difference. |
-| SC-002 | 30 indivisible equal splits covering two to ten parts. |
+| SC-001 | 60 bills across six GCC currencies. Zero monetary difference. |
+| SC-002 | 30 indivisible equal splits across two to ten parts. |
 | SC-003 | 30 item splits with exact quantity conservation. |
-| SC-004 | 20 edit and undo operations. |
+| SC-004 | 20 edits and undo operations. |
 | SC-005 | 30 settlement sequences. |
-| SC-006 | 20 interruptions, retries and competing actions. |
+| SC-006 | 20 interrupted, replayed or competing operations. |
 | SC-007 | 20 kitchen configurations and 10 failed automatic submissions. |
 | SC-008 | 20 shift reconciliation cases. |
 | SC-009 | 20 returns. |
-| SC-010 | 30 originals and 30 reprints. |
-| SC-011 | 20 restaurant orders and 60 original sales. |
+| SC-010 | 30 original receipts and 30 reprints. |
+| SC-011 | 20 original orders and 60 original invoices. |
 | SC-012 | Two tenants, two branches each and differentiated authority. |
 | SC-013 | Eight language and viewport combinations per changed screen. |
 | SC-014 | 10 connectivity interruptions. |
 
-Retain the exact expected and observed differences for money and stock. Every required monetary difference must be zero minor units.
+Record expected and observed financial components, exact quantities, posting ticks, cost, balances, payment identities, counters and voucher counts.
 
-Record the separate K2 results. A skipped concurrency suite does not establish race safety.
+Record dedicated K2 results separately.
 
-## 20. Final gates
+## 22. Final gates
 
-Run the four mandatory gates:
+Run:
 
 ```text
 npx tsc --noEmit --incremental false -p .
@@ -619,16 +838,16 @@ npm run validate:migrations
 npx jest --ci
 ```
 
-Run the local browser workflow with the verified local E2E configuration:
+Run the applicable local browser workflow:
 
 ```text
 npx playwright test --project=ui-workflows --grep "bill split"
 ```
 
-Confirm the intended tests executed. Adjust the filter to the final registered workflow titles if necessary.
+Confirm the intended tests executed. Adjust the filter to the final registered titles if necessary.
 
-Record the independent review, debate, findings disposition and applicable GitHub Codex review.
+Record the independently tested internal work packages, heavy review, debate, findings disposition and applicable GitHub Codex review.
 
-Document the migration's exact PM-assigned number and state that historical restaurant allocations are not backfilled.
+Document the actual PM-assigned migration number and historical data effects.
 
-This guide describes required verification. It does not claim that implementation, migration, tests or deployment have already occurred.
+This guide specifies required future verification. No application tests, migrations, file changes or Git state changes were performed during the planning revision.
