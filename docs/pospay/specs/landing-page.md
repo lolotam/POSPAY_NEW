@@ -13,9 +13,13 @@ responsive ScrollCraft treatment that shows how a multi-company POS serves diffe
 and departments. The English and Arabic home pages share one implementation. Existing marketing
 routes, app authentication, tenant data and subscription terms remain outside the change.
 
-- Open with a localized HTML receipt feeding through the slot of a transparent printer image.
-  The Higgsfield cutout is an illustration of a sale. The page makes no hardware offer. Keep the
-  receipt total readable before scrolling and when motion is disabled.
+- Lead with the 45-second Arabic PosPay film, the product name and both existing actions.
+  Use a still poster before playback. Let visitors start with a specific business, switch on
+  captions, adjust sound and watch the seven moving scenes together at the end. The original
+  music and effects belong to the film. No automatic sound or external embeds.
+  ScrollCraft moves the framing independently of playback. A visitor can watch without scrolling.
+  The salon scene shows a shared service. Keep reservations and waiting-room screens out of
+  current product claims.
 - Connect one login to four example companies and show the address, currency and business type of
   each. Keep the established story order of salon, restaurant, laundry, retail, supermarket,
   auto service and dealership. The first and third use examples without dedicated landing routes.
@@ -33,16 +37,16 @@ routes, app authentication, tenant data and subscription terms remain outside th
   Use the existing motion components and CSS timeline support. Touch and reduced-motion visitors
   can reach each trade without pinning.
 
-Verify the receipt in both directions, its slot alignment during scroll, the seven trade links,
-the five detail destinations and each department tab. Check 390, 820, 1024 and 1440 px in both
-languages, with additional dark, reduced-motion and script-disabled passes.
+Verify playback, captions, sound and chapter seeking as well as all seven trade previews,
+the detail destinations and each department tab. Check desktop and phone in both languages
+and include reduced motion and script-disabled passes.
 
 ### ScrollCraft delivery revision
 
-The opening scene pairs a photographic café counter with an independent printer and a real
-HTML receipt. As the visitor scrolls, the paper moves through the slot to show the names of
-three departments. These are illustrative links to the work behind a sale. No transaction
-is sent. The four-company ledger pairs each workspace with its own trade photograph.
+The café counter frames a native video player. A static poster, a volume control and chapter
+shortcuts let visitors choose when and where to begin. Preload no video on the home page.
+The player uses a single on-demand 16:9 master on phones and desktops. The four-company
+ledger pairs each workspace with its own trade photograph.
 
 Use the supplied MIT-licensed ScrollCraft runtime for the home story. Keep it local to this
 route and clean up its listeners and animation frame work on navigation. The page must still

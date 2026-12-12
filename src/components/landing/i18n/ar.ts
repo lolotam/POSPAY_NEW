@@ -57,13 +57,10 @@ export const ar: LandingDictionary = {
   hero: {
     eyebrow: 'نقطة بيع ونظام ERP للخليج',
     headline: 'نظام واحد. لكل شركاتك.',
-    lead: 'أدر المبيعات والمخزون والرواتب من تسجيل دخول واحد. وكل شركة تحتفظ بفريقها ودفترها وإعداداتها.',
+    lead: 'برنامج نقاط بيع واحد يجمع المخزون والرواتب. وكل شركة تعمل بمعزل عن الأخرى: فريقها ودفترها وإعداداتها.',
     primaryCta: 'ابدأ شهرك المجاني',
     secondaryCta: 'استعرض المزايا',
     trustLine: 'الشهر الأول مجاني · بدون بطاقة',
-    receiptTitle: 'فاتورة',
-    receiptTotalLabel: 'الإجمالي',
-    companySwitchLabel: 'الشركة الحالية',
     /** الاسم المتاح لزر إيقاف الحقائق المتحركة مؤقتاً. */
     marqueePause: 'إيقاف الشريط المتحرك مؤقتاً',
     /** الاسم المتاح لزر تشغيلها من جديد. */
@@ -79,6 +76,24 @@ export const ar: LandingDictionary = {
       'شركة واحدة ودفتر واحد',
       'بيانات منفصلة لكل شركة',
       'عنوان خاص بشركتك',
+    ],
+  },
+
+  film: {
+    caption: 'سبعة أنشطة، برنامج واحد',
+    duration: '00:45',
+    videoLabel: 'فيلم PosPay: سبعة أنشطة في برنامج واحد',
+    chaptersLabel: 'فصول الفيلم',
+    captionsArabic: 'العربية',
+    captionsEnglish: 'English',
+    chapters: [
+      { id: 'restaurant', label: 'المطاعم' },
+      { id: 'laundry', label: 'الغسيل' },
+      { id: 'salon', label: 'الصالونات' },
+      { id: 'retail', label: 'التجزئة' },
+      { id: 'supermarket', label: 'السوبرماركت' },
+      { id: 'auto-service', label: 'خدمة السيارات' },
+      { id: 'dealership', label: 'معارض السيارات' },
     ],
   },
 

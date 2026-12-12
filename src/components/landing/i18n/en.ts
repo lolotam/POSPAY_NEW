@@ -56,13 +56,10 @@ export const en: LandingDictionary = {
   hero: {
     eyebrow: 'POS and ERP for the Gulf',
     headline: 'One system. Many companies.',
-    lead: 'Run sales, inventory and payroll from one login. Each company keeps its own team, books and settings.',
+    lead: 'One point-of-sale program with inventory and payroll. Each company runs on its own: its team, its books and its settings.',
     primaryCta: 'Start free month',
     secondaryCta: 'See the features',
     trustLine: 'First month free · No card',
-    receiptTitle: 'Sale',
-    receiptTotalLabel: 'Total',
-    companySwitchLabel: 'Current company',
     /** The accessible name of the button that pauses the scrolling facts. */
     marqueePause: 'Pause scrolling list',
     /** The accessible name of the button that resumes them. */
@@ -78,6 +75,24 @@ export const en: LandingDictionary = {
       'One company, one ledger',
       'Separate data per company',
       'Your own address',
+    ],
+  },
+
+  film: {
+    caption: 'Seven businesses, one system',
+    duration: '00:45',
+    videoLabel: 'PosPay film: seven businesses, one system',
+    chaptersLabel: 'Film chapters',
+    captionsArabic: 'العربية',
+    captionsEnglish: 'English',
+    chapters: [
+      { id: 'restaurant', label: 'Restaurant' },
+      { id: 'laundry', label: 'Laundry' },
+      { id: 'salon', label: 'Salon' },
+      { id: 'retail', label: 'Retail' },
+      { id: 'supermarket', label: 'Supermarket' },
+      { id: 'auto-service', label: 'Auto service' },
+      { id: 'dealership', label: 'Dealership' },
     ],
   },
 

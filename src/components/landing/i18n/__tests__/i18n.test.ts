@@ -35,6 +35,17 @@ const IDENTICAL_STRING_ALLOWLIST: ReadonlySet<string> = new Set([
   'nav.wordmark',
   'common.productName',
   // Business type IDs and module/form identifiers
+  // The same master, language names and chapter IDs are used in both players.
+  'film.duration',
+  'film.captionsArabic',
+  'film.captionsEnglish',
+  'film.chapters[0].id',
+  'film.chapters[1].id',
+  'film.chapters[2].id',
+  'film.chapters[3].id',
+  'film.chapters[4].id',
+  'film.chapters[5].id',
+  'film.chapters[6].id',
   'nav.solutions_items[0].id',
   'nav.solutions_items[1].id',
   'nav.solutions_items[2].id',

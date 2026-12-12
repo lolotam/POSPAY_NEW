@@ -1,16 +1,15 @@
 import { Button } from '@ui-sdk/react/button'
 import { ArrowRight, Check } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { formatAmount } from '@/components/landing/format'
 import { getDictionary } from '@/components/landing/i18n'
 import { localizedHref } from '@/components/landing/i18n/locale'
 import type { LandingLocale } from '@/components/landing/i18n/types'
 import { Marquee } from '@/components/landing/motion/Marquee'
 import { Reveal } from '@/components/landing/motion/Reveal'
 import { appHref } from '@/components/landing/shell/app'
-import { Printer } from './Printer'
+import { HomeFilm } from './HomeFilm'
 import './counter.css'
-import './pointer.css'
+import './film.css'
 
 /** The headline is written as two sentences, one under the other. */
 function headlineLines(headline: string): string[] {
@@ -24,23 +23,19 @@ function headlineLines(headline: string): string[] {
 /**
  * The first band of the landing site.
  *
- * The promise on one side, the machine that prints the promise on the other:
- * an orange printer with the slip of the company coming out of its slot,
- * standing on the counter of a coffee shop in the evening.
+ * The promise on one side, the film of the product on the other: one short
+ * master that shows the seven kinds of business the program serves, played
+ * by the browser itself above the counter of a coffee shop in the evening.
  *
  * The photograph is a layer of its own under the copy, and the chapter is
  * the one of ScrollCraft: the engine writes --sc-p on the section, and the
- * slip of the paper prints with it while the counter stays in place. The
+ * stage of the film eases with it while the counter stays in place. The
  * ticker of the facts is not part of the picture: it follows the section in
  * its own cream band.
  */
 export function Hero({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
   const lines = headlineLines(dictionary.hero.headline)
-  const company = dictionary.companies.companies[0]
-  const printedModules = dictionary.modules.tabs
-    .filter((tab) => tab.id === 'inventory' || tab.id === 'accounting' || tab.id === 'marketing')
-    .map((tab) => tab.label)
 
   return (
     <>
@@ -130,19 +125,7 @@ export function Hero({ locale }: { locale: LandingLocale }) {
                 </div>
 
                 <div className="lp-hero__visual">
-                  <div className="lp-hero__printer">
-                    <Printer
-                      companyName={company.name}
-                      title={dictionary.hero.receiptTitle}
-                      totalLabel={dictionary.hero.receiptTotalLabel}
-                      total={formatAmount(
-                        dictionary.money.exampleFils,
-                        dictionary.money.currencyLabel,
-                      )}
-                      label={dictionary.hero.companySwitchLabel}
-                      printedLabels={printedModules}
-                    />
-                  </div>
+                  <HomeFilm locale={locale} labels={dictionary.film} />
                 </div>
               </div>
             </div>

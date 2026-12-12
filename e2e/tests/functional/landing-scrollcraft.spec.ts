@@ -64,3 +64,26 @@ for (const path of ['/', '/en']) {
     expect(bounds.past).toBeLessThanOrEqual(1)
   })
 }
+
+for (const path of ['/', '/en']) {
+  test(`the tour can start at the salon with sound and seek to the closing mosaic on ${path}`, async ({ page }) => {
+    await page.goto(path, { waitUntil: 'domcontentloaded' })
+    const film = page.locator('.lp-hero--home video')
+    await expect(film).toBeVisible()
+    await expect(film).toHaveJSProperty('paused', true)
+    const scenes = page.locator('.lp-hero--home button')
+    await expect(scenes).toHaveCount(7)
+    await expect(scenes.nth(2)).toBeVisible()
+    await scenes.nth(2).press('Enter')
+    await expect(film).toHaveJSProperty('muted', false)
+    await expect.poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(12)
+    const duration = await film.evaluate((v: HTMLVideoElement) => {
+      v.pause()
+      v.currentTime = 42
+      return v.duration
+    })
+    expect(duration).toBeCloseTo(45, 0)
+    await expect.poll(() => film.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1)
+    await expect(film).toHaveJSProperty('paused', true)
+  })
+}

@@ -1,0 +1,183 @@
+/*
+ * The film of the hero.
+ *
+ * The film is a native video element with the controls of the browser, drawn
+ * as a stage of its own: a wide frame with rounded corners, a thin cream rim
+ * and the warm light of the counter around it. Everything is scoped under the
+ * landing root, so the other pages and the product screens keep their look.
+ *
+ * The scroll belongs to ScrollCraft: the engine writes --sc-p on the section
+ * of the hero, and the stage eases with it while the chapter is active.
+ * Without the engine, or for a visitor who asked for less motion, the stage
+ * stays where it is drawn.
+ */
+
+/* ===== The stage ===== */
+
+.lp-root .lp-film {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.lp-root .lp-film__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+.lp-root .lp-film__caption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: clamp(15px, 1.15vw, 18px);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--lp-hero-ink, #f8f4ed);
+}
+
+/* The little light that opens the line. */
+.lp-root .lp-film__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--lp-hero-accent, #f9a273);
+  box-shadow: 0 0 0 4px rgb(249 162 115 / 0.16);
+}
+
+.lp-root .lp-film__duration {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgb(248 244 237 / 0.62);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+
+/* ===== The player ===== */
+
+/*
+ * The frame is the picture of the film: sixteen by nine, rounded at the
+ * corners, with a thin rim of cream and the shadow of the counter under it.
+ */
+.lp-root .lp-film__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid rgb(248 244 237 / 0.16);
+  border-radius: 18px;
+  background-color: #06090f;
+  box-shadow:
+    0 30px 70px -34px rgb(0 0 0 / 0.9),
+    0 0 0 1px rgb(249 162 115 / 0.1),
+    0 0 70px -30px rgb(200 57 29 / 0.65);
+}
+
+.lp-root .lp-film__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background-color: #06090f;
+}
+
+/* ===== The chapters ===== */
+
+.lp-root .lp-film__chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /* The chapter is a button a finger has to reach. */
+  min-height: 44px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  border: 1px solid rgb(248 244 237 / 0.16);
+  border-radius: 999px;
+  background-color: rgb(10 14 26 / 0.5);
+  backdrop-filter: blur(8px);
+  color: rgb(248 244 237 / 0.82);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary']:hover {
+  color: #fffdf9;
+  border-color: rgb(249 162 115 / 0.55);
+}
+
+/* The chapter that is on the screen keeps the warm light of the counter. */
+.lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'][aria-current='true'] {
+  color: #fffdf9;
+  border-color: rgb(249 162 115 / 0.7);
+  background-color: rgb(200 57 29 / 0.3);
+  box-shadow: 0 0 26px -10px rgb(200 57 29 / 0.9);
+}
+
+.lp-root .lp-film__chapter[data-slot='button']:focus-visible {
+  outline: 2px solid var(--lp-hero-accent, #f9a273);
+  outline-offset: 2px;
+}
+
+/* ===== The scroll of the chapter ===== */
+
+/*
+ * The stage eases with the progress of the hero: it lifts a little when the
+ * chapter begins and settles when it ends. The transform sits on the frame
+ * and never on the video itself, so the film of the browser in full screen is
+ * left alone.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .lp-root .lp-story[data-sc-active] .lp-film__frame {
+    transform: translate3d(0, calc((0.5 - var(--sc-p, 0.5)) * 18px), 0)
+      scale(calc(1 + (0.5 - var(--sc-p, 0.5)) * 0.06));
+    will-change: transform;
+  }
+}
+
+/* ===== The small screen ===== */
+
+@media (max-width: 767px) {
+  .lp-root .lp-film {
+    gap: 12px;
+  }
+
+  .lp-root .lp-film__frame {
+    border-radius: 14px;
+  }
+
+  .lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
+    min-height: 44px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+}
+
+/* On the narrowest phones the chapters keep two words on a line. */
+@media (max-width: 359px) {
+  .lp-root .lp-film__chapter[data-slot='button'][data-variant='secondary'] {
+    gap: 6px;
+    padding-inline: 9px;
+    font-size: 11.5px;
+  }
+}

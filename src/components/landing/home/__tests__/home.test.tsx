@@ -9,30 +9,52 @@ import { Hero } from '../Hero'
 import { Modules } from '../Modules'
 
 describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
-  const { hero, types, modules, money, companies } = getDictionary(locale)
+  const { hero, types, modules, companies } = getDictionary(locale)
 
-  it('keeps a readable three-decimal receipt and both destinations in the opening scene', () => {
+  it('keeps registration and features beside the on-demand film', () => {
     render(<Hero locale={locale} />)
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName(hero.headline)
-    expect(screen.getByText(`124.500 ${money.currencyLabel}`)).toBeVisible()
     expect(screen.getByRole('link', { name: hero.primaryCta })).toHaveAttribute(
       'href', appHref('/register'),
     )
     expect(screen.getByRole('link', { name: hero.secondaryCta })).toHaveAttribute(
       'href', localizedHref('/features', locale),
     )
+    const film = document.querySelector('video')
+    expect(film).toHaveAttribute('poster', '/landing/pospay-tour.webp')
+    expect(film).toHaveAttribute('preload', 'none')
+    expect(film).toHaveAttribute('controls')
+    expect(film).toHaveAttribute('playsinline')
+    expect(film).not.toHaveAttribute('autoplay')
+    expect(film?.muted).toBe(false)
+    for (const lang of ['ar', 'en']) {
+      expect(film?.querySelector(`track[srclang="${lang}"]`)).toHaveAttribute(
+        'src', `/landing/tour-${lang}.vtt`,
+      )
+    }
   })
 
-  it('keeps the sale and its departments in the receipt without waiting for motion', () => {
-    render(<Hero locale={locale} />)
-    const paper = within(screen.getByRole('figure'))
-    expect(paper.getByText(companies.companies[0].name)).toBeVisible()
-    expect(paper.getByText(`124.500 ${money.currencyLabel}`)).toBeVisible()
-    for (const id of ['inventory', 'accounting', 'marketing']) {
-      const tab = modules.tabs.find(item => item.id === id)
-      if (!tab) throw new Error(`Missing department ${id}`)
-      expect(paper.getByText(tab.label)).toBeVisible()
+  it('plays the correct scene with a keyboard, even after a blocked play request', async () => {
+    const user = userEvent.setup()
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined)
+    try {
+      render(<Hero locale={locale} />)
+      const film = document.querySelector('video')
+      if (!film) throw new Error('Missing film')
+      const scenes = within(film.closest('section')!).getAllByRole('button')
+      expect(scenes).toHaveLength(7)
+      const times = [0, 6.8, 12, 17, 22, 27, 32]
+      for (const [index, button] of scenes.entries()) {
+        button.focus()
+        await user.keyboard('{Enter}')
+        expect(film.currentTime).toBe(times[index])
+      }
+      expect(play).toHaveBeenCalledTimes(7)
+    } finally {
+      play.mockRestore()
     }
   })
 
