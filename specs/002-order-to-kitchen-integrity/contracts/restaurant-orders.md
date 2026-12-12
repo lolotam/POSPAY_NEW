@@ -36,7 +36,7 @@ Use `validateParams`, `validateSearchParams` and `validateBody`.
 
 Use `{ keepNulls: true }` where the operation explicitly supports clearing an optional field.
 
-Use exact decimal text for restaurant monetary values. Validate supported currency, precision and storage range before numeric conversion.
+Use exact decimal text for restaurant monetary values. Validate supported currency, precision and storage range before generic numeric conversion.
 
 Pass the authenticated tenant ID through tax resolution and all modifier and pricing joins.
 
@@ -50,19 +50,21 @@ Store the actual operation branch.
 
 Use `parseIdempotencyKey`, `resolveMembership`, `hashRequest` and `runIdempotentWrite`.
 
-A failed command aborts its reservation and all associated writes.
-
-Require `expectedUpdatedAt` for changes to an existing bill, including assignment, line changes, send, header updates, close, cancellation and new settlement.
-
-Check exact equality under lock.
+Verify current authorization before replay.
 
 An authorized recorded replay precedes the version comparison. Return `Idempotent-Replay: true` with the original successful result. Do not publish another event.
+
+For a new command, lock the parent and compare `expectedUpdatedAt` exactly.
+
+Reject both earlier and future versions.
+
+Advance `updatedAt` monotonically at the precision used in confirmed responses.
+
+A failed transactional operation uses the existing abort mechanism. Never commit a successful reservation for a failed business operation.
 
 ### Client attempt lifecycle
 
 Extend `src/lib/pos/checkout-intent.ts`.
-
-Preserve existing sale and return records and storage prefixes.
 
 | Stored information | Rule |
 |---|---|
@@ -75,11 +77,11 @@ Preserve existing sale and return records and storage prefixes.
 | Key | Original station 1.10 UUID. |
 | State | Existing sending, unknown and conflict handling. |
 
-Serialize conflicting mutations and payment on the same bill. Preserve independent attempts on different bills.
+Serialize conflicting commands per bill. Preserve independent attempts for different bills.
 
 A rapid second addition waits for the first accepted response. Construct the next request using the returned order ID and version.
 
-A successful creation transfers subsequent work to the returned bill identity.
+Successful creation transfers subsequent work to the returned bill identity.
 
 Validate successful responses by operation.
 
@@ -95,9 +97,9 @@ Validate successful responses by operation.
 | Bulk kitchen action | Confirmed ticket and consistent per-line results. A partial result resolves the attempt. |
 | Bump or acknowledgement | Confirmed target identity and departure or acknowledgement state. |
 
-A malformed 2xx result remains unknown.
+A reload, interrupted connection or expired session retains the original method, endpoint, body and key.
 
-A reload, interrupted connection or expired session must retain the original method, endpoint, body and key. Do not rebuild an unknown request from current screen state.
+Never rebuild an unknown request from current screen state. Prevent payment while a conflicting mutation remains unresolved.
 
 ### Errors
 
@@ -112,10 +114,6 @@ A reload, interrupted connection or expired session must retain the original met
 | 422 | Key reused for a different request | Stop the conflicting attempt and inspect confirmed state. |
 | 503 | Original command in progress | Retry the original request. |
 | 5xx, connection loss or unreadable success | Outcome may be unknown | Preserve the exact attempt. Do not claim success. |
-
-Return `currentOrder` on a stale conflict only when the caller may read it.
-
-A concealed resource never returns another bill's conflicting identity.
 
 ### Confirmed order response
 
@@ -135,13 +133,29 @@ Preserve existing response identifiers. Extend the order projection.
 | `subtotal`, `taxAmount`, `taxBreakdown`, `tipAmount`, `deliveryFee`, `total` | Server-calculated financial values under existing policies. |
 | `discountType`, `discountValue`, `discountAmount`, `discountReason` | Confirmed header discount. |
 | `deliveryAddress`, `deliveryPhone`, `deliveryNotes`, `deliveryStatus` | Applicable stored delivery information. |
-| `kitchenOrders` | Authorized batch identities, sequence, allocation quantities and confirmed preparation summaries. |
+| `kitchenOrders` | Authorized batch identities, sequence, allocation quantities, confirmed preparation summaries and departure state. |
 | `hasSent`, `unsentQuantity` | First-send boundary and outstanding work. |
 | `paid`, `saleId` | Verified financial state and authorized sale reference. |
 
-Return monetary values as exact decimal text.
+Keep monetary response values exact.
 
-The kitchen receives a separate limited projection.
+### Table ownership and release
+
+Claim a table only with the first saved billable work or attachment of an existing non-empty unsent order.
+
+The same rule applies to available and reserved tables.
+
+Lock the table before changing its owner. Preserve existing reservation records.
+
+For every release, match tenant, table and `current_order_id`.
+
+Check current `reservations` rows for that tenant and table. Use the current tenant business date.
+
+Restore `reserved` if a pending or confirmed reservation exists. Otherwise restore `available`.
+
+Clear the matching pointer and occupancy time. Preserve a newer owner.
+
+Table administration uses its existing `manageTables` and company-screen checks. Reject conflicting status changes and deactivation while the table has a running owner. Permit existing descriptive and layout edits that preserve ownership.
 
 ## Create a bill with its first items
 
@@ -179,47 +193,42 @@ The Orders creation form and waitstaff flow must obtain the first billable item 
 
 **Errors.** Common errors. A conflicting claim returns 409. Offer the existing order only when visible. Preserve the unsuccessful operator's input.
 
-A failed transaction leaves no order, item, counter change or occupancy.
-
 **Idempotency.** One creation intent covers the transaction.
 
-**Realtime.** Publish one branch-scoped `restaurant-order` creation after commit. Publish a company-authorized table update when claimed. No kitchen creation.
+**Realtime.** Publish the branch-scoped restaurant-order creation after commit. Publish a company-authorized table update when claimed. No kitchen creation.
 
 ## List and reopen running bills
 
-`GET /api/restaurant-orders`
+`GET /api/restaurant-orders?running=true`
 
 `GET /api/restaurant-orders/{id}`
 
 Extend the list with an explicit running-bills filter. Preserve existing `tableId`, `orderType`, pagination and status filters.
 
 ```text
-GET /api/restaurant-orders?running=true&page=1&pageSize=20
-GET /api/restaurant-orders?running=true&orderType=takeaway&page=1&pageSize=20
 GET /api/restaurant-orders?running=true&tableId=10000000-0000-4000-8000-000000000007
 ```
 
-**Permission.** Existing authenticated restaurant-order read access. Management and payment controls require their respective permissions.
+**Permission.** Current authorized restaurant-order access. Apply the management permission to the POS running-bill operation.
 
 **Scope.** Apply tenant and permitted branch predicates before counting and paginating.
 
 The picker does not depend on company-only table discovery.
 
-**Response.** Preserve the existing paginated list shape. Include order number, service type, optional table and server, customer where applicable, totals, sent and held quantities, version and payment state.
-
 Include:
 
-- Open assigned dine-in bills.
-- Open unassigned dine-in bills.
-- Open takeaway and delivery bills.
-- Closed unpaid bills awaiting settlement.
-- Paid orders awaiting completion as recovery-only entries.
+- Open non-empty dine-in bills with or without a table.
+- Open non-empty takeaway and delivery bills.
+- Closed unpaid bills.
+- Paid bills awaiting linked completion, with recovery-only controls.
 
-Exclude cancelled and fully completed bills.
+Exclude completed, cancelled and empty historical orders.
 
-Detail returns the complete confirmed order. Preserve the original IDs and assignment.
+**Response.** Preserve the existing paginated list shape. Include order number, service type, optional table and server, customer where applicable, totals, sent and held quantities, version and payment state.
 
-**Errors.** Common read failures. An empty lookup reveals no concealed bill.
+Detail returns the complete confirmed order projection.
+
+**Errors.** Common read errors. Conceal inaccessible orders, counts and assignments.
 
 **Idempotency.** Read only. Reopening never creates another bill or submission.
 
@@ -227,13 +236,13 @@ Detail returns the complete confirmed order. Preserve the original IDs and assig
 
 ### POS switching and Hold
 
-The picker replaces generic Recall for restaurant bills.
-
 Hide Hold whenever `restaurantOrderId` is attached. Guard the underlying handler and keyboard shortcuts.
 
-An unresolved first save cannot become a generic hold or detached payment.
+Block generic Hold during unresolved restaurant creation.
 
-Opening another bill requires a deliberate switch when an unrelated cart exists. Preserve the unrelated input, saved bills and unresolved attempts.
+Use Running bills in place of generic restaurant Recall.
+
+Opening another bill requires a deliberate switch when an unrelated cart exists. Preserve unrelated input, saved bills and unresolved attempts.
 
 Company-level users may select an occupied table through `TableSelector`. Resolve the existing order through the scoped list and detail routes.
 
@@ -243,11 +252,13 @@ An open unassigned bill retains the authorized table-assignment control. A close
 
 ### Conflict recovery
 
-On stale ownership or a version conflict, reload the current authorized bill.
+A rejected claim or stale command preserves the operator's intended input separately.
 
-Retain the rejected operator's intended input separately. Offer review and explicit reapplication when valid.
+Retrieve the latest authorized bill and display its confirmed state.
 
-Do not automatically merge pending items with another bill or replay a changed request.
+Allow deliberate reapplication against the current version with a fresh command identity.
+
+Do not automatically merge pending items or replay a changed request.
 
 ## Update order details and adjustments
 
@@ -263,12 +274,12 @@ Do not automatically merge pending items with another bill or replay a changed r
 | `tableId` | Attach an eligible table to an open unsent dine-in bill. |
 | `customerId` | Validate tenant and applicable customer scope. Permit authorized clearing. |
 | `tipAmount` | Exact nonnegative amount under the existing tip policy. |
-| `discountType`, `discountValue`, `discountReason` | Validate the applicable discount authority, limits and reason. |
+| `discountType`, `discountValue`, `discountReason` | Validate applicable discount authority, limits and reason. |
 | `deliveryAddress`, `deliveryPhone`, `deliveryNotes`, `deliveryFee` | Optional on delivery. Preserve existing fee treatment. |
 
 Explicit null clears an optional field where supported.
 
-A type change away from dine-in releases the old table conditionally. Apply the current reservation-aware release rule.
+A type change away from dine-in releases the old table through FR-035a.
 
 **Processing.**
 
@@ -277,15 +288,15 @@ A type change away from dine-in releases the old table conditionally. Apply the 
 3. Validate the changed fields and references.
 4. Preserve the first-send restriction on type and table.
 5. Recalculate the bill using the accepted lines and updated customer or adjustments.
-6. Persist the header, totals and new version together.
+6. Persist the header, totals and version together.
 
 An open unsent dine-in bill may receive a table after reload without changing line IDs, quantities or instructions.
 
 **Response.** 200 with the confirmed header, positive lines, exact totals and new version.
 
-The POS replaces its confirmed customer, tip, discount and delivery details only after success. A failed save retains the previous confirmed totals and visible editable input.
+The POS replaces confirmed customer, tip, discount and delivery details only after success. A failed save retains previous confirmed totals and visible editable input.
 
-**Errors.** 400 for invalid inputs. 409 for stale versions, paid state, conflicting ownership or locked type/table.
+**Errors.** 400 for invalid inputs. 409 for stale versions, paid state, conflicting ownership or locked type or table.
 
 **Idempotency.** One original intent per confirmed change.
 
@@ -309,9 +320,7 @@ The POS replaces its confirmed customer, tip, discount and delivery details only
 
 Preserve existing dispatch validation. Set actual delivery time server-side when delivery succeeds.
 
-The existing delivery screen provides no recovery transition after `failed`. Keep its current terminal behaviour.
-
-**Validation.** Require an authorized delivery order and valid prior state.
+The existing delivery screen exposes no subsequent transition after `failed`.
 
 Permit operational progression after payment or restaurant completion. Reject cancelled orders and mixed requests carrying financial, customer, table, item, fee or cancellation changes.
 
@@ -321,7 +330,7 @@ Permit operational progression after payment or restaurant completion. Reject ca
 
 **Idempotency.** Replaying the original request does not advance a second step or replace the original delivery time.
 
-**Realtime.** Publish one restaurant-order update after a confirmed change. No new payment or kitchen submission.
+**Realtime.** Publish the restaurant-order update after a confirmed change. No new payment or kitchen submission.
 
 ## Add a line
 
@@ -333,9 +342,9 @@ Permit operational progression after payment or restaurant completion. Reject ca
 
 **Validation.** Require an open unpaid visible order.
 
-Resolve the item, modifier membership and applicable profile. Validate accepted prices once. Validate performer shares through existing staff and performer rules.
+Resolve item, modifier membership and applicable profile. Validate accepted prices and performer shares through existing staff and performer rules.
 
-Where the POS intentionally increases the same accepted item with identical preparation and price, use its stable line identity and the quantity-change operation. Do not merge distinct instructions or prices.
+Where the POS intentionally increases the same accepted item with identical preparation and price, use its stable line identity and the quantity-change operation. Keep distinct instructions or prices separate.
 
 **Response.** 200 with the confirmed bill and stable new line ID.
 
@@ -367,19 +376,24 @@ Include a listed `cancellationReason` when the change withdraws submitted units.
 
 **Processing.**
 
-1. Resolve the applicable actor opening before the bill lock when withdrawal is possible.
-2. Lock the visible parent and verify its exact version.
-3. Require the child to belong to that order and tenant.
-4. Calculate submitted and outstanding quantities.
-5. Normalize absolute quantity zero to removal.
-6. Preserve accepted prices for quantity-only changes.
-7. Consume held units first for reductions. Withdraw additional reductions from newest submitted allocations first.
-8. Validate explicit price overrides and performer assignments.
-9. Audit an accepted price change on a submitted line with `logActivityTx`.
-10. Stamp withdrawal evidence using the accepted price at withdrawal, actual actor, applicable opening and listed reason.
-11. Recalculate and commit the complete bill.
+1. Resolve the scoped bill branch before locking when withdrawal is possible.
+2. Call `findOpenShiftOfCashier` with the actual actor and bill branch. An absent matching opening is permitted.
+3. Lock the visible parent and verify its exact version and branch.
+4. Require the child to belong to that order and tenant.
+5. Calculate submitted and outstanding quantities.
+6. Normalize absolute quantity zero to removal.
+7. Preserve accepted prices for quantity-only changes.
+8. Consume held units first for reductions. Withdraw additional reductions from newest submitted allocations first.
+9. Validate explicit price overrides and performer assignments.
+10. Audit an accepted price change on a submitted line with `logActivityTx`.
+11. Stamp withdrawal evidence using the accepted price at withdrawal, actual actor, applicable opening and listed reason.
+12. Recalculate and commit the complete bill.
 
-Reject negative quantity. Require separate confirmed operations for a submitted price change and a withdrawal so that their ordering and valuation are explicit.
+The price activity records the order and line identities, actor, exact old and new prices and explicit server confirmation time after locking.
+
+Reject negative quantities.
+
+Require separate confirmed operations for a submitted price change and withdrawal so their ordering and valuation are explicit.
 
 An increase adds held units. A price or performer change alone creates no preparation work.
 
@@ -387,9 +401,9 @@ Reject preparation `status` changes through this financial endpoint.
 
 **Response.** 200 with the confirmed order, affected line identities and created withdrawal IDs.
 
-**Errors.** Reject invalid reasons, unauthorized overrides, invalid shares, impossible quantities, foreign references and paid bills. An activity-log failure rolls back the authorized price change.
+**Errors.** Reject invalid reasons, unauthorized overrides, invalid shares, impossible quantities, foreign references and paid bills. An activity-log failure rolls back the price change.
 
-**Idempotency.** One reservation covers the entire correction. A retry creates no additional withdrawal or price-change entry.
+**Idempotency.** One reservation covers the entire correction. A retry creates no additional withdrawal or price activity.
 
 **Realtime.** Publish the restaurant-order update and affected kitchen updates. No new submission.
 
@@ -419,7 +433,7 @@ Include an active listed cancellation reason when `affectedSentQuantity` is posi
 
 **Validation.** Require a positive affected quantity.
 
-The sent portion cannot exceed the affected or currently submitted quantity. The remaining affected portion cannot exceed currently held quantity.
+The submitted portion cannot exceed the affected or currently submitted quantity. The affected held portion cannot exceed the currently held quantity.
 
 Reject an ambiguous combination with an absolute quantity change.
 
@@ -460,31 +474,27 @@ Equivalent absolute update:
 }
 ```
 
-**Permission.** `manageRestaurantOrders`.
+**Permission.** `manageRestaurantOrders`. Require a listed reason for submitted units.
 
 **Request.** DELETE carries validated JSON with `expectedUpdatedAt` and a listed reason when submitted work exists.
 
 PUT with quantity zero follows exactly the same removal operation.
 
-**Processing.** Remove held units, withdraw all remaining submitted units and preserve referenced history.
+**Processing.** Remove held quantities first. Withdraw all remaining submitted quantities against their original allocations. Preserve referenced history and served statuses.
 
-Recalculate confirmed totals.
-
-Removing the final billable quantity ends the empty bill, retracts outstanding submitted work and conditionally releases its table.
-
-Restore the table to its required reservation-aware status.
+Removing the final billable quantity ends the empty bill, retracts outstanding submitted work and releases its matching table under FR-035a.
 
 Create no sale, zero-value payment or empty kitchen batch.
 
 **Response.** 200 with the confirmed bill or terminal result and affected withdrawal IDs.
 
-**Errors.** Same as quantity reduction. Both entry points reject missing submitted-item reasons and paid mutations.
+**Errors.** Common mutation errors. Refuse paid orders, unauthorized actors and invalid submitted-item reasons.
 
-**Idempotency.** Replaying the accepted removal succeeds without removing a second portion.
+**Idempotency.** Preserve the original result. Neither entry point can withdraw the same allocation twice.
 
 **Realtime.** Publish the order, affected kitchen batches and actual table release.
 
-The order-header DELETE remains restricted to eligible previously empty open records without retained history.
+The order-header DELETE remains restricted to eligible previously empty open records without retained history or financial links.
 
 ## Send all outstanding quantities
 
@@ -500,7 +510,7 @@ The order-header DELETE remains restricted to eligible previously empty open rec
 }
 ```
 
-The request contains no selective line list, chosen quantity, price or batch number.
+Reject a client-selected subset of lines or quantities.
 
 **Validation.** Require a visible open unpaid order. Dine-in requires a table.
 
@@ -516,11 +526,15 @@ An empty send returns `batch: null` and `sentQuantity: 0`. Resolve the intent an
 
 **Idempotency.** An identical retry returns the original result. Concurrent requests for the same version serialize on the parent. At most one creates the outstanding batch.
 
-**Realtime.** Publish exactly one branch-scoped `kitchen-order` creation for each committed batch and one restaurant-order update.
+**Realtime.** Persist exactly one batch per successful non-empty send. Schedule at most one branch-scoped `kitchen-order` creation notification for that batch and the restaurant-order update after commit.
 
-The creation identifies the authorized batch and order. Its detail resolves the original submitted quantities and instructions.
+The creation identifies the authorized batch and order. Its detail resolves original submitted quantities and instructions.
 
 Empty sends, failures and replays publish no creation.
+
+A process interruption after commit can leave a persisted batch without a notification. Recover it through the [kitchen reconciliation contract](kitchen.md#reconcile-persisted-batch-identities).
+
+Each authorized kitchen screen processes the batch identity once, including duplicate transport delivery and recovery reads.
 
 ## Close and cancel
 
@@ -540,9 +554,9 @@ An unassigned dine-in bill remains open after refusal.
 
 **Cancel.** Retract every remaining submitted quantity. Exclude earlier withdrawals. Preserve served history and outstanding notices.
 
-Share one correction ID across affected lines. Store the actual actor's applicable opening.
+Share one correction ID across affected lines. Store the actual actor's applicable opening in the bill's branch, or null.
 
-Release only the owned table. Check current reservations before setting its resulting status.
+Release only the owned table through FR-035a.
 
 Create no sale.
 

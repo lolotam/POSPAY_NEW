@@ -1,37 +1,48 @@
 # Settlement, receipt and reporting interface contract
 
-The [restaurant order contract](restaurant-orders.md) defines shared validation and retry rules.
+The [restaurant order contract](restaurant-orders.md) defines command validation, stale checks, authorization and intent recovery.
 
 The [kitchen contract](kitchen.md) defines preparation, visibility and reconciliation.
 
+The [data model](../data-model.md) defines accepted bill amounts, allocation rules and sale snapshots.
+
 ## Shared settlement preconditions
 
-Apply these rules to both financial entry points.
+PR 1 depends on the payments lead's actual merged B9 implementation.
+
+Require both payments-owned corrections before integration:
+
+- Fix (a), tracked product-stock and GL parity for drawer completion, with the passing POS-versus-drawer comparison.
+- Fix (b), correct linked-sale tip recovery, including inclusive-tax and loyalty cases.
+
+The inspected cash-only drawer writer does not satisfy this prerequisite.
+
+Both settlement entry points follow the same restaurant integrity rules.
 
 1. Authenticate the tenant user and current membership.
-2. Require applicable restaurant and financial permissions. Preserve the merged B9 authorization.
+2. Require applicable restaurant and financial permissions. Preserve merged B9 authorization.
 3. Resolve the existing station 1.10 reservation and authorized replay.
-4. Resolve the opening, register, branch, warehouse and customer using the applicable financial writer.
-5. Preserve the existing lock hierarchy. Lock the scoped restaurant order before accepting its financial contents.
+4. Resolve the opening, register, branch, warehouse and customer through the applicable financial writer.
+5. Preserve the existing lock hierarchy. Lock the scoped restaurant order before accepting financial contents.
 6. Resolve sale links before permitting a new payment.
 7. Require a non-empty unpaid invoiceable bill and exact confirmed version.
 8. Require a table for dine-in. Takeaway and delivery remain table-free.
-9. Derive the complete restaurant financial projection from accepted stored lines.
+9. Derive the complete financial projection from accepted stored lines.
 10. Compare submitted contents and total with that projection.
 11. Submit every outstanding quantity through the shared operation using the current transaction.
 12. Record the existing writer's financial effects and accepted snapshots.
 13. Apply Q1 kitchen visibility inside the payment transaction.
 14. Complete the order through the applicable existing completion path.
 
-A failed operation before commit aborts the complete settlement, including its automatic kitchen submission.
+A failure before transaction commit rolls back the entire transaction, including the automatic batch and successful idempotency result.
+
+A POS sale already committed before interrupted restaurant completion remains paid. Recover its original sale.
+
+Release a table only when the order completes, is cancelled or loses its final billable quantity. Apply FR-035a to every release.
 
 ## Exact restaurant sale calculation
 
-Both writers use the same accepted-bill calculation in `src/lib/pos/restaurant-bill.ts`.
-
-Use the stored restaurant order as the financial source.
-
-Use decimal text at input and persistence boundaries. Do not pass authoritative restaurant amounts through the generic sale schema's number coercion.
+Both writers use the accepted-bill calculation in `src/lib/pos/restaurant-bill.ts`.
 
 ### Calculation
 
@@ -41,12 +52,14 @@ Use decimal text at input and persistence boundaries. Do not pass authoritative 
 4. Calculate subtotal with `sumMoney`.
 5. Calculate the authorized header discount exactly.
 6. Sort eligible lines by stable order-line UUID.
-7. Call the shared `allocateDiscount(lineTotals, discount, currency)` from `@/lib/money`.
+7. Call `allocateDiscount(lineTotals, discount, currency)` from `@/lib/money`.
 8. Subtract each returned share from its corresponding line amount.
 9. Resolve tenant-qualified tax templates and customer exemption.
-10. Call the existing tax helpers to calculate inclusive and exclusive taxes half-up per discounted line.
-11. Sum the exact tax components.
+10. Call the existing tax modules' exact-text calculation path for inclusive and exclusive taxes half-up per discounted line.
+11. Sum exact tax components.
 12. Apply existing tip, loyalty and payment rules using exact accepted inputs.
+
+Under K1, store monetary columns at numeric scale 3. Round each amount to its supported currency's minor unit.
 
 ### Shared allocation contract
 
@@ -54,41 +67,45 @@ Implement `allocateDiscount(lineTotals, discount, currency)` once in `src/lib/mo
 
 Export it through `@/lib/money`.
 
-| Input | Meaning |
+| Argument | Meaning |
 |---|---|
 | `lineTotals` | Ordered nonnegative monetary amounts eligible for the header discount. |
 | `discount` | Exact validated monetary discount already calculated by the caller. |
 | `currency` | Supported GCC currency determining the minor-unit scale. |
 
-Return one decimal-text discount share per input line in the original input order.
+Use the existing `allocate(discount, lineTotals, currency)` implementation for largest-remainder distribution.
 
-Use the existing `allocate(discount, lineTotals, currency)` implementation for largest-remainder distribution in minor units.
+Return one exact share in input order for every line.
 
-A zero discount returns zero shares. A full discount returns each line's amount. All-zero lines accept only zero discount.
+Require shares to sum to the discount. No share can be negative or exceed its line amount.
 
-Reject negative values and discounts greater than the sum of eligible lines.
+Handle zero discounts, full discounts, zero-valued lines and all-zero totals explicitly.
 
-The shares must sum exactly to the accepted discount. Equal remainders follow the caller's stable line order.
-
-The helper contains no tax, restaurant or payment logic.
-
-The restaurant bill module owns eligibility, stable line ordering and the subsequent tax calls.
-
-The generic retail POS will reuse the same helper under its separate payments ticket.
+The helper contains no restaurant, tax or payment logic. Eligibility and stable ordering belong to the caller.
 
 ### Tax calculation
 
-Calculate tax from each discounted line using the existing tax helpers.
+Use the exact-text result path in `src/lib/utils/tax-template.ts` and `src/lib/utils/tax-recalculate.ts`.
 
-Preserve inclusive component treatment and add only exclusive tax to the payable amount.
+Preserve existing tax-template resolution and calculation policies.
+
+Calculate tax on discounted line amounts. Extract included taxes under the existing inclusive rules. Calculate exclusive components on the applicable net.
+
+Preserve component accounts, inclusion flags and exact amounts. Sum the exclusive components separately.
+
+Add only exclusive tax to payable.
 
 An exempt customer produces zero applicable tax.
 
-Use exact decimal-text amounts and bigint minor units throughout the restaurant calculation.
+Keep all monetary results as exact decimal text and bigint minor units throughout restaurant calculation and persistence.
+
+Preserve the public result shapes and behaviour of existing numeric tax-helper callers.
 
 ### Persistence
 
 Both writers persist server-derived sale-line amounts, accepted prices, applicable discounts, tax amounts, rates, template references and tax breakdowns.
+
+Apply [Server-derived sale lines](../data-model.md#server-derived-sale-lines) and [Service snapshots](../data-model.md#service-snapshots).
 
 Preserve the existing financial meaning of sale line totals and header discounts. Apply the header discount once.
 
@@ -98,11 +115,11 @@ Client-computed tax, discount and tax-template values are never persisted for re
 
 The submitted total is comparison evidence only.
 
-Reject a one-fils difference. Reject a different set of items, quantities, prices, instructions or performer shares even when the grand total matches.
+Reject a one-fils difference. Reject different items, quantities, prices, instructions or performer shares even when the grand total matches.
 
 ### Required PR 1 regressions
 
-Run the shared allocation unit tests before implementing the helper. Run the restaurant integration regressions before changing the applicable settlement behaviour.
+Run the allocation and exact-text tax tests before implementation. Run restaurant financial regressions before changing the applicable settlement behaviour.
 
 | Fixture | Required result |
 |---|---|
@@ -112,13 +129,16 @@ Run the shared allocation unit tests before implementing the helper. Run the res
 | Zero discount | Return a correctly scaled zero share per line. |
 | Discount equal to subtotal | Return each line's full amount. |
 | All-zero lines | Accept zero discount and reject a positive discount. |
-| One-fils total discrepancy | Reject settlement without any financial or kitchen effect. |
+| Exact-text tax result | Every monetary line, component and aggregate amount remains exact text. |
+| Existing tax callers | Preserve previously supported response shapes and calculations. |
+| One-fils total discrepancy | Reject settlement without financial or kitchen effects. |
 | Reordered submitted array | Produce the same accepted allocation. |
-| Mixed inclusive and exclusive tax | Calculate each discounted line independently. Add only exclusive tax to payable. |
-| Exempt customer | Persist zero applicable tax and the correct exact payable amount. |
-| Different lines with equal grand total | Reject the substituted contents. |
-| Manipulated client line tax or discount | Never persist the manipulated values. Reject inconsistent submitted financial representations. |
+| Mixed inclusive and exclusive tax | Calculate discounted lines independently. Add only exclusive tax to payable. |
+| Exempt customer | Persist zero applicable tax and the correct payable amount. |
+| Different lines with equal grand total | Reject substituted contents. |
+| Manipulated client line tax or discount | Never persist manipulated values. Reject inconsistent submitted financial representations. |
 | Menu price changed after ringing | Charge the stored accepted price through both writers. |
+| Linked sale with inclusive tax, loyalty and tip | Preserve the accepted tip and original financial result during recovery. |
 
 Capture the original incorrect monetary result before implementing the correction.
 
@@ -162,7 +182,7 @@ Retain existing payment and tender structures. Validate restaurant monetary valu
 | `payments` | Existing tender array and validated references. |
 | `posOpeningEntryId` | Existing collection opening. |
 
-Preserve existing supported credit, loyalty, gift-card, warehouse, cost-centre and tender fields.
+Preserve supported credit, loyalty, gift-card, warehouse, cost-centre and tender fields.
 
 Finish or recover outstanding restaurant mutations before constructing payment. An unsuccessful first save cannot become an unassociated sale.
 
@@ -180,7 +200,7 @@ Use accepted modifier prices once.
 
 Preserve `resolveSalePosProfileRules`, `resolveCartLinePrices` and `checkPosProfileRules` behaviour for unrelated sales.
 
-Use the accepted restaurant basis for relevant validation. A changed menu price or deactivated modifier cannot alter an unchanged accepted bill.
+A changed menu price or deactivated modifier cannot alter an unchanged accepted restaurant bill.
 
 ### Response
 
@@ -198,14 +218,14 @@ If subsequent restaurant completion is interrupted, identify the bill as paid an
 - 403 for an unauthorized restaurant or payment action.
 - 404 for missing or concealed orders, sales or references.
 - 409 for stale state, bill mismatch, incompatible settlement or an existing invoice under another payment key.
-- Existing shift, credit, inventory and accounting failures retain their established responses.
+- Existing shift, credit, inventory and accounting failures retain established responses.
 - Failed automatic submission records no settlement effect.
 
 ### Idempotency and pre-deployment attempts
 
 Preserve `sale.create`, `hashRequest('POST /api/sales', {}, ...)`, normalized performers, membership checks and operation branch.
 
-Include the new accepted restaurant fields in current fingerprints.
+Include new accepted restaurant fields in current fingerprints.
 
 Preserve the previously normalized shape of a pre-deployment request. Do not add new restaurant defaults before calculating its original fingerprint.
 
@@ -213,11 +233,11 @@ A recorded checkout attempt retains its endpoint, original body and key. Absent 
 
 - A recorded authorized successful reservation replays before new-write restaurant requirements.
 - A previously accepted sale with incomplete restaurant completion is recovered against the verified original sale.
-- An uncommitted old attempt that cannot satisfy the new restaurant association or full-bill requirements is refused.
+- An uncommitted old attempt that cannot satisfy the new association or full-bill requirements is refused.
 - Preserve the original attempt for review when its outcome is unresolved.
 - Never manufacture another order or silently mint a replacement payment key.
 
-An identical authorized retry returns the original sale. A different key against an invoiced order retains the existing conflict protection.
+An identical authorized retry returns the original sale. A different key against an invoiced order retains existing conflict protection.
 
 Implement and test this compatibility before the first changed sale writer ships in PR 1.
 
@@ -225,11 +245,13 @@ Implement and test this compatibility before the first changed sale writer ships
 
 Flush existing financial effects after commit.
 
-Publish one kitchen creation when settlement submitted outstanding work. Publish updates for prior ticket departure and paid projections.
+Schedule at most one kitchen creation for an automatic batch. Publish updates for prior ticket departure and paid projections.
 
 Refresh the authorized restaurant order.
 
 A replay emits no additional preparation, payment, stock or accounting effects.
+
+A committed automatic batch survives interrupted publication and is recovered by persisted reconciliation.
 
 ## Completion from Orders
 
@@ -241,11 +263,11 @@ A replay emits no additional preparation, payment, stock or accounting effects.
 
 The drawer displays the confirmed restaurant bill and applicable payment inputs.
 
-Use the merged B9 writer and tender contract. The currently inspected hard-coded cash implementation is an external integration hold.
+Use the merged B9 writer and tender contract. The inspected hard-coded cash implementation is an external integration hold.
 
 **Validation.** Require a closed, unpaid, non-empty order for a new invoice.
 
-Resolve the collection opening and branch through the existing writer.
+Resolve collection opening and branch through the existing writer.
 
 Calculate the same exact accepted financial projection used by POS. Validate any submitted financial representation.
 
@@ -253,25 +275,25 @@ Call the shared submission operation inside the drawer transaction before financ
 
 Write accepted snapshots and apply Q1 kitchen visibility.
 
-Complete the order and release its owned table with reservation-aware status.
+Complete the order and release its matching table through FR-035a.
 
-**Response.** 200 with the completed order, accepted sale ID, confirmed totals and automatic batch identity when applicable.
+**Response.** 200 with completed order, accepted sale ID, confirmed totals and automatic batch identity when applicable.
 
 **Errors.** Common settlement failures. A failed automatic send leaves a closed bill closed, unpaid and unchanged.
 
 **Idempotency.** Use the existing station 1.10 wrapper. Resolve sale association under lock. Reuse a verified POS sale when completing an already paid order.
 
-**Realtime.** Publish the existing sale effects, restaurant state, affected kitchen tickets and actual table release after commit.
+**Realtime.** Publish existing sale effects, restaurant state, affected kitchen tickets and actual table release after commit. Apply the same at-most-once creation rule to automatic batches.
 
 ## Financial ownership and parity gate
 
-Payments owns B9 and the existing drawer tracked product-stock and GL discrepancy.
+Payments owns B9, drawer tracked-product stock and GL parity, and correct linked-sale tip recovery.
 
 Station 5.0 supplies exact restaurant calculations, complete accepted-bill validation, transaction-bound submission and receipt snapshots.
 
 Keep the financial writers' existing tender, drawer, inventory, recipe, customer balance and GL responsibilities.
 
-PR 2 requires the merged payments fix and a passing PGlite comparison.
+**PR 1 gate.** Require the merged payments fixes and passing comparison before integration. Repeat the comparison after both restaurant writers are integrated.
 
 | Effect | Required comparison |
 |---|---|
@@ -283,14 +305,19 @@ PR 2 requires the merged payments fix and a passing PGlite comparison.
 | Recipe stock | Same applicable ingredient deduction exactly once after completion. |
 | Customer balance | Same existing credit, balance and overpayment treatment. |
 | GL | Same applicable balanced financial effect under equivalent accounting configuration. |
+| Tip recovery | Original accepted tip survives linked completion under inclusive, exclusive and mixed tax, with and without loyalty redemption. |
 
 Use separate equivalent fixtures. Normalize generated document IDs.
 
-Race both settlement entry points on the same closed unpaid order. Exercise each writer as the winner. Require one sale and one set of financial effects after recovery.
+Run the persistence comparison on PGlite.
 
-The existing linked-sale tip reconstruction remains payments-owned. Preserve accepted inputs and avoid a second reconstruction formula.
+Under K2, race both settlement entry points on the same closed unpaid order using independent disposable local PostgreSQL connections. Exercise each writer as winner. Require one sale and one set of financial effects after recovery.
 
-Generic retail discount allocation and numeric schema coercion remain payments-owned. The restaurant path must use the shared exact allocation helper and server calculation in PR 1.
+Use the accepted result supplied by the payments-owned tip correction. Do not implement a competing reconstruction formula.
+
+Generic retail discount allocation and numeric schema coercion remain payments-owned. Restaurant settlement uses the shared exact allocator and exact-text tax path in PR 1.
+
+PR 2 has no separate payments gate.
 
 ## Linked-sale recovery
 
@@ -306,7 +333,7 @@ Generic retail discount allocation and numeric schema coercion remain payments-o
 }
 ```
 
-Preserve the existing `runPostSaleSteps` recovery behaviour.
+Preserve `runPostSaleSteps` recovery behaviour.
 
 Supply the confirmed post-payment order version when available. An obsolete pre-payment version cannot invalidate an authorized replay of an already completed linked operation.
 
@@ -322,14 +349,15 @@ Preserve the linked completion exception from `open`. Preserve completion of a c
 
 - Create no new invoice, tender or batch.
 - Reuse the original financial result and accepted inputs.
-- Preserve the completed sale snapshots.
+- Preserve the accepted tip using the payments-owned correction.
+- Preserve completed sale snapshots.
 - Complete outstanding restaurant effects exactly once.
 - Use positive billable quantities for recipe consumption.
-- Finish any applicable legacy baseline and Q1 visibility work.
+- Finish applicable legacy baseline and Q1 visibility work.
 - Release only the table still owned by the bill.
 - Restore `reserved` when the same tenant and table have a pending or confirmed reservation for the current business date. Otherwise restore `available`.
 
-**Response.** 200 with the completed order and original sale ID.
+**Response.** 200 with completed order and original sale ID.
 
 A repeated confirmed completion returns the original state without repeated financial effects.
 
@@ -406,7 +434,7 @@ Preserve `58mm`, `80mm` and `A4` mappings, existing receipt options, language an
 
 A later table reassignment, server rename, modifier deactivation or menu change cannot alter a reprint.
 
-Historical sales without snapshots retain their original financial values and omit missing service details.
+Historical sales without snapshots retain original financial values and omit missing service details.
 
 ## Sent-item void aggregate
 
@@ -416,11 +444,11 @@ Qualify the actor association and apply authorized branch predicates before grou
 
 Group allocation rows by correction, original restaurant line and actor. Sum withdrawn quantities and values. Count each logical group once.
 
-Use the modifier-inclusive accepted price at the time of withdrawal, before header discount and tax.
+Use the modifier-inclusive accepted price at withdrawal, before header discount and tax.
 
-When an authorized price change occurred earlier, use its resulting stored price. Read the immutable `restaurant_order_item_voids.unit_price` and `restaurant_order_item_voids.value` snapshots for reporting.
+When an authorized price change occurred earlier, use its resulting stored price. Read immutable `restaurant_order_item_voids.unit_price` and `restaurant_order_item_voids.value` snapshots for reporting.
 
-A price-change activity entry alone contributes no withdrawal count or value.
+A price-change activity alone contributes no withdrawal count or value.
 
 Then group by user. Keep distinct identities when display names coincide.
 
@@ -467,11 +495,17 @@ Preserve existing sales, returns, stock, cash, variance and accounting totals.
 
 ### Shift attribution
 
-Resolve the actual actor's applicable opening with the existing tenant and branch-aware `findOpenShiftOfCashier` operation under its opening lock.
+Resolve the scoped restaurant order's actual branch.
 
-Store the opening ID on each accepted withdrawal allocation.
+Call `findOpenShiftOfCashier(tx, tenantId, actorUserId, billBranchId)` before locking the bill. Recheck the branch after locking.
 
-Store null when no applicable opening exists.
+Only the actual actor's matching open shift qualifies.
+
+An opening from another branch cannot receive the withdrawal, even if it opened more recently.
+
+Where multiple openings match, preserve the helper's existing deterministic opening-time and ID ordering.
+
+Store the opening ID on each accepted withdrawal allocation. Store null when no applicable opening exists.
 
 The original cashier, server, order creator and eventual payer have no effect on attribution.
 
@@ -489,7 +523,7 @@ Apply the tenant predicate before loading the opening and every tenant-owned chi
 
 The opening list retains the existing effective `manageSales` check. Without it, users list only their own openings.
 
-A same-branch colleague who can already read opening cash details receives the corresponding void section through the existing detail endpoint. That access alone does not permit closing the opening.
+A same-branch colleague who can already read opening cash details receives the corresponding void section through the detail endpoint. That access alone does not permit closing the opening.
 
 **Request.** Validated opening UUID.
 
@@ -542,9 +576,9 @@ A concurrent withdrawal either commits against the open shift before close or ob
 
 **Permission.** Existing `requirePermission(session, 'managePOS')`.
 
-**Request.** Existing validated date and optional branch. Use the existing `resolveBranchFilter` with `scopeOf(session)`.
+**Request.** Existing validated date and optional branch. Use `resolveBranchFilter` with `scopeOf(session)`.
 
-**Day membership.** Reuse the exact existing daily-summary bounds.
+**Day membership.** Reuse the existing daily-summary bounds.
 
 ```text
 dayStart = new Date(dateStr + 'T00:00:00')
@@ -555,13 +589,15 @@ Apply inclusive bounds to `voided_at`.
 
 Include every authorized withdrawal in that interval, including withdrawals without an opening and withdrawals on subsequently cancelled bills.
 
-An overnight shift's withdrawal belongs to the server-time day of the withdrawal.
+An overnight shift's withdrawal belongs to the server-time day of withdrawal.
 
-The existing trade section retains its closing-time population and current closing-status behaviour.
+Preserve the existing trade population, `closing_time` treatment and current handling of cancelled closing entries.
+
+Do not use closing-row joins to establish withdrawal membership.
 
 **Response.** Preserve the trade summary, method reconciliation and shift list. Add the withdrawal aggregate to the response and existing print presentation.
 
-**Errors.** Existing date, branch and permission failures. A report cannot expose a foreign actor or value.
+**Errors.** Preserve existing authorization and date validation. Report calculation failure visibly.
 
 **Idempotency.** Read only.
 
@@ -575,22 +611,20 @@ Follow `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/llm
 
 Consult relevant component documentation. Search `core.md` by heading and read `rendering.md` when building a new composition.
 
-Move touched controls to ui-sdk while preserving their existing props and exports.
+Convert touched controls to ui-sdk while preserving public props and exports.
 
 Cover `CartPanel`, `TableSelector`, `OrderTypeSelector`, `ModifierPickerModal`, `PerformerPicker`, `OrderDetailDrawer`, `CancellationReasonModal`, payment recovery, kitchen actions, deliveries, `ShiftCloseModal` and daily summary.
 
 Build `RunningBillsModal` using the SDK's dialog, field, button and selection behaviours.
 
-Provide accessible names, visible focus, keyboard operation and focus restoration.
-
 Use matching Arabic and English translations for every new label, confirmation, pending state, failure, paid recovery, reason prompt, withdrawal notice, empty send, bulk result and report field.
 
-Use Latin digits, Gregorian dates and tenant display formatters. Isolate order numbers and monetary text in RTL layouts.
+Use Latin digits, Gregorian dates and tenant display settings.
 
-Check 390, 820, 1024 and 1440 px.
+Check 390, 820, 1024 and 1440 px in both directions.
 
-Below 1024 px, targets measure at least 44 × 44 px.
+Below 1024 px, targets must measure at least 44 × 44 px.
 
-Phone tables retain all columns, use a smaller font than larger screens and scroll horizontally within their own containers when necessary. Never convert them to cards.
+Phone tables retain all columns, use smaller text than larger screens and scroll horizontally within their own containers when necessary. Never convert them to cards.
 
 No page scrolls horizontally.

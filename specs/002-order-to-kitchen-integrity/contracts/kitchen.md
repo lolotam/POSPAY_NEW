@@ -28,19 +28,33 @@ Implement delivery authorization in PR 1 before publishing the first new kitchen
 
 For WebSocket and SSE delivery:
 
-1. Resolve the current authenticated membership.
+1. Resolve current authenticated membership.
 2. Match the event's tenant.
 3. Check the restaurant parent's branch against current scope.
 4. Check the applicable current action permission.
-5. Deliver only the authorized existing event projection.
+5. Deliver only the authorized event projection.
 
-A revoked membership, lost branch or removed kitchen permission prevents further delivery. Refresh or invalidate existing subscriptions when access changes.
+Revoked membership, lost branch access or removed kitchen permission prevents further delivery. Refresh or invalidate existing subscriptions when access changes.
 
 A company-only table event remains restricted to company-level access.
 
-Scoped kitchen events may carry the authorized change identity. Resolve the submitted allocation details through a fresh scoped read.
+Scoped kitchen events may carry the authorized change identity. Resolve submitted allocation details through a fresh scoped read.
 
 The event transport never grants additional authority to read the referenced resource.
+
+### Submission guarantee
+
+A successful non-empty send commits exactly one `kitchen_orders` row and all its allocations.
+
+Schedule at most one creation notification through deferred `logAndBroadcast` for that batch.
+
+The normal successful path publishes one creation. A rollback, empty operation or replay publishes none.
+
+A process interruption after commit but before deferred publication can produce zero publications. The persisted batch remains authoritative.
+
+Do not publish an additional creation when recovering a command or reading a missing batch.
+
+Each authorized screen consumes the submission identity once, whether it arrives through live delivery, duplicate transport delivery or reconciliation.
 
 ## List active tickets
 
@@ -65,7 +79,7 @@ Each item includes `id`, `restaurantOrderItemId`, `itemName`, `submittedQuantity
 
 `quantity` is the remaining allocation quantity. It does not follow later increases to the restaurant line.
 
-A null legacy `submittedQuantity` identifies the documented operational baseline. Never present a historic submission quantity as verified.
+A null legacy `submittedQuantity` identifies the documented operational baseline. Never present an inferred historical quantity as verified.
 
 Exclude:
 
@@ -96,7 +110,7 @@ A completed restaurant parent alone cannot suppress eligible work settled throug
 
 **Response.** Return the authorized service and quantity projection, original allocations, submitted instructions, current statuses and departure state.
 
-A newly submitted batch remains readable by its authorized identity after it leaves the active display.
+A newly submitted batch remains readable by authorized identity after leaving the active display.
 
 Return only the service information needed by the kitchen. Exclude tender details, balances and financial withdrawal values.
 
@@ -147,8 +161,8 @@ Include authorized numbered submissions that have already departed. Include subs
 - Original submission time.
 - Latest confirmed update time.
 - Current departure state.
-- The next page tuple when more results remain.
-- The server's scan boundary and safe next cursor.
+- Next page tuple when more results remain.
+- Server scan boundary and safe next cursor.
 
 Resolve submitted instructions through scoped detail or the complete confirmed order projection.
 
@@ -160,17 +174,40 @@ Use a current database timestamp for confirmed kitchen writes. Avoid transaction
 
 The 30-second overlap covers changes committed around ordinary page reads.
 
-A transaction that started earlier may still commit after several reads. The server must avoid advancing the safe cursor beyond an older in-flight application write that could fall outside the overlap.
+A transaction that started earlier may still commit after several reads. The server must avoid advancing the completed cursor beyond an older in-flight application write that could fall outside the overlap.
 
-Use a conservative database transaction boundary for this protection. Restrict any activity-clock inspection to the application's database and database role. Read timing information only. Do not expose backend metadata to clients or require broader database privileges.
+Use a conservative database transaction boundary for this protection. Restrict activity-clock inspection to the application's database and database role. Read timing information only. Do not expose backend metadata to clients or require broader database privileges.
 
-When such a safe boundary cannot be established, retain the earlier cursor and repeat the bounded read. Continue refreshing active tickets, outstanding notices and the current bill independently.
+When a safe boundary cannot be established, retain the previous completed cursor. Continue refreshing active tickets, outstanding notices and the current bill independently.
 
-The client advances its stored cursor only after every page and required detail read succeeds.
+Apply the cycle limits below even when the completed cursor cannot advance.
 
-A failed page leaves the preceding confirmed cursor intact.
+### Bounded reconciliation
 
-Verify a delayed transaction committing after the nominal overlap and a page containing more than 100 rows. The committed batch must remain discoverable exactly once.
+Each reconciliation cycle processes at most ten pages of 100 records.
+
+Start from the previous completed cursor minus 30 seconds, or continue an unfinished scan using its existing tuple and upper boundary.
+
+When the tenth page has further results:
+
+1. Show the translated refreshing state.
+2. Perform a full authorized active-ticket reload.
+3. Refresh outstanding notices and the selected POS bill independently.
+4. Preserve the unfinished scan boundary and last successful page tuple.
+5. Resume the remaining identities in the next cycle.
+6. Keep the prior completed cursor until every required page and detail read succeeds.
+
+The full active reload must not mark departed identities as processed.
+
+Use one in-flight reconciliation per view. Avoid overlapping cycles.
+
+A failed page preserves the last safe state. Retry the unconfirmed portion without losing earlier committed identities.
+
+When the backlog clears, complete the cursor advancement and remove the refreshing state after authoritative active data is current.
+
+Test more than 1,000 eligible updates, an interrupted page, repeated timestamps and a delayed writer committing beyond the nominal overlap.
+
+The normal acceptance workload is up to 50 concurrent batches. Verify the excessive-backlog fallback separately.
 
 ### Consumer processing
 
@@ -184,7 +221,11 @@ Verify a delayed transaction committing after the nominal overlap and a page con
 8. Reconcile an open POS bill through its complete batch projection, including departed work.
 9. Clear inaccessible cached data on actor, tenant, permission or branch changes.
 
-A quickly departed ticket retains its submission identity. Do not restore it to active preparation.
+An identity already being resolved must not start a second display operation.
+
+A failed detail read remains recoverable. Record successful observation only after authorized confirmation.
+
+A quickly departed dine-in batch counts as delivered when the screen's recovery read returns its identity. Never restore it to active preparation.
 
 **Errors.** Common read failures. Preserve the last confirmed cursor. Never perform another send to recover a missed notification.
 
@@ -198,16 +239,23 @@ Verify producer and consumer separately.
 
 | Test | Required result |
 |---|---|
-| Producer | Exactly one committed batch and one kitchen creation publication per successful non-empty send. |
-| Consumer | Deliver a creation identity twice. Each authorized kitchen screen observes that submission once. |
-| Rapid submissions | Distinct batch IDs remain observable despite the ordinary refresh debounce. |
-| Connected timing | Measure from POS receipt of confirmed send to the batch appearing on an already connected kitchen display on the same local network. Maximum 2 seconds. |
-| Lost notification | Suppress the live notification without disconnecting the transport. The 15-second reconciliation must recover the batch within 20 seconds. |
+| Producer | Exactly one committed batch per successful non-empty send. At most one kitchen creation publication for that batch, including retries. |
+| Ordinary publication | One creation notification on a successful uninterrupted deferred-effects path. |
+| Commit-before-publication interruption | One persisted batch, zero creation publications and successful reconciliation without another send. |
+| Consumer | Deliver a creation identity twice. Each authorized kitchen screen observes the submission once. |
+| Rapid submissions | Distinct batch IDs remain observable despite refresh debounce. |
+| Connected timing | Measure from POS receipt of confirmed send to the active batch appearing on a connected kitchen display on the same local network. Maximum 2 seconds. |
+| Promptly departed dine-in batch | A recovery read returns its identity. Count delivery without restoring active work. |
+| Lost notification | Suppress live delivery without disconnecting the transport. The 15-second reconciliation recovers the batch within 20 seconds. |
 | Correction timing | Apply the same confirmation-to-display measurement to withdrawal and remaining work. Maximum 2 seconds, or 20 seconds with deliberately lost notification. |
+| Workload | Verify the timing targets at up to 50 concurrent batches. |
+| Excessive backlog | Stop after ten pages, show refreshing, reload active work and continue the unfinished scan without losing identities. |
 
 ## Advance one kitchen item
 
 `PUT /api/kitchen-orders/{id}/items/{itemId}`
+
+The minimum protection in this contract ships in PR 1.
 
 **Request.**
 
@@ -221,7 +269,7 @@ Verify producer and consumer separately.
 
 **Validation.** Resolve the visible restaurant parent. Lock the restaurant order, ticket and allocation.
 
-Require both the displayed prior status and displayed remaining quantity.
+Require both displayed prior status and displayed remaining quantity.
 
 | From | To |
 |---|---|
@@ -235,13 +283,17 @@ Use the existing `validItemTransitions` rules through a shared transition functi
 
 Check current remaining quantity after subtracting withdrawals.
 
-If a concurrent correction changes two remaining portions to one, a request expecting two must fail even if the preparation status remains pending.
+If a concurrent correction changes two remaining portions to one, a request expecting two fails even if preparation status remains pending.
+
+Reject status-only updates. Refuse exhausted allocations, departed tickets and cancelled restaurant work.
+
+Update the targeted allocation only. Never copy its status blindly to `restaurant_order_items.status` or another allocation.
 
 Preparation cancellation changes preparation only. A financial withdrawal requires the restaurant-order operation, Q2 reason and audit.
 
-**Response.** 200 with the confirmed item, aggregate ticket state, remaining quantity, progress and active state.
+**Response.** 200 with confirmed item, aggregate ticket state, remaining quantity, progress and active state.
 
-Record departure when the final active line becomes served. Keep an unpaid restaurant order available for settlement.
+Record departure when final active preparation ends. Keep an unpaid restaurant order available for settlement.
 
 **Errors.**
 
@@ -249,11 +301,27 @@ Record departure when the final active line becomes served. Keep an unpaid resta
 - 404 for inaccessible work or invalid ancestry.
 - 409 for an unexpected prior status, changed remaining quantity, exhausted work or a departed ticket.
 
-Return the fresh authorized ticket and current allocation on conflict. A fully withdrawn allocation cannot advance.
+Return the fresh authorized ticket and current allocation on conflict.
 
 **Idempotency.** Replay an accepted change without advancing another step. A fresh attempt with obsolete expectations receives a conflict.
 
-**Realtime.** Publish one committed kitchen update. Refresh the related order's preparation projection.
+**Realtime.** Publish a committed kitchen update. Refresh the related order's preparation projection.
+
+### Aggregate status and progress
+
+Use the precedence in [data-model.md](../data-model.md#aggregate-status).
+
+Exclude zero-remaining and cancelled quantities from eligible preparation.
+
+- No eligible quantity gives cancelled.
+- All eligible quantities served gives served.
+- Ready and served with ready work remaining gives ready.
+- All eligible quantities pending gives pending.
+- Other mixtures give preparing.
+
+Count remaining portions, including served progress. A partial withdrawal retains the surviving allocation's status.
+
+Do not change individual terminal history to force an aggregate state.
 
 ## Mark all eligible items ready
 
@@ -318,9 +386,9 @@ Report skipped allocations separately. When nothing is eligible, show the confir
 
 **Errors.** Common request errors. A partial result shows the actual failed count and confirmed statuses. A lost result remains unknown until recovered.
 
-**Idempotency.** A readable partial result completes the stored attempt. An identical retry returns that original result. A new retry processes remaining eligible work only.
+**Idempotency.** A readable partial result completes the stored attempt. An identical retry returns its original result. A new retry processes remaining eligible work only.
 
-**Realtime.** Publish one kitchen update when confirmed work changes. An unchanged result and an idempotent replay emit no update.
+**Realtime.** Publish a kitchen update when confirmed work changes. An unchanged result and an idempotent replay emit no update.
 
 ## Mark ready lines served
 
@@ -340,7 +408,7 @@ Record departure when no active preparation remains.
 
 **Idempotency.** An already served quantity cannot be served again.
 
-**Realtime.** Publish one kitchen update after a confirmed change.
+**Realtime.** Publish a kitchen update after a confirmed change.
 
 ## Bump a ticket
 
@@ -366,9 +434,9 @@ An already departed ticket returns its original departure state.
 
 **Idempotency.** Set departure only when absent. Preserve the original departure time on repetition.
 
-**Realtime.** Publish one update after the first confirmed departure.
+**Realtime.** Publish an update after the first confirmed departure.
 
-Ticket PUT must reject blind changes that overwrite every child status.
+Ticket PUT rejects blind changes that overwrite every child status.
 
 ## List outstanding withdrawals
 
@@ -422,18 +490,20 @@ A repeated operation returns the original acknowledgement.
 
 ## Kitchen presentation and recovery
 
-`src/app/c/[slug]/restaurant/kitchen/page.tsx` uses the confirmed server projections.
+`src/app/c/[slug]/restaurant/kitchen/page.tsx` uses confirmed server projections.
 
-- Replace the unchecked `handleMarkAllReady` loop with the server command.
-- Check individual, Mark Served, bump and acknowledgement results.
-- Send both displayed prior status and remaining quantity for individual transitions.
+- Send both individual expectations from PR 1.
+- Check individual responses and show fresh state after a conflict.
+- Replace unchecked `handleMarkAllReady` and `handleMarkAllServed` loops with server commands in PR 3.
+- Check bump and acknowledgement results.
 - Show order number, service type, batch, optional table and assigned server.
 - Render modifiers and notes under each accepted item name.
 - Keep the paid marker distinct from preparation state.
 - Show partial results and retry only eligible work.
 - Use stable ticket and allocation IDs as React keys.
 - Keep withdrawal notices across reloads until acknowledged.
-- Recover persisted submission identities, active work and notices after reconnect.
+- Recover persisted identities, active work and notices after reconnect.
+- Show refreshing status during excessive backlog recovery.
 - Translate all confirmation, failure, conflict and freshness messages.
 
-Use `logAndBroadcast` through deferred effects. Publish exactly one creation per committed batch. Enforce current permission and scope on WebSocket and SSE delivery.
+Use `logAndBroadcast` through deferred effects. Publish at most one creation per committed batch. Enforce current permission and scope on WebSocket and SSE delivery.
