@@ -18,6 +18,9 @@
 - Q4: Can unpaid parts change after the first payment? → **Pending owner.** Working default A: unpaid parts may be merged back into one remaining balance and split again (needs `manageSales`); paid parts and their invoices never change; no items are added after the first payment.
 - Q5: Which tenders per part? → **Pending owner.** Working default A: every existing tender (including on-account, gift card and loyalty points) with its existing rules, applied separately to each part.
 - Permissions and offline defaults in Assumptions are accepted (PM, 2026-12-12).
+- D1: On-account settlement of a part? → **Pending owner (with Q5).** Working default A: a part may be settled on account only when the customer has a positive configured credit limit; the limit check counts the customer's tenant-wide outstanding debt and is safe against concurrent sales.
+- D2: Loyalty redemption and earning per part? → A (PM, 2026-12-12; correctness fix): keep the existing pre-tip redemption maximum and minimum; an excessive redemption is rejected, never silently trimmed; earning and reversal use exact integer arithmetic, and a reversal is computed on cumulative returns minus earlier reversals.
+- Q4 detail (working default A): a single remaining unpaid part may also be redistributed directly, without a merge.
 
 ## User Scenarios & Testing *(mandatory)*
 
