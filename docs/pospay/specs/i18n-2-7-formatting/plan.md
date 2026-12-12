@@ -506,6 +506,18 @@ Follow the constitution and compatible current routing in `docs/pospay/PIPELINE.
 
 ## Complexity Tracking
 
+### PM decisions 2026-12-12 (owner-delegated)
+
+| # | Item | Decision |
+|---|---|---|
+| 1 | Spec path vs Principle VII `specs/NNN-<station>/` | Pre-constitution exception: stays in `docs/pospay/specs/i18n-2-7-formatting/` |
+| 2 | Principle II 3 decimals vs SAR/AED/QAR display | 2.7 changes no currency behaviour; storage stays 3 decimals; a real stored/displayed mismatch becomes a separate ticket |
+| 3 | Dealership import currencies (non-GCC) | Import scope only; operating currencies stay GCC |
+| 4 | Review independence | M4 implements; heavy review: Codex sol, then carbon debate |
+| 5 | Timezone precedence | document/event TZ > branch > tenant > Asia/Kuwait; multi-branch reports use tenant TZ |
+| 6 | Touch target breakpoint | 44px under 1280px |
+
+
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
 | Existing station directory differs from `specs/NNN-<station>/` | The station was specified on 2026-12-11 and `.specify/feature.json` selects the existing directory. `PIPELINE.md` preserves earlier stations. | Silently moving the specification would break the configured feature location. The PM must confirm grandfathering or coordinate the canonical move before implementation. |
