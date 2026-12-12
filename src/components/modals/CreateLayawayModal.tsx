@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, mulMoney, subMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { AlertModal } from '@/components/ui/alert-modal'
@@ -521,7 +521,7 @@ export function CreateLayawayModal({
                         />
                       </div>
                       <div className="w-24 text-end font-medium text-pp-fg">
-                        {currencyCode} {displayMoney((item.quantity * item.unitPrice), currencyCode)}
+                        {currencyCode} {displayMoney(mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currencyCode), currencyCode)}
                       </div>
                       <button
                         onClick={() => removeFromCart(index)}
@@ -648,7 +648,7 @@ export function CreateLayawayModal({
                 <div className="flex justify-between text-sm">
                   <span className="text-pp-fg-soft">{t('layawayModal.remainingBalanceLabel')}</span>
                   <span className="font-medium text-pp-warning">
-                    {currencyCode} {displayMoney((total - parseFloat(depositAmount)), currencyCode)}
+                    {currencyCode} {displayMoney(subMoney(amountTextOf(total), amountTextOf(depositAmount), currencyCode), currencyCode)}
                   </span>
                 </div>
               </div>

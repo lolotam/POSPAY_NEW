@@ -7,9 +7,16 @@
  * a list never shows two different "three minutes ago". The provider hands
  * that instant to the screen: the server reads it once per request and the
  * client hydrates with the same value.
+ *
+ * A client navigation renders a new page under the layout that is already
+ * mounted, so the provider is not rendered again by the server and would keep
+ * the instant of the first page for every page that follows. A new pathname is
+ * a new rendering, and it is measured from its own instant (review round 4,
+ * finding P2-2).
  */
 
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
+import { usePathname } from 'next/navigation'
 
 const FormattingClockContext = createContext<Date | null>(null)
 
@@ -21,8 +28,28 @@ export function FormattingClockProvider({
   referenceTime: Date
   children?: ReactNode
 }) {
+  const pathname = usePathname()
+  const [clock, setClock] = useState(() => ({
+    path: pathname,
+    reference: referenceTime,
+    time: referenceTime,
+  }))
+
+  let time = clock.time
+  if (clock.reference !== referenceTime) {
+    // The layout rendered again: the instant of the new rendering is the
+    // instant the server handed over.
+    time = referenceTime
+    setClock({ path: pathname, reference: referenceTime, time })
+  } else if (clock.path !== pathname) {
+    // The same layout, a new page: the rendering of the new page is measured
+    // from the instant the client renders it.
+    time = new Date()
+    setClock({ path: pathname, reference: referenceTime, time })
+  }
+
   return (
-    <FormattingClockContext.Provider value={referenceTime}>{children}</FormattingClockContext.Provider>
+    <FormattingClockContext.Provider value={time}>{children}</FormattingClockContext.Provider>
   )
 }
 
@@ -30,3 +57,4 @@ export function FormattingClockProvider({
 export function useFormattingClock(): Date | null {
   return useContext(FormattingClockContext)
 }
+

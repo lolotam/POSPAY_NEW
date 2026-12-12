@@ -151,6 +151,20 @@ describe('the company layout and the identity of the tenant', () => {
     expect(companyContextValue?.timeFormat).toBe('nonsense')
   })
 
+  it('hands the product default when the stored clock is empty', async () => {
+    loadCompanyTenant.mockResolvedValue({ ...TENANT, timeFormat: '' })
+    await renderCompanyScreen()
+
+    expect(companyContextValue?.timeFormat).toBe('12h')
+  })
+
+  it('hands the product default when the stored clock is null', async () => {
+    loadCompanyTenant.mockResolvedValue({ ...TENANT, timeFormat: null })
+    await renderCompanyScreen()
+
+    expect(companyContextValue?.timeFormat).toBe('12h')
+  })
+
   it('hands the language of the request to the context of the screen', async () => {
     mockRequestLocale = 'ar'
     await renderCompanyScreen()

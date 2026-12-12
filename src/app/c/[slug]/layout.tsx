@@ -162,7 +162,13 @@ async function CompanyLayoutContent({
     // The settings are handed over as they are stored: an empty or an
     // unknown value is not a choice, and the language decides (decision D4).
     dateFormat: tenant.dateFormat,
-    timeFormat: tenant.timeFormat,
+    // The clock is the one exception: a company that never chose one keeps the
+    // product default of the column, the 12-hour clock, instead of falling
+    // back to the convention of the language.
+    timeFormat:
+      tenant.timeFormat === '' || tenant.timeFormat === null || tenant.timeFormat === undefined
+        ? '12h'
+        : tenant.timeFormat,
     timezone: tenant.timezone,
     // The language of the screen travels with the context, so the money and
     // the dates of the company are written in the language of the person

@@ -65,7 +65,17 @@ const CONTEXT: FormattingContext = {
 
 /** The amount of the payment entry detail, as the screen reads it from the row. */
 const WIDE_AMOUNT = Number('9999999999999.998')
-/** An amount next to the rounding boundary of a three-decimal currency. */
+/**
+ * An amount whose shortest text is a float artifact: `1.2344999999999997`.
+ *
+ * Review round 4 changed what this value means. The presentation drops the
+ * representation noise of a float below the twelfth decimal, so the amount is
+ * read as `1.2345` — the half of the third decimal — and the money module
+ * rounds it away from zero to `1.235`. The expectation of round 2 (`1.234`)
+ * read the shortest round-trip text, which is a different amount from the one
+ * a screen computes; the wrong class of case is replaced by the amount of the
+ * rule of the round (see review-2-7b-round4).
+ */
 const BOUNDARY_AMOUNT = 1.2344999999999997
 
 function fCurrencyOf(): (amount: number | string | null | undefined, decimals?: number) => string {
@@ -84,17 +94,17 @@ describe('2.7b review round 2: a number reaches the presentation as its exact de
     expect(text).not.toContain('10,000,000,000,000')
   })
 
-  it('displayMoney rounds next to the boundary once, to 1.234 on both sides', () => {
-    expect(displayMoney(BOUNDARY_AMOUNT, 'KWD')).toBe('1.234')
-    expect(displayMoney(-BOUNDARY_AMOUNT, 'KWD')).toBe('-1.234')
+  it('displayMoney reads the float artifact as the amount it means, 1.235 on both sides', () => {
+    expect(displayMoney(BOUNDARY_AMOUNT, 'KWD')).toBe('1.235')
+    expect(displayMoney(-BOUNDARY_AMOUNT, 'KWD')).toBe('-1.235')
   })
 
-  it('fCurrency rounds next to the boundary once, to 1.234 on both sides', () => {
+  it('fCurrency reads the float artifact as the amount it means, 1.235 on both sides', () => {
     const fCurrency = fCurrencyOf()
-    expect(fCurrency(BOUNDARY_AMOUNT)).toContain('1.234')
-    expect(fCurrency(BOUNDARY_AMOUNT)).not.toContain('1.235')
-    expect(fCurrency(-BOUNDARY_AMOUNT)).toContain('-1.234')
-    expect(fCurrency(-BOUNDARY_AMOUNT)).not.toContain('-1.235')
+    expect(fCurrency(BOUNDARY_AMOUNT)).toContain('1.235')
+    expect(fCurrency(BOUNDARY_AMOUNT)).not.toContain('1.234')
+    expect(fCurrency(-BOUNDARY_AMOUNT)).toContain('-1.235')
+    expect(fCurrency(-BOUNDARY_AMOUNT)).not.toContain('-1.234')
   })
 
   it('displayMoney shows the whole of Number.MAX_SAFE_INTEGER', () => {

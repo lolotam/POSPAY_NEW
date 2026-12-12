@@ -9,8 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui-sdk/react/select'
-import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
-import { displayMoney, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, toAmountText } from '@/lib/utils/money-values'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput } from '@/components/ui/form-elements'
 import { OrderTypeSelector } from './OrderTypeSelector'
@@ -351,7 +351,7 @@ export function CartPanel({
                     )}
                     {item.coreCharge && item.coreCharge > 0 && (
                       <p className="text-xs text-pp-accent mt-0.5">
-                        {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode) })}
+                        {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney(mulMoney(amountTextOf(item.coreCharge), amountTextOf(Math.abs(item.quantity)), currencyCode), currencyCode) })}
                       </p>
                     )}
                     {/* Station 4.3: the people who served this line. The picker

@@ -55,20 +55,36 @@ function expandExponentForm(text: string): string {
   return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`
 }
 
+/** The decimals below which a float carries the noise of its own representation. */
+const NOISE_DECIMALS = 12
+
+/** The zeros a fixed-decimal text ends with, and the point it is left with. */
+function stripTrailingZeros(text: string): string {
+  if (!text.includes('.')) return text
+  return text.replace(/0+$/, '').replace(/\.$/, '')
+}
+
 /**
  * The amount a screen shows, as the money module reads it — and nothing else.
  *
  * A decimal text is handed over as it is, so the presentation rounds it once,
- * at the decimals of the currency. A number is handed over as the exact decimal
- * text it means — its shortest round-trip text, with no rounding of its own —
- * so the money module reads the amount it was given and rounds it once.
+ * at the decimals of the currency. A number is handed over as the decimal it
+ * stands for once the noise of its own representation is dropped: a product of
+ * floats is not the amount it means below the twelfth decimal (`10.09 * 15 /
+ * 100` is `1.5134999999999998`), and the presentation must not read that
+ * noise as a real digit, or it rounds the amount down to `1.513` while the
+ * server posts `1.514` (review round 4, finding P1-1).
  *
- * Nothing here shortens a number: `Number(value.toPrecision(15))` rounded the
- * amount before the presentation did, which is a second rounding (review round
- * 2, finding 1). `9999999999999.998` was written as `10000000000000` and
- * showed `10,000,000,000,000.000`; `1.2344999999999997` was written as
- * `1.2345` and showed `1.235`; and a whole number of sixteen significant
- * digits (`Number.MAX_SAFE_INTEGER`) was refused by the money module.
+ * A wide or a small number is written in exponent form by the runtime and is
+ * expanded digit for digit, because `toFixed` cannot write it: nothing of a
+ * wide amount is ever shortened. `9999999999999.998` keeps its third decimal
+ * and `Number.MAX_SAFE_INTEGER` keeps its sixteen digits.
+ *
+ * The amount is still rounded once, by the presentation: this only removes
+ * what no amount carries. `Number(value.toPrecision(15))` (review round 2,
+ * finding 1) rounded the amount before the presentation did, which is a second
+ * rounding; `1.2344999` stays `1.2344999` here and the presentation rounds
+ * it to `1.234`.
  *
  * {@link toAmountText} rounds at the sixth decimal instead, which is a second
  * rounding in front of the currency's own one: `1.2344999` becomes `1.2345`
@@ -83,7 +99,36 @@ function expandExponentForm(text: string): string {
 export function displayAmount(value: MoneyInput): MoneyInput {
   if (typeof value === 'string') return value
   if (!Number.isFinite(value)) return value
-  return expandExponentForm(String(value))
+
+  const text = String(value)
+  // The runtime writes a wide or a small number in exponent form; it is
+  // expanded exactly, because nothing of it may be lost.
+  if (EXPONENT_FORM.test(text)) return expandExponentForm(text)
+
+  return stripTrailingZeros(value.toFixed(NOISE_DECIMALS))
+}
+
+/** The plain decimal text of a number or of the text of a form field. */
+const DECIMAL_TEXT = /^[+-]?\d+(?:\.\d+)?$/
+
+/**
+ * The amount a screen holds — a float of a row, or the text of a form field —
+ * as the decimal text the money module computes with.
+ *
+ * A screen that multiplies or divides an amount asks the money module for the
+ * result instead of multiplying floats itself, so the screen and the server
+ * post the same amount. The inputs are read the way a float computation read
+ * them: a text that is already a decimal keeps every digit, and a value that
+ * is not a number is read as zero.
+ */
+export function amountTextOf(value: MoneyInput | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '0'
+  if (typeof value === 'number') return Number.isFinite(value) ? toAmountText(value) : '0'
+
+  const trimmed = value.trim()
+  if (DECIMAL_TEXT.test(trimmed)) return trimmed
+  const parsed = Number(trimmed)
+  return Number.isFinite(parsed) && parsed !== 0 ? toAmountText(parsed) : '0'
 }
 
 /**

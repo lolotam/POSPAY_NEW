@@ -32,6 +32,19 @@ const requestState = cache(async (): Promise<ClockState> => ({ epoch: new Date()
 let processState: ClockState | null = null
 
 /**
+ * The age after which the epoch of the process is renewed.
+ *
+ * Outside a React request there is no scope to share: a route handler, a cron
+ * job or a receipt channel renders long after the process first asked for a
+ * clock, and an epoch that never moves would measure every later rendering
+ * from the start of the process (review round 4, finding P2-3). The epoch is
+ * kept for one second, so one pass over a list still measures from one
+ * instant; a caller that needs one instant for a longer pass hands its own
+ * `referenceTime` to the server adapter.
+ */
+const PROCESS_EPOCH_MAX_AGE_MS = 1_000
+
+/**
  * The state of the current scope.
  *
  * React's cache memoizes per request. When it does not memoize (no React
@@ -43,7 +56,10 @@ async function stateOf(): Promise<ClockState> {
   const second = await requestState()
   if (first === second) return first
 
-  if (!processState) processState = { epoch: new Date() }
+  const now = Date.now()
+  if (!processState || Math.abs(now - processState.epoch.getTime()) >= PROCESS_EPOCH_MAX_AGE_MS) {
+    processState = { epoch: new Date() }
+  }
   return processState
 }
 

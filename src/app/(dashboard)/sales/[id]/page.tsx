@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { compareMoney, moneyInputStep, subMoney } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, moneyInputStep, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -724,7 +724,7 @@ export default function SalesInvoiceDetailPage() {
                         />
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
-                        {displayMoney(item.quantity * item.unitPrice - item.discount + item.taxAmount, currency)}
+                        {displayMoney(addMoney(subMoney(mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currency), amountTextOf(item.discount), currency), amountTextOf(item.taxAmount), currency), currency)}
                       </td>
                       <td className="px-4 py-2 text-center">
                         <button
@@ -1333,7 +1333,7 @@ export default function SalesInvoiceDetailPage() {
                       <div className="flex justify-between w-64 text-sm font-semibold">
                         <span className="text-pp-danger">{t('salesInvoice.totalRefunded')}</span>
                         <span className="text-pp-danger">
-                          -{displayMoney(refundsData.reduce((sum, r) => sum + parseFloat(r.amount), 0), currency)}
+                          -{displayMoney(sumMoney(refundsData.map((refund) => amountTextOf(refund.amount)), currency), currency)}
                         </span>
                       </div>
                     </div>

@@ -2,7 +2,8 @@
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
+import { absMoney, addMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, BarChart3, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -524,12 +525,12 @@ function BalanceSheetPageInner() {
                       {t('summary.totalEquity')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-accent-soft-fg">
-                      {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
+                      {displayMoney(addMoney(amountTextOf(data.totalEquity), amountTextOf(data.netProfit), currency), currency, { symbol: true })}
                     </td>
                     {hasComparison && data.comparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
-                          {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
+                          {displayMoney(addMoney(amountTextOf(data.comparison.totalEquity), amountTextOf(data.comparison.netProfit), currency), currency, { symbol: true })}
                         </td>
                         {renderChange(
                           data.totalEquity + data.netProfit,
@@ -577,11 +578,11 @@ function BalanceSheetPageInner() {
                 <span className="font-medium text-pp-fg-soft">{t('summary.totalEquity')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-pp-fg">
-                    {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
+                    {displayMoney(addMoney(amountTextOf(data.totalEquity), amountTextOf(data.netProfit), currency), currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      {t('summary.vs', { amount: displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true }) })}
+                      {t('summary.vs', { amount: displayMoney(addMoney(amountTextOf(data.comparison.totalEquity), amountTextOf(data.comparison.netProfit), currency), currency, { symbol: true }) })}
                     </span>
                   )}
                 </div>
@@ -597,7 +598,7 @@ function BalanceSheetPageInner() {
                     </span>
                     {hasComparison && data.comparison && (
                       <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                        {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true }) })}
+                        {t('summary.vs', { amount: displayMoney(sumMoney([amountTextOf(data.comparison.totalLiabilities), amountTextOf(data.comparison.totalEquity), amountTextOf(data.comparison.netProfit)], currency), currency, { symbol: true }) })}
                       </span>
                     )}
                   </div>
@@ -606,7 +607,7 @@ function BalanceSheetPageInner() {
               {Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity) > 0.01 && (
                 <div className="mt-2 p-2 bg-pp-danger-soft rounded text-sm text-pp-danger">
                   {t('messages.balanceWarning', {
-                    amount: displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true }),
+                    amount: displayMoney(absMoney(subMoney(amountTextOf(data.totalAssets), amountTextOf(data.totalLiabilitiesAndEquity), currency), currency), currency, { symbol: true }),
                   })}
                 </div>
               )}

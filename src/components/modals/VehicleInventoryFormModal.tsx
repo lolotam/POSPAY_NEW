@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, subMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -631,7 +631,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                           ? 'text-pp-success'
                           : 'text-pp-danger'
                       }`}>
-                        <bdi dir="ltr">{displayMoney((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)), currency)}</bdi>
+                        <bdi dir="ltr">{displayMoney(subMoney(amountTextOf(formData.askingPrice), amountTextOf(formData.purchasePrice), currency), currency)}</bdi>
                       </div>
                     </div>
                     <div>

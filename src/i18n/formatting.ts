@@ -17,6 +17,7 @@ import { intlLocaleOf, type AppLocale } from './config'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { formatMoneyWith, moneyLocaleOf, type MoneyLocale } from '@/lib/money/format'
+import { displayAmount } from '@/lib/utils/money-values'
 
 /** The surface a value is shown on. */
 export type FormattingChannel = 'screen' | 'print' | 'receipt' | 'sms' | 'email'
@@ -877,8 +878,13 @@ export function createFormatting(context: FormattingContext): Formatting {
     // caller states the currency of its own document.
     const currency = options?.currency ?? context.currency ?? DEFAULT_CURRENCY_CODE
 
+    // A number is read the way the helpers of the screens read it: the noise
+    // of a float is dropped and the presentation rounds the amount once. A
+    // number this layer cannot read exactly is still the placeholder.
+    const amount = typeof value === 'number' ? displayAmount(value) : value
+
     try {
-      return formatMoneyWith(value, currency, moneyLocale(), {
+      return formatMoneyWith(amount, currency, moneyLocale(), {
         symbol: options?.symbol,
         decimals: options?.decimals,
       })

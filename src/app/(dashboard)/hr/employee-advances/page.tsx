@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, mulDivMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Search, Eye, RefreshCw, Download, Upload, Check, X, Banknote, DollarSign } from 'lucide-react'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -625,7 +625,7 @@ export default function EmployeeAdvancesPage() {
                   <div>
                     <div className="text-sm text-gray-500">Monthly Installment</div>
                     <div className="text-lg font-medium">
-                      {displayMoney((parseFloat(createForm.requestedAmount) || 0) / createForm.recoveryInstallments, currency)}
+                      {displayMoney(mulDivMoney(amountTextOf(createForm.requestedAmount), '1', amountTextOf(createForm.recoveryInstallments), currency), currency)}
                     </div>
                   </div>
                   <div>

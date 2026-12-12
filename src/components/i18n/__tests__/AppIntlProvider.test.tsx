@@ -129,14 +129,11 @@ describe('AppIntlProvider: the locale and the clock of the request', () => {
     expect(clocks[0].props.referenceTime).toBe(clockOf(tree))
   })
 
-  it('shares its clock with the server adapter of the same request', async () => {
+  it('shares its clock with the server adapter of the same rendering', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-02T09:00:00Z'))
     try {
       const tree = await AppIntlProvider({ children: React.createElement('div') })
       const clock = clockOf(tree) as Date
-
-      // The clock of the request does not move while the request runs.
-      jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
 
       const server = await getServerFormatting({ dateFormat: 'DD/MM/YYYY', timeFormat: '24h' })
 
@@ -153,19 +150,23 @@ describe('AppIntlProvider: the locale and the clock of the request', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-02T09:00:00Z'))
     try {
       locale.mockResolvedValue('en')
-      const tree = await AppIntlProvider({ children: React.createElement('div') })
-      const clock = clockOf(tree) as Date
+      await AppIntlProvider({ children: React.createElement('div') })
 
-      // The two groups of settings are read in the same request, and the
-      // request has one clock.
+      // The two groups of settings are read in the same rendering, and the
+      // rendering has one clock. This suite runs outside a React request, so
+      // the clock of the process is renewed when it is older than a second
+      // (review round 4, finding P2-3); the two groups are read inside one
+      // second and still measure from one instant.
       jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
-      const threeMinutesAgo = new Date(clock.getTime() - 180_000).toISOString()
+      const threeMinutesAgo = new Date('2026-01-02T09:02:00Z').toISOString()
 
       const first = await getServerFormatting({ dateFormat: 'DD/MM/YYYY', timeFormat: '24h' })
       const second = await getServerFormatting({ dateFormat: 'YYYY-MM-DD', timeFormat: '12h' })
 
-      expect(first.context.referenceTime.getTime()).toBe(clock.getTime())
-      expect(second.context.referenceTime.getTime()).toBe(clock.getTime())
+      expect(first.context.referenceTime.getTime()).toBe(second.context.referenceTime.getTime())
+      expect(first.context.referenceTime.getTime()).toBe(
+        new Date('2026-01-02T09:05:00Z').getTime(),
+      )
       expect(first.formatRelativeTime(threeMinutesAgo)).toBe('3 minutes ago')
       expect(second.formatRelativeTime(threeMinutesAgo)).toBe('3 minutes ago')
     } finally {

@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect, use, useCallback } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, percentOf, subMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -850,13 +850,13 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
             <div className="flex justify-between text-sm mt-2">
               <span className="text-gray-500 dark:text-gray-400">Refund Amount:</span>
               <span className="font-medium text-green-600">
-                {currencyCode} {displayMoney((paidAmount * forfeitData.refundPercentage / 100), currencyCode)}
+                {currencyCode} {displayMoney(percentOf(amountTextOf(paidAmount), forfeitData.refundPercentage, currencyCode), currencyCode)}
               </span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-500 dark:text-gray-400">Forfeited Amount:</span>
               <span className="font-medium text-orange-600">
-                {currencyCode} {displayMoney((paidAmount * (100 - forfeitData.refundPercentage) / 100), currencyCode)}
+                {currencyCode} {displayMoney(subMoney(amountTextOf(paidAmount), percentOf(amountTextOf(paidAmount), forfeitData.refundPercentage, currencyCode), currencyCode), currencyCode)}
               </span>
             </div>
           </div>
