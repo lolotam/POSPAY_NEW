@@ -464,10 +464,14 @@ Never derive financial amounts from displayed rounded quantities.
 
 ### Inventory ticks
 
-- Regular tracked inventory uses thousandth ticks.
-- Serial-tracked and indivisible products use whole physical units.
-- Stock-free lines generate no inventory movement.
+Classification uses only these authoritative item fields:
+
+- `items.isWeighable = true` and `items.trackStock = true`: divisible; thousandth ticks.
+- `items.trackStock = true` and not weighable (serial-tracked or not, `items.trackSerialNumbers` either way): indivisible; whole physical units. A shared indivisible unit posts and reserves the whole unit (and its serial) at the first settlement of any share of it; later shares post zero physical ticks.
+- `items.trackStock = false`: stock-free; no inventory movement.
 - Do not infer divisibility from `items.unit`.
+
+Fixtures cover all three classes.
 
 For original posting ticks `M` and cumulative ordered exact quantities `C_i`:
 

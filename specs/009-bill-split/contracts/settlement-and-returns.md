@@ -173,6 +173,8 @@ The final Orders settlement may complete the order in its transaction.
 
 Resolve replay before checking current order status.
 
+Protected invoices also bind the existing provider settlement path (`src/lib/payments/gateways/tenant-sale-payment.ts`, payment-link and webhook settlement): it takes the same invoice lock and, while the invoice is protected or a part attempt is uncertain, it records the provider payment for manager review instead of changing the invoice outstanding.
+
 ## 4. Shared tender and reduction rule
 
 Apply one operation-aware eligibility rule.
@@ -264,6 +266,8 @@ Use `action: "protect_payment"` before terminal instructions.
   ]
 }
 ```
+
+`allocationDigest` is the confirmed allocation digest, not the preview digest. It is computed at confirmation from the part identities, part line allocations, part amounts and the allocation revision, stored with that revision, and returned by the running-bill read and every reopen. Terminal preparation and every later settlement validate it against the current confirmed revision; a mismatch returns `409`. `previewDigest` is valid only from preview to confirmation.
 
 For later collection, use `operation: "later_collection"`, `saleId`, `expectedOutstanding`, currency and the complete proposed collection. Derive the part and order under §8. Omit `restaurantBillPartId` and `expectedUpdatedAt`.
 
@@ -423,6 +427,8 @@ Reconcile physical transaction or settlement reports. An absent entry is insuffi
 | `review_required` | Append evidence and retain protection |
 
 Record the resolver separately from the original operator. Preserve decision identity and command replay.
+
+Key ownership: the original financial idempotency key stays owned by the cashier's original request (user, membership and fingerprint unchanged). The manager's resolution is a separate command with its own key in the manager's scope. Finalization executes the stored canonical request snapshot inside the manager's transaction and records the financial result under the original key, so the cashier's replay returns that result. Neither actor's replay can run the other's command. A revoked original membership still replays the recorded result but cannot start a new financial command. Test both actors and the revoked membership.
 
 A manager-completed financial result belongs to the original financial attempt. Its authorized retry recovers the same result.
 
