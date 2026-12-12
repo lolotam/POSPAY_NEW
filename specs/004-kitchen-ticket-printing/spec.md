@@ -8,6 +8,16 @@
 
 **Input**: Add paper kitchen tickets, void tickets and ESC/POS thermal receipts for the restaurant pilot under PRD P2-T10. Print each confirmed station 5.0 kitchen batch and retraction exactly once. Let each branch assign its kitchen and receipt printers. Support Arabic and English on 58 mm and 80 mm paper. Make failed prints visible and recoverable without duplicating orders or charges. Preserve browser printing as a fallback. This station supplies the printing part of restaurant pilot exit gate G3.
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q: How do print jobs reach the restaurant's printers? → A: Through a small print bridge of our own, running on one always-on device inside the restaurant. The bridge opens an outbound connection to the hosted application, receives only its own branch's print jobs and sends ESC/POS to network or USB printers. It has no inbound port. It authenticates with a per-branch device token that is stored hashed, scoped to tenant and branch, revocable and rotatable. Print jobs carry no customer personal data beyond what is printed. Browser printing stays as the fallback when no printer is assigned. (PM, owner-delegated, 2026-12-12, Q1; owner confirmation pending: nothing about the bridge is implemented until the owner confirms, and a different owner choice changes only the transport requirements.)
+- Q: How is Arabic printed? → A: Tickets and receipts are rendered as a raster image and printed as an image, so Arabic letters join and read right to left on any ESC/POS printer, including mixed Arabic and English lines. (PM, owner-delegated, 2026-12-12, Q2)
+- Q: Which device prints a kitchen ticket? → A: The branch's print station (the bridge). The system keeps one print job per batch and per retraction, and the bridge acknowledges each job, so each ticket prints once whichever device sent the work. (PM, owner-delegated, 2026-12-12, Q3)
+- Q: When do kitchen tickets print? → A: Automatically, on every confirmed send (a batch ticket) and every confirmed retraction (a void ticket). Staff can reprint; a reprint is marked COPY. (PM, owner-delegated, 2026-12-12, Q4)
+- Q: Is the cash drawer kick in scope? → A: Yes. One drawer kick goes through the receipt printer only after a sale with a cash tender is committed. A reprint never kicks the drawer. (PM, owner-delegated, 2026-12-12, Q5)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Receive a paper ticket for each kitchen batch (Priority: P1)
@@ -150,9 +160,9 @@ As a cashier or kitchen worker, I want to print through the browser when my bran
 - **FR-001**: The system MUST allow authorized users to assign one kitchen printer and one receipt printer per branch. Either role MAY remain unconfigured. Both roles MAY use the same physical printer.
 - **FR-002**: Each assignment MUST identify the printer, its role and its paper width. The system MUST support 58 mm and 80 mm thermal paper.
 - **FR-003**: Authorized users MUST be able to save, replace, remove and test each assignment independently. A test print MUST identify the branch, printer role and paper width and contain sample Arabic and English text.
-- **FR-004**: Printing MUST use a path available inside the restaurant. The hosted application has no direct access to the restaurant's local printers. [NEEDS CLARIFICATION: Use a local print bridge, direct Chromium USB access, compatible HTTP network printers, or browser printing alone without ESC/POS?]
-- **FR-005**: Exactly one eligible device MUST take responsibility for each original kitchen print, even when several devices receive the same kitchen update. [NEEDS CLARIFICATION: Should the sending device print, or should one designated branch print station receive and print kitchen work?]
-- **FR-006**: The system MUST apply the agreed trigger consistently to new kitchen batches and retractions. [NEEDS CLARIFICATION: Print automatically on every confirmed send and retraction, or require staff to press Print?]
+- **FR-004**: Printing MUST use a path available inside the restaurant. The hosted application has no direct access to the restaurant's local printers. Printing MUST go through the branch's print bridge (Q1): the bridge connects outbound to the hosted application, has no inbound port, authenticates with a per-branch device token that is stored hashed, scoped to tenant and branch, revocable and rotatable, and receives only its own branch's jobs. Jobs MUST carry no customer personal data beyond what is printed.
+- **FR-005**: Exactly one eligible device MUST take responsibility for each original kitchen print, even when several devices receive the same kitchen update. The branch's print bridge is that device (Q3). The system MUST keep one print job per original batch and per retraction, and a job counts as printed only after the bridge acknowledges it.
+- **FR-006**: The system MUST apply the agreed trigger consistently to new kitchen batches and retractions. Kitchen and void tickets MUST print automatically on every confirmed send and every confirmed retraction (Q4).
 - **FR-007**: Changing an assignment MUST affect new print requests without silently repeating completed or unresolved attempts at the previous printer.
 
 #### Kitchen tickets and void tickets
@@ -182,7 +192,7 @@ As a cashier or kitchen worker, I want to print through the browser when my bran
 - **FR-027**: Every printed monetary amount MUST match the server-computed amount exactly at the sale currency's precision. KWD MUST display three decimal places. Formatting MUST NOT introduce floating-point differences or additional rounding.
 - **FR-028**: A receipt reprint MUST carry a prominent translated COPY label and the original receipt number and sale time. Later changes to prices, table assignments, staff assignments or menu descriptions MUST NOT change the original sale information.
 - **FR-029**: A print failure MUST NOT change a completed sale, repeat payment, change drawer accounting or create another financial posting.
-- **FR-030**: Receipt printing and reprinting MUST follow the agreed drawer behaviour. [NEEDS CLARIFICATION: Include one cash drawer kick on a confirmed cash payment, or defer drawer control?]
+- **FR-030**: Receipt printing and reprinting MUST follow the agreed drawer behaviour. The receipt printer MUST receive exactly one drawer kick after a sale with a cash tender is committed, and none on a reprint, on a failed or rolled-back sale, or on a sale without a cash tender (Q5).
 
 #### Print outcomes, recovery and copies
 
@@ -220,7 +230,7 @@ As a cashier or kitchen worker, I want to print through the browser when my bran
 #### Language, paper layout and responsive behaviour
 
 - **FR-055**: All changed screens, kitchen tickets, void tickets and receipts MUST support Arabic RTL and English LTR. All new labels, warnings, errors and copy markings MUST be translated.
-- **FR-056**: Printed Arabic MUST preserve joined letters and readable direction, including mixed Arabic and English content. [NEEDS CLARIFICATION: Render Arabic as a raster image for consistent shaping and direction, or use printer-specific Arabic text code pages?]
+- **FR-056**: Printed Arabic MUST preserve joined letters and readable direction, including mixed Arabic and English content. Tickets and receipts MUST be rendered as a raster image and printed as an image (Q2).
 - **FR-057**: Both paper widths MUST preserve every required field. Long names, modifiers, notes and monetary values MUST wrap without clipping, overlap or loss of information.
 - **FR-058**: Numbers MUST use Latin digits. Dates MUST use the Gregorian calendar. Dates and times MUST follow the tenant's date, clock and time-zone settings.
 - **FR-059**: Every changed screen MUST work at 390, 820, 1024 and 1440 px in both languages without horizontal page scrolling. Touch targets MUST be at least 44 × 44 px below 1024 px.
