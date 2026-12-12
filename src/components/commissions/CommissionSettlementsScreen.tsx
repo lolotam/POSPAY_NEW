@@ -7,6 +7,7 @@ import {
   StatementSettlement,
   type StatementSettlementStatement,
 } from '@/components/commissions/StatementSettlement'
+import { SalonStatementDeniedPanel } from '@/components/commissions/SalonStatementDeniedPanel'
 
 // Station 4.6 (contracts/api.md section 8): the settlement queue of the
 // accounting payer. The screen covers the whole company and carries no branch,
@@ -57,16 +58,24 @@ export function CommissionSettlementsScreen() {
   const [selected, setSelected] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [denied, setDenied] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const response = await fetch('/api/salon-statements/payable')
       if (!response.ok) {
-        setFailed(true)
+        // A person who lost the permission while the screen was open reads the
+        // refusal and not a failure of the queue (FR-047).
+        const refused = response.status === 403
+        setItems([])
+        setSelected(null)
+        setDenied(refused)
+        setFailed(!refused)
         return
       }
       const body = (await response.json()) as { items?: PayableItem[] }
       setItems(body.items ?? [])
+      setDenied(false)
       setFailed(false)
     } catch {
       setFailed(true)
@@ -93,19 +102,25 @@ export function CommissionSettlementsScreen() {
         </p>
       )}
 
+      {denied && !loading && (
+        <div className="mt-4">
+          <SalonStatementDeniedPanel surface="settlement" />
+        </div>
+      )}
+
       {failed && !loading && (
         <p className="mt-4 text-sm text-destructive">
           {t('salonStatements.settlement.error.title')}
         </p>
       )}
 
-      {!loading && !failed && items.length === 0 && (
+      {!loading && !failed && !denied && items.length === 0 && (
         <p className="mt-4 text-sm text-muted-foreground">
           {t('salonStatements.empty.title')}
         </p>
       )}
 
-      {items.length > 0 && (
+      {!denied && items.length > 0 && (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-xs sm:text-sm">
             <caption className="sr-only">

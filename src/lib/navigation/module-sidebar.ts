@@ -202,6 +202,8 @@ const ROUTE_MODULE_MAP: [string, string][] = [
   ['/accounting/period-closing', 'accounting'],
   ['/accounting/opening-balances', 'accounting'],
   ['/accounting/settings', 'accounting'],
+  // Station 4.6: the settlement queue of the salon commission statements.
+  ['/accounting/commission-settlements', 'accounting'],
   ['/accounting', 'accounting'],
 
   // Reports
@@ -217,6 +219,8 @@ const ROUTE_MODULE_MAP: [string, string][] = [
   ['/settings/letter-heads', 'settings'],
   ['/settings/print-templates', 'settings'],
   ['/settings/label-templates', 'settings'],
+  // Station 4.6: the salon commission statements and the detail of one of them.
+  ['/settings/salon-statements', 'settings'],
   ['/settings', 'settings'],
 ]
 
@@ -544,6 +548,10 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
         { href: '/accounting/payment-reconciliation', label: 'Payment Reconciliation', icon: 'CheckSquare', permission: 'manageAccounting' },
         { href: '/accounting/payment-requests', label: 'Payment Requests', icon: 'Mail', permission: 'manageAccounting' },
         { href: '/accounting/dunning', label: 'Dunning', icon: 'AlertTriangle', permission: 'manageAccounting' },
+        // Station 4.6: the settlement queue of the salon commission statements.
+        // The entry is governed by Manage Accounting, so an accounting payer sees
+        // the queue and no commission management screen.
+        { href: '/accounting/commission-settlements', label: 'Commission Settlements', icon: 'Banknote', permission: 'manageAccounting' },
       ],
     },
     {
@@ -775,6 +783,10 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
         { href: '/settings/commissions', label: 'Commissions', icon: 'DollarSign', permission: 'manageCommissions' },
         { href: '/settings/commission-plans', label: 'Commission Plans', icon: 'Layers', permission: 'manageCommissions' },
         { href: '/settings/commission-service-overrides', label: 'Service Overrides', icon: 'SlidersHorizontal', permission: 'manageCommissions' },
+        // Station 4.6: the salon commission statements of the company. The entry
+        // is governed by Manage Commissions, so a commission manager who holds
+        // no settings permission sees it in the restricted view of the module.
+        { href: '/settings/salon-statements', label: 'Salon Statements', icon: 'Receipt', permission: 'manageCommissions' },
         { href: '/settings/notifications', label: 'Notifications', icon: 'Bell' },
         { href: '/files', label: 'File Manager', icon: 'FolderTree', permission: 'manageFiles' },
         { href: '/settings/ai-logs', label: 'AI Intelligence', icon: 'Sparkles', permission: 'manageUsers' },

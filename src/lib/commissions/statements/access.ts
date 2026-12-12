@@ -58,12 +58,47 @@ export type SalonStatementAuthorization =
   | { refusal: NextResponse; actor: null }
   | { refusal: null; actor: SalonStatementActor }
 
-/** The refusal of an actor whose membership is no longer active. */
+/**
+ * The refusal of an actor who does not hold the effective permission of the
+ * surface (contracts/api.md section 11: 403 FORBIDDEN). The explanation says
+ * what the person has to do, and never says what the operation would have
+ * done (FR-047).
+ */
+function permissionRefusal(surface: SalonStatementSurface): NextResponse {
+  const error =
+    surface === 'settlement'
+      ? 'This operation needs the Manage Accounting permission. Ask an administrator of the company to grant it.'
+      : 'This operation needs the Manage Commissions permission. Ask an administrator of the company to grant it.'
+  return NextResponse.json({ error, code: 'FORBIDDEN' }, { status: 403 })
+}
+
+/**
+ * The refusal of an actor whose membership is no longer active. The error
+ * table names one code for both refusals, so the answer carries FORBIDDEN too
+ * and explains the corrective action.
+ */
 function membershipRefusal(): NextResponse {
   return NextResponse.json(
-    { error: 'Forbidden', code: 'MEMBERSHIP_INACTIVE' },
+    {
+      error:
+        'Your access to this company is no longer active. Ask an administrator of the company to restore it.',
+      code: 'FORBIDDEN',
+    },
     { status: 403 },
   )
+}
+
+/**
+ * The refusal of the shared permission helper, with the code of the station.
+ * A 401 of the helper stays what it is: there is no session at all.
+ */
+function permissionErrorOf(
+  session: CompanySession,
+  surface: SalonStatementSurface,
+): NextResponse | null {
+  const permissionError = requirePermission(session, salonStatementPermission(surface))
+  if (!permissionError) return null
+  return permissionError.status === 403 ? permissionRefusal(surface) : permissionError
 }
 
 /**
@@ -82,7 +117,7 @@ export async function authorizeSalonStatementOperation(
   surface: SalonStatementSurface,
   userId: string,
 ): Promise<SalonStatementAuthorization> {
-  const permissionError = requirePermission(session, salonStatementPermission(surface))
+  const permissionError = permissionErrorOf(session, surface)
   if (permissionError) return { refusal: permissionError, actor: null }
 
   const membership = await resolveMembership(db, session.user.accountId, session.user.tenantId)
@@ -135,7 +170,7 @@ export function salonStatementReplayGuard(
   surface: SalonStatementSurface,
 ): AuthorizeReplay {
   return async () => {
-    const permissionError = requirePermission(session, salonStatementPermission(surface))
+    const permissionError = permissionErrorOf(session, surface)
     if (permissionError) return permissionError
 
     try {

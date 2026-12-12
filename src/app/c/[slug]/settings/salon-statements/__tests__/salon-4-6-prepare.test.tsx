@@ -83,6 +83,19 @@ jest.mock('@/hooks/useMyScope', () => ({
   useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
 }))
 
+// The detail page mounts the screen inside the permission gate of the station
+// (tasks.md T049): the person of these tests holds Manage Commissions.
+jest.mock('@/hooks/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({
+    permissions: { manageCommissions: true, manageAccounting: true },
+    loading: false,
+    stale: false,
+    hasPermission: (permission: string) =>
+      permission === 'manageCommissions' || permission === 'manageAccounting',
+    refresh: jest.fn(),
+  }),
+}))
+
 const LIST_SCREEN = '@/app/c/[slug]/settings/salon-statements/page'
 const DETAIL_SCREEN = '@/app/c/[slug]/settings/salon-statements/[id]/page'
 

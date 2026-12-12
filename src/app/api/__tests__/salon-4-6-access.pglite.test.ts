@@ -392,4 +392,633 @@ describe('station 4.6 foundation: the access and replay boundaries of the salon 
     )
     expect(statements).toEqual([{ rows: 1 }])
   })
+  // ---------------------------------------------------------------------
+  // Station 4.6, T045 (spec.md US5): the complete authorization matrix of
+  // contracts/api.md section 1, the foreign references of scenario 3, the
+  // accounting-only projection of scenario 7 and the revoked access of
+  // scenario 9.
+  // ---------------------------------------------------------------------
+
+  const STAFF_ROUTE = '@/app/api/salon-statements/staff/route'
+  const LIST_ROUTE = '@/app/api/salon-statements/route'
+  const DETAIL_ROUTE = '@/app/api/salon-statements/[id]/route'
+  const APPROVE_ROUTE = '@/app/api/salon-statements/[id]/approve/route'
+  const EXPORT_ROUTE = '@/app/api/salon-statements/[id]/export/route'
+  const PAYABLE_ROUTE = '@/app/api/salon-statements/payable/route'
+  const PAY_ROUTE = '@/app/api/salon-statements/[id]/pay/route'
+
+  const TRANSFER = { paymentMethod: 'bank_transfer', paymentReference: 'BANK-20261201-018' }
+  const UNKNOWN_STATEMENT = '11111111-2222-4333-8444-555555555555'
+  const UNREVIEWED_DIGEST = 'a'.repeat(64)
+
+  /** A salon statement written with the columns of data-model.md section 2. */
+  async function seedSalonStatement(input: {
+    payoutNo: string
+    totalAmount: string
+    status?: 'draft' | 'approved'
+    tenantId?: string
+    userId?: string
+    employeeName?: string
+    periodStart?: string
+    periodEnd?: string
+    createdBy?: string
+  }): Promise<string> {
+    const id = randomUUID()
+    const approved = (input.status ?? 'approved') === 'approved'
+    await fixture.query(
+      'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
+        ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
+        ' created_by, created_at, approved_by, approved_at, disposition)' +
+        ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, 1, $10, 1, $11, $12,' +
+        ' $13::timestamptz, $14, $15::timestamptz, $16)',
+      [
+        id,
+        input.tenantId ?? ids.tenantA,
+        'salon',
+        input.payoutNo,
+        input.userId ?? ids.stylistA2,
+        input.employeeName ?? 'Stylist Two',
+        'KWD',
+        input.periodStart ?? '2026-09-01',
+        input.periodEnd ?? '2026-09-30',
+        approved ? 'approved' : 'draft',
+        input.totalAmount,
+        input.createdBy ?? ids.managerA,
+        '2026-11-01T08:00:00.000Z',
+        approved ? (input.createdBy ?? ids.managerA) : null,
+        approved ? '2026-12-01T07:00:00.000Z' : null,
+        approved ? 'payable' : null,
+      ],
+    )
+    return id
+  }
+
+  interface MatrixCall {
+    name: string
+    expected: number[]
+    run: () => Promise<Response>
+  }
+
+  /**
+   * The eight routes of contracts/api.md section 1, in the order of the matrix,
+   * with the status every actor of the suite must answer: the commission
+   * manager, the accounting payer, the actor holding both and the actor holding
+   * neither.
+   */
+  function matrixCalls(statementId: string): MatrixCall[] {
+    return [
+      {
+        name: 'GET /staff',
+        expected: [200, 403, 200, 403],
+        run: () => callRoute(STAFF_ROUTE, 'GET', getRequest('/api/salon-statements/staff')),
+      },
+      {
+        name: 'GET /',
+        expected: [200, 403, 200, 403],
+        run: () => callRoute(LIST_ROUTE, 'GET', getRequest('/api/salon-statements')),
+      },
+      {
+        name: 'POST /',
+        expected: [200, 403, 200, 403],
+        run: () =>
+          callRoute(
+            LIST_ROUTE,
+            'POST',
+            postRequest('/api/salon-statements', {
+              userId: ids.stylistA2,
+              month: '2026-11',
+              currency: 'KWD',
+            }),
+          ),
+      },
+      {
+        name: 'GET /{id}',
+        expected: [404, 403, 404, 403],
+        run: () =>
+          callRoute(DETAIL_ROUTE, 'GET', getRequest('/api/salon-statements/' + statementId), {
+            id: statementId,
+          }),
+      },
+      {
+        name: 'POST /{id}/approve',
+        expected: [404, 403, 404, 403],
+        run: () =>
+          callRoute(
+            APPROVE_ROUTE,
+            'POST',
+            postRequest('/api/salon-statements/' + statementId + '/approve', {
+              reviewDigest: UNREVIEWED_DIGEST,
+            }),
+            { id: statementId },
+          ),
+      },
+      {
+        name: 'GET /{id}/export',
+        expected: [404, 403, 404, 403],
+        run: () =>
+          callRoute(EXPORT_ROUTE, 'GET', getRequest('/api/salon-statements/' + statementId + '/export'), {
+            id: statementId,
+          }),
+      },
+      {
+        name: 'GET /payable',
+        expected: [403, 200, 200, 403],
+        run: () => callRoute(PAYABLE_ROUTE, 'GET', getRequest('/api/salon-statements/payable')),
+      },
+      {
+        name: 'POST /{id}/pay',
+        expected: [403, 404, 404, 403],
+        run: () =>
+          callRoute(
+            PAY_ROUTE,
+            'POST',
+            postRequest('/api/salon-statements/' + statementId + '/pay', TRANSFER),
+            { id: statementId },
+          ),
+      },
+    ]
+  }
+
+  it('applies the complete authorization matrix of contracts/api.md section 1', async () => {
+    const actors = [ids.managerA, ids.payerA, ids.dualA, ids.nobodyA]
+    const calls = matrixCalls(UNKNOWN_STATEMENT)
+    const recorded: Record<string, number[]> = {}
+
+    for (const actor of actors) {
+      await actAs(actor, ids.tenantA)
+      for (const call of calls) {
+        const response = await call.run()
+        recorded[call.name] = [...(recorded[call.name] ?? []), response.status]
+        if (response.status !== 403) continue
+        const body = (await response.json()) as Record<string, unknown>
+        // The error table of contracts/api.md section 11: a missing effective
+        // permission is a 403 FORBIDDEN.
+        expect({ route: call.name, actor, code: String(body.code ?? '') }).toEqual({
+          route: call.name,
+          actor,
+          code: 'FORBIDDEN',
+        })
+      }
+    }
+
+    expect(recorded).toEqual(
+      Object.fromEntries(calls.map((call) => [call.name, call.expected])),
+    )
+  }, 300_000)
+
+  it('refuses a branch-limited actor on every route before anything is disclosed', async () => {
+    const id = await seedSalonStatement({ payoutNo: 'PAY-000801', totalAmount: '18.000' })
+    await actAs(ids.scopedA, ids.tenantA)
+
+    for (const call of matrixCalls(id)) {
+      const response = await call.run()
+      expect({ route: call.name, status: response.status }).toEqual({
+        route: call.name,
+        status: 403,
+      })
+      const text = await response.text()
+      const body = JSON.parse(text) as Record<string, unknown>
+      expect({ route: call.name, code: String(body.code ?? body.reason ?? '') }).toEqual({
+        route: call.name,
+        code: 'COMPANY_SCOPE_REQUIRED',
+      })
+      // The seeded statement is never named, never priced, never identified.
+      for (const forbidden of ['PAY-000801', '18.000', 'Stylist Two', id]) {
+        expect(text).not.toContain(forbidden)
+      }
+    }
+  }, 300_000)
+
+  it('answers a foreign statement, employee, branch and account like one that does not exist', async () => {
+    const foreignId = await seedSalonStatement({
+      payoutNo: 'PAY-000802',
+      totalAmount: '4.000',
+      tenantId: ids.tenantB,
+      userId: ids.stylistB,
+      employeeName: 'Stylist B',
+      createdBy: ids.ownerB,
+    })
+
+    await actAs(ids.managerA, ids.tenantA)
+    const unknownDetail = await callRoute(
+      DETAIL_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/' + UNKNOWN_STATEMENT),
+      { id: UNKNOWN_STATEMENT },
+    )
+    const foreignDetail = await callRoute(
+      DETAIL_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/' + foreignId),
+      { id: foreignId },
+    )
+    expect(foreignDetail.status).toBe(unknownDetail.status)
+    expect(foreignDetail.status).toBe(404)
+    expect(await foreignDetail.json()).toEqual(await unknownDetail.json())
+
+    const unknownApprove = await callRoute(
+      APPROVE_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + UNKNOWN_STATEMENT + '/approve', {
+        reviewDigest: UNREVIEWED_DIGEST,
+      }),
+      { id: UNKNOWN_STATEMENT },
+    )
+    const foreignApprove = await callRoute(
+      APPROVE_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + foreignId + '/approve', {
+        reviewDigest: UNREVIEWED_DIGEST,
+      }),
+      { id: foreignId },
+    )
+    expect(foreignApprove.status).toBe(404)
+    expect(await foreignApprove.json()).toEqual(await unknownApprove.json())
+
+    const unknownExport = await callRoute(
+      EXPORT_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/' + UNKNOWN_STATEMENT + '/export'),
+      { id: UNKNOWN_STATEMENT },
+    )
+    const foreignExport = await callRoute(
+      EXPORT_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/' + foreignId + '/export'),
+      { id: foreignId },
+    )
+    expect(foreignExport.status).toBe(404)
+    expect(await foreignExport.json()).toEqual(await unknownExport.json())
+
+    // The employee of another company is unknown to this one.
+    const foreignEmployee = await callRoute(
+      LIST_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements', {
+        userId: ids.stylistB,
+        month: '2026-11',
+        currency: 'KWD',
+      }),
+    )
+    expect(foreignEmployee.status).toBe(404)
+    expect(String(((await foreignEmployee.json()) as Record<string, unknown>).code ?? '')).toBe(
+      'EMPLOYEE_NOT_FOUND',
+    )
+
+    // A branch, an event and an account are never supplied by the client.
+    for (const extra of [
+      { branchId: ids.branchB },
+      { branchId: ids.branchKuwait },
+      { eventId: randomUUID() },
+      { accountId: randomUUID() },
+    ]) {
+      const refused = await callRoute(
+        LIST_ROUTE,
+        'POST',
+        postRequest('/api/salon-statements', {
+          userId: ids.stylistA,
+          month: '2026-11',
+          currency: 'KWD',
+          ...extra,
+        }),
+      )
+      expect(refused.status).toBe(400)
+      expect(String(((await refused.json()) as Record<string, unknown>).code ?? '')).toBe(
+        'INVALID_REQUEST',
+      )
+    }
+
+    // The picker of the company never shows the employee of another company.
+    const staff = await callRoute(STAFF_ROUTE, 'GET', getRequest('/api/salon-statements/staff'))
+    expect(staff.status).toBe(200)
+    const staffBody = (await staff.json()) as { items: Array<{ id: string }> }
+    const staffIds = staffBody.items.map((item) => item.id)
+    expect(staffIds).toContain(ids.stylistA)
+    expect(staffIds).not.toContain(ids.stylistB)
+
+    // The settlement refuses a supplied branch and account the same way.
+    await actAs(ids.payerA, ids.tenantA)
+    for (const extra of [{ branchId: ids.branchB }, { accountId: randomUUID() }]) {
+      const refused = await callRoute(
+        PAY_ROUTE,
+        'POST',
+        postRequest('/api/salon-statements/' + UNKNOWN_STATEMENT + '/pay', {
+          ...TRANSFER,
+          ...extra,
+        }),
+        { id: UNKNOWN_STATEMENT },
+      )
+      expect(refused.status).toBe(400)
+      expect(String(((await refused.json()) as Record<string, unknown>).code ?? '')).toBe(
+        'INVALID_REQUEST',
+      )
+    }
+    const unknownPay = await callRoute(
+      PAY_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + UNKNOWN_STATEMENT + '/pay', TRANSFER),
+      { id: UNKNOWN_STATEMENT },
+    )
+    const foreignPay = await callRoute(
+      PAY_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + foreignId + '/pay', TRANSFER),
+      { id: foreignId },
+    )
+    expect(foreignPay.status).toBe(404)
+    expect(await foreignPay.json()).toEqual(await unknownPay.json())
+  }, 300_000)
+
+  it('gives an accounting-only payer the minimum settlement evidence and no management surface', async () => {
+    const payableId = await seedSalonStatement({
+      payoutNo: 'PAY-000811',
+      totalAmount: '18.000',
+      userId: ids.stylistA2,
+      periodStart: '2026-08-01',
+      periodEnd: '2026-08-31',
+    })
+    const draftId = await seedSalonStatement({
+      payoutNo: 'PAY-000812',
+      totalAmount: '5.000',
+      status: 'draft',
+      userId: ids.stylistA,
+      employeeName: 'Stylist One',
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+    })
+
+    await actAs(ids.payerA, ids.tenantA)
+    const queue = await callRoute(PAYABLE_ROUTE, 'GET', getRequest('/api/salon-statements/payable'))
+    expect(queue.status).toBe(200)
+    expect(queue.headers.get('cache-control')).toBe('private, no-store')
+    const queueText = await queue.text()
+    expect(queueText).toContain('PAY-000811')
+    expect(queueText).not.toContain('PAY-000812')
+    // Section 8 excludes the evidence of the statement itself.
+    for (const forbidden of ['events', 'carrySources', 'reviewDigest', 'gross', 'deductions']) {
+      expect(queueText).not.toContain(forbidden)
+    }
+
+    // Every management surface is refused, and none of them discloses a row.
+    const refusals: Array<{ name: string; response: Response }> = [
+      {
+        name: 'GET /',
+        response: await callRoute(LIST_ROUTE, 'GET', getRequest('/api/salon-statements')),
+      },
+      {
+        name: 'GET /staff',
+        response: await callRoute(STAFF_ROUTE, 'GET', getRequest('/api/salon-statements/staff')),
+      },
+      {
+        name: 'GET /{id}',
+        response: await callRoute(DETAIL_ROUTE, 'GET', getRequest('/api/salon-statements/' + payableId), {
+          id: payableId,
+        }),
+      },
+      {
+        name: 'GET /{id} draft',
+        response: await callRoute(DETAIL_ROUTE, 'GET', getRequest('/api/salon-statements/' + draftId), {
+          id: draftId,
+        }),
+      },
+      {
+        name: 'GET /{id}/export',
+        response: await callRoute(
+          EXPORT_ROUTE,
+          'GET',
+          getRequest('/api/salon-statements/' + payableId + '/export'),
+          { id: payableId },
+        ),
+      },
+      {
+        name: 'POST /',
+        response: await callRoute(
+          LIST_ROUTE,
+          'POST',
+          postRequest('/api/salon-statements', {
+            userId: ids.stylistA,
+            month: '2026-11',
+            currency: 'KWD',
+          }),
+        ),
+      },
+      {
+        name: 'POST /{id}/approve',
+        response: await callRoute(
+          APPROVE_ROUTE,
+          'POST',
+          postRequest('/api/salon-statements/' + payableId + '/approve', {
+            reviewDigest: UNREVIEWED_DIGEST,
+          }),
+          { id: payableId },
+        ),
+      },
+    ]
+
+    for (const refusal of refusals) {
+      expect({ route: refusal.name, status: refusal.response.status }).toEqual({
+        route: refusal.name,
+        status: 403,
+      })
+      const text = await refusal.response.text()
+      expect(String(((JSON.parse(text) as Record<string, unknown>).code) ?? '')).toBe('FORBIDDEN')
+      for (const forbidden of ['PAY-000811', 'PAY-000812', '18.000', '5.000', payableId, draftId]) {
+        expect(text).not.toContain(forbidden)
+      }
+    }
+  }, 300_000)
+
+  it('refuses every operation of an actor whose membership was revoked and restores the replay with the access', async () => {
+    const prepareKey = randomUUID()
+    const approveKey = randomUUID()
+    const body = { userId: ids.stylistA, month: '2026-11', currency: 'KWD' }
+
+    await actAs(ids.dualA, ids.tenantA)
+    // November has closed in every applicable earning timezone.
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const prepared = await callRoute(
+      LIST_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements', body, { 'Idempotency-Key': prepareKey }),
+    )
+    expect(prepared.status).toBe(200)
+    const draft = (await prepared.json()) as { id: string; number: string; reviewDigest: string }
+
+    const approveBody = { reviewDigest: draft.reviewDigest }
+    const approved = await callRoute(
+      APPROVE_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + draft.id + '/approve', approveBody, {
+        'Idempotency-Key': approveKey,
+      }),
+      { id: draft.id },
+    )
+    expect(approved.status).toBe(200)
+    const approvedBody = await approved.json()
+    const recorded = await fixture.query(
+      'SELECT status, approved_by, approved_at::text AS approved_at FROM public.commission_payouts' +
+        ' WHERE id = $1',
+      [draft.id],
+    )
+    expect(recorded).toHaveLength(1)
+
+    await fixture.setMembershipActive(ids.accountDualA, ids.tenantA, false)
+    try {
+      const refusals: Array<{ name: string; response: Response }> = [
+        {
+          name: 'prepare replay',
+          response: await callRoute(
+            LIST_ROUTE,
+            'POST',
+            postRequest('/api/salon-statements', body, { 'Idempotency-Key': prepareKey }),
+          ),
+        },
+        {
+          name: 'approve replay',
+          response: await callRoute(
+            APPROVE_ROUTE,
+            'POST',
+            postRequest('/api/salon-statements/' + draft.id + '/approve', approveBody, {
+              'Idempotency-Key': approveKey,
+            }),
+            { id: draft.id },
+          ),
+        },
+        {
+          name: 'detail',
+          response: await callRoute(
+            DETAIL_ROUTE,
+            'GET',
+            getRequest('/api/salon-statements/' + draft.id),
+            { id: draft.id },
+          ),
+        },
+        {
+          name: 'export',
+          response: await callRoute(
+            EXPORT_ROUTE,
+            'GET',
+            getRequest('/api/salon-statements/' + draft.id + '/export'),
+            { id: draft.id },
+          ),
+        },
+        {
+          name: 'queue',
+          response: await callRoute(PAYABLE_ROUTE, 'GET', getRequest('/api/salon-statements/payable')),
+        },
+        {
+          name: 'pay',
+          response: await callRoute(
+            PAY_ROUTE,
+            'POST',
+            postRequest('/api/salon-statements/' + draft.id + '/pay', TRANSFER),
+            { id: draft.id },
+          ),
+        },
+      ]
+
+      for (const refusal of refusals) {
+        expect({ route: refusal.name, status: refusal.response.status }).toEqual({
+          route: refusal.name,
+          status: 403,
+        })
+        const text = await refusal.response.text()
+        const refusalBody = JSON.parse(text) as Record<string, unknown>
+        expect({ route: refusal.name, code: String(refusalBody.code ?? '') }).toEqual({
+          route: refusal.name,
+          code: 'FORBIDDEN',
+        })
+        // The stored answer is never released to a person who lost the access.
+        for (const forbidden of [draft.id, draft.number, draft.reviewDigest, 'events', 'totals']) {
+          expect(text).not.toContain(forbidden)
+        }
+      }
+    } finally {
+      await fixture.setMembershipActive(ids.accountDualA, ids.tenantA, true)
+    }
+
+    // The access comes back: the replay answers the original approval again,
+    // and nothing was approved twice.
+    const restored = await callRoute(
+      APPROVE_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/' + draft.id + '/approve', approveBody, {
+        'Idempotency-Key': approveKey,
+      }),
+      { id: draft.id },
+    )
+    expect(restored.status).toBe(200)
+    expect(await restored.json()).toEqual(approvedBody)
+    expect(
+      await fixture.query(
+        'SELECT status, approved_by, approved_at::text AS approved_at FROM public.commission_payouts' +
+          ' WHERE id = $1',
+        [draft.id],
+      ),
+    ).toEqual(recorded)
+  }, 300_000)
+
+  it('refuses a malformed query and a malformed identifier with the code of the error table', async () => {
+    await actAs(ids.payerA, ids.tenantA)
+    const queue = await callRoute(
+      PAYABLE_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/payable?month=2026-13'),
+    )
+    expect(queue.status).toBe(400)
+    expect(String(((await queue.json()) as Record<string, unknown>).code ?? '')).toBe('INVALID_REQUEST')
+
+    await actAs(ids.managerA, ids.tenantA)
+    const list = await callRoute(
+      LIST_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements?month=2026-13'),
+    )
+    expect(list.status).toBe(400)
+    expect(String(((await list.json()) as Record<string, unknown>).code ?? '')).toBe('INVALID_REQUEST')
+
+    const staff = await callRoute(
+      STAFF_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/staff?page=0'),
+    )
+    expect(staff.status).toBe(400)
+    expect(String(((await staff.json()) as Record<string, unknown>).code ?? '')).toBe('INVALID_REQUEST')
+
+    const detail = await callRoute(
+      DETAIL_ROUTE,
+      'GET',
+      getRequest('/api/salon-statements/not-a-uuid'),
+      { id: 'not-a-uuid' },
+    )
+    expect(detail.status).toBe(400)
+    expect(String(((await detail.json()) as Record<string, unknown>).code ?? '')).toBe('INVALID_REQUEST')
+
+    await actAs(ids.payerA, ids.tenantA)
+    const pay = await callRoute(
+      PAY_ROUTE,
+      'POST',
+      postRequest('/api/salon-statements/not-a-uuid/pay', TRANSFER),
+      { id: 'not-a-uuid' },
+    )
+    expect(pay.status).toBe(400)
+    expect(String(((await pay.json()) as Record<string, unknown>).code ?? '')).toBe('INVALID_REQUEST')
+  }, 300_000)
+
+  it('refuses every route of the station without a company session', async () => {
+    mockAuthWithCompany.mockResolvedValue(null)
+    mockResolveUserIdRequired.mockResolvedValue(null)
+
+    for (const call of matrixCalls(UNKNOWN_STATEMENT)) {
+      const response = await call.run()
+      expect({ route: call.name, status: response.status }).toEqual({
+        route: call.name,
+        status: 401,
+      })
+      const text = await response.text()
+      expect(text).not.toContain('PAY-')
+      expect(text).not.toContain(ids.stylistA)
+    }
+  }, 300_000)
 })

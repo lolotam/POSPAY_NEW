@@ -18,7 +18,8 @@
     "all": "All",
     "accessDeniedTitle": "No access to the commission rules",
     "accessDeniedDescription": "The commission rules are managed by the owner, the manager and the sales manager of the company.",
-    "backToSettings": "Back to the settings"
+    "backToSettings": "Back to the settings",
+    "backToAccounting": "Back to the accounting"
   },
   "plans": {
     "title": "Commission plans",
@@ -408,6 +409,10 @@
       "unavailable": {
         "title": "This statement cannot be settled",
         "reason": "Reason"
+      },
+      "denied": {
+        "title": "No access to the salon commission settlements",
+        "description": "The salon commission settlements are recorded by the owner, the manager and the accounts manager of the company."
       },
       "error": {
         "title": "The statement could not be settled"

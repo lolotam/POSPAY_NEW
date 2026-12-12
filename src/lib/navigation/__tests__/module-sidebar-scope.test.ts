@@ -85,7 +85,7 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
   },
   accounting: {
     Masters: ['/accounting/chart-of-accounts', '/accounting/fiscal-years', '/accounting/cost-centers', '/accounting/tax-templates'],
-    Payments: ['/accounting/payment-entries', '/accounting/payment-reconciliation', '/accounting/payment-requests', '/accounting/dunning'],
+    Payments: ['/accounting/payment-entries', '/accounting/payment-reconciliation', '/accounting/payment-requests', '/accounting/dunning', '/accounting/commission-settlements'],
     Transactions: ['/accounting/journal-entries', '/accounting/recurring-entries', '/accounting/general-ledger'],
     Banking: ['/accounting/bank-accounts'],
     Budgets: ['/accounting/budgets'],
@@ -111,6 +111,7 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
       '/settings/commissions',
       '/settings/commission-plans',
       '/settings/commission-service-overrides',
+      '/settings/salon-statements',
       '/settings/notifications',
       '/files',
       '/settings/ai-logs',
