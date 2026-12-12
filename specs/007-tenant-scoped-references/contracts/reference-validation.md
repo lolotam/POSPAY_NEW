@@ -293,21 +293,50 @@ catalogue code according to the current locale.
 | Missing primary document | Existing primary-resource 404 |
 | Invalid JSON or malformed required input | Existing parser response |
 | Supplied unavailable relationship | Generic 400 `VALIDATION_FAILED` |
-| Supplied same-tenant child under the wrong required parent | Generic 400 `VALIDATION_FAILED` |
+| Supplied child relationship under the wrong required parent | Generic 400 `VALIDATION_FAILED` |
 | Supplied branch-dependent relationship outside scope | Generic 400 `VALIDATION_FAILED` |
 | Authorized references with incompatible branch stamps | Existing hierarchy conflict |
 | Authorized customer/vehicle mismatch | Existing confirmation behavior |
 | Stale optimistic-lock timestamp | Existing conflict response |
 | Unrelated infrastructure failure | Existing internal-error handling |
 
-A route parameter can identify either the primary operation target or a
-relationship. Classify its role in the operation before applying the response
-rule. Preserve an existing missing-target response when the operation acts
-directly on that resource.
+### Identifier roles by method
+
+For each method in the plan's Slice 1 inventory, apply these rules in order.
+
+1. Preserve authentication, parsing and operation authorization. An operation
+   denied by branch retains its established 403 or hidden 404.
+2. A path `[id]` selects the primary work order, estimate or appointment on
+   every method below its root, including actions and conversions. Missing
+   or hidden targets retain 404. Collection creates have no primary ID.
+3. Apply the table below to nested identifiers. For direct inspection PUT
+   and DELETE, the scoped pair identifies one primary resource. Look it up
+   as a pair without probing for the inspection under another order.
+4. Other supplied or consumed relationship IDs listed for that method
+   in the plan follow §3, including copied lines and stored links in use.
+   Missing, foreign, wrong-parent and out-of-scope relationships all receive
+   the same generic 400. Generated IDs, action flags and business text
+   retain their domain handling.
+
+| Operation | Identifier role | Expected response on unavailability |
+|---|---|---|
+| Inspection PUT, DELETE | Primary target `(id, inspectionId)` | Existing 404 for absent or hidden pair |
+| Responses POST, damage marks POST/PUT/DELETE, photos POST/DELETE | Path `inspectionId` is a relationship under the primary order | Generic 400 |
+| Parts PUT/DELETE, services PUT/DELETE | Body on PUT or query on DELETE selects related `partId` or `serviceId` under the order | Generic 400 |
+| Inspections POST, responses POST | Related `templateId`, single or batched `checklistItemId` under the applicable template | Generic 400 |
+| Damage marks POST/PUT/DELETE | Related `diagramViewId` on POST, body/query `markId` under the inspection on PUT/DELETE | Generic 400 |
+| Photos POST/DELETE | Multipart `damageMarkId` and `responseId` on POST, query `photoId` on DELETE, all under the inspection | Generic 400 |
+| Estimate items POST/PUT/DELETE | `itemId` references inventory on POST and an estimate line on PUT/DELETE | Generic 400 |
+| Review PUT, convert POST including `checkOnly` | `items[].id` and `itemAdjustments[].itemId` respectively reference estimate lines | Generic 400 |
+| Apply-template POST, attachments DELETE, attachments/link POST | Related `templateId`, estimate file `attachmentId`, source files `attachmentIds[]` respectively | Generic 400 |
+| Appointment PUT including `createWorkOrder`, DELETE | Supplied or consumed work order, warehouse and recurring child relationships where applicable | Generic 400 |
+
+Record each identifier role and expected response per method before integration.
+Test primary lookup separately from relationship substitution on a valid target.
 
 ## 5. Acceptance contract
 
-For each applicable route family and each supported representation:
+For each applicable relationship on an authorized target and each supported representation:
 
 1. Start with an authorized operation and valid test data.
 2. Substitute a well-formed missing identifier.

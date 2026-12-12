@@ -283,9 +283,27 @@ document and its authoritative line set. Validate them before calculating or
 copying dependent data. Prevent concurrent line edits from invalidating the
 validated set through compatible parent and child locking.
 
-A dedicated local `*.pg.test.ts` is appropriate only when a real concurrent
-session race cannot be demonstrated by PGlite, as permitted by Constitution
-III, lines 57-60.
+**FR-017 acceptance (Constitution III)**
+
+Start with two-tenant PGlite tests. Record the transaction, locked tables,
+keys, lock modes and acquisition order for each mutable ownership, branch
+and parent dependency. Cover the authoritative conversion source and lines,
+including how line writers serialize membership changes with conversion.
+
+1. Commit an invalidating change before the authoritative read. The operation
+   must see the change, refuse the unavailable relationship with the generic
+   400 and leave no business changes or external effects.
+2. Pause after validation, before completion. From an independent transaction
+   attempt a conflicting reassignment or deletion. Show that it cannot commit
+   until the outer transaction commits or rolls back. Verify valid state at
+   successful commit and zero partial effects on rollback. Use synchronization
+   and observed lock outcomes, never elapsed time alone.
+
+Record test names, interleavings and final state in the acceptance inventory.
+PGlite suffices when it demonstrates the required outcomes. A single queued
+connection cannot prove blocking. Only for a real race PGlite cannot reproduce,
+document the limitation and require a passing two-session `*.pg.test.ts` on
+local throwaway Postgres for that race. Keep the PGlite coverage.
 
 **Alternatives considered**
 

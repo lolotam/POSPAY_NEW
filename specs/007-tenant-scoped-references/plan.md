@@ -26,8 +26,7 @@ Deliver Ticket A in five heavy-tier PRs. Slice 1 addresses the reported
 work-order defect and both indirect creation paths first. Every slice reuses
 the same validator and supplies two-tenant persistence evidence.
 
-The dated decisions in `spec.md:15-19` govern implementation, including where
-earlier provisional language remains in `spec.md:125,178`.
+The five decisions in `spec.md` under Clarifications (2026-12-12) govern all slices.
 
 ## Technical Context
 
@@ -93,13 +92,13 @@ Dependency evidence is in `package.json:33-35,57,63-69,88,110-116` and
 **Pre-research result**: PASS. The product decisions required for planning are
 settled in `spec.md:15-19`.
 
-**Post-design result**: PASS for the proposed design. Implementation, test
-execution, `/speckit-analyze`, review and CI have not been performed by this
-planning stage.
+**Post-design result**: Design check passed. `tasks.md` exists and initial
+analysis identified findings. A clean applicable analysis, implementation,
+tests, review and CI remain delivery gates.
 
 **Mandatory delivery controls**:
 
-1. Complete `/speckit-tasks` and `/speckit-analyze` for the applicable slice.
+1. Reconcile `tasks.md` and rerun `/speckit-analyze` for the applicable slice.
    Slice 1 may proceed once its own analysis is clean.
 2. Obtain the plan critique required by `docs/pospay/PIPELINE.md:15-16`.
 3. Follow the current implementation and independent test-writer routing in
@@ -125,7 +124,7 @@ specs/007-tenant-scoped-references/
 ├── quickstart.md
 ├── contracts/
 │   └── reference-validation.md
-└── tasks.md                         # Later /speckit-tasks output
+└── tasks.md                         # Five-slice implementation checklist
 ```
 
 ### Source Code (repository root)
@@ -305,9 +304,9 @@ Slice 1 may proceed independently once its own analysis is clean. Later slices
 extend the supported kinds only when a route consumes them.
 
 Maintain an operation-level acceptance inventory alongside the implementation
-tasks. For each operation record the route, method, submitted and derived
-references, ownership and scope classification, parent rule, test location,
-result and exclusion reason where applicable.
+tasks. For each route and method record each submitted and derived ID, its
+identifier role and expected response per `contracts/reference-validation.md`
+§4, ownership, scope, parent rule, test location, result and any exclusion reason.
 
 ### Slice 1 route inventory
 
