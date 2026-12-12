@@ -155,10 +155,19 @@ describe('the formatting performance of one and a hundred rows', () => {
       return SETTINGS
     }
 
-    // The resources of the money of the language are built once for the process
-    // and read by every context (review round 1, finding 2), so the warm-up
-    // pays for them before the two measurements are taken.
-    moneyOf(createFormatting(context()), '1234.500')
+    // The resources of the money of the language and the Intl instances of the
+    // language are built once for the process and read by every context (review
+    // round 1, finding 2; review round 5, GitHub bot finding P2), so the warm-up
+    // pays for every operation of a row before the two measurements are taken.
+    const warm = createFormatting(context())
+    const warmRow = rows(1)[0]
+    warm.formatCount(warmRow.count)
+    warm.formatQuantity(warmRow.quantity)
+    warm.formatPercent(warmRow.ratio, { ratio: true })
+    warm.formatCivilDate(warmRow.day)
+    warm.formatDateTime(warmRow.instant)
+    warm.formatRelativeTime(warmRow.instant)
+    moneyOf(warm, warmRow.money)
 
     // One row.
     resetCounts()

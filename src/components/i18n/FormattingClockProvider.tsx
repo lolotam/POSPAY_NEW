@@ -12,11 +12,18 @@
  * mounted, so the provider is not rendered again by the server and would keep
  * the instant of the first page for every page that follows. A new pathname is
  * a new rendering, and it is measured from its own instant (review round 4,
- * finding P2-2).
+ * finding P2-2). So is a new query on the same pathname: the second page of a
+ * list is another rendering of the same screen, and a list that is thirty
+ * minutes old may not keep reading "3 minutes ago" (review round 5, GitHub
+ * bot finding P2).
+ *
+ * `useSearchParams` is read under the layouts that already read cookies
+ * (`AppIntlProvider`), so no route of the app is rendered statically and the
+ * hook never asks for a suspense boundary of its own.
  */
 
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 
 const FormattingClockContext = createContext<Date | null>(null)
 
@@ -29,8 +36,15 @@ export function FormattingClockProvider({
   children?: ReactNode
 }) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  // The location of the rendering: the path and the query together. A surface
+  // outside the router has no query and reads an empty one.
+  const query = searchParams ? searchParams.toString() : ''
+  const location = `${pathname ?? ''}?${query}`
+
   const [clock, setClock] = useState(() => ({
-    path: pathname,
+    location,
     reference: referenceTime,
     time: referenceTime,
   }))
@@ -40,12 +54,12 @@ export function FormattingClockProvider({
     // The layout rendered again: the instant of the new rendering is the
     // instant the server handed over.
     time = referenceTime
-    setClock({ path: pathname, reference: referenceTime, time })
-  } else if (clock.path !== pathname) {
-    // The same layout, a new page: the rendering of the new page is measured
-    // from the instant the client renders it.
+    setClock({ location, reference: referenceTime, time })
+  } else if (clock.location !== location) {
+    // The same layout, a new page or a new query: the rendering of the new
+    // page is measured from the instant the client renders it.
     time = new Date()
-    setClock({ path: pathname, reference: referenceTime, time })
+    setClock({ location, reference: referenceTime, time })
   }
 
   return (
@@ -57,4 +71,3 @@ export function FormattingClockProvider({
 export function useFormattingClock(): Date | null {
   return useContext(FormattingClockContext)
 }
-

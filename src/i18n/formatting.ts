@@ -8,9 +8,12 @@
  * value reads the same on the screen, on a receipt and in a message.
  *
  * The module reaches for nothing but the Intl API and the zone validator of
- * the branches, so the client bundle and the server build share it. Every
- * formatter belongs to the context that built it; the only shared state is
- * the memo of the zone validation, which is a pure function of its input.
+ * the branches, so the client bundle and the server build share it. The Intl
+ * instances are shared by every context of the same language and options
+ * through a bounded cache of the process, so the rows of a list build the
+ * formatters of one row (review round 5, GitHub bot finding P2). The other
+ * shared state is the memo of the zone validation, which is a pure function
+ * of its input.
  */
 
 import { intlLocaleOf, type AppLocale } from './config'
@@ -449,39 +452,73 @@ function scaleByHundred(decimal: DecimalText): DecimalText {
 }
 
 /**
+ * The Intl instances the process already built.
+ *
+ * An instance is a pure function of its locale and its options, so every
+ * context that asks for the same pair reads the instance the process already
+ * has: the rows of a list, each with a context of its own, build the formatters
+ * of one row (review round 5, GitHub bot finding P2). The key holds the kind,
+ * the locale and the options of the instance and nothing else — no tenant, no
+ * row and no amount — and the map is emptied when it grows too large, so it
+ * cannot grow without end.
+ */
+const SHARED_FORMATTERS = new Map<
+  string,
+  Intl.NumberFormat | Intl.DateTimeFormat | Intl.RelativeTimeFormat
+>()
+
+/** The size after which the map of the instances starts over. */
+const SHARED_FORMATTERS_LIMIT = 256
+
+/** The options of an instance as a stable key: the sorted names and values, without the ones that are not set. */
+function optionsKey(options: object | undefined): string {
+  if (!options) return ''
+
+  const record = options as Record<string, unknown>
+  return Object.keys(record)
+    .filter((name) => record[name] !== undefined)
+    .sort()
+    .map((name) => `${name}:${String(record[name])}`)
+    .join(',')
+}
+
+/** The instance of a locale and its options, built once for the process. */
+function sharedFormatter<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.RelativeTimeFormat>(
+  kind: string,
+  locale: string,
+  options: object | undefined,
+  build: () => T,
+): T {
+  const key = `${kind}|${locale}|${optionsKey(options)}`
+
+  const known = SHARED_FORMATTERS.get(key)
+  if (known) return known as T
+
+  const built = build()
+  if (SHARED_FORMATTERS.size >= SHARED_FORMATTERS_LIMIT) SHARED_FORMATTERS.clear()
+  SHARED_FORMATTERS.set(key, built)
+
+  return built
+}
+
+/**
  * The formatting factory of station 2.7.
  *
- * Every formatter of the context is built once and kept inside it, so a
- * hundred rows of the same operation build the same formatters as one row.
- * The context is the only state; nothing is shared between two contexts.
+ * A context holds no instance of its own: every one of them comes from the
+ * bounded cache of the process, keyed by the language and the options of the
+ * instance, so a hundred rows of the same operation build the formatters of
+ * one row. The context is the only state of the operations themselves.
  */
 export function createFormatting(context: FormattingContext): Formatting {
   const intlLocale = intlLocaleOf(context.locale)
   const datePattern = context.dateFormat ?? LANGUAGE_DATE_FORMAT[context.locale]
   const placeholder = '-'
-  const formatters = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.RelativeTimeFormat>()
 
-  const numberFormatter = (
-    key: string,
-    options: Intl.NumberFormatOptions,
-  ): Intl.NumberFormat => {
-    const cached = formatters.get(key)
-    if (cached) return cached as Intl.NumberFormat
-    const formatter = new Intl.NumberFormat(intlLocale, options)
-    formatters.set(key, formatter)
-    return formatter
-  }
+  const numberFormatter = (options: Intl.NumberFormatOptions): Intl.NumberFormat =>
+    sharedFormatter('number', intlLocale, options, () => new Intl.NumberFormat(intlLocale, options))
 
-  const dateFormatter = (
-    key: string,
-    options: Intl.DateTimeFormatOptions,
-  ): Intl.DateTimeFormat => {
-    const cached = formatters.get(key)
-    if (cached) return cached as Intl.DateTimeFormat
-    const formatter = new Intl.DateTimeFormat(intlLocale, options)
-    formatters.set(key, formatter)
-    return formatter
-  }
+  const dateFormatter = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+    sharedFormatter('date', intlLocale, options, () => new Intl.DateTimeFormat(intlLocale, options))
 
   /**
    * The resources of the money of the context.
@@ -493,30 +530,26 @@ export function createFormatting(context: FormattingContext): Formatting {
    */
   const moneyLocale = (): MoneyLocale => moneyLocaleOf(intlLocale)
 
-  const relativeFormatter = (numeric: 'auto' | 'always'): Intl.RelativeTimeFormat => {
-    const key = `relative:${numeric}`
-    const cached = formatters.get(key)
-    if (cached) return cached as Intl.RelativeTimeFormat
-    const formatter = new Intl.RelativeTimeFormat(intlLocale, { numeric })
-    formatters.set(key, formatter)
-    return formatter
-  }
+  const relativeFormatter = (numeric: 'auto' | 'always'): Intl.RelativeTimeFormat =>
+    sharedFormatter(
+      'relative',
+      intlLocale,
+      { numeric },
+      () => new Intl.RelativeTimeFormat(intlLocale, { numeric }),
+    )
 
   /** The decimal separator of the language. */
-  const decimalSeparator = (): string => {
-    const key = 'decimal'
-    const cached = formatters.get(key)
-    if (cached) return (cached as Intl.NumberFormat).formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.'
-    const formatter = numberFormatter(key, {
+  const decimalSeparator = (): string =>
+    numberFormatter({
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     })
-    return formatter.formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.'
-  }
+      .formatToParts(1.1)
+      .find((part) => part.type === 'decimal')?.value ?? '.'
 
   /** The whole part of a decimal text, grouped for the language. */
   const groupWhole = (whole: string): string =>
-    numberFormatter('group', { useGrouping: true, maximumFractionDigits: 0 }).format(BigInt(whole))
+    numberFormatter({ useGrouping: true, maximumFractionDigits: 0 }).format(BigInt(whole))
 
   /** The exact decimal text, grouped and with the separator of the language. */
   const renderDecimalText = (decimal: DecimalText): string => {
@@ -526,7 +559,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
   /** The sign of the language, with the direction marks it carries. */
   const percentSign = (): string =>
-    numberFormatter('percent-sign', {
+    numberFormatter({
       style: 'percent',
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
@@ -584,7 +617,7 @@ export function createFormatting(context: FormattingContext): Formatting {
     const instant = toInstant(value)
     if (!instant) return null
 
-    const parts = dateFormatter(`civil:${context.timeZone}`, {
+    const parts = dateFormatter({
       calendar: 'gregory',
       timeZone: context.timeZone,
       year: 'numeric',
@@ -601,7 +634,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
   /** The time of the day of an instant in the effective zone. */
   const wallPartsOfInstant = (instant: Date): WallParts => {
-    const parts = dateFormatter(`wall:${context.timeZone}`, {
+    const parts = dateFormatter({
       calendar: 'gregory',
       timeZone: context.timeZone,
       hour: '2-digit',
@@ -648,8 +681,7 @@ export function createFormatting(context: FormattingContext): Formatting {
     }
     if (seconds) options.second = '2-digit'
 
-    const key = `render:${hour12 ?? 'locale'}:${seconds ? 's' : 'm'}`
-    return dateFormatter(key, options).format(date)
+    return dateFormatter(options).format(date)
   }
 
   /** The calendar day, written with the pattern of the tenant. */
@@ -677,7 +709,7 @@ export function createFormatting(context: FormattingContext): Formatting {
   const formatCount = (value: number | bigint | string | null | undefined): string => {
     if (value === null || value === undefined) return placeholder
 
-    const formatter = numberFormatter('count', {
+    const formatter = numberFormatter({
       useGrouping: true,
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
@@ -738,7 +770,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
     const minimum = options?.minimumFractionDigits ?? 0
     const maximum = options?.maximumFractionDigits ?? 1
-    const formatter = numberFormatter(`compact:${minimum}:${maximum}`, {
+    const formatter = numberFormatter({
       notation: 'compact',
       minimumFractionDigits: minimum,
       maximumFractionDigits: maximum,
@@ -772,7 +804,7 @@ export function createFormatting(context: FormattingContext): Formatting {
           date.setUTCFullYear(parts.year, parts.month - 1, parts.day)
           date.setUTCHours(0, 0, 0, 0)
 
-          return dateFormatter('long:UTC', {
+          return dateFormatter({
             calendar: 'gregory',
             dateStyle: 'long',
             timeZone: 'UTC',
@@ -782,7 +814,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
       const instant = toInstant(value)
       if (!instant) return placeholder
-      return dateFormatter(`long:${context.timeZone}`, {
+      return dateFormatter({
         calendar: 'gregory',
         dateStyle: 'long',
         timeZone: context.timeZone,

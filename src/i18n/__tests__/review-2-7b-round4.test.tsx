@@ -7,12 +7,20 @@
  *   down: 10.09 * 15 / 100 shows 1.513 while the server posts 1.514, and
  *   0.255 * 2.3 shows 0.586 instead of 0.587;
  * - the factory of the formatting layer refuses a number it cannot read
- *   exactly, so 0.1 + 0.2 shows the placeholder instead of KWD 0.300;
- * - a screen computes a money amount with floats before it shows it, instead
- *   of asking the money module the way the server does.
+ *   exactly, so 0.1 + 0.2 shows the placeholder instead of KWD 0.300.
+ *
+ * The last block states the limits of the display rule this round established.
+ * They are accepted for this station and are not defects: the rule drops what
+ * no amount carries below the twelfth decimal, and the presentation rounds
+ * once, so a product of large floats may read one fil under the decimal
+ * product, and the float artifact 1.2344999999999997 is read as the amount it
+ * means (1.2345) and rounds away from zero.
+ *
+ * The screen-math scanner of this round ("a screen computes money with the
+ * money module") was removed with the revert of the fourteen screens: the
+ * screens compute their amounts the way pospay/main computes them, and the
+ * money of the screens moves to a later part of the station.
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { IntlTestProvider } from '@/test-utils/intl'
@@ -70,6 +78,10 @@ function fCurrencyOf(): (amount: number | string | null | undefined, decimals?: 
 const FLOAT_PERCENT = (10.09 * 15) / 100
 /** The amount of 2.3 units at 0.255, computed the way a screen computes it. */
 const FLOAT_PRODUCT = 0.255 * 2.3
+/** A product of large floats: 10000.255 at 0.7, whose decimal product is 7000.1785. */
+const LARGE_FLOAT_PRODUCT = 10000.255 * 0.7
+/** An amount whose shortest text is a float artifact: 1.2344999999999997. */
+const BOUNDARY_AMOUNT = 1.2344999999999997
 
 describe('2.7b review round 4: a float amount reaches the presentation without its noise', () => {
   it('displayMoney shows the percentage the server posts', () => {
@@ -146,68 +158,28 @@ describe('2.7b review round 4: the factory reads a number the way the screen hel
   })
 })
 
-describe('2.7b review round 4: a screen computes money with the money module', () => {
-  /** The roots of the screens of the app; API routes are server code. */
-  const ROOTS = ['src/app', 'src/components']
-  /** The calls that put an amount on a screen. */
-  const DISPLAY_CALLS = ['displayMoney', 'fCurrency', 'formatMoney']
+describe('2.7b review round 4: the documented limits of the display rule', () => {
+  it('reads a product of large floats one fil under its decimal product', () => {
+    // Documented limit, accepted for this station (owner card 2026-12-12).
+    // The decimal product of 10000.255 and 0.7 is 7000.1785, which the money
+    // module rounds away from zero to 7000.179. The float product is
+    // 7000.178499999999: the noise sits in the seventh to the twelfth decimal,
+    // which the rule keeps, because a wide amount may not lose a digit there.
+    // The presentation rounds that amount once, to 7000.178: one fil under the
+    // decimal product. A screen that needs the decimal product asks the money
+    // module for it (mulMoney) instead of multiplying floats; the screen money
+    // of this station moves to a later part.
+    expect(String(LARGE_FLOAT_PRODUCT)).toBe('7000.178499999999')
+    expect(displayMoney(LARGE_FLOAT_PRODUCT, 'KWD')).toBe('7,000.178')
+  })
 
-  function screenFiles(root: string): string[] {
-    const files: string[] = []
-    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-      const full = path.join(root, entry.name)
-      if (entry.isDirectory()) {
-        if (entry.name === '__tests__' || entry.name === 'api') continue
-        files.push(...screenFiles(full))
-        continue
-      }
-      if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) files.push(full)
-    }
-    return files
-  }
-
-  /** The text of a call without its string literals, so a path in a string is not an operator. */
-  function withoutLiterals(text: string): string {
-    return text.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""')
-  }
-
-  /** The first argument of a call, at the top level of its parentheses. */
-  function firstArgument(source: string, afterOpen: number): string {
-    let depth = 1
-    let index = afterOpen
-    while (index < source.length && depth > 0) {
-      const character = source[index]
-      if (character === '(') depth += 1
-      else if (character === ')') depth -= 1
-      else if (character === ',' && depth === 1) return source.slice(afterOpen, index)
-      index += 1
-    }
-    return source.slice(afterOpen, index)
-  }
-
-  it('computes no amount with floats inside a call that shows money', () => {
-    const offenders: string[] = []
-
-    for (const root of ROOTS) {
-      for (const file of screenFiles(root)) {
-        const source = fs.readFileSync(file, 'utf8')
-
-        for (const name of DISPLAY_CALLS) {
-          const pattern = new RegExp(`\\b${name}\\s*\\(`, 'g')
-          let match = pattern.exec(source)
-          while (match) {
-            const argument = withoutLiterals(firstArgument(source, match.index + match[0].length))
-            const arithmetic = /[*/+]/.test(argument) || /[\w)\]]\s*-\s*[\w(.]/.test(argument)
-            if (arithmetic) {
-              const line = source.slice(0, match.index).split('\n').length
-              offenders.push(`${file}:${line} ${name}(${argument.replace(/\s+/g, ' ').trim()})`)
-            }
-            match = pattern.exec(source)
-          }
-        }
-      }
-    }
-
-    expect(offenders).toEqual([])
+  it('reads the float artifact 1.2344999999999997 as the amount it means', () => {
+    // Documented limit, accepted for this station (owner card 2026-12-12).
+    // The shortest text of the float is 1.2344999999999997, which would round
+    // to 1.234; the rule drops the noise below the twelfth decimal, so the
+    // amount is read as 1.2345 — the half of the third decimal — and the
+    // presentation rounds it away from zero, to 1.235 on both sides.
+    expect(displayMoney(BOUNDARY_AMOUNT, 'KWD')).toBe('1.235')
+    expect(displayMoney(-BOUNDARY_AMOUNT, 'KWD')).toBe('-1.235')
   })
 })

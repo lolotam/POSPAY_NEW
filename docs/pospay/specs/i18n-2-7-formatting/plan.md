@@ -1202,4 +1202,4 @@ Every review and debate round must inspect these entries and record its findings
 
 ### Review tier per part (resolves analyze E1)
 
-Every 2.7 part (2.7a through the last part in tasks.md) is review tier **heavy**: the station touches printed receipts, money display and timezone of business days across many screens, so no part is classified light or medium. Each part therefore runs the full heavy path recorded above (Codex sol review, then the non-MiniMax debate under interim K3), with the per-round constitution check and diff fingerprint.
+Every 2.7 part (2.7a through the last part in tasks.md) is review tier **heavy**: the station touches printed receipts, money display and timezone of business days across many screens, so no part is classified light or medium. Each part therefore runs the full heavy path recorded above (Codex sol review, then the non-MiniMax debate under the K3 routing ratified in constitution 1.1.0), with the per-round constitution check and diff fingerprint.

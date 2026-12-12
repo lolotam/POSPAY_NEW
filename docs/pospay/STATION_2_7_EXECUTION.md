@@ -659,4 +659,52 @@ baselines of the measured cost no longer describe the layer:
 No schema, migration or journal file is touched by the round, and no call site of
 a screen changed.
 
+## Phase 3 — the review round (2.7b, round 4)
+
+The candidate of the round is `2d3ef38c` (parent `74cdf63d`). The read-only Codex
+review of that candidate returned **NOT READY**; its findings are the input of
+round 5.
+
+### What the round changed
+
+| Change | Files |
+|---|---|
+| `displayAmount` drops the representation noise of a float below the twelfth decimal, so the presentation rounds an amount once | `src/lib/utils/money-values.ts` |
+| The factory reads a number the way the screen helpers do (`0.1 + 0.2` is `KWD 0.300`, not the placeholder) | `src/i18n/formatting.ts` |
+| The clock of the screen follows the navigation, and the clock outside a React request is renewed | `src/components/i18n/FormattingClockProvider.tsx`, `src/i18n/formatting-clock.ts` |
+| The language decides the clock of an empty or unknown tenant setting (12h) | `src/i18n/formatting.ts` |
+| Fourteen screens compute their money with the money module | the fourteen screens of the candidate |
+
+### The owner's decision after the review (card of 2026-12-12)
+
+The money of the fourteen screens is **reverted**: the screens compute their amounts
+the way `pospay/main` computes them, and the screen money moves to a later part of
+the station. `displayAmount`, the factory number input, the clock and the 12h default
+stay. `git diff 74cdf63d -- src/app src/components` holds no screen, so the fourteen
+files are byte-identical to `74cdf63d` again.
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Full suite | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, 644 passed, 4 skipped, 0 failed — the result of the round-4 report, as quoted by the read-only review of the candidate |
+| Targeted suites | 50 tests run by the read-only reviewer | PASS |
+
+`src/app/c/[slug]/pos/__tests__/performers-cart.test.tsx` **failed once under load** in
+the full run of the round and **passed when it was run alone**. Both outcomes are
+recorded here under T110; the suite is unchanged and nothing was weakened to make a
+run pass.
+
+### The findings of the review and their disposition
+
+| # | Finding | Disposition |
+|---|---|---|
+| P1 (a) | The recipe cost preview differs from the server, and a waste of `100%` throws while the screen renders | Reverted with the screens; the screen money moves to a later part |
+| P1 (b) | The sales screen posts `1.173` while the server sums the rounded lines to `1.174` and refuses the invoice | Investigated in round 5: pre-existing on `pospay/main`, see below |
+| P2 | `displayAmount` reads a product of large floats one fil under the decimal product, and reads `1.2344999999999997` as `1.235` | Accepted as the documented limits of the display rule (owner card 2026-12-12); stated in `review-2-7b-round4.test.tsx` |
+| P2 (bot) | The clock of the screen does not follow a query-only navigation | Fixed in round 5 |
+| P2 (bot) | Every row of a list builds its own `Intl` instances for counts and dates | Fixed in round 5 |
+| P3 | The plan still said "interim K3", and this log had no round-4 result | Fixed in round 5 |
+
+
 

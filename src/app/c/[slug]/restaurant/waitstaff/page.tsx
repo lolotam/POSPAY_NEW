@@ -1,8 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
-import { mulMoney } from '@/lib/money'
-import { amountTextOf, displayMoney } from '@/lib/utils/money-values'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -479,7 +478,7 @@ export default function WaitstaffPage() {
                               <Plus className="h-3 w-3" />
                             </button>
                             <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
-                              <bdi>{displayMoney(mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currency), currency)}</bdi>
+                              <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
                             </span>
                           </div>
                         </div>
@@ -588,7 +587,7 @@ export default function WaitstaffPage() {
                             <Plus className="h-3 w-3" />
                           </button>
                           <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
-                            <bdi>{displayMoney(mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currency), currency)}</bdi>
+                            <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
                           </span>
                         </div>
                       </div>
