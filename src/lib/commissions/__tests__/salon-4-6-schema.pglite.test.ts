@@ -1,0 +1,689 @@
+/** @jest-environment node */
+
+/**
+ * Station 4.6, T004: the migration and the persistence of the salon commission
+ * statement (specs/003-salon-commission-statement/data-model.md sections 2, 3,
+ * 7 and 8).
+ *
+ * The suite starts from the database of the station BEFORE its migration: the
+ * payouts that already existed are seeded there, then the station migration is
+ * applied inside ONE transaction, the way drizzle-kit migrate runs the pending
+ * files. Every assertion is about behaviour (a write is refused, a row is
+ * invisible, a claim is unique), never about the name of a constraint, so the
+ * file renumbers mechanically when the PM assigns the migration prefix.
+ *
+ * The outer test proves that the harness itself is sound on the pre-station
+ * database. Everything the station adds lives in the inner describe, which
+ * fails while `drizzle/<PM_ASSIGNED>_salon_commission_statements.sql` does not
+ * exist.
+ */
+
+import { randomUUID } from 'node:crypto'
+import {
+  createSalon46Fixture,
+  SALON_46_IDS,
+  salonStatementMigrationTag,
+  type Salon46Fixture,
+} from './salon-4-6-fixture'
+
+const ids = SALON_46_IDS
+
+let fixture: Salon46Fixture
+
+/** A write the database has to refuse, with the reason it refused it. */
+async function expectRefused(run: () => Promise<unknown>): Promise<void> {
+  let caught: unknown
+  try {
+    await run()
+  } catch (error) {
+    caught = error
+  }
+  if (caught === undefined) {
+    throw new Error('The database accepted a write the station forbids')
+  }
+  const message = caught instanceof Error ? caught.message : String(caught)
+  // A refusal of the database (a constraint, a privilege, a policy or a guard),
+  // never a malformed statement of the test itself.
+  expect(message).toMatch(
+    /violates|denied|duplicate key|not-null|immutable|forbidden|refus|not allowed|not permitted/i,
+  )
+}
+
+interface SalonStatementInput {
+  id?: string
+  tenantId: string
+  payoutNo: string
+  userId: string
+  employeeName?: string
+  currency?: string
+  periodStart?: string
+  periodEnd?: string
+  edition?: number
+  status?: string
+  commissionsCount?: number
+  totalAmount?: string
+  createdBy?: string
+  createdAt?: string
+  approvedBy?: string | null
+  approvedAt?: string | null
+  disposition?: string | null
+  paidBy?: string | null
+  paidAt?: string | null
+  paymentMethod?: string | null
+  paymentReference?: string | null
+  settledAmount?: string | null
+  autoPosted?: boolean | null
+  postingNote?: string | null
+}
+
+/** A salon statement, written with the columns of data-model.md section 2. */
+async function insertSalonStatement(input: SalonStatementInput): Promise<string> {
+  const columns: string[] = []
+  const values: unknown[] = []
+  const push = (column: string, value: unknown) => {
+    columns.push(column)
+    values.push(value)
+  }
+
+  push('id', input.id ?? randomUUID())
+  push('tenant_id', input.tenantId)
+  push('origin', 'salon')
+  push('payout_no', input.payoutNo)
+  push('user_id', input.userId)
+  push('employee_name', input.employeeName ?? 'Stylist One')
+  push('currency', input.currency ?? 'KWD')
+  push('period_start', input.periodStart ?? '2026-11-01')
+  push('period_end', input.periodEnd ?? '2026-11-30')
+  push('edition', input.edition ?? 1)
+  push('status', input.status ?? 'draft')
+  push('commissions_count', input.commissionsCount ?? 1)
+  push('total_amount', input.totalAmount ?? '18.000')
+  push('created_by', input.createdBy ?? ids.managerA)
+  push('created_at', input.createdAt ?? '2026-12-01T07:00:00.000Z')
+  if (input.approvedBy !== undefined) push('approved_by', input.approvedBy)
+  if (input.approvedAt !== undefined) push('approved_at', input.approvedAt)
+  if (input.disposition !== undefined) push('disposition', input.disposition)
+  if (input.paidBy !== undefined) push('paid_by', input.paidBy)
+  if (input.paidAt !== undefined) push('paid_at', input.paidAt)
+  if (input.paymentMethod !== undefined) push('payment_method', input.paymentMethod)
+  if (input.paymentReference !== undefined) push('payment_reference', input.paymentReference)
+  if (input.settledAmount !== undefined) push('settled_amount', input.settledAmount)
+  if (input.autoPosted !== undefined) push('auto_posted', input.autoPosted)
+  if (input.postingNote !== undefined) push('posting_note', input.postingNote)
+
+  const placeholders = values.map((_, index) => `$${index + 1}`).join(', ')
+  await fixture.query(
+    `INSERT INTO public.commission_payouts (${columns.join(', ')}) VALUES (${placeholders})`,
+    values,
+  )
+  return values[0] as string
+}
+
+/** A membership line, written with the columns of data-model.md section 3. */
+async function insertLine(input: {
+  tenantId: string
+  payoutId: string
+  eventId?: string | null
+  carryFromId?: string | null
+  claimed?: boolean
+}): Promise<void> {
+  await fixture.query(
+    'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed)' +
+      ' VALUES ($1, $2, $3, $4, $5)',
+    [
+      input.tenantId,
+      input.payoutId,
+      input.eventId ?? null,
+      input.carryFromId ?? null,
+      input.claimed ?? false,
+    ],
+  )
+}
+
+describe('station 4.6 foundation: the migration and the persistence of the salon commission statement (PGlite)', () => {
+  const legacyPayoutA = '0000d001-1111-4111-8111-111111114601'
+  const legacyPayoutB = '0000d002-1111-4111-8111-111111114602'
+  let eventA = ''
+  let eventB = ''
+
+  beforeAll(async () => {
+    fixture = await createSalon46Fixture({ migrations: 'pre-station' })
+
+    await fixture.seedLegacyPayout({
+      id: legacyPayoutA,
+      tenantId: ids.tenantA,
+      payoutNo: 'PAY-000001',
+      userId: ids.stylistA,
+      totalAmount: '25.000',
+      commissionsCount: 3,
+      status: 'paid',
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+      createdBy: ids.managerA,
+      approvedBy: ids.managerA,
+      approvedAt: '2026-11-01T08:00:00.000Z',
+      paidBy: ids.payerA,
+      paidAt: '2026-11-02T08:00:00.000Z',
+      paymentMethod: 'cash',
+      paymentReference: 'LEGACY-1',
+      notes: 'legacy payout',
+      createdAt: '2026-11-01T07:00:00.000Z',
+    })
+    await fixture.seedLegacyPayout({
+      id: legacyPayoutB,
+      tenantId: ids.tenantB,
+      payoutNo: 'PAY-000001',
+      userId: ids.stylistB,
+      totalAmount: '11.500',
+      commissionsCount: 2,
+      status: 'draft',
+      createdBy: ids.ownerB,
+    })
+
+    const saleA = await fixture.postEarn({
+      tenantId: ids.tenantA,
+      branchId: ids.branchKuwait,
+      performers: [{ userId: ids.stylistA, shareBps: 10000 }],
+      amount: '125.000',
+    })
+    const saleB = await fixture.postEarn({
+      tenantId: ids.tenantB,
+      branchId: ids.branchB,
+      performers: [{ userId: ids.stylistB, shareBps: 10000 }],
+      amount: '50.000',
+    })
+
+    const [entryA] = await fixture.query<{ id: string }>(
+      'SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1 AND source_sale_id = $2',
+      [ids.tenantA, saleA.saleId],
+    )
+    const [entryB] = await fixture.query<{ id: string }>(
+      'SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1 AND source_sale_id = $2',
+      [ids.tenantB, saleB.saleId],
+    )
+    eventA = entryA.id
+    eventB = entryB.id
+  }, 900_000)
+
+  afterAll(async () => {
+    if (fixture) await fixture.close()
+  })
+
+  it('harness: the database before the station migration carries the payouts and the ledger evidence the migration has to keep', async () => {
+    const payouts = await fixture.query<{
+      id: string
+      tenant_id: string
+      total_amount: string
+      status: string
+      commissions_count: number
+    }>('SELECT id, tenant_id, total_amount, status, commissions_count FROM public.commission_payouts ORDER BY id')
+
+    expect(payouts).toEqual([
+      {
+        id: legacyPayoutA,
+        tenant_id: ids.tenantA,
+        total_amount: '25.000',
+        status: 'paid',
+        commissions_count: 3,
+      },
+      {
+        id: legacyPayoutB,
+        tenant_id: ids.tenantB,
+        total_amount: '11.500',
+        status: 'draft',
+        commissions_count: 2,
+      },
+    ])
+
+    const events = await fixture.query<{ id: string; kind: string; commission_amount: string }>(
+      'SELECT id, kind, commission_amount FROM public.salon_commission_entries ORDER BY id',
+    )
+    expect(events).toHaveLength(2)
+    expect(events.every((event) => event.kind === 'earn')).toBe(true)
+  })
+
+  describe('the station migration', () => {
+    beforeAll(async () => {
+      await fixture.applySalonStatementMigration()
+    })
+
+    it('classifies every pre-existing payout as legacy and preserves its evidence', async () => {
+      const origins = await fixture.query<{ origin: string; rows: number }>(
+        'SELECT origin, count(*)::int AS rows FROM public.commission_payouts GROUP BY origin ORDER BY origin',
+      )
+      expect(origins).toEqual([{ origin: 'legacy', rows: 2 }])
+
+      const [preserved] = await fixture.query<{
+        total_amount: string
+        status: string
+        commissions_count: number
+        created_by: string | null
+        approved_by: string | null
+        paid_by: string | null
+        payment_method: string | null
+        payment_reference: string | null
+        notes: string | null
+        employee_name: string | null
+        currency: string | null
+        edition: number | null
+        disposition: string | null
+        settled_amount: string | null
+        auto_posted: boolean | null
+        posting_note: string | null
+        salary_slip_id: string | null
+      }>(
+        'SELECT total_amount, status, commissions_count, created_by, approved_by, paid_by, payment_method,' +
+          ' payment_reference, notes, employee_name, currency, edition, disposition, settled_amount,' +
+          ' auto_posted, posting_note, salary_slip_id FROM public.commission_payouts WHERE id = $1',
+        [legacyPayoutA],
+      )
+
+      expect(preserved).toEqual({
+        total_amount: '25.000',
+        status: 'paid',
+        commissions_count: 3,
+        created_by: ids.managerA,
+        approved_by: ids.managerA,
+        paid_by: ids.payerA,
+        payment_method: 'cash',
+        payment_reference: 'LEGACY-1',
+        notes: 'legacy payout',
+        employee_name: null,
+        currency: null,
+        edition: null,
+        disposition: null,
+        settled_amount: null,
+        auto_posted: null,
+        posting_note: null,
+        salary_slip_id: null,
+      })
+
+      // A writer that names no origin writes a legacy payout (data-model 2).
+      const inserted = await fixture.seedLegacyPayout({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000002',
+        userId: ids.stylistA,
+        totalAmount: '1.000',
+        commissionsCount: 1,
+        status: 'draft',
+      })
+      const [row] = await fixture.query<{ origin: string }>(
+        'SELECT origin FROM public.commission_payouts WHERE id = $1',
+        [inserted],
+      )
+      expect(row.origin).toBe('legacy')
+    })
+
+    it('replays inside one transaction without creating anything twice', async () => {
+      await expect(fixture.applySalonStatementMigration()).resolves.toBeUndefined()
+
+      const origins = await fixture.query<{ origin: string; rows: number }>(
+        'SELECT origin, count(*)::int AS rows FROM public.commission_payouts GROUP BY origin ORDER BY origin',
+      )
+      expect(origins).toEqual([{ origin: 'legacy', rows: 3 }])
+
+      const tables = await fixture.query<{ rows: number }>(
+        "SELECT count(*)::int AS rows FROM information_schema.tables WHERE table_schema = 'public'" +
+          " AND table_name = 'salon_statement_lines'",
+      )
+      expect(tables).toEqual([{ rows: 1 }])
+    })
+
+    it('refuses a membership that points at another company or at nothing', async () => {
+      const statementA = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000101',
+        userId: ids.stylistA,
+      })
+      const statementB = await insertSalonStatement({
+        tenantId: ids.tenantB,
+        payoutNo: 'PAY-000101',
+        userId: ids.stylistB,
+        createdBy: ids.ownerB,
+      })
+
+      // A destination of another company.
+      await expectRefused(() =>
+        insertLine({ tenantId: ids.tenantA, payoutId: statementB, eventId: eventA }),
+      )
+      // An event of another company.
+      await expectRefused(() =>
+        insertLine({ tenantId: ids.tenantA, payoutId: statementA, eventId: eventB }),
+      )
+      // A carried source of another company.
+      await expectRefused(() =>
+        insertLine({ tenantId: ids.tenantA, payoutId: statementA, carryFromId: statementB }),
+      )
+      // Neither an event nor a carried source.
+      await expectRefused(() => insertLine({ tenantId: ids.tenantA, payoutId: statementA }))
+      // Both an event and a carried source.
+      await expectRefused(() =>
+        insertLine({
+          tenantId: ids.tenantA,
+          payoutId: statementA,
+          eventId: eventA,
+          carryFromId: statementA,
+        }),
+      )
+
+      // The valid line of the same statement is accepted.
+      await expect(
+        insertLine({ tenantId: ids.tenantA, payoutId: statementA, eventId: eventA }),
+      ).resolves.toBeUndefined()
+    })
+
+    it('refuses a second claim of the same event and of the same carried statement', async () => {
+      const first = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000201',
+        userId: ids.stylistA,
+        periodStart: '2026-09-01',
+        periodEnd: '2026-09-30',
+      })
+      const second = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000202',
+        userId: ids.stylistA,
+        periodStart: '2026-10-01',
+        periodEnd: '2026-10-31',
+        edition: 2,
+      })
+      const carriedSource = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000203',
+        userId: ids.stylistA,
+        periodStart: '2026-08-01',
+        periodEnd: '2026-08-31',
+        status: 'approved',
+        totalAmount: '-3.000',
+        approvedBy: ids.managerA,
+        approvedAt: '2026-09-01T07:00:00.000Z',
+        disposition: 'carry_forward',
+      })
+
+      await insertLine({ tenantId: ids.tenantA, payoutId: first, eventId: eventA, claimed: true })
+
+      // The same event twice in the same statement.
+      await expectRefused(() =>
+        insertLine({ tenantId: ids.tenantA, payoutId: first, eventId: eventA }),
+      )
+      // The same event claimed by another statement: the double recovery of a claim.
+      await expectRefused(() =>
+        insertLine({ tenantId: ids.tenantA, payoutId: second, eventId: eventA, claimed: true }),
+      )
+      // A preview of an already claimed event stays possible in another draft.
+      await expect(
+        insertLine({ tenantId: ids.tenantA, payoutId: second, eventId: eventA, claimed: false }),
+      ).resolves.toBeUndefined()
+
+      await insertLine({
+        tenantId: ids.tenantA,
+        payoutId: first,
+        carryFromId: carriedSource,
+        claimed: true,
+      })
+      // The same carried source twice in the same statement.
+      await expectRefused(() =>
+        insertLine({ tenantId: ids.tenantA, payoutId: first, carryFromId: carriedSource }),
+      )
+      // The same carried source consumed by a second destination.
+      await expectRefused(() =>
+        insertLine({
+          tenantId: ids.tenantA,
+          payoutId: second,
+          carryFromId: carriedSource,
+          claimed: true,
+        }),
+      )
+    })
+
+    it('keeps one active salon draft per employee, currency and month', async () => {
+      await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000301',
+        userId: ids.stylistA,
+        periodStart: '2026-07-01',
+        periodEnd: '2026-07-31',
+      })
+
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000302',
+          userId: ids.stylistA,
+          periodStart: '2026-07-01',
+          periodEnd: '2026-07-31',
+        }),
+      )
+
+      // The same month in another currency is another stream.
+      await expect(
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000303',
+          userId: ids.stylistA,
+          currency: 'BHD',
+          periodStart: '2026-07-01',
+          periodEnd: '2026-07-31',
+        }),
+      ).resolves.toEqual(expect.any(String))
+    })
+
+    it('refuses the status combinations the salon lifecycle forbids', async () => {
+      // A salon statement is never cancelled.
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000401',
+          userId: ids.stylistA,
+          periodStart: '2026-06-01',
+          periodEnd: '2026-06-30',
+          status: 'cancelled',
+        }),
+      )
+      // A draft carries no disposition.
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000402',
+          userId: ids.stylistA,
+          periodStart: '2026-05-01',
+          periodEnd: '2026-05-31',
+          status: 'draft',
+          disposition: 'payable',
+        }),
+      )
+      // An approval carries its actor, its instant and its disposition.
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000403',
+          userId: ids.stylistA,
+          periodStart: '2026-04-01',
+          periodEnd: '2026-04-30',
+          status: 'approved',
+        }),
+      )
+      // A payment carries its payer, its instant, its method, its reference and its settled amount.
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000404',
+          userId: ids.stylistA,
+          periodStart: '2026-03-01',
+          periodEnd: '2026-03-31',
+          status: 'paid',
+          approvedBy: ids.managerA,
+          approvedAt: '2026-04-01T07:00:00.000Z',
+          disposition: 'payable',
+        }),
+      )
+      // The edition of a salon statement is a positive integer.
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000405',
+          userId: ids.stylistA,
+          periodStart: '2026-02-01',
+          periodEnd: '2026-02-28',
+          edition: 0,
+        }),
+      )
+      // The currency of a salon statement is one of the six GCC currencies.
+      await expectRefused(() =>
+        insertSalonStatement({
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000406',
+          userId: ids.stylistA,
+          currency: 'USD',
+          periodStart: '2026-01-01',
+          periodEnd: '2026-01-31',
+        }),
+      )
+    })
+
+    it('keeps the approved evidence immutable', async () => {
+      const statementId = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000501',
+        userId: ids.stylistA,
+        periodStart: '2025-12-01',
+        periodEnd: '2025-12-31',
+        status: 'approved',
+        totalAmount: '18.000',
+        approvedBy: ids.managerA,
+        approvedAt: '2026-01-01T07:00:00.000Z',
+        disposition: 'payable',
+      })
+
+      const immutable: Array<[string, unknown]> = [
+        ['total_amount', '19.000'],
+        ['approved_by', ids.dualA],
+        ['approved_at', '2026-01-02T07:00:00.000Z'],
+        ['employee_name', 'Renamed'],
+        ['edition', 2],
+        ['user_id', ids.stylistA2],
+        ['currency', 'BHD'],
+      ]
+
+      for (const [column, value] of immutable) {
+        await expectRefused(() =>
+          fixture.query(`UPDATE public.commission_payouts SET ${column} = $1 WHERE id = $2`, [
+            value,
+            statementId,
+          ]),
+        )
+      }
+
+      const [unchanged] = await fixture.query<{
+        total_amount: string
+        approved_by: string | null
+        employee_name: string
+        edition: number
+      }>(
+        'SELECT total_amount, approved_by, employee_name, edition FROM public.commission_payouts WHERE id = $1',
+        [statementId],
+      )
+      expect(unchanged).toEqual({
+        total_amount: '18.000',
+        approved_by: ids.managerA,
+        employee_name: 'Stylist One',
+        edition: 1,
+      })
+    })
+
+    it('isolates the membership table with forced tenant row level security', async () => {
+      const [table] = await fixture.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+        "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'public.salon_statement_lines'::regclass",
+      )
+      expect(table).toEqual({ relrowsecurity: true, relforcerowsecurity: true })
+
+      const statementA = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000601',
+        userId: ids.stylistA,
+        periodStart: '2025-11-01',
+        periodEnd: '2025-11-30',
+      })
+      const statementB = await insertSalonStatement({
+        tenantId: ids.tenantB,
+        payoutNo: 'PAY-000601',
+        userId: ids.stylistB,
+        periodStart: '2025-11-01',
+        periodEnd: '2025-11-30',
+        createdBy: ids.ownerB,
+      })
+      await insertLine({ tenantId: ids.tenantA, payoutId: statementA, eventId: eventA })
+      await insertLine({ tenantId: ids.tenantB, payoutId: statementB, eventId: eventB })
+
+      const visible = await fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
+        run<{ tenant_id: string; rows: number }>(
+          'SELECT tenant_id, count(*)::int AS rows FROM public.salon_statement_lines GROUP BY tenant_id',
+        ),
+      )
+      expect(visible).toEqual([{ tenant_id: ids.tenantA, rows: 1 }])
+
+      // A session of company A cannot write a line of company B.
+      await expectRefused(() =>
+        fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
+          run(
+            'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed)' +
+              ' VALUES ($1, $2, $3, NULL, false)',
+            [ids.tenantB, statementB, eventB],
+          ),
+        ),
+      )
+    })
+
+    it('allows the controlled privileged deletion only', async () => {
+      const statementId = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000701',
+        userId: ids.stylistA,
+        periodStart: '2025-10-01',
+        periodEnd: '2025-10-31',
+      })
+      await insertLine({
+        tenantId: ids.tenantA,
+        payoutId: statementId,
+        eventId: eventA,
+        claimed: true,
+      })
+
+      // An ordinary session may neither modify nor delete claimed evidence.
+      await expectRefused(() =>
+        fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
+          run('UPDATE public.salon_statement_lines SET claimed = false WHERE tenant_id = $1', [
+            ids.tenantA,
+          ]),
+        ),
+      )
+      await expectRefused(() =>
+        fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
+          run('DELETE FROM public.salon_statement_lines WHERE tenant_id = $1', [ids.tenantA]),
+        ),
+      )
+
+      const before = await fixture.query<{ rows: number }>(
+        'SELECT count(*)::int AS rows FROM public.salon_statement_lines WHERE tenant_id = $1 AND payout_id = $2',
+        [ids.tenantA, statementId],
+      )
+      expect(before).toEqual([{ rows: 1 }])
+
+      // The privileged erasure path of the product removes it.
+      await fixture.query('DELETE FROM public.salon_statement_lines WHERE tenant_id = $1 AND payout_id = $2', [
+        ids.tenantA,
+        statementId,
+      ])
+      const after = await fixture.query<{ rows: number }>(
+        'SELECT count(*)::int AS rows FROM public.salon_statement_lines WHERE tenant_id = $1 AND payout_id = $2',
+        [ids.tenantA, statementId],
+      )
+      expect(after).toEqual([{ rows: 0 }])
+    })
+  })
+
+  it('names the migration it applies', () => {
+    expect(salonStatementMigrationTag()).toMatch(/_salon_commission_statements$/)
+  })
+})
