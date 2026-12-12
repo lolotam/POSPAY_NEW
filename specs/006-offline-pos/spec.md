@@ -8,6 +8,21 @@
 
 **Input**: Let a restaurant POS continue taking orders, sending kitchen work, accepting eligible payments and printing receipts during an internet outage. Preserve every accepted action on the device until it is reconciled with the server. Restore normal service without losing or duplicating orders, payments or kitchen work. Make conflicts, expired access and outstanding money visible to authorized staff. This is a heavy-tier station because it affects money, tenant isolation and device security. It supplies the offline part of restaurant pilot exit gate G3.
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q1: How does kitchen work reach the kitchen during an outage? → A: The POS shows each sent ticket and offers browser printing at the cashier during the outage. The kitchen screen catches up from the synced queue on reconnect and shows each batch once. Re-check when the owner settles the per-branch output modes (kitchen screen, browser print, print agent). (PM, 2026-12-12)
+- Q2: Which tenders complete offline? → **Pending owner.** Option A: cash, on-account capped per customer and per device, and card/KNET taken on the standalone terminal recorded as "pending verification" and checked after sync. Option B: cash and capped on-account; card/KNET refused offline. The design must make A or B a small switch (one allowed-offline-tender rule), not a redesign. (PM, 2026-12-12)
+- Q3: Maximum offline age? → A: Fixed at 24 hours. Not a tenant setting. (PM, 2026-12-12)
+- Q4: Offline receipt numbering? → A: A device-prefixed offline number, linked to the server invoice number on sync; searchable by either. (PM, 2026-12-12)
+- Q5: May a signed-in cashier keep selling after the online session expires? → A: Yes, under a time-limited offline grant, with these conditions (PM, 2026-12-12):
+  - The grant is issued only at an online sign-in on an enrolled device.
+  - It is signed by the server and carries tenant, branch, device, user and an expiry no later than the Q3 limit.
+  - It is kept in non-exportable storage where the platform allows it, and it is never refreshed offline.
+  - On reconnect the server revokes it if the user or device was deactivated, and that device's sync goes to quarantine (owner decision AC5: deactivated accounts are blocked everywhere).
+  - After a configurable idle time the screen locks; only the same signed-in user can unlock it, and user switching is impossible offline.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Keep selling for cash during an outage (Priority: P1)
@@ -203,9 +218,11 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - **FR-004**: The POS MUST retain the minimum information needed to reopen the prepared register, price available items, apply permitted adjustments, identify eligible customers, restore local bills and reproduce offline receipts.
 - **FR-005**: The POS MUST require an existing authorized cashier and an open shift before accepting offline sales. Opening a shift offline MUST be refused.
 - **FR-006**: A new cashier sign-in, account switch or grant of permissions MUST require connectivity. The POS MUST NOT introduce a cashier PIN or retain a password for offline sign-in.
-- **FR-007**: Offline continuation MUST follow the approved session policy. [NEEDS CLARIFICATION: May an already signed-in cashier continue under time-limited offline authority after the online session expires, or must selling stop at session expiry?]
+- **FR-007**: An already signed-in cashier MAY continue selling after the online session expires, only under an offline grant (Clarifications Q5). The grant MUST be issued only at an online sign-in on an enrolled device; MUST be server-signed and bound to tenant, branch, device and user; MUST expire no later than the offline age limit (FR-009); MUST be kept in non-exportable storage where the platform allows it; and MUST NOT be renewed offline.
+- **FR-007a**: On reconnect, the server MUST reject a grant whose user or device has been deactivated, and MUST place that device's unsynced work in quarantine (FR-092) rather than accepting it as normal sales.
+- **FR-007b**: After an idle time the POS MUST lock the screen. Only the same signed-in user MAY unlock it; switching users offline MUST be impossible. The idle time is a tenant setting with a default of 5 minutes. The unlock mechanism is chosen in the plan and MUST NOT introduce a cashier PIN for sign-in or allow another user to sign in.
 - **FR-008**: The POS MUST distinguish loss of connectivity from a confirmed loss of authorization. A failed connection alone MUST NOT erase work or count as confirmed revocation.
-- **FR-009**: A device MUST stop accepting new sales when its permitted offline age is reached. [NEEDS CLARIFICATION: Use a fixed 24-hour limit, or a tenant-configurable limit with 24 hours as the default?]
+- **FR-009**: A device MUST stop accepting new sales when it has been offline for 24 hours (fixed, not configurable; Clarifications Q3).
 - **FR-010**: Offline age MUST run from the last successful authorized synchronization of selling information. Restarting the application, changing the clock or briefly reaching the server MUST NOT renew it.
 - **FR-011**: The POS MUST display the remaining offline selling time and warn the cashier during the final hour. If elapsed time cannot be established reliably, the POS MUST suspend selling until online verification.
 - **FR-012**: Reaching the age limit MUST preserve all saved work. Synchronization and authorized recovery MUST remain possible regardless of the age of that work.
@@ -252,7 +269,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 #### Payments, money and shifts
 
 - **FR-043**: The POS MUST allow an authorized cashier to complete a cash sale offline against the original confirmed open shift. It MUST calculate the amount received, change and cash retained.
-- **FR-044**: The POS MUST apply the approved offline tender policy. [NEEDS CLARIFICATION: Allow cash and capped on-account sales with card/KNET pending verification, allow cash and capped on-account sales but refuse card/KNET, or allow cash only?]
+- **FR-044**: The POS MUST apply one offline tender rule: cash and capped on-account are allowed offline; whether card/KNET is allowed as "pending verification" (option A) or refused (option B) is **pending the owner** (Clarifications Q2). Switching between A and B MUST change only that rule, not the queue, sync or reconciliation design.
 - **FR-045**: Where offline on-account sales are allowed, the POS MUST require an eligible existing customer and enforce both a per-customer cap and an aggregate per-device cap.
 - **FR-046**: Offline credit MUST NOT exceed the smaller of the customer's remaining authorized allowance and the device's remaining allowance. Missing or exhausted allowances MUST prevent further offline credit.
 - **FR-047**: Outstanding offline credit MUST consume its allowance across bills, reloads and retries. Allowances MUST NOT reset until the server confirms the corresponding reconciliation.
@@ -273,7 +290,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 #### Offline receipts
 
 - **FR-061**: A completed offline sale MUST produce a printable receipt without requiring access to the hosted service.
-- **FR-062**: Each offline receipt MUST have a unique, searchable reference. [NEEDS CLARIFICATION: Use a device-prefixed offline number linked to the final server invoice on sync, or reserve invoice-number blocks for each device in advance?]
+- **FR-062**: Each offline receipt MUST carry a unique device-prefixed offline number. On sync it MUST be linked to the server invoice number, and staff MUST be able to find the sale by either number (Clarifications Q4).
 - **FR-063**: The receipt MUST clearly identify its offline status and show the original transaction time, branch, cashier, bill details, amounts, tender and change. It MUST preserve the receipt details required by station 5.0.
 - **FR-064**: An offline receipt reference MUST never be reused for another sale, including after a restart, retry or device replacement.
 - **FR-065**: Synchronization MUST preserve the link between the original offline receipt and the final invoice. Authorized users MUST be able to find the sale using either reference.
@@ -283,7 +300,7 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 #### Kitchen operation during an outage
 
 - **FR-068**: The POS MUST preserve each offline kitchen submission as a distinct station 5.0 batch with its order, quantities, modifiers, preparation notes and original submission time.
-- **FR-069**: The outage procedure MUST provide a clear way to hand preparation instructions to the kitchen. [NEEDS CLARIFICATION: Use a cashier-displayed or locally printed ticket with screen recovery, a local network relay, or a manual paper procedure with queued kitchen sends?]
+- **FR-069**: During an outage the POS MUST show each sent kitchen ticket and offer browser printing at the cashier. On reconnect the kitchen screen MUST receive the queued batches and show each batch exactly once (Clarifications Q1).
 - **FR-070**: The POS MUST distinguish a locally saved submission, a confirmed local handoff, an uncertain handoff and server confirmation. It MUST NOT claim that a disconnected kitchen screen received an instruction.
 - **FR-071**: Every local kitchen instruction MUST carry a stable batch reference recognizable during reconciliation. Additional submissions MUST exclude quantities already submitted.
 - **FR-072**: A batch handed to the kitchen offline MUST synchronize under its original identity. Recovery MUST preserve its handoff record and MUST NOT trigger another original preparation instruction or automatic original print.
