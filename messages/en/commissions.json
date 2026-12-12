@@ -263,5 +263,104 @@
       "SALARY_MULTIPLE_UNSUPPORTED": "The salary multiplier is not available yet",
       "PACKAGE_SALE_DISABLED": "The sale of a package is not available yet"
     }
+  },
+  "salonStatements": {
+    "title": "Salon commission statements",
+    "subtitle": "Prepare a statement from the recorded commission events of an employee and review its evidence.",
+    "loading": "Loading the salon statements...",
+    "tableCaption": "The salon commission statements of the company",
+    "denied": {
+      "title": "No access to the salon commission statements",
+      "description": "The salon commission statements are managed by the owner, the manager and the sales manager of the company."
+    },
+    "empty": {
+      "title": "No salon statement yet",
+      "description": "Prepare the first statement of an employee for a month."
+    },
+    "noActivity": {
+      "title": "No new activity for this month",
+      "description": "Nothing was recorded for this employee and this month, so no statement was created.",
+      "carry": "Outstanding carry"
+    },
+    "notFound": {
+      "title": "The statement does not exist",
+      "description": "It may belong to another company, or it was never created."
+    },
+    "error": {
+      "title": "The salon statements could not be read",
+      "prepare": "The statement could not be prepared"
+    },
+    "filters": {
+      "employee": "Employee",
+      "month": "Attribution month",
+      "currency": "Currency",
+      "status": "State",
+      "allEmployees": "All employees",
+      "allCurrencies": "All currencies",
+      "allStates": "All states"
+    },
+    "actions": {
+      "prepare": "Prepare the statement",
+      "preparing": "Preparing the statement",
+      "open": "Open",
+      "back": "Back to the salon statements"
+    },
+    "columns": {
+      "number": "Number",
+      "employee": "Staff member",
+      "month": "Month",
+      "edition": "Edition",
+      "state": "Status",
+      "events": "Events",
+      "net": "Net",
+      "carryIn": "Carry in",
+      "due": "Amount due"
+    },
+    "states": {
+      "DRAFT": "Draft",
+      "APPROVED": "Approved",
+      "PAID": "Paid"
+    },
+    "detail": {
+      "title": "The salon commission statement",
+      "employee": "Staff member",
+      "number": "Number",
+      "month": "Month",
+      "edition": "Edition",
+      "currency": "Currency",
+      "status": "Status",
+      "events": "Events"
+    },
+    "summary": {
+      "title": "The totals of the statement",
+      "gross": "Gross",
+      "deductions": "Deductions",
+      "net": "Net",
+      "carryIn": "Carry in",
+      "due": "Amount due"
+    },
+    "carry": {
+      "title": "The carried sources of the statement",
+      "number": "Source number",
+      "month": "Source month",
+      "edition": "Source edition",
+      "amount": "Source amount"
+    },
+    "evidence": {
+      "title": "The evidence of the statement",
+      "empty": "This statement reports no event.",
+      "kind": "Kind",
+      "businessDate": "Business date",
+      "amount": "Commission",
+      "originalEarningDate": "Original earning date",
+      "zone": "Earning timezone",
+      "share": "Share",
+      "kinds": {
+        "earn": "Earning",
+        "return": "Return",
+        "void": "Void",
+        "other": "Event"
+      }
+    }
   }
 }

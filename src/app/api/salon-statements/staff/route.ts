@@ -4,6 +4,7 @@ import { withTenant } from '@/lib/db/tenant-context'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
+import { invalidRequest } from '@/lib/commissions/statements/http'
 import { salonStatementStaffSchema } from '@/lib/validation/schemas/salon-statements'
 import { authorizeSalonStatementOperation } from '@/lib/commissions/statements/access'
 import { listSalonStatementStaff } from '@/lib/commissions/statements/read'
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
       if (access.refusal) return access.refusal
 
       const parsed = validateSearchParams(request, salonStatementStaffSchema)
-      if (!parsed.success) return parsed.response
+      if (!parsed.success) return await invalidRequest(parsed.response)
 
       const staff = await listSalonStatementStaff(db, session.user.tenantId, parsed.data)
       return NextResponse.json(staff, { headers: NO_STORE })

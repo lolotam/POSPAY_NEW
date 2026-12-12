@@ -11,47 +11,30 @@
  * The function runs inside the tenant transaction of the route and takes the
  * advisory lock of its stream, so two prepares of the same employee, currency
  * and month wait for each other instead of fighting over the one active draft.
+ * An amount that leaves the supported range is refused before a single row is
+ * written.
  */
 
-import { createHash } from 'node:crypto'
-import { and, eq, sql, type SQL } from 'drizzle-orm'
-import { commissionPayouts, salonStatementLines } from '@/lib/db/schema'
-import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { absThousandths, addThousandths, sumThousandths } from './money'
-
-/** The rows a raw statement returns. */
-async function rowsOf<T>(db: TenantDb, query: SQL): Promise<T[]> {
-  const result = await db.execute(query)
-  return ((result as { rows?: unknown[] }).rows ?? []) as T[]
-}
+import { statementTotalsOf, sumThousandths } from './money'
+import {
+  findActiveDraft,
+  findStatementEmployee,
+  insertDraftHeader,
+  lockStatementStream,
+  nextEditionOf,
+  refreshDraftHeader,
+  replacePreviewLines,
+  selectCandidateEvents,
+  selectOutstandingCarry,
+  type SalonStatementStream,
+} from './repository'
+import { salonStatementReviewDigest } from './review'
 
 /** The last calendar day of a `YYYY-MM` month. */
 export function lastDayOfMonth(month: string): string {
   const [year, monthNumber] = month.split('-').map(Number)
   return new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10)
-}
-
-interface EmployeeRow {
-  id: string
-  full_name: string
-}
-
-interface EventRow {
-  id: string
-  kind: string
-  commission_amount: string
-}
-
-interface CarryRow {
-  id: string
-  total_amount: string
-}
-
-interface DraftRow {
-  id: string
-  payout_no: string
-  edition: number
 }
 
 /** The summary of a prepared or refreshed draft (contracts/api.md section 5). */
@@ -100,60 +83,15 @@ export async function prepareSalonStatement(
   const { tenantId, actorId, userId, month, currency } = input
   const periodStart = `${month}-01`
   const periodEnd = lastDayOfMonth(month)
+  const stream: SalonStatementStream = { tenantId, userId, currency, periodStart }
 
-  // The employee belongs to the company of the actor: a person of another
-  // company is answered like a person who does not exist.
-  const [employee] = await rowsOf<EmployeeRow>(
-    db,
-    sql`SELECT id, full_name FROM users WHERE tenant_id = ${tenantId} AND id = ${userId} LIMIT 1`,
-  )
+  const employee = await findStatementEmployee(db, tenantId, userId)
   if (!employee) return { kind: 'employee_not_found' }
 
-  // One stream at a time.
-  await db.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext(${`salon_statement_${tenantId}_${userId}_${currency}_${periodStart}`}))`,
-  )
+  await lockStatementStream(db, stream)
 
-  const events = await rowsOf<EventRow>(
-    db,
-    sql`
-      SELECT e.id, e.kind, e.commission_amount
-        FROM salon_commission_entries e
-       WHERE e.tenant_id = ${tenantId}
-         AND e.user_id = ${userId}
-         AND e.currency = ${currency}
-         AND e.statement_month = ${periodStart}::date
-         AND NOT EXISTS (
-               SELECT 1 FROM salon_statement_lines l
-                WHERE l.tenant_id = e.tenant_id AND l.event_id = e.id AND l.claimed
-             )
-       ORDER BY e.posted_at, e.id
-    `,
-  )
-
-  // The outstanding carry of the same employee and currency: an approved
-  // statement that was carried forward and that no approved statement consumed.
-  // Only an earlier month can be carried into this statement (data-model.md
-  // section 3.2).
-  const carrySources = await rowsOf<CarryRow>(
-    db,
-    sql`
-      SELECT p.id, p.total_amount
-        FROM commission_payouts p
-       WHERE p.tenant_id = ${tenantId}
-         AND p.origin = 'salon'
-         AND p.user_id = ${userId}
-         AND p.currency = ${currency}
-         AND p.status = 'approved'
-         AND p.disposition = 'carry_forward'
-         AND p.period_start < ${periodStart}::date
-         AND NOT EXISTS (
-               SELECT 1 FROM salon_statement_lines l
-                WHERE l.tenant_id = p.tenant_id AND l.carry_from_id = p.id AND l.claimed
-             )
-       ORDER BY p.period_start, p.edition, p.id
-    `,
-  )
+  const events = await selectCandidateEvents(db, stream)
+  const carrySources = await selectOutstandingCarry(db, stream)
 
   if (events.length === 0) {
     // No event to report: no payout is created and no carry is claimed.
@@ -163,37 +101,19 @@ export async function prepareSalonStatement(
         result: 'NO_ACTIVITY',
         month,
         currency,
-        outstandingCarry: sumThousandths(carrySources.map((source) => source.total_amount)),
+        outstandingCarry: sumThousandths(carrySources.map((source) => source.amount)),
       },
     }
   }
 
-  const gross = sumThousandths(
-    events.filter((event) => event.kind === 'earn').map((event) => event.commission_amount),
+  // The exact totals of the evidence, refused before any write when an amount
+  // leaves the supported range of data-model.md section 5.1.
+  const totals = statementTotalsOf(
+    events.map((event) => ({ kind: event.kind, amount: event.amount })),
+    carrySources.map((source) => source.amount),
   )
-  const deductions = absThousandths(
-    sumThousandths(
-      events.filter((event) => event.kind !== 'earn').map((event) => event.commission_amount),
-    ),
-  )
-  const net = sumThousandths(events.map((event) => event.commission_amount))
-  const carryIn = sumThousandths(carrySources.map((source) => source.total_amount))
-  const due = addThousandths(net, carryIn)
 
-  const [draft] = await rowsOf<DraftRow>(
-    db,
-    sql`
-      SELECT id, payout_no, edition
-        FROM commission_payouts
-       WHERE tenant_id = ${tenantId}
-         AND origin = 'salon'
-         AND user_id = ${userId}
-         AND currency = ${currency}
-         AND period_start = ${periodStart}::date
-         AND status = 'draft'
-       LIMIT 1
-    `,
-  )
+  const draft = await findActiveDraft(db, stream)
 
   let statementId: string
   let number: string
@@ -201,104 +121,58 @@ export async function prepareSalonStatement(
   let created = false
 
   if (draft) {
-    // Refresh the active draft: its preview lines are replaced by the evidence
-    // of now, and its header follows them.
     statementId = draft.id
-    number = draft.payout_no
+    number = draft.number
     edition = draft.edition
-
-    await db
-      .delete(salonStatementLines)
-      .where(
-        and(
-          eq(salonStatementLines.tenantId, tenantId),
-          eq(salonStatementLines.payoutId, statementId),
-          eq(salonStatementLines.claimed, false),
-        ),
-      )
-
-    await db
-      .update(commissionPayouts)
-      .set({
-        employeeName: employee.full_name,
-        commissionsCount: events.length,
-        totalAmount: due,
-      })
-      .where(and(eq(commissionPayouts.tenantId, tenantId), eq(commissionPayouts.id, statementId)))
+    await refreshDraftHeader(db, {
+      stream,
+      draftId: draft.id,
+      employeeName: employee.name,
+      eventCount: events.length,
+      totalAmount: totals.due,
+    })
   } else {
     // A new edition of the month: the primary one, or a supplement when the
     // earlier editions are frozen.
-    const [highest] = await rowsOf<{ edition: number | null }>(
-      db,
-      sql`
-        SELECT MAX(edition) AS edition
-          FROM commission_payouts
-         WHERE tenant_id = ${tenantId}
-           AND origin = 'salon'
-           AND user_id = ${userId}
-           AND currency = ${currency}
-           AND period_start = ${periodStart}::date
-      `,
-    )
-    edition = Number(highest?.edition ?? 0) + 1
-    number = await nextDocumentNumber(db, tenantId, DOCUMENT_SERIES.commissionPayout)
-
-    const [inserted] = await db
-      .insert(commissionPayouts)
-      .values({
-        tenantId,
-        payoutNo: number,
-        userId,
-        periodStart,
-        periodEnd,
-        totalAmount: due,
-        commissionsCount: events.length,
-        status: 'draft',
-        origin: 'salon',
-        employeeName: employee.full_name,
-        currency,
-        edition,
-        createdBy: actorId,
-      })
-      .returning({ id: commissionPayouts.id })
-
+    edition = await nextEditionOf(db, stream)
+    const inserted = await insertDraftHeader(db, {
+      stream,
+      employeeName: employee.name,
+      edition,
+      periodEnd,
+      actorId,
+      eventCount: events.length,
+      totalAmount: totals.due,
+    })
     statementId = inserted.id
+    number = inserted.number
     created = true
   }
 
-  // The preview membership of the draft: the events it reports and the carry it
-  // would consume. Nothing is claimed before the approval.
-  await db.insert(salonStatementLines).values([
-    ...events.map((event) => ({
-      tenantId,
-      payoutId: statementId,
-      eventId: event.id,
-      carryFromId: null,
-      claimed: false,
-    })),
-    ...carrySources.map((source) => ({
-      tenantId,
-      payoutId: statementId,
-      eventId: null,
-      carryFromId: source.id,
-      claimed: false,
-    })),
-  ])
+  await replacePreviewLines(db, {
+    tenantId,
+    payoutId: statementId,
+    eventIds: events.map((event) => event.id),
+    carrySourceIds: carrySources.map((source) => source.id),
+  })
 
-  const reviewDigest = createHash('sha256')
-    .update(
-      JSON.stringify({
-        id: statementId,
-        month,
-        currency,
-        edition,
-        events: events.map((event) => event.id),
-        carry: carrySources.map((source) => source.id),
-        due,
-      }),
-      'utf8',
-    )
-    .digest('hex')
+  const reviewDigest = salonStatementReviewDigest({
+    tenantId,
+    statementId,
+    employeeId: employee.id,
+    employeeName: employee.name,
+    currency,
+    periodStart,
+    periodEnd,
+    edition,
+    events: events.map((event) => ({
+      id: event.id,
+      amount: event.amount,
+      postingZone: event.postingZone,
+    })),
+    carrySources: carrySources.map((source) => ({ id: source.id, amount: source.amount })),
+    totals,
+  })
 
   return {
     kind: 'statement',
@@ -311,11 +185,11 @@ export async function prepareSalonStatement(
       month,
       currency,
       eventCount: events.length,
-      gross,
-      deductions,
-      net,
-      carryIn,
-      due,
+      gross: totals.gross,
+      deductions: totals.deductions,
+      net: totals.net,
+      carryIn: totals.carryIn,
+      due: totals.due,
       reviewDigest,
     },
   }

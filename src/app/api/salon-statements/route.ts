@@ -4,6 +4,8 @@ import { withTenant } from '@/lib/db/tenant-context'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
+import { invalidRequest, moneyRangeExceeded } from '@/lib/commissions/statements/http'
+import { SalonStatementAmountError } from '@/lib/commissions/statements/money'
 import {
   prepareSalonStatementSchema,
   salonStatementsListSchema,
@@ -55,7 +57,7 @@ export async function GET(request: NextRequest) {
       if (access.refusal) return access.refusal
 
       const parsed = validateSearchParams(request, salonStatementsListSchema)
-      if (!parsed.success) return parsed.response
+      if (!parsed.success) return await invalidRequest(parsed.response)
 
       const statements = await listSalonStatements(db, session.user.tenantId, parsed.data)
       return NextResponse.json(statements, { headers: NO_STORE })
@@ -90,7 +92,7 @@ export async function POST(request: NextRequest) {
       if (access.refusal) return access.refusal
 
       const parsed = await validateBody(request, prepareSalonStatementSchema)
-      if (!parsed.success) return parsed.response
+      if (!parsed.success) return await invalidRequest(parsed.response)
 
       const requestHash = hashRequest('POST /api/salon-statements', {}, parsed.data)
       const reservation = idempotencyKey
@@ -108,13 +110,20 @@ export async function POST(request: NextRequest) {
         db,
         reservation,
         async () => {
-          const result = await prepareSalonStatement(db, {
-            tenantId: session.user.tenantId,
-            actorId,
-            userId: parsed.data.userId,
-            month: parsed.data.month,
-            currency: parsed.data.currency,
-          })
+          let result: Awaited<ReturnType<typeof prepareSalonStatement>>
+          try {
+            result = await prepareSalonStatement(db, {
+              tenantId: session.user.tenantId,
+              actorId,
+              userId: parsed.data.userId,
+              month: parsed.data.month,
+              currency: parsed.data.currency,
+            })
+          } catch (error) {
+            // The exact amount leaves the supported range: nothing was written.
+            if (error instanceof SalonStatementAmountError) return moneyRangeExceeded()
+            throw error
+          }
 
           if (result.kind === 'employee_not_found') {
             return NextResponse.json(
