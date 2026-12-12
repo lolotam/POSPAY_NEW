@@ -590,7 +590,12 @@
       "partsNotAvailable": "Parts not available",
       "serviceNoLongerNeeded": "Service no longer needed",
       "duplicateEntry": "Duplicate entry",
-      "errorInCreation": "Error in creation"
+      "errorInCreation": "Error in creation",
+      "customerLeft": "Customer left",
+      "kitchenIssue": "Kitchen issue",
+      "ingredientUnavailable": "Ingredient unavailable",
+      "longWaitTime": "Long wait time",
+      "wrongOrder": "Wrong order"
     }
   },
   "invoiceModal": {

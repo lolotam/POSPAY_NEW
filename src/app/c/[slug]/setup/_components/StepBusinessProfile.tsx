@@ -89,35 +89,42 @@ function CoATreeNode({ account, numbered, depth = 0 }: { account: AccountTemplat
   )
 }
 
+/**
+ * The common time zones of the wizard.
+ *
+ * The value of a zone is its IANA name, and it never changes. The caption of
+ * a zone is the offset and the name of the zone in the language of the
+ * screen, so an Arabic setup never shows an English city.
+ */
 const COMMON_TIMEZONES = [
-  { value: 'Pacific/Midway', label: '(UTC-11:00) Midway Island' },
-  { value: 'Pacific/Honolulu', label: '(UTC-10:00) Hawaii' },
-  { value: 'America/Anchorage', label: '(UTC-09:00) Alaska' },
-  { value: 'America/Los_Angeles', label: '(UTC-08:00) Pacific Time (US)' },
-  { value: 'America/Denver', label: '(UTC-07:00) Mountain Time (US)' },
-  { value: 'America/Chicago', label: '(UTC-06:00) Central Time (US)' },
-  { value: 'America/New_York', label: '(UTC-05:00) Eastern Time (US)' },
-  { value: 'America/Sao_Paulo', label: '(UTC-03:00) Brasilia' },
-  { value: 'Atlantic/Azores', label: '(UTC-01:00) Azores' },
-  { value: 'Europe/London', label: '(UTC+00:00) London, Dublin' },
-  { value: 'Europe/Paris', label: '(UTC+01:00) Paris, Berlin, Rome' },
-  { value: 'Europe/Istanbul', label: '(UTC+03:00) Istanbul' },
-  { value: 'Asia/Kuwait', label: '(UTC+03:00) Kuwait' },
-  { value: 'Asia/Riyadh', label: '(UTC+03:00) Riyadh' },
-  { value: 'Asia/Qatar', label: '(UTC+03:00) Doha' },
-  { value: 'Asia/Bahrain', label: '(UTC+03:00) Manama' },
-  { value: 'Asia/Dubai', label: '(UTC+04:00) Dubai, Abu Dhabi' },
-  { value: 'Asia/Muscat', label: '(UTC+04:00) Muscat' },
-  { value: 'Asia/Karachi', label: '(UTC+05:00) Karachi' },
-  { value: 'Asia/Kolkata', label: '(UTC+05:30) India' },
-  { value: 'Asia/Dhaka', label: '(UTC+06:00) Dhaka' },
-  { value: 'Asia/Bangkok', label: '(UTC+07:00) Bangkok, Jakarta' },
-  { value: 'Asia/Singapore', label: '(UTC+08:00) Singapore, Kuala Lumpur' },
-  { value: 'Asia/Shanghai', label: '(UTC+08:00) Beijing, Shanghai' },
-  { value: 'Asia/Tokyo', label: '(UTC+09:00) Tokyo, Seoul' },
-  { value: 'Australia/Sydney', label: '(UTC+10:00) Sydney, Melbourne' },
-  { value: 'Pacific/Auckland', label: '(UTC+12:00) Auckland' },
-]
+  { value: 'Pacific/Midway', offset: 'UTC-11:00', key: 'midway' },
+  { value: 'Pacific/Honolulu', offset: 'UTC-10:00', key: 'honolulu' },
+  { value: 'America/Anchorage', offset: 'UTC-09:00', key: 'anchorage' },
+  { value: 'America/Los_Angeles', offset: 'UTC-08:00', key: 'pacificTime' },
+  { value: 'America/Denver', offset: 'UTC-07:00', key: 'mountainTime' },
+  { value: 'America/Chicago', offset: 'UTC-06:00', key: 'centralTime' },
+  { value: 'America/New_York', offset: 'UTC-05:00', key: 'easternTime' },
+  { value: 'America/Sao_Paulo', offset: 'UTC-03:00', key: 'brasilia' },
+  { value: 'Atlantic/Azores', offset: 'UTC-01:00', key: 'azores' },
+  { value: 'Europe/London', offset: 'UTC+00:00', key: 'london' },
+  { value: 'Europe/Paris', offset: 'UTC+01:00', key: 'paris' },
+  { value: 'Europe/Istanbul', offset: 'UTC+03:00', key: 'istanbul' },
+  { value: 'Asia/Kuwait', offset: 'UTC+03:00', key: 'kuwait' },
+  { value: 'Asia/Riyadh', offset: 'UTC+03:00', key: 'riyadh' },
+  { value: 'Asia/Qatar', offset: 'UTC+03:00', key: 'doha' },
+  { value: 'Asia/Bahrain', offset: 'UTC+03:00', key: 'manama' },
+  { value: 'Asia/Dubai', offset: 'UTC+04:00', key: 'dubai' },
+  { value: 'Asia/Muscat', offset: 'UTC+04:00', key: 'muscat' },
+  { value: 'Asia/Karachi', offset: 'UTC+05:00', key: 'karachi' },
+  { value: 'Asia/Kolkata', offset: 'UTC+05:30', key: 'india' },
+  { value: 'Asia/Dhaka', offset: 'UTC+06:00', key: 'dhaka' },
+  { value: 'Asia/Bangkok', offset: 'UTC+07:00', key: 'bangkok' },
+  { value: 'Asia/Singapore', offset: 'UTC+08:00', key: 'singapore' },
+  { value: 'Asia/Shanghai', offset: 'UTC+08:00', key: 'beijing' },
+  { value: 'Asia/Tokyo', offset: 'UTC+09:00', key: 'tokyo' },
+  { value: 'Australia/Sydney', offset: 'UTC+10:00', key: 'sydney' },
+  { value: 'Pacific/Auckland', offset: 'UTC+12:00', key: 'auckland' },
+] as const
 
 function computeFiscalYearEnd(startDate: string): string {
   if (!startDate) return ''
@@ -218,13 +225,17 @@ export function StepBusinessProfile({
 
   const timezoneValue = data.timezone || DEFAULT_TIMEZONE
   const timezoneItems = useMemo(() => {
-    const items = COMMON_TIMEZONES.map((tz) => ({ value: tz.value, label: tz.label }))
-    // The detected timezone is not always on the common list.
+    const items: { value: string; label: string }[] = COMMON_TIMEZONES.map((tz) => ({
+      value: tz.value,
+      label: `(${tz.offset}) ${t(`businessProfile.timezones.${tz.key}`)}`,
+    }))
+    // The detected timezone is not always on the common list: a zone this
+    // product does not know keeps its own IANA name.
     if (data.timezone && !items.some((item) => item.value === data.timezone)) {
       items.push({ value: data.timezone, label: data.timezone })
     }
     return items
-  }, [data.timezone])
+  }, [data.timezone, t])
 
   const coaTemplateItems = [{ value: 'numbered', label: t('businessProfile.accounting.coaTemplateNumbered') }]
 

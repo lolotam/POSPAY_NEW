@@ -311,7 +311,8 @@
       "draft": "مسودة",
       "submitted": "مُرسل",
       "cancelled": "ملغى"
-    }
+    },
+    "dateLabel": "تاريخ الملخص"
   },
   "giftCards": {
     "title": "بطاقات الهدايا",

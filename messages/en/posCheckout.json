@@ -311,7 +311,8 @@
       "draft": "Draft",
       "submitted": "Submitted",
       "cancelled": "Cancelled"
-    }
+    },
+    "dateLabel": "Summary date"
   },
   "giftCards": {
     "title": "Gift Cards",

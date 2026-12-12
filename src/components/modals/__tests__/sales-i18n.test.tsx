@@ -364,3 +364,84 @@ describe('A2 — Field display direction', () => {
     expect(writeText).toHaveBeenCalledWith('+965 99112233')
   })
 })
+
+describe('sales namespace — restaurant cancellation reasons (T011)', () => {
+  // The eight reasons the restaurant tenant carries (the seed of the setup).
+  const RESTAURANT_REASONS = [
+    'Customer request',
+    'Duplicate entry',
+    'Error in creation',
+    'Customer left',
+    'Kitchen issue',
+    'Ingredient unavailable',
+    'Long wait time',
+    'Wrong order',
+  ]
+
+  it('names the known restaurant reasons in the modal and keeps the custom ones raw', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        ...RESTAURANT_REASONS.map((reason) => ({ reason })),
+        { reason: 'Other' },
+        { reason: 'VIP came late' },
+      ],
+    })
+
+    renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={jest.fn()}
+        documentType="sales_order"
+      />,
+      'ar',
+      'restaurant',
+    )
+
+    // The reasons of the tenant arrive and replace the built-in ones.
+    await screen.findByRole('button', { name: 'طلب خاطئ' })
+    for (const caption of [
+      'طلب العميل',
+      'إدخال مكرر',
+      'خطأ في الإنشاء',
+      'غادر العميل',
+      'مشكلة في المطبخ',
+      'المكوّن غير متوفر',
+      'انتظار طويل',
+      'طلب خاطئ',
+    ]) {
+      expect(await screen.findByRole('button', { name: caption })).toBeInTheDocument()
+    }
+
+    // A reason the tenant typed keeps its own text.
+    expect(screen.getByRole('button', { name: 'Other' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'VIP came late' })).toBeInTheDocument()
+  })
+
+  it('submits the raw reason when the Arabic caption of a known reason is chosen', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onConfirm = jest.fn()
+
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => RESTAURANT_REASONS.map((reason) => ({ reason })),
+    })
+
+    renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={onConfirm}
+        documentType="sales_order"
+      />,
+      'ar',
+      'restaurant',
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'طلب خاطئ' }))
+    await user.click(screen.getByRole('button', { name: 'نعم، ألغِ المستند' }))
+
+    expect(onConfirm).toHaveBeenCalledWith('Wrong order')
+  })
+})

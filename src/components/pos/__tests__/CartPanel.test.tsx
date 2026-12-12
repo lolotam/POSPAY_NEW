@@ -329,3 +329,243 @@ describe('CartPanel', () => {
     expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
   })
 })
+
+
+describe('CartPanel layout (restaurant register)', () => {
+  const RESTAURANT_COMPANY: CompanyContext = {
+    ...KWD_COMPANY,
+    businessType: 'restaurant',
+  }
+
+  const RESTAURANT_CONFIG: POSBusinessConfig = {
+    ...DEFAULT_CONFIG,
+    showOrderTypeSelector: true,
+    showTableSelector: true,
+    enableTips: true,
+    enableKitchenSend: true,
+  }
+
+  const RESTAURANT_CART: CartItem[] = [
+    { cartLineId: 'r-1', itemId: 'i-1', name: 'Chicken Shawarma', quantity: 2, unitPrice: 3.5, total: 7 },
+    { cartLineId: 'r-2', itemId: 'i-2', name: 'Hummus', quantity: 1, unitPrice: 2.25, total: 2.25 },
+    { cartLineId: 'r-3', itemId: 'i-3', name: 'Fresh Orange Juice', quantity: 3, unitPrice: 1.5, total: 4.5 },
+    { cartLineId: 'r-4', itemId: 'i-4', name: 'Falafel Plate', quantity: 1, unitPrice: 4.125, total: 4.125 },
+  ]
+
+  const RESTAURANT_TABLES = Array.from({ length: 8 }, (_, index) => ({
+    id: `table-${index + 1}`,
+    name: `T${index + 1}`,
+    area: 'Main',
+    capacity: 4,
+    status: 'available',
+  }))
+
+  function renderRestaurantCart(overrides: Partial<React.ComponentProps<typeof CartPanel>> = {}) {
+    const props: React.ComponentProps<typeof CartPanel> = {
+      cart: RESTAURANT_CART,
+      isReturnMode: false,
+      returnAgainstSale: null,
+      config: RESTAURANT_CONFIG,
+      selectedCustomer: null,
+      selectedVehicle: null,
+      customers: [],
+      filteredVehicles: [],
+      onCustomerChange: jest.fn(),
+      onVehicleSelect: jest.fn(),
+      onCreateCustomer: jest.fn(),
+      onCreateVehicle: jest.fn(),
+      onUpdateQuantity: jest.fn(),
+      onRemoveFromCart: jest.fn(),
+      onUpdatePrice: jest.fn(),
+      onSetQuantityDirectly: jest.fn(),
+      onClearCart: jest.fn(),
+      onCancelReturnMode: jest.fn(),
+      subtotal: 17.875,
+      itemCount: 7,
+      discountAmount: 0,
+      saleDiscount: { type: 'percentage', value: 0, reason: '' },
+      tax: 0,
+      isTaxExempt: false,
+      total: 17.875,
+      loyaltyRedeemValue: 0,
+      loyaltyRedeemPoints: 0,
+      heldSales: [],
+      onShowHeldSales: jest.fn(),
+      holdingInProgress: false,
+      onHoldSale: jest.fn(),
+      onOpenPayment: jest.fn(),
+      allowDiscount: true,
+      onShowDiscount: jest.fn(),
+      loyaltyProgram: null,
+      orderType: 'dine_in',
+      onOrderTypeChange: jest.fn(),
+      tables: RESTAURANT_TABLES,
+      selectedTableId: 'table-1',
+      onTableSelect: jest.fn(),
+      tipAmount: 1,
+      onTipChange: jest.fn(),
+      onSendToKitchen: jest.fn(),
+      restaurantOrderId: 'order-1',
+      staff: [{ id: 'staff-1', fullName: 'Amina Saleh' }],
+      onDefaultStaffChange: jest.fn(),
+      ...overrides,
+    }
+
+    return {
+      ...render(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel {...props} />
+        </CompanyContextProvider>,
+      ),
+      props,
+    }
+  }
+
+  it('gives the cart a bounded root with a scrollable header, scrollable lines and a sticky footer', async () => {
+    renderRestaurantCart()
+
+    await screen.findByText('Chicken Shawarma')
+
+    const root = document.querySelector('[data-cart-region="root"]')
+    expect(root).not.toBeNull()
+    // The panel is bounded on tablet and desktop: it never grows past the
+    // height of the register.
+    expect(root).toHaveClass('md:h-full', 'md:min-h-0', 'md:overflow-hidden')
+
+    const header = document.querySelector('[data-cart-region="header"]')
+    expect(header).not.toBeNull()
+    expect(header).toHaveClass('md:shrink-0', 'md:overflow-y-auto')
+
+    const lines = document.querySelector('[data-cart-region="lines"]')
+    expect(lines).not.toBeNull()
+    expect(lines).toHaveClass('md:flex-1', 'md:min-h-0', 'md:overflow-y-auto')
+
+    const footer = document.querySelector('[data-cart-region="footer"]')
+    expect(footer).not.toBeNull()
+    expect(footer).toHaveClass('md:sticky', 'md:bottom-0', 'md:shrink-0')
+  })
+
+  it('keeps every cart line inside the lines region and the Pay action inside the footer', async () => {
+    renderRestaurantCart()
+
+    await screen.findByText('Chicken Shawarma')
+
+    const lines = document.querySelector('[data-cart-region="lines"]') as HTMLElement
+    const footer = document.querySelector('[data-cart-region="footer"]') as HTMLElement
+    expect(lines).toBeInstanceOf(HTMLElement)
+    expect(footer).toBeInstanceOf(HTMLElement)
+
+    for (const name of ['Chicken Shawarma', 'Hummus', 'Fresh Orange Juice', 'Falafel Plate']) {
+      expect(lines.contains(screen.getByText(name))).toBe(true)
+    }
+
+    // The Pay action belongs to the footer, so it stays reachable when the
+    // lines scroll on their own.
+    const pay = screen.getByRole('button', { name: 'Pay Bill' })
+    expect(footer.contains(pay)).toBe(true)
+  })
+
+  it('removes the last line of the cart and opens the payment exactly once', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { props } = renderRestaurantCart()
+
+    await screen.findByText('Chicken Shawarma')
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove item' })
+    const lastRemove = removeButtons[removeButtons.length - 1]
+    await user.click(lastRemove)
+    expect(props.onRemoveFromCart).toHaveBeenCalledWith('r-4')
+
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+    expect(props.onOpenPayment).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('CartPanel touch targets (T003)', () => {
+  const TOUCH_CONFIG: POSBusinessConfig = { ...DEFAULT_CONFIG, enableTips: true }
+
+  it('names the quantity, the unit price and the tip fields and gives them the shared 44px minima', async () => {
+    renderCartPanel({ config: TOUCH_CONFIG, tipAmount: 0, onTipChange: jest.fn() })
+
+    await screen.findByText('Brake Pad')
+
+    const quantity = screen.getByRole('spinbutton', { name: 'Quantity of Brake Pad' })
+    const price = screen.getByRole('spinbutton', { name: 'Unit price of Brake Pad' })
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+
+    for (const field of [quantity, price, tip]) {
+      // The shared input marker of the SDK wrapper.
+      expect(field).toHaveAttribute('data-pospay-input')
+      expect(field).toHaveClass('max-xl:min-h-[44px]', 'max-xl:min-w-[44px]')
+    }
+
+    // The names carry the line they belong to.
+    expect(quantity).toHaveAccessibleName('Quantity of Brake Pad')
+    expect(price).toHaveAccessibleName('Unit price of Brake Pad')
+    expect(tip).toHaveAccessibleName('Tip')
+  })
+
+  it('keeps the quantity, the price and the tip editable in Arabic', async () => {
+    renderCartPanel({ config: TOUCH_CONFIG, tipAmount: 0, onTipChange: jest.fn() }, 'ar')
+
+    await screen.findByText('Brake Pad')
+
+    expect(screen.getByRole('spinbutton', { name: 'كمية Brake Pad' })).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'سعر الوحدة لـ Brake Pad' })).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'الإكرامية' })).toBeInTheDocument()
+  })
+
+  it('accepts a three-decimal quantity, a three-decimal price and a positive tip', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onSetQuantityDirectly = jest.fn()
+    const onUpdatePrice = jest.fn()
+    const onTipChange = jest.fn()
+
+    renderCartPanel({
+      config: TOUCH_CONFIG,
+      tipAmount: 0,
+      onTipChange,
+      onSetQuantityDirectly,
+      onUpdatePrice,
+    })
+
+    await screen.findByText('Brake Pad')
+
+    const quantity = screen.getByRole('spinbutton', { name: 'Quantity of Brake Pad' })
+    await user.clear(quantity)
+    await user.type(quantity, '1.125')
+    fireEvent.blur(quantity)
+    expect(onSetQuantityDirectly).toHaveBeenCalledWith('line-1', 1.125)
+
+    const price = screen.getByRole('spinbutton', { name: 'Unit price of Brake Pad' })
+    await user.clear(price)
+    await user.type(price, '4.375')
+    fireEvent.blur(price)
+    expect(onUpdatePrice).toHaveBeenCalledWith('line-1', 4.375)
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    fireEvent.blur(tip)
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+  })
+
+  it('blurs the quantity field on Enter', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { props } = renderCartPanel({
+      config: TOUCH_CONFIG,
+      tipAmount: 0,
+      onTipChange: jest.fn(),
+    })
+
+    await screen.findByText('Brake Pad')
+
+    const quantity = screen.getByRole('spinbutton', { name: 'Quantity of Brake Pad' })
+    await user.clear(quantity)
+    await user.type(quantity, '2.5{Enter}')
+
+    await waitFor(() => {
+      expect(props.onSetQuantityDirectly).toHaveBeenCalledWith('line-1', 2.5)
+    })
+  })
+})

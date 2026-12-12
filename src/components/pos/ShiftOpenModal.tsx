@@ -8,9 +8,19 @@ import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Input, InputGroup } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
-import { Loader2, CreditCard, Banknote, Landmark, Building2, Wallet, Gift, Smartphone, Settings } from 'lucide-react'
+import { Loader2, CreditCard, Banknote, Landmark, Building2, Wallet, Gift, Smartphone, Settings, ChevronDown, Check } from 'lucide-react'
 
 interface POSProfile {
   id: string
@@ -286,19 +296,37 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
 
           <div>
             <label className="block text-sm font-medium mb-1">{t('shiftOpen.profileLabel')}</label>
-            <select
-              value={selectedProfileId}
-              onChange={(e) => setSelectedProfileId(e.target.value)}
-              className="w-full min-h-11 lg:min-h-0 px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
-              required
+            <Select
+              value={selectedProfileId || null}
+              onValueChange={(value) => {
+                if (typeof value === 'string' && value) setSelectedProfileId(value)
+              }}
             >
-              <option value="">{t('shiftOpen.selectProfile')}</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} {profile.warehouse ? `(${profile.warehouse.name})` : ''}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label={t('shiftOpen.profileLabel')}
+                className="w-full min-h-[44px] min-w-[44px] rounded border border-pp-border bg-pp-surface px-3 py-2 text-sm text-pp-fg outline-none focus-visible:ring-2 focus-visible:ring-pp-ring"
+              >
+                <SelectValue placeholder={t('shiftOpen.selectProfile')} />
+                <ChevronDown size={15} className="shrink-0 text-pp-fg-muted" aria-hidden="true" />
+              </SelectTrigger>
+              <SelectContent className="z-50 bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg">
+                {profiles.map((profile) => (
+                  <SelectItem
+                    key={profile.id}
+                    value={profile.id}
+                    label={profile.name}
+                    className="px-3 py-2 min-h-[44px] cursor-pointer text-sm flex items-center gap-2 outline-none data-highlighted:bg-pp-surface-2"
+                  >
+                    <span className="flex-1 truncate">
+                      {profile.name} {profile.warehouse ? `(${profile.warehouse.name})` : ''}
+                    </span>
+                    <SelectItemIndicator className="text-pp-accent">
+                      <Check size={14} aria-hidden="true" />
+                    </SelectItemIndicator>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {selectedProfile && (
@@ -354,10 +382,10 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
 
               <div>
                 <label className="block text-sm font-medium mb-1">{t('shiftOpen.notesLabel')}</label>
-                <textarea
+                <Textarea
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                  onChange={(event) => setNotes(event.currentTarget.value)}
+                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring min-h-[44px]"
                   rows={2}
                   placeholder={t('shiftOpen.notesPlaceholder')}
                 />
@@ -365,22 +393,23 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
             </>
           )}
 
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <button
+          <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
+            <Button
               type="button"
+              variant="outline"
               onClick={handleClose}
-              className="min-h-11 lg:min-h-0 px-4 py-2 border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               {t('shiftOpen.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={loading || !selectedProfileId}
-              className="min-h-11 lg:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftOpen.submit')}
-            </button>
+            </Button>
           </div>
         </form>
       )}

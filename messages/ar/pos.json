@@ -100,7 +100,9 @@
     "shareLabel": "حصة {name}",
     "staffForNewLines": "الموظفون للأسطر الجديدة",
     "staffForNewLinesPlaceholder": "غير مُسند",
-    "staffForNewLinesNone": "غير مُسند"
+    "staffForNewLinesNone": "غير مُسند",
+    "quantityLabel": "كمية {name}",
+    "unitPriceLabel": "سعر الوحدة لـ {name}"
   },
   "orderType": {
     "dineIn": "محلي",

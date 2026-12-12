@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
@@ -395,5 +395,63 @@ describe('ChatPage and ChatHub', () => {
     })
 
     expect(await screen.findByText('120 KWD')).toBeInTheDocument()
+  })
+})
+
+describe('ChatHub floating action button (T012)', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    currentPathname = '/c/acme/dashboard'
+    global.fetch = createFetchMock()
+    // The state of the hub is shared: every test starts with it closed.
+    useChatStore.setState({
+      conversations: [],
+      activeConversationId: null,
+      messages: [],
+      totalUnreadCount: 0,
+      widgetOpen: false,
+      widgetView: 'list',
+      loading: false,
+      messagesLoading: false,
+    })
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('names the closed FAB in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<ChatHub />, { locale: 'ar' })
+
+    const fab = await screen.findByRole('button', { name: 'فتح المحادثة' })
+    // The button opens the menu only when the screen knows the AI is there.
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await user.click(fab)
+
+    expect(await screen.findByRole('button', { name: 'إغلاق قائمة المحادثة' })).toBeInTheDocument()
+  })
+
+  it('names the closed FAB in English', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<ChatHub />, { locale: 'en' })
+
+    const fab = await screen.findByRole('button', { name: 'Open chat' })
+    // The button opens the menu only when the screen knows the AI is there.
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await user.click(fab)
+
+    expect(await screen.findByRole('button', { name: 'Close chat menu' })).toBeInTheDocument()
   })
 })

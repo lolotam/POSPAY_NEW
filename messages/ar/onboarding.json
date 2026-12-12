@@ -94,22 +94,52 @@
     "coaPreview": {
       "title": "معاينة دليل الحسابات",
       "accounts": "{count} حساب"
+    },
+    "timezones": {
+      "midway": "ميدواي آيلاند",
+      "honolulu": "هاواي",
+      "anchorage": "ألاسكا",
+      "pacificTime": "التوقيت الهادئ (الولايات المتحدة)",
+      "mountainTime": "التوقيت الجبلي (الولايات المتحدة)",
+      "centralTime": "التوقيت المركزي (الولايات المتحدة)",
+      "easternTime": "التوقيت الشرقي (الولايات المتحدة)",
+      "brasilia": "برازيليا",
+      "azores": "الأزور",
+      "london": "لندن، دبلن",
+      "paris": "باريس، برلين، روما",
+      "istanbul": "إسطنبول",
+      "kuwait": "الكويت",
+      "riyadh": "الرياض",
+      "doha": "الدوحة",
+      "manama": "المنامة",
+      "dubai": "دبي، أبوظبي",
+      "muscat": "مسقط",
+      "karachi": "كراتشي",
+      "india": "الهند",
+      "dhaka": "دكا",
+      "bangkok": "بانكوك، جاكرتا",
+      "singapore": "سنغافورة، كوالالمبور",
+      "beijing": "بكين، شنغهاي",
+      "tokyo": "طوكيو، سيول",
+      "sydney": "سيدني، ملبورن",
+      "auckland": "أوكلاند"
     }
   },
   "categories": {
-"salon": {  "title": "فئات الخدمات",
-  "subtitle": "يبدأ كل صالون جديد بهذه فئات الخدمات. أضف المزيد عند الحاجة.",
-  "addPlaceholder": "أضف فئة مخصصة...",
-  "addAria": "أضف فئة",
-  "removeAria": "إزالة {name}",
-  "categories": {
-    "hairServices": "خدمات الشعر",
-    "colourTreatment": "الصباغة والعناية",
-    "stylingBlowDry": "التنسيق والكي",
-    "nailCare": "العناية بالأظافر",
-    "skinFacial": "العناية بالبشرة والوجه"
-  }
-},
+    "salon": {
+      "title": "فئات الخدمات",
+      "subtitle": "يبدأ كل صالون جديد بهذه فئات الخدمات. أضف المزيد عند الحاجة.",
+      "addPlaceholder": "أضف فئة مخصصة...",
+      "addAria": "أضف فئة",
+      "removeAria": "إزالة {name}",
+      "categories": {
+        "hairServices": "خدمات الشعر",
+        "colourTreatment": "الصباغة والعناية",
+        "stylingBlowDry": "التنسيق والكي",
+        "nailCare": "العناية بالأظافر",
+        "skinFacial": "العناية بالبشرة والوجه"
+      }
+    },
     "heading": "إعداد {type}",
     "subtitle": "اضبط الإعدادات الافتراضية لـ {type}.",
     "retail": {
@@ -189,7 +219,7 @@
     "address": "العنوان",
     "phone": "الهاتف",
     "email": "البريد الإلكتروني",
-    "namePlaceholder": "مثال: المستودع الرئيسي",
+    "namePlaceholder": "أدخل اسم المستودع",
     "codePlaceholder": "AUTO",
     "addressPlaceholder": "عنوان الشارع، المدينة، إلخ.",
     "phonePlaceholder": "+965 xxxx xxxx",
@@ -439,7 +469,7 @@
   "page": {
     "errorTitle": "خطأ في الإعداد",
     "errorMessage": "تعذّر تحميل معالج الإعداد. يرجى التحقق من الاتصال بقاعدة البيانات والمحاولة مرة أخرى.",
-      "unknownError": "خطأ غير معروف"
+    "unknownError": "خطأ غير معروف"
   },
   "defaults": {
     "warehouseName": "المستودع الرئيسي",

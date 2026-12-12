@@ -11,6 +11,7 @@ import { FormInput } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { useRealtimeData, useDebouncedValue } from '@/hooks'
 import { CancellationReasonModal } from '@/components/modals'
+import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import {
   Plus, Trash2, Search, Minus, Users, ChefHat,
   Clock, CheckCircle, XCircle, AlertCircle, Loader2
@@ -98,6 +99,7 @@ export function OrderDetailDrawer({
 }: OrderDetailDrawerProps) {
   const t = useTranslations('restaurant')
   const tPos = useTranslations('pos')
+  const tSales = useTranslations('sales')
   const { currency } = useCurrency()
   const orderTypeLabels: Record<string, string> = {
     dine_in: tPos('orderType.dineIn'),
@@ -381,6 +383,15 @@ export function OrderDetailDrawer({
   function orderStatusLabel(status: string): string {
     const key = `orderStatus.${status}` as 'orderStatus.open'
     return t.has(key) ? t(key) : status.charAt(0).toUpperCase() + status.slice(1)
+  }
+
+  /**
+   * The caption of a cancellation reason the product knows; a reason the
+   * tenant typed keeps its own text.
+   */
+  function cancellationReasonCaption(reason: string | null): string {
+    const key = restaurantReasonKey(reason)
+    return key ? tSales(key) : (reason ?? '')
   }
 
   const isOpen_ = order?.status === 'open'
@@ -681,7 +692,9 @@ export function OrderDetailDrawer({
                   <AlertCircle size={16} className="text-pp-danger mt-0.5" />
                   <div>
                     <p className="text-sm font-medium text-pp-danger">{t('drawer.cancellationReason')}</p>
-                    <p className="text-sm text-pp-danger">{order.cancellationReason}</p>
+                    <p className="text-sm text-pp-danger">
+                      {cancellationReasonCaption(order.cancellationReason)}
+                    </p>
                   </div>
                 </div>
               </div>

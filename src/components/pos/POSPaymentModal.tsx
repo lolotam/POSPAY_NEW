@@ -11,7 +11,8 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { useCurrency } from '@/hooks/useCurrency'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { intlLocaleOf, type AppLocale } from '@/i18n/config'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
 
 // The checkout surface keeps its own tender names ("Transfer", "Mobile"); the
@@ -169,6 +170,9 @@ export function POSPaymentModal({
 }: POSPaymentModalProps) {
   const { currency: currencyCode } = useCurrency()
   const t = useTranslations('posCheckout')
+  // The digits of the quick amounts are always Latin, whatever the language of
+  // the browser is: the cashier reads the same amount in both languages.
+  const intlLocale = intlLocaleOf(useLocale() as AppLocale)
   const zeroText = roundMoney('0', currencyCode)
 
   // A tender the POS profile does not know keeps its raw code as its caption.
@@ -332,7 +336,7 @@ export function POSPaymentModal({
         // Single note that covers the total
         if (!seen.has(note)) {
           seen.add(note)
-          amounts.push({ id: `note-${note}`, label: note.toLocaleString(), value: note })
+          amounts.push({ id: `note-${note}`, label: note.toLocaleString(intlLocale), value: note })
         }
       }
       // Round up to multiples of common notes
@@ -341,7 +345,7 @@ export function POSPaymentModal({
         const rounded = Math.ceil(payableValue / note) * note
         if (rounded > payableValue && !seen.has(rounded)) {
           seen.add(rounded)
-          amounts.push({ id: `rounded-${rounded}`, label: rounded.toLocaleString(), value: rounded })
+          amounts.push({ id: `rounded-${rounded}`, label: rounded.toLocaleString(intlLocale), value: rounded })
         }
       }
       // Sort suggestions by value
@@ -977,16 +981,17 @@ export function POSPaymentModal({
               }}
               className="min-h-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
             />
-            <div className="flex gap-2 mt-3">
+            <div className="flex flex-wrap gap-2 mt-3">
               {quickAmounts.map((qa) => (
-                <button
+                <Button
                   key={qa.id}
                   type="button"
+                  variant="secondary"
                   onClick={() => setAmountPaid(moneyText(qa.value, currencyCode))}
-                  className="min-h-[44px] px-4 py-2 bg-pp-surface-2 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
+                  className="h-auto min-h-[44px] min-w-[44px] shrink-0 px-4 py-2 bg-pp-surface-2 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
                   {qa.label}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
