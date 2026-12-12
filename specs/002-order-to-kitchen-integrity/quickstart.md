@@ -8,9 +8,8 @@ The [specification](spec.md), [data model](data-model.md) and [contracts](contra
 
 ## Setup
 
-1. Confirm the owner has resolved K1, K2 and K3 in [plan.md](plan.md#complexity-tracking).
-2. Confirm the lead has revalidated the plan and tasks and repeated `/speckit-analyze`.
-3. Confirm the integration base contains merged B9, drawer tracked-product stock and GL parity fix (a), its passing comparison and linked-tip recovery fix (b). Record the revision and accepted tender contract.
+1. Confirm constitution 1.1.0 (K1–K3, [plan.md](plan.md#constitution-110-rules-used-by-this-plan)) is on the integration base.
+2. Confirm the integration base contains merged B9, drawer tracked-product stock and GL parity fix (a), its passing comparison and linked-tip recovery fix (b). Record the revision and accepted tender contract.
 4. Record the PM-assigned migration number and preceding journal entry.
 5. Install dependencies with `npm ci` in the isolated implementation checkout if necessary.
 6. Use `createMigratedPglite` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts` for automated persistence tests.
@@ -1015,7 +1014,7 @@ Verify already completed or cancelled historical work remains hidden.
 
 Repeat permitted linkage predicates and verify unchanged results.
 
-Use separate invalid fixtures for ambiguous associations, conflicting owners, unsafe assigned empty orders, duplicate allocations and contradictory sale links.
+Use separate invalid fixtures for ambiguous associations, conflicting owners, unsafe assigned empty orders and contradictory sale links. Use a valid fixture for duplicate legacy allocations on one line: the migration succeeds and the first use freezes one carrier.
 
 Inject a late failure. Verify complete rollback of schema, indexes, linkage and both tenants' data.
 
@@ -1105,7 +1104,7 @@ npx jest --ci --runInBand money-jsonb money-sales qa-shift-close-serialize Shift
 npx jest --ci --runInBand branch-delivery company-only-delivery ws-scope delete-tenant-restaurant kitchen-i18n
 ```
 
-Run real-concurrency tests separately under the owner's K2 resolution after verifying the disposable local target.
+Run real-concurrency tests separately under K2 (constitution 1.1.0) after verifying the disposable local target.
 
 ```text
 npx jest --ci --runInBand --runTestsByPath src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts
@@ -1146,7 +1145,7 @@ Record findings and disposition from:
 - `docs-guard`
 - `waleed-security-reviewer`
 
-Apply the owner's K3 resolution. The interim route is Codex sol followed by debate by a model outside the implementer's family. Never use M4 when MiniMax implements.
+Apply K3 (constitution 1.1.0): Codex sol followed by debate by a model outside the implementer's family. Never use M4 when MiniMax implements.
 
 Resolve accepted findings and repeat affected suites and gates.
 

@@ -20,9 +20,9 @@ Provide scoped recovery for every restaurant order type. Prevent generic Hold an
 
 The [dated clarifications](spec.md#clarifications) govern behaviour. This station addresses B1–B7 of the [restaurant readiness walkthrough](../../docs/pospay/RESTAURANT_PILOT_READINESS.md).
 
-**Implementation hold.** Implementation starts only after the owner answers K1, K2 and K3 in [Complexity Tracking](#complexity-tracking). The payments prerequisites for PR 1 must also be satisfied.
+**Implementation hold.** K1, K2 and K3 were approved by the owner on 2026-12-12 and recorded in constitution 1.1.0 (see [Constitution 1.1.0 rules](#constitution-110-rules-used-by-this-plan)). Implementation still waits for the payments prerequisites for PR 1 (G1: merged B9, fix (a) with its passing comparison, and fix (b)).
 
-After the owner answers, the lead will revalidate the plan and tasks and rerun `/speckit-analyze` before `/speckit-implement`.
+The plan, tasks and analysis were revalidated against constitution 1.1.0 on 2026-12-12.
 
 ## Technical Context
 
@@ -45,14 +45,14 @@ Checked before research and against the revised design. These are design assessm
 | Principle | Before research | After design |
 |---|---|---|
 | I. Tenant isolation | PASS. Require tenant context, explicit tenant predicates and two-tenant tests. | PASS. Qualify application operations, references, pricing, opening reads and event delivery. Use ownership cascades and nullable pointers for lifecycle integrity. Leave `cascadeDeleteTenant` unchanged. Verify deletion isolation with a supported two-tenant fixture. |
-| II. Money correctness | PENDING K1. The constitutional GCC precision wording differs from the merged currency rules. | PENDING K1. Both restaurant writers derive exact amounts from locked accepted lines. Use `allocateDiscount` over `allocate` and exact-text tax results. Reject one-fils mismatches. Require the payments-owned drawer stock and GL parity fix, passing comparison and linked-tip recovery fix before PR 1. |
-| III. Test-backed delivery | PENDING K2 for real-concurrency testing. Require regression-first delivery. | PENDING K2. Use PGlite for database behaviour, isolation and migration replay. Reserve disposable local PostgreSQL for real connection races. Capture B1–B7 and related original failures before shared production changes. Require the four gates. |
+| II. Money correctness | PASS under K1 (constitution 1.1.0). | PASS under K1. Both restaurant writers derive exact amounts from locked accepted lines. Use `allocateDiscount` over `allocate` and exact-text tax results. Reject one-fils mismatches. Require the payments-owned drawer stock and GL parity fix, passing comparison and linked-tip recovery fix before PR 1. |
+| III. Test-backed delivery | PASS under K2 (constitution 1.1.0). Require regression-first delivery. | PASS under K2. Use PGlite for database behaviour, isolation and migration replay. Reserve disposable local PostgreSQL for real connection races. Capture B1–B7 and related original failures before shared production changes. Require the four gates. |
 | IV. Migration discipline | PASS. The PM assigns migration numbers in merge order. | PASS. One coordinated migration, next free number, assigned by the PM. Use a later journal `when`. Test transactional replay, linkage changes, constraints and complete rollback. No historical visibility writes or production cleanup. |
 | V. Arabic-first, responsive UI | PASS. Require ui-sdk, paired translations and tenant display settings. | PASS in design. Preserve existing props and exports. Use discoverable Playwright workflows. Test 390, 820, 1024 and 1440 px in both directions. Retain every phone table column, smaller text and internal scrolling. Never convert tables to cards. Require 44 × 44 px targets below 1024 px. |
 | VI. Production and secret safety | PASS. Planning is read-only. | PASS. Use isolated disposable fixtures. No production writes, deployment changes, secret handling or historical cleanup. Future pushes use `pospay` only. Ops retains post-merge verification. |
-| VII. Spec-driven delivery | PENDING K3 and the owner's resolution of outstanding constitutional interpretations. | PENDING. Preserve the planning hold until the owner answers. Three ordered heavy PRs. Independent test authorship and review. Reuse existing payment, retry, activity-log and realtime infrastructure. Every new field and operation has a current caller. |
+| VII. Spec-driven delivery | PASS under K3 (constitution 1.1.0). All product and constitutional questions are settled. | PASS. Three ordered heavy PRs. Independent test authorship and review. Reuse existing payment, retry, activity-log and realtime infrastructure. Every new field and operation has a current caller. |
 
-The interim interpretations do not amend the constitution. Planning approval and implementation remain pending the owner's answer and revalidation.
+K1–K3 are constitution 1.1.0 rules. The plan was revalidated against them on 2026-12-12.
 
 ## Project Structure
 
@@ -107,8 +107,7 @@ The one new table supports withdrawal allocation, kitchen notices, acknowledgeme
 
 ## Integration sequence
 
-1. Obtain the owner's K1–K3 decisions. Revalidate the artifacts and repeat analysis.
-2. Establish the actual merged B9 integration base. Verify drawer product stock and GL parity, the passing comparison and corrected linked-tip recovery.
+1. Establish the actual merged B9 integration base. Verify drawer product stock and GL parity, the passing comparison and corrected linked-tip recovery.
 3. Capture executable B1–B7 failures and related original regressions before shared production changes. Reproduce KWD 4.750 instead of 4.500.
 4. Implement migration, isolation, ownership constraints and legacy baseline rules. Qualify all current tax resolver callers at the same signature-change boundary.
 5. Write failing allocation and exact-text tax tests. Implement both helpers before the restaurant calculator.
@@ -144,7 +143,6 @@ No release flag or temporary payment mechanism is required.
 
 | Dependency | Ownership and boundary |
 |---|---|
-| Owner decisions K1–K3 | Implementation hold. Record the answers through the PM and repeat planning validation. |
 | Station 1.10, PR #104 (1.10) | Reuse server reservations, branch-aware replay, request hashing, pending attempt storage and sale association. |
 | B9 and fix (a) | Payments lead. The inspected drawer writer still hard-codes cash. Require the merged tender implementation, tracked-product stock and GL parity fix, and passing POS-versus-drawer comparison before PR 1. |
 | Linked-sale tip recovery, fix (b) | Payments lead. Require the merged fix before PR 1. Verify inclusive-tax, mixed-tax, loyalty and tip combinations. Reuse its accepted result. |
@@ -294,14 +292,19 @@ The following product decisions were settled on 2026-12-12 and recorded in [spec
 14. **Submission observation.** FR-010 requires one persisted batch, at most one live creation notification and one observation per authorized connected screen. Resolve details from stored allocations.
 15. **Kitchen controls.** B5 ships in PR 1 with the individual transition protections.
 
-No product question remains open. The constitutional interpretations below require the owner's answer.
+No product or constitutional question remains open.
 
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| K1 — Constitution II, GCC precision. **Interim interpretation, pending owner amendment (PM, 2026-12-12)** | Store money at numeric scale 3. Round each amount to its currency's minor unit. KWD, BHD and OMR use 3 decimals. SAR, AED and QAR use 2. Follow `src/lib/money/currencies.ts` and the merged money-3dp decisions. | Applying three spendable decimal places to every GCC currency would conflict with existing currency definitions and change accepted financial behaviour. |
-| K2 — Constitution III, real-concurrency tests. **Interim interpretation, pending owner amendment (PM, 2026-12-12)** | Use `*.pg.test.ts` against local throwaway PostgreSQL only for independent connections, blocking, lock ordering and delayed commits. Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`. Use PGlite for all other database behaviour. Never use a shared or production database. | A single PGlite instance cannot establish the independent PostgreSQL connection and blocking behaviour required by settlement, ownership, close and reconciliation races. |
-| K3 — Constitution VII, heavy review. **Interim interpretation, pending owner amendment (PM, 2026-12-12)** | Use Codex sol, then debate by a model outside the implementer's family. Never use M4 when MiniMax implements. Preserve independent review, four guard lenses, the three-round local limit and GitHub Codex review. | Requiring M4 for every debate would conflict with the existing requirement that reviewers come from a different model family when MiniMax implements. |
+| None | — | — |
 
-Implementation starts only after the owner answers these three points.
+### Constitution 1.1.0 rules used by this plan
+
+K1, K2 and K3 were approved by the owner on 2026-12-12 and recorded in constitution 1.1.0. They are constitutional rules, not deviations. Later sections refer to them by these names.
+
+- **K1 — GCC precision (principle II).** Store money at numeric scale 3. Round each amount to its currency's minor unit. KWD, BHD and OMR use 3 decimals. SAR, AED and QAR use 2. Follow `src/lib/money/currencies.ts` and the merged money-3dp decisions.
+- **K2 — real-concurrency tests (principle III).** Use `*.pg.test.ts` against local throwaway PostgreSQL only for independent connections, blocking, lock ordering and delayed commits. Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`. Use PGlite for all other database behaviour. Never use a shared or production database.
+- **K3 — heavy review when MiniMax implements (principle VII).** Use Codex sol, then debate by a model outside the implementer's family. Never use M4 when MiniMax implements. Preserve independent review, four guard lenses, the three-round local limit and GitHub Codex review.
+
