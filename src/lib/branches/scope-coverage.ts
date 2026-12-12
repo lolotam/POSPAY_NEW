@@ -1114,6 +1114,15 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/salary-structures/[id]/route.ts#PUT": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/salary-structures/route.ts#GET": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/salary-structures/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
+  // Station 4.6: the salon commission statement. A statement covers the whole
+  // company and carries no branch, so every handler of the station is a company
+  // screen (OD-3): a branch-limited person is refused before the request is
+  // read and before anything is written.
+  "src/app/api/salon-statements/[id]/route.ts#GET": { d: 'C', reason: 'Station 4.6: a salon commission statement covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },
+  "src/app/api/salon-statements/payable/route.ts#GET": { d: 'C', reason: 'Station 4.6: the settlement queue of the accounting payer covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },
+  "src/app/api/salon-statements/route.ts#GET": { d: 'C', reason: 'Station 4.6: the statement history covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },
+  "src/app/api/salon-statements/route.ts#POST": { d: 'C', reason: 'Station 4.6: a statement is prepared from the evidence of the whole company and carries no branch, so the write is company-only (OD-3): a scoped person is refused before the body is read.' },
+  "src/app/api/salon-statements/staff/route.ts#GET": { d: 'C', reason: 'Station 4.6: the staff picker of the statement screens covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },
   "src/app/api/saved-reports/[id]/route.ts#DELETE": { d: 'C', reason: 'Shared master data with company effect: the write changes a row every branch uses and the row carries no branch, so a branch-limited person may not change it.' },
   "src/app/api/saved-reports/[id]/route.ts#GET": { d: 'T', reason: "A saved report is a stored definition with no rows of the company behind it." },
   "src/app/api/saved-reports/[id]/route.ts#PUT": { d: 'C', reason: 'Shared master data with company effect: the write changes a row every branch uses and the row carries no branch, so a branch-limited person may not change it.' },

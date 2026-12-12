@@ -73,6 +73,9 @@ export const TABLE_MODULES: Record<string, ModuleInfo> = {
       commission_rates: { label: 'Commission Rates', bytesPerRow: 200 },
       commissions: { label: 'Commissions', bytesPerRow: 250 },
       commission_payouts: { label: 'Commission Payouts', bytesPerRow: 250 },
+      // Station 4.6: the membership of the salon commission statements (one
+      // row per reported event or per carried source).
+      salon_statement_lines: { label: 'Salon Statement Lines', bytesPerRow: 150 },
     },
   },
 

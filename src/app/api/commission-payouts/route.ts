@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { commissionPayouts, commissions, users } from '@/lib/db/schema'
-import { and, eq, sql, gte, lte, desc, isNull, ilike, or } from 'drizzle-orm'
+import { and, eq, sql, gte, lte, desc, isNull, ilike, or, type SQL } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { sumMoney, toDbAmount } from '@/lib/money'
@@ -35,7 +35,11 @@ export async function GET(request: NextRequest) {
       requireCompanyScreen(scopeOf(session))
 
       // Build where conditions (tenantId filter handled by RLS)
-      const conditions = []
+      //
+      // Station 4.6: this screen is the legacy payout history. A salon
+      // commission statement shares the table and never appears here, so the
+      // legacy origin is part of every query of this handler.
+      const conditions: Array<SQL | undefined> = [eq(commissionPayouts.origin, 'legacy')]
 
       if (userId) {
         conditions.push(eq(commissionPayouts.userId, userId))

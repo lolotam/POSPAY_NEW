@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { commissions, commissionPayouts } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams } from '@/lib/validation/helpers'
@@ -24,17 +24,25 @@ export async function GET(request: NextRequest) {
 
     return await withTenant(session, async (db) => {
       if (view === 'payouts') {
+        // Station 4.6: the self-service shows the legacy payouts only; a salon
+        // commission statement is never part of it (tasks.md T012).
         const [{ count }] = await db
           .select({ count: sql<number>`count(*)` })
           .from(commissionPayouts)
-          .where(eq(commissionPayouts.userId, session.user.id))
+          .where(and(
+            eq(commissionPayouts.userId, session.user.id),
+            eq(commissionPayouts.origin, 'legacy'),
+          ))
 
         const total = Number(count)
         const totalPages = Math.ceil(total / pageSize)
         const offset = (page - 1) * pageSize
 
         const result = await db.query.commissionPayouts.findMany({
-          where: eq(commissionPayouts.userId, session.user.id),
+          where: and(
+            eq(commissionPayouts.userId, session.user.id),
+            eq(commissionPayouts.origin, 'legacy'),
+          ),
           orderBy: (p, { desc: d }) => [d(p.createdAt)],
           limit: pageSize,
           offset,

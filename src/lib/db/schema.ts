@@ -3351,7 +3351,44 @@ export const commissionPayouts = pgTable('commission_payouts', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   salarySlipId: uuid('salary_slip_id'),
-})
+
+  // ---- Station 4.6: the salon commission statement (data-model.md section 2) ----
+  //
+  // The header of the auto-service payout keeps every column it had. The salon
+  // statement shares the payout identity, the numbering and the lifecycle enum,
+  // and adds the columns below; they stay NULL on a legacy row, and the salon
+  // constraints of drizzle/0160_salon_commission_statements.sql only apply when
+  // origin is 'salon'.
+  //
+  // origin: 'legacy' for every payout that existed before the station and for
+  // every payout the auto-service workflow writes; 'salon' for a statement.
+  origin: text('origin').notNull().default('legacy'),
+  // The name of the employee, frozen at approval.
+  employeeName: text('employee_name'),
+  // One of the six GCC currencies.
+  currency: varchar('currency', { length: 3 }),
+  // 1 for the primary statement of a month, 2 and up for its supplements.
+  edition: integer('edition'),
+  // Null in draft, then 'payable', 'closed_zero' or 'carry_forward'.
+  disposition: text('disposition'),
+  // The exact amount the bank transfer settled, at the precision of the currency.
+  settledAmount: decimal('settled_amount', { precision: 14, scale: 3 }),
+  // True when the settlement posted its voucher, false when auto-post was off.
+  autoPosted: boolean('auto_posted'),
+  // Exactly 'posting skipped: auto-post off' when no voucher was posted.
+  postingNote: text('posting_note'),
+}, (table) => [
+  // The target of the tenant-qualified foreign keys of salon_statement_lines.
+  uniqueIndex('salon_payout_tenant_id_uq').on(table.tenantId, table.id),
+  // One edition of a month per employee and currency.
+  uniqueIndex('salon_payout_edition_uq')
+    .on(table.tenantId, table.userId, table.currency, table.periodStart, table.edition)
+    .where(sql`${table.origin} = 'salon'`),
+  // One active draft per employee, currency and month.
+  uniqueIndex('salon_payout_active_draft_uq')
+    .on(table.tenantId, table.userId, table.currency, table.periodStart)
+    .where(sql`${table.origin} = 'salon' AND ${table.status} = 'draft'`),
+])
 
 // ==================== COMMISSION PLANS (station 4.4) ====================
 
@@ -4135,6 +4172,63 @@ export const salonCommissionEntries = pgTable('salon_commission_entries', {
   ),
   index('sc_event_branch').on(table.tenantId, table.branchId, table.businessDate),
   index('sc_earning_branch').on(table.tenantId, table.earningBranchId, table.businessDate),
+  // The target of the tenant-qualified foreign key of salon_statement_lines.
+  uniqueIndex('salon_entry_tenant_id_uq').on(table.tenantId, table.id),
+])
+
+// The membership of a salon commission statement (station 4.6, data-model.md
+// section 3).
+//
+// A row is either the claim of an immutable station 4.5 event or the claim of
+// the carry of an earlier approved statement, never both. The row carries no
+// surrogate identifier on purpose: the two partial unique identities below are
+// the identity of a line.
+//
+// claimed is false while the line is the preview of a draft and true once the
+// statement is approved: a claimed line is evidence and is immutable for every
+// ordinary session (the guards live in the station migration).
+export const salonStatementLines = pgTable('salon_statement_lines', {
+  tenantId: uuid('tenant_id').notNull(),
+  payoutId: uuid('payout_id').notNull(),
+  eventId: uuid('event_id'),
+  carryFromId: uuid('carry_from_id'),
+  claimed: boolean('claimed').notNull().default(false),
+}, (table) => [
+  foreignKey({
+    name: 'salon_line_payout_fk',
+    columns: [table.tenantId, table.payoutId],
+    foreignColumns: [commissionPayouts.tenantId, commissionPayouts.id],
+  }),
+  foreignKey({
+    name: 'salon_line_event_fk',
+    columns: [table.tenantId, table.eventId],
+    foreignColumns: [salonCommissionEntries.tenantId, salonCommissionEntries.id],
+  }),
+  foreignKey({
+    name: 'salon_line_carry_fk',
+    columns: [table.tenantId, table.carryFromId],
+    foreignColumns: [commissionPayouts.tenantId, commissionPayouts.id],
+  }),
+  // Exactly one of the two sources.
+  check(
+    'salon_line_one_source_ck',
+    sql`(${table.eventId} IS NOT NULL) <> (${table.carryFromId} IS NOT NULL)`,
+  ),
+  // The identity of a line inside its statement.
+  uniqueIndex('salon_line_event_identity_uq')
+    .on(table.tenantId, table.payoutId, table.eventId)
+    .where(sql`${table.eventId} IS NOT NULL`),
+  uniqueIndex('salon_line_carry_identity_uq')
+    .on(table.tenantId, table.payoutId, table.carryFromId)
+    .where(sql`${table.carryFromId} IS NOT NULL`),
+  // A claimed source is consumed once: the safeguard against a double recovery.
+  uniqueIndex('salon_line_event_claim_uq')
+    .on(table.tenantId, table.eventId)
+    .where(sql`${table.eventId} IS NOT NULL AND ${table.claimed}`),
+  uniqueIndex('salon_line_carry_claim_uq')
+    .on(table.tenantId, table.carryFromId)
+    .where(sql`${table.carryFromId} IS NOT NULL AND ${table.claimed}`),
+  index('salon_line_by_payout').on(table.tenantId, table.payoutId),
 ])
 
 // ==================== HR & PAYROLL ====================

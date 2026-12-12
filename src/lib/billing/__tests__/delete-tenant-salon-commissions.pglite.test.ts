@@ -31,6 +31,10 @@ const PLAN_ID = 'ffff1111-1111-4111-8111-111111114601'
 const VERSION_ID = 'ffff2222-2222-4222-8222-111111114602'
 const OVERRIDE_ID = 'ffff3333-3333-4333-8333-111111114603'
 const EARN_ID = '99999999-9999-4999-8999-999999994601'
+/** Station 4.6: the approved statement whose balance was carried forward. */
+const CARRIED_STATEMENT_ID = '99999999-9999-4999-8999-999999994602'
+/** Station 4.6: the statement that reports the event and consumes the carry. */
+const STATEMENT_ID = '99999999-9999-4999-8999-999999994603'
 
 const PLAN_BODY = JSON.stringify({
   base: { enabled: true, calc: { kind: 'PCT', bps: 1000 } },
@@ -145,6 +149,21 @@ describe('cascadeDeleteTenant removes the salon commission ledger of the company
         " '2026-11-30T20:30:00.000Z', 'Asia/Dubai', 'Asia/Kuwait', '2026-12-01', 0, 10000," +
         " '0.300', '0.300', 1, '0.010'," +
         " 'FOLLOW_PLAN', '" + VERSION_ID + "', '0.300', '0.000', '{\"algorithm\":\"salon_v1\"}'::jsonb)",
+      // Station 4.6: two salon statements of the company and the membership
+      // that links them. The header counts are not reconciled here: the suite
+      // proves the erasure order, not the preparation.
+      "INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name," +
+        ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
+        ' created_by, created_at, approved_by, approved_at, disposition) VALUES' +
+        " ('" + CARRIED_STATEMENT_ID + "', '" + TENANT_ID + "', 'salon', 'PAY-000001', '" + USER_ID + "', 'One'," +
+        " 'KWD', '2026-10-01', '2026-10-31', 1, 'approved', 1, '-3.000'," +
+        " '" + USER_ID + "', '2026-11-01T08:00:00.000Z', '" + USER_ID + "', '2026-11-02T08:00:00.000Z', 'carry_forward')," +
+        " ('" + STATEMENT_ID + "', '" + TENANT_ID + "', 'salon', 'PAY-000002', '" + USER_ID + "', 'One'," +
+        " 'KWD', '2026-11-01', '2026-11-30', 1, 'approved', 1, '-2.990'," +
+        " '" + USER_ID + "', '2026-11-01T08:00:00.000Z', '" + USER_ID + "', '2026-11-02T08:00:00.000Z', 'payable')",
+      "INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed) VALUES" +
+        " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', '" + EARN_ID + "', NULL, true)," +
+        " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', NULL, '" + CARRIED_STATEMENT_ID + "', true)",
     ]
 
     for (const statement of seed) {
@@ -189,6 +208,14 @@ describe('cascadeDeleteTenant removes the salon commission ledger of the company
       { table_name: 'salon_commission_periods', rows: 0 },
       { table_name: 'salon_commission_activations', rows: 0 },
     ])
+  })
+
+  it('removes the salon statements of the company and their linked carry chain', async () => {
+    const left = await pglite.query<{ lines: number; statements: number }>(
+      "SELECT (SELECT count(*)::int FROM public.salon_statement_lines WHERE tenant_id = '" + TENANT_ID + "') AS lines," +
+        " (SELECT count(*)::int FROM public.commission_payouts WHERE tenant_id = '" + TENANT_ID + "') AS statements",
+    )
+    expect(left.rows).toEqual([{ lines: 0, statements: 0 }])
   })
 
   it('removes the company itself, with the rules and the sale the ledger pointed at', async () => {

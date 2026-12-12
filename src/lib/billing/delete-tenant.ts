@@ -13,6 +13,7 @@ import {
   commissions, commissionRates, commissionPayouts,
   commissionServiceOverrides, commissionPlanVersions, commissionPlans,
   salonCommissionEntries, salonCommissionPeriods, salonCommissionActivations,
+  salonStatementLines,
   loyaltyTransactions, loyaltyTiers, giftCardTransactions, giftCards,
   layawayPayments, layawayItems, layaways,
   reservations, kitchenOrderItems, kitchenOrders, restaurantOrderItems, restaurantOrders,
@@ -92,6 +93,12 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     await tx.delete(estimateTemplates).where(eq(estimateTemplates.tenantId, tenantId))
 
     // 4. Commissions
+    //
+    // Station 4.6: the membership of the salon commission statements names the
+    // statement headers and the immutable ledger entries, so it goes before
+    // both. This is the controlled privileged erasure the guards of
+    // drizzle/0160_salon_commission_statements.sql allow for claimed evidence.
+    await tx.delete(salonStatementLines).where(eq(salonStatementLines.tenantId, tenantId))
     await tx.delete(commissions).where(eq(commissions.tenantId, tenantId))
     await tx.delete(commissionRates).where(eq(commissionRates.tenantId, tenantId))
     await tx.delete(commissionPayouts).where(eq(commissionPayouts.tenantId, tenantId))
