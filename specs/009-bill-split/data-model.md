@@ -41,6 +41,7 @@ Extend `restaurant_orders`.
 | `restaurant_orders.split_mode` | nullable text | `item`, `equal` or `remaining`. Null means unsplit |
 | `restaurant_orders.split_currency` | nullable varchar(3) | Accepted GCC currency. Required for a split |
 | `restaurant_orders.split_automatic_batch_id` | nullable uuid | First-settlement automatic batch. Qualify by tenant and original order |
+| `restaurant_orders.split_allocation_digest` | nullable char(64) | Confirmed allocation digest (lowercase SHA-256 hex). Set at every accepted confirmation, replacement, undo or Q4 operation. Null when unsplit |
 
 Reuse existing order identity, branch, number, customer, server, status, financial amounts and instructions.
 
@@ -466,9 +467,9 @@ Never derive financial amounts from displayed rounded quantities.
 
 Classification uses only these authoritative item fields:
 
-- `items.isWeighable = true` and `items.trackStock = true`: divisible; thousandth ticks.
-- `items.trackStock = true` and not weighable (serial-tracked or not, `items.trackSerialNumbers` either way): indivisible; whole physical units. A shared indivisible unit posts and reserves the whole unit (and its serial) at the first settlement of any share of it; later shares post zero physical ticks.
 - `items.trackStock = false`: stock-free; no inventory movement.
+- `items.trackStock = true` and `items.trackSerialNumbers = true`: indivisible; whole physical units, reserved at the first settlement of any share (see First-share reservation) and issued by the tick formula below.
+- `items.trackStock = true` and `items.trackSerialNumbers = false` (weighable or not): regular; thousandth ticks. `warehouse_stock` quantities are numeric scale 3.
 - Do not infer divisibility from `items.unit`.
 
 Fixtures cover all three classes.

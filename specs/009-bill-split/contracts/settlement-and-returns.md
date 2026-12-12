@@ -173,8 +173,6 @@ The final Orders settlement may complete the order in its transaction.
 
 Resolve replay before checking current order status.
 
-Protected invoices also bind the existing provider settlement path (`src/lib/payments/gateways/tenant-sale-payment.ts`, payment-link and webhook settlement): it takes the same invoice lock and, while the invoice is protected or a part attempt is uncertain, it records the provider payment for manager review instead of changing the invoice outstanding.
-
 ## 4. Shared tender and reduction rule
 
 Apply one operation-aware eligibility rule.
@@ -267,7 +265,7 @@ Use `action: "protect_payment"` before terminal instructions.
 }
 ```
 
-`allocationDigest` is the confirmed allocation digest, not the preview digest. It is computed at confirmation from the part identities, part line allocations, part amounts and the allocation revision, stored with that revision, and returned by the running-bill read and every reopen. Terminal preparation and every later settlement validate it against the current confirmed revision; a mismatch returns `409`. `previewDigest` is valid only from preview to confirmation.
+`allocationDigest` is the confirmed allocation digest stored in `restaurant_orders.split_allocation_digest` and returned by the §3 read of [bill-split.md](bill-split.md). Terminal preparation and every later settlement compare it with the stored value under the order lock; a mismatch returns `409`. `previewDigest` is never accepted here.
 
 For later collection, use `operation: "later_collection"`, `saleId`, `expectedOutstanding`, currency and the complete proposed collection. Derive the part and order under §8. Omit `restaurantBillPartId` and `expectedUpdatedAt`.
 
@@ -428,7 +426,7 @@ Reconcile physical transaction or settlement reports. An absent entry is insuffi
 
 Record the resolver separately from the original operator. Preserve decision identity and command replay.
 
-Key ownership: the original financial idempotency key stays owned by the cashier's original request (user, membership and fingerprint unchanged). The manager's resolution is a separate command with its own key in the manager's scope. Finalization executes the stored canonical request snapshot inside the manager's transaction and records the financial result under the original key, so the cashier's replay returns that result. Neither actor's replay can run the other's command. A revoked original membership still replays the recorded result but cannot start a new financial command. Test both actors and the revoked membership.
+Key ownership: the original financial idempotency key stays owned by the cashier (user, membership and request hash unchanged). The manager's resolution is a separate command with its own key. Finalization runs the stored canonical request snapshot inside the manager's transaction and writes the financial result to the cashier's existing key row through a new server-side helper in `src/lib/idempotency/server.ts`; it never replays through the cashier's key check. The cashier's later replay follows the existing ownership and active-membership checks: a revoked or inactive membership gets `403`, as today (§1, "Recheck current authorization before replay"). Test both actors and the revoked membership.
 
 A manager-completed financial result belongs to the original financial attempt. Its authorized retry recovers the same result.
 
@@ -678,6 +676,10 @@ Explicit pointers belong to the collector. Explicitly unassigned collections bel
 Include unassigned collections in authorized financial reports.
 
 Return the updated invoice obligation. Preserve restaurant settlement, original allocation and every other part.
+
+### Provider settlement
+
+The existing provider settlement writer (`applyTenantSalePayment` in `src/lib/payments/gateways/tenant-sale-payment.ts`) already locks the payment row, reads the invoice outstanding at company scope and marks the row `needs_review` when the payment exceeds the outstanding amount. For a part invoice it also takes the part invoice lock, and while that invoice has an uncertain terminal attempt it marks the row `needs_review` with its existing `markTenantRow` outcome instead of applying it. No new status is added. This touches a payments-owned file and needs payments-lead sign-off.
 
 ## 9. Shift and drawer
 

@@ -127,6 +127,7 @@ Extend the authorized station 5.0 detail.
   "split": {
     "mode": "item",
     "state": "partly_settled",
+    "allocationDigest": "3b1f0c2a9d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcd",
     "originalTotal": "5.250",
     "remainingTotal": "3.250",
     "unsettledPartCount": 1,
@@ -326,6 +327,8 @@ Include ordered retained identities, part numbers, exact financial quantities, f
 Use normalized decimal and integer strings and deterministic ordering.
 
 Exclude transient preview UUIDs and presentation-only text.
+
+`previewDigest` uses intended operation `preview` and lives only from preview to confirmation. At confirmation the server computes the confirmed allocation digest over the same projection with operation `confirmed` and the new order version, stores it in `restaurant_orders.split_allocation_digest`, and returns it as `split.allocationDigest` in §3. Every accepted allocation change replaces it.
 
 Preview creates no allocation, financial reservation, payment, audit mutation or kitchen action.
 
