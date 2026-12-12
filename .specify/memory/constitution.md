@@ -107,8 +107,7 @@ owner's Dokploy server.
 - Implementers never commit. The lead commits, the PM numbers migrations and merges.
 - The reviewer is never from the implementer's model family, at every tier.
 - Review depth follows the tier: docs none; light one review; medium two; heavy (money, security,
-  tenancy) a first review then a debate, at most 3 local rounds (more need the owner's yes, which the PM
-  may grant under delegated authority), then the GitHub Codex bot. When MiniMax implements, the reviews
+  tenancy) a first review then a debate, at most 3 local rounds (more need the owner's yes), then the GitHub Codex bot. When MiniMax implements, the reviews
   are Codex sol and the heavy debate is a model outside MiniMax (for example carbon). When Codex
   implements, M4 reviews.
 - Keep it simple: no option, flag, abstraction or table without a present-day caller.
