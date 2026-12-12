@@ -23,6 +23,16 @@ export type BusinessTypeId =
 /** The kinds of business the home page names without a page of their own. */
 export type MoreBusinessTypeId = 'salon' | 'laundry'
 
+/** The chapters of the hero film, in the order they appear in it. */
+export type FilmChapterId =
+  | 'restaurant'
+  | 'laundry'
+  | 'salon'
+  | 'retail'
+  | 'supermarket'
+  | 'auto-service'
+  | 'dealership'
+
 /** The pages of the landing site, each with its own metadata. */
 export type PageKey =
   | 'home'
@@ -171,18 +181,30 @@ export interface LandingDictionary {
     primaryCta: string
     secondaryCta: string
     trustLine: string
-    /** The title of the receipt card that overlaps the picture. */
-    receiptTitle: string
-    /** The label of the receipt's total line. */
-    receiptTotalLabel: string
-    /** The label of the company switch chip. */
-    companySwitchLabel: string
     /** The accessible name of the button that pauses the scrolling facts. */
     marqueePause: string
     /** The accessible name of the button that resumes them. */
     marqueePlay: string
     /** The facts the marquee under the picture repeats. */
     marquee: string[]
+  }
+
+  /** The film of the hero and the chapters it is cut into. */
+  film: {
+    /** The line above the player: what the film shows. */
+    caption: string
+    /** The length of the film, at the other edge of the same line. */
+    duration: string
+    /** The accessible name of the film. */
+    videoLabel: string
+    /** The label of the row of chapters under the player. */
+    chaptersLabel: string
+    /** The label of the Arabic caption track. */
+    captionsArabic: string
+    /** The label of the English caption track. */
+    captionsEnglish: string
+    /** The seven chapters, in the order of the film. */
+    chapters: { id: FilmChapterId; label: string }[]
   }
 
   companies: {
