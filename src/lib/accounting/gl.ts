@@ -1,7 +1,8 @@
 // Core General Ledger functions
 // Creates, validates, and reverses GL entries using double-entry bookkeeping
 
-import { eq, and, sql, lte, inArray } from 'drizzle-orm'
+import { eq, and, sql, lte, inArray, type SQL } from 'drizzle-orm'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
@@ -299,3 +300,188 @@ export async function getAccountBalance(
     )
   )
 }
+
+// ==================== EXACT VOUCHERS (station 4.6, T035) ====================
+//
+// The strict writer of the salon commission settlement. It is additive: the
+// legacy createGLEntries above keeps its behaviour, its float inputs and its
+// immediate broadcast, and nothing of it changes.
+//
+// What this writer guarantees, on top of the legacy one:
+//
+//   - the amounts arrive as exact decimal text and are compared as integers,
+//     so a third decimal is never read through a float;
+//   - every account is checked inside the company of the voucher, and must be
+//     active and postable;
+//   - the fiscal period is checked inside the company of the voucher;
+//   - the legs are balanced before a single row is written;
+//   - the balance of an account moves by exactly the leg that was written;
+//   - it announces nothing: the caller notifies after its transaction commits,
+//     so a settlement that rolls back leaves no event behind.
+
+/** One leg of an exact voucher: the amounts are decimal text, never a float. */
+export interface ExactGLEntryInput {
+  accountId: string
+  /** The debit of the leg, as exact decimal text. */
+  debit: string
+  /** The credit of the leg, as exact decimal text. */
+  credit: string
+  remarks?: string | null
+}
+
+/** The voucher an exact writer writes, inside the transaction of its caller. */
+export interface ExactGLPostingInput {
+  tenantId: string
+  /** The posting date, YYYY-MM-DD. */
+  postingDate: string
+  voucherType: string
+  voucherId: string
+  voucherNumber?: string | null
+  fiscalYearId?: string | null
+  entries: ExactGLEntryInput[]
+}
+
+/** A decimal with at most three fractional digits, with an optional sign. */
+const EXACT_AMOUNT_PATTERN = /^(-?)(\d+)(?:\.(\d{1,3}))?$/
+
+const EXACT_THOUSANDTHS = BigInt(1000)
+const EXACT_ZERO = BigInt(0)
+
+/** The exact value of a decimal amount in thousandths; anything else is refused. */
+function exactUnitsOf(text: string): bigint {
+  const match = EXACT_AMOUNT_PATTERN.exec(String(text).trim())
+  if (!match) {
+    throw new Error(
+      'An exact accounting amount is not a decimal with at most three decimals: ' + String(text),
+    )
+  }
+  const fraction = (match[3] ?? '').padEnd(3, '0')
+  const units = BigInt(match[2]) * EXACT_THOUSANDTHS + BigInt(fraction)
+  return match[1] === '-' ? -units : units
+}
+
+/** The rows of a raw statement of the tenant handle. */
+async function exactRowsOf<T>(tx: TenantDb, query: SQL): Promise<T[]> {
+  const result = await tx.execute(query)
+  return ((result as { rows?: unknown[] }).rows ?? []) as T[]
+}
+
+/**
+ * Writes one balanced voucher of exact decimal legs inside the transaction of the
+ * caller, and returns the identifiers of the rows it wrote.
+ *
+ * @param tx - The tenant transaction of the caller
+ * @param input - The voucher and its exact legs
+ */
+export async function createExactGLEntries(
+  tx: TenantDb,
+  input: ExactGLPostingInput,
+): Promise<string[]> {
+  const { tenantId, postingDate, voucherType, voucherId, entries } = input
+  const voucherNumber = input.voucherNumber ?? null
+  const fiscalYearId = input.fiscalYearId ?? null
+
+  if (entries.length === 0) throw new Error('At least one exact GL entry is required')
+
+  // The legs are balanced before a single row is written.
+  let debitTotal = EXACT_ZERO
+  let creditTotal = EXACT_ZERO
+  for (const entry of entries) {
+    const debit = exactUnitsOf(entry.debit)
+    const credit = exactUnitsOf(entry.credit)
+    if (debit > EXACT_ZERO && credit > EXACT_ZERO) {
+      throw new Error('An exact GL entry of account ' + entry.accountId + ' carries both a debit and a credit')
+    }
+    debitTotal += debit
+    creditTotal += credit
+  }
+  if (debitTotal !== creditTotal) {
+    throw new Error('The exact voucher is not balanced: the debits and the credits differ')
+  }
+
+  // Every account belongs to the company of the voucher, is active and is postable.
+  const identifiers = sql.join(
+    [...new Set(entries.map((entry) => entry.accountId))].map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+  const accounts = await exactRowsOf<{ id: string; is_active: boolean; is_group: boolean }>(
+    tx,
+    sql`
+      SELECT id, is_active, is_group
+        FROM chart_of_accounts
+       WHERE tenant_id = ${tenantId}::uuid AND id IN (${identifiers})
+    `,
+  )
+  for (const entry of entries) {
+    const account = accounts.find((candidate) => candidate.id === entry.accountId)
+    if (!account) throw new Error('The account ' + entry.accountId + ' is not one of this company')
+    if (!account.is_active) throw new Error('The account ' + entry.accountId + ' is not active')
+    if (account.is_group) throw new Error('The account ' + entry.accountId + ' is a group and cannot be posted to')
+  }
+
+  // The fiscal period belongs to the company of the voucher, is open and covers the date.
+  if (fiscalYearId) {
+    const [period] = await exactRowsOf<{
+      id: string
+      name: string
+      start_date: string
+      end_date: string
+      is_closed: boolean
+    }>(
+      tx,
+      sql`
+        SELECT id, name, start_date::text AS start_date, end_date::text AS end_date, is_closed
+          FROM fiscal_years
+         WHERE tenant_id = ${tenantId}::uuid AND id = ${fiscalYearId}::uuid
+      `,
+    )
+    if (!period) throw new Error('The fiscal year of the voucher is not one of this company')
+    if (period.is_closed) throw new Error('The fiscal year ' + period.name + ' is closed')
+    if (postingDate < period.start_date || postingDate > period.end_date) {
+      throw new Error('The posting date ' + postingDate + ' is outside the fiscal year ' + period.name)
+    }
+  }
+
+  const insertedIds: string[] = []
+
+  for (const entry of entries) {
+    const debitUnits = exactUnitsOf(entry.debit)
+    const creditUnits = exactUnitsOf(entry.credit)
+    if (debitUnits === EXACT_ZERO && creditUnits === EXACT_ZERO) continue
+
+    const [inserted] = await exactRowsOf<{ id: string }>(
+      tx,
+      sql`
+        INSERT INTO gl_entries (tenant_id, posting_date, account_id, debit, credit,
+                               voucher_type, voucher_id, voucher_number, remarks,
+                               is_opening, fiscal_year_id)
+        VALUES (${tenantId}::uuid, ${postingDate}::date, ${entry.accountId}::uuid,
+                ${entry.debit}::numeric(16,3), ${entry.credit}::numeric(16,3),
+                ${voucherType}::varchar, ${voucherId}::uuid, ${voucherNumber}::varchar,
+                ${entry.remarks ?? null}::text, false, ${fiscalYearId}::uuid)
+        RETURNING id
+      `,
+    )
+    if (!inserted) throw new Error('The exact voucher leg could not be written')
+    insertedIds.push(inserted.id)
+
+    // The stored balance is the total of the debits minus the total of the credits.
+    const delta = (debitUnits - creditUnits).toString()
+    const moved = await exactRowsOf<{ id: string }>(
+      tx,
+      sql`
+        UPDATE chart_of_accounts
+           SET balance = CAST(CAST(balance AS numeric) + (CAST(${delta} AS numeric) / 1000) AS numeric(16,3)),
+               updated_at = now()
+         WHERE tenant_id = ${tenantId}::uuid AND id = ${entry.accountId}::uuid
+        RETURNING id
+      `,
+    )
+    if (moved.length !== 1) throw new Error('The balance of account ' + entry.accountId + ' could not be moved')
+  }
+
+  if (insertedIds.length === 0) throw new Error('The exact voucher wrote no leg')
+
+  return insertedIds
+}
+

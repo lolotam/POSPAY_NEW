@@ -388,6 +388,30 @@
         "closed_zero": "Approved: the month closes at zero, so nothing is payable.",
         "carry_forward": "Approved: the amount is carried forward to the next month."
       }
+    },
+    "settlement": {
+      "title": "The settlement of the statement",
+      "amount": "Settled amount",
+      "due": "Exact amount due",
+      "difference": "Rounding difference",
+      "approval": "Approved by",
+      "reference": "Bank transfer reference",
+      "referenceRequired": "The reference of the bank transfer is required.",
+      "pay": "Record the bank transfer",
+      "confirm": "Confirm the settlement",
+      "cancel": "Cancel",
+      "paid": "The statement was settled.",
+      "posting": {
+        "on": "The accounting entry was posted.",
+        "off": "No accounting entry was posted: auto-post is off."
+      },
+      "unavailable": {
+        "title": "This statement cannot be settled",
+        "reason": "Reason"
+      },
+      "error": {
+        "title": "The statement could not be settled"
+      }
     }
   }
 }

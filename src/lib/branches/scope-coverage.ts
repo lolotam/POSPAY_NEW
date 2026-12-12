@@ -1124,6 +1124,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   // screen (OD-3): a branch-limited person is refused before the request is
   // read and before anything is written.
   "src/app/api/salon-statements/[id]/approve/route.ts#POST": { d: 'C', reason: 'Station 4.6: an approval claims the evidence of a statement that covers the whole company and carries no branch, so the write is company-only (OD-3): a scoped person is refused before the body is read.' },
+  "src/app/api/salon-statements/[id]/pay/route.ts#POST": { d: 'C', reason: 'Station 4.6: the settlement of a statement covers the whole company and carries no branch, so the write is company-only (OD-3): a scoped person is refused before the body is read.' },
   "src/app/api/salon-statements/[id]/route.ts#GET": { d: 'C', reason: 'Station 4.6: a salon commission statement covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },
   "src/app/api/salon-statements/payable/route.ts#GET": { d: 'C', reason: 'Station 4.6: the settlement queue of the accounting payer covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },
   "src/app/api/salon-statements/route.ts#GET": { d: 'C', reason: 'Station 4.6: the statement history covers the whole company and carries no branch, so the screen is company-only (OD-3): a scoped person is refused before any read.' },

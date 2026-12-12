@@ -13,7 +13,15 @@
 
 import { sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { absThousandths, addThousandths, classifyApprovalResult, fromThousandths, sumThousandths, toThousandths } from './money'
+import {
+  absThousandths,
+  addThousandths,
+  classifyApprovalResult,
+  fromThousandths,
+  settlementOf,
+  sumThousandths,
+  toThousandths,
+} from './money'
 import { rowsOf } from './repository'
 import { recordedZonesOf, salonStatementMonthCutoff } from './cutoff'
 import { salonStatementReviewDigest } from './review'
@@ -607,26 +615,46 @@ export interface PayableSalonStatementItem {
   month: string
   edition: number
   currency: string
+  /** The exact approved amount due, at scale three. */
   amountDue: string
-  approvedAt: string | null
+  /** The amount the bank transfer settles, at the precision of the currency. */
+  payableAmount: string | null
+  approval: { actorId: string; at: string } | null
+  /** Whether the company may settle this statement right now. */
+  settlementEligible: boolean
+  /** The actionable reason a settlement is unavailable, or null. */
+  unavailableReason: string | null
+}
+
+/** The filters of the settlement queue (contracts/api.md section 8). */
+export interface PayableSalonStatementFilters {
+  page: number
+  pageSize: number
+  month?: string
+  currency?: string
 }
 
 /**
  * The settlement queue of the accounting payer: the approved statements that
  * are payable, with the minimum a settlement needs and nothing else
- * (contracts/api.md section 8).
+ * (contracts/api.md section 8). The answer carries no event, no source
+ * invoice, no carry chain and no commission-plan evidence, and an
+ * accounting-only payer cannot reach a draft through it.
  */
 export async function listPayableSalonStatements(
   db: TenantDb,
   tenantId: string,
-  pagination: { page: number; pageSize: number },
+  filters: PayableSalonStatementFilters,
 ): Promise<{ items: PayableSalonStatementItem[]; page: number; pageSize: number; total: number }> {
-  const where = sql`
-    tenant_id = ${tenantId}
-    AND origin = 'salon'
-    AND status = 'approved'
-    AND disposition = 'payable'
-  `
+  const conditions = [
+    sql`tenant_id = ${tenantId}`,
+    sql`origin = 'salon'`,
+    sql`status = 'approved'`,
+    sql`disposition = 'payable'`,
+  ]
+  if (filters.month) conditions.push(sql`period_start = ${`${filters.month}-01`}::date`)
+  if (filters.currency) conditions.push(sql`currency = ${filters.currency}`)
+  const where = sql.join(conditions, sql` AND `)
 
   const [counted] = await rowsOf<{ total: number }>(
     db,
@@ -642,34 +670,68 @@ export async function listPayableSalonStatements(
     edition: number
     currency: string
     total_amount: string
+    approved_by: string | null
     approved_at: string | null
   }>(
     db,
     sql`
       SELECT id, payout_no, user_id, employee_name, period_start::text AS period_start,
-             edition, currency, total_amount::text AS total_amount,
+             edition, currency, total_amount::text AS total_amount, approved_by,
              to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
         FROM commission_payouts
        WHERE ${where}
        ORDER BY period_start, edition, id
-       LIMIT ${pagination.pageSize} OFFSET ${(pagination.page - 1) * pagination.pageSize}
+       LIMIT ${filters.pageSize} OFFSET ${(filters.page - 1) * filters.pageSize}
     `,
   )
 
+  // The company settles in its own currency (FR-022).
+  const [company] = await rowsOf<{ currency: string | null }>(
+    db,
+    sql`SELECT currency FROM tenants WHERE id = ${tenantId} LIMIT 1`,
+  )
+  const companyCurrency = company?.currency ?? null
+
   return {
-    items: rows.map((row) => ({
-      id: row.id,
-      number: row.payout_no,
-      employeeId: row.user_id,
-      employeeName: row.employee_name,
-      month: row.period_start.slice(0, 7),
-      edition: row.edition,
-      currency: row.currency,
-      amountDue: row.total_amount,
-      approvedAt: row.approved_at,
-    })),
-    page: pagination.page,
-    pageSize: pagination.pageSize,
+    items: rows.map((row) => {
+      // The rounded settlement is always the evidence of the statement, in the
+      // currency of the statement: the eligibility of the company is a second,
+      // separate question.
+      let payableAmount: string | null = null
+      let unavailableReason: string | null = null
+
+      try {
+        payableAmount = settlementOf(row.total_amount, row.currency).payable
+      } catch {
+        payableAmount = null
+      }
+
+      if (companyCurrency !== row.currency) {
+        unavailableReason = `The company currency cannot settle ${row.currency}.`
+      } else if (payableAmount === null) {
+        unavailableReason = 'The approved amount does not settle to a payable amount.'
+      }
+
+      return {
+        id: row.id,
+        number: row.payout_no,
+        employeeId: row.user_id,
+        employeeName: row.employee_name,
+        month: row.period_start.slice(0, 7),
+        edition: row.edition,
+        currency: row.currency,
+        amountDue: row.total_amount,
+        payableAmount,
+        approval:
+          row.approved_by && row.approved_at
+            ? { actorId: row.approved_by, at: row.approved_at }
+            : null,
+        settlementEligible: unavailableReason === null,
+        unavailableReason,
+      }
+    }),
+    page: filters.page,
+    pageSize: filters.pageSize,
     total: Number(counted?.total ?? 0),
   }
 }

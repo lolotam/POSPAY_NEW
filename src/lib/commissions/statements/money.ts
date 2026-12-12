@@ -13,14 +13,12 @@
 
 import { parseMoney } from '@/lib/commissions/engine/domain'
 import { formatMinorUnits } from '@/lib/commissions/rules'
-import { currencyDecimals, isSupportedCurrency } from '@/lib/money/currencies'
+import { isSupportedCurrency } from '@/lib/money/currencies'
+import { roundMoney } from '@/lib/money/money'
 
 // The project compiles to `ES2017`, where bigint literals do not exist, so every
 // bigint here is built with a `BigInt(...)` call (src/lib/money/money.ts).
 const ZERO = BigInt(0)
-const ONE = BigInt(1)
-const TWO = BigInt(2)
-const TEN = BigInt(10)
 
 /** A decimal with at most three fractional digits, with an optional sign. */
 const DECIMAL_PATTERN = /^([+-]?)(\d+)(?:\.(\d{1,3}))?$/
@@ -158,12 +156,39 @@ export interface SalonStatementApprovalResult {
   payable: string | null
 }
 
-/** The positive amount rounded half-up to the minor unit of the currency. */
-function roundedToCurrency(units: bigint, decimals: 2 | 3): bigint {
-  if (decimals === 3) return units
-  const quotient = units / TEN
-  const remainder = units % TEN
-  return remainder * TWO >= TEN ? quotient + ONE : quotient
+/** The settlement reconciliation of an exact approved amount due (data-model.md section 5). */
+export interface SalonStatementSettlement {
+  /** The amount the bank transfer settles, at the precision of the currency. */
+  payable: string | null
+  /** The signed settled amount minus the exact approved amount, at scale three. */
+  difference: string | null
+}
+
+/**
+ * The settlement of an exact approved amount due: the amount rounded once,
+ * half-up, to the minor unit of the currency, and the signed difference
+ * against the exact amount. The answer is null when nothing can be settled.
+ *
+ * The rounding runs through the money helper of the project, so the currency
+ * decides the precision and the exact amount is never read through a float.
+ */
+export function settlementOf(due: string, currency: string): SalonStatementSettlement {
+  if (!isSupportedCurrency(currency)) {
+    throw new SalonStatementAmountError(
+      `An unsupported currency cannot settle a statement: "${currency}"`,
+    )
+  }
+
+  // The exact amount is refused before anything is rounded.
+  const units = toThousandths(due)
+  if (units <= ZERO) return { payable: null, difference: null }
+
+  const payable = roundMoney(due, currency)
+  // A rounded amount that leaves the supported range is refused as well.
+  const roundedUnits = toThousandths(payable)
+  if (roundedUnits === ZERO) return { payable: null, difference: null }
+
+  return { payable, difference: fromThousandths(roundedUnits - units) }
 }
 
 /**
@@ -172,18 +197,12 @@ function roundedToCurrency(units: bigint, decimals: 2 | 3): bigint {
  * carried, an exact zero closes the month, anything else is payable.
  */
 export function classifyApprovalResult(due: string, currency: string): SalonStatementApprovalResult {
-  if (!isSupportedCurrency(currency)) {
-    throw new SalonStatementAmountError(`An unsupported currency cannot settle a statement: "${currency}"`)
+  const settlement = settlementOf(due, currency)
+  if (settlement.payable !== null) {
+    return { disposition: 'payable', payable: settlement.payable }
   }
-
-  const units = toThousandths(due)
-  if (units === ZERO) return { disposition: 'closed_zero', payable: null }
-  if (units < ZERO) return { disposition: 'carry_forward', payable: null }
-
-  const rounded = roundedToCurrency(units, currencyDecimals(currency))
-  if (rounded === ZERO) return { disposition: 'carry_forward', payable: null }
-
-  const payable = fromThousandths(rounded)
-  assertStatementAmount(payable)
-  return { disposition: 'payable', payable }
+  return {
+    disposition: toThousandths(due) === ZERO ? 'closed_zero' : 'carry_forward',
+    payable: null,
+  }
 }

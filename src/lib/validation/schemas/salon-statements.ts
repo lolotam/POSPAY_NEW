@@ -38,7 +38,12 @@ export const salonStatementDetailSchema = z.object({
 })
 
 // GET /api/salon-statements/payable
+//
+// The settlement queue follows the filters of the history (contracts/api.md
+// section 8): the attribution month and the currency of the statement.
 export const salonStatementsPayableSchema = z.object({
+  month: salonStatementMonthSchema.optional(),
+  currency: supportedCurrencySchema.optional(),
   ...salonStatementPagination,
 })
 
@@ -66,5 +71,19 @@ export const approveSalonStatementSchema = z
     reviewDigest: z
       .string()
       .regex(/^[0-9a-f]{64}$/, 'The review digest must be 64 lowercase hexadecimal characters'),
+  })
+  .strict()
+
+// POST /api/salon-statements/{id}/pay
+//
+// The request carries the facts of the transfer and nothing else: no amount, no
+// currency, no payer, no instant, no account, no posting outcome and no fiscal
+// year (contracts/api.md section 9). Unknown fields are refused. The two fields
+// stay optional here so the route answers with the code of the error table: an
+// unsupported method and a missing or blank reference are not the same refusal.
+export const paySalonStatementSchema = z
+  .object({
+    paymentMethod: z.string().max(50).optional(),
+    paymentReference: z.string().max(255).optional(),
   })
   .strict()

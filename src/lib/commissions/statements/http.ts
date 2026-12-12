@@ -47,3 +47,11 @@ export function moneyRangeExceeded(): NextResponse {
     { status: 422 },
   )
 }
+
+/**
+ * A refusal of the settlement with its stable code (contracts/api.md section 11).
+ * No refusal of a failed settlement ever reports a paid statement.
+ */
+export function settlementRefusal(code: string, error: string, status: number): NextResponse {
+  return NextResponse.json({ error, code }, { status })
+}
