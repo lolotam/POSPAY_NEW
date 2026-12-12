@@ -31,6 +31,18 @@ interface Customer {
   email?: string | null
 }
 
+/**
+ * One destination of a message: a recipient and the channel it is reached on.
+ *
+ * The outcome of a batch is written per recipient and per channel, so a
+ * destination that failed is known exactly: the same recipient on another
+ * channel may have gone out.
+ */
+interface PendingDelivery {
+  contact: string
+  channel: 'sms' | 'email'
+}
+
 interface SendMessageModalProps {
   isOpen: boolean
   onClose: () => void
@@ -72,6 +84,9 @@ export function SendMessageModal({
   const [customerSearch, setCustomerSearch] = useState('')
   const [customers, setCustomers] = useState<Customer[]>([])
   const [loadingCustomers, setLoadingCustomers] = useState(false)
+  // The destinations of the last batch that failed. They are the destinations
+  // of the next try: a message that went out is never sent again.
+  const [failedDeliveries, setFailedDeliveries] = useState<PendingDelivery[] | null>(null)
 
   useEffect(() => {
     if (isOpen) {
@@ -80,6 +95,7 @@ export function SendMessageModal({
       setChannel(defaultChannel)
       setResult(null)
       setFailure(null)
+      setFailedDeliveries(null)
     }
   }, [isOpen, defaultRecipients, defaultChannel])
 
@@ -174,50 +190,126 @@ export function SendMessageModal({
     return descriptor ? describe(descriptor) : describe({ code: 'DELIVERY_FAILED' })
   }
 
+  /**
+   * The channels a batch of the screen reaches.
+   */
+  const channelsOf = (value: 'sms' | 'email' | 'both'): Array<'sms' | 'email'> =>
+    value === 'both' ? ['sms', 'email'] : [value]
+
+  /**
+   * The destinations of a batch: every recipient on every channel of the
+   * batch.
+   */
+  const deliveriesOf = (
+    list: Recipient[],
+    channels: Array<'sms' | 'email'>,
+  ): PendingDelivery[] =>
+    list.flatMap((recipient) =>
+      channels.map((one) => ({ contact: recipient.contact, channel: one })),
+    )
+
+  /**
+   * The destinations of the next try.
+   *
+   * The first try carries every recipient on every channel of the batch. A
+   * try after a partial failure carries the destinations that failed only: a
+   * message that went out is never sent again.
+   */
+  const pendingDeliveries = (): PendingDelivery[] =>
+    failedDeliveries ?? deliveriesOf(recipients, channelsOf(channel))
+
+  /**
+   * The recipients of one channel, in the order of the destinations.
+   */
+  const recipientsOfChannel = (
+    deliveries: PendingDelivery[],
+    one: 'sms' | 'email',
+  ): Recipient[] => {
+    const list: Recipient[] = []
+    for (const delivery of deliveries) {
+      if (delivery.channel !== one) continue
+      const recipient = recipients.find((r) => r.contact === delivery.contact)
+      list.push(recipient ?? { contact: delivery.contact, type: 'manual' })
+    }
+    return list
+  }
+
   const handleSend = async () => {
     if (!isOpen) return
     if (recipients.length === 0) return
+
+    const deliveries = pendingDeliveries()
+    if (deliveries.length === 0) return
 
     setSending(true)
     setResult(null)
     setFailure(null)
 
     try {
-      const payload: Record<string, unknown> = {
-        channel,
-        recipients,
-        entityType,
-        entityId,
-        entityReference,
+      // The result of the whole batch: the destinations of a channel travel
+      // together, and every channel answers for itself.
+      const combined: SendNotificationResult = {
+        success: true,
+        results: [],
+        totalSent: 0,
+        totalFailed: 0,
+      }
+      let answered = true
+
+      const channels = Array.from(new Set(deliveries.map((delivery) => delivery.channel)))
+
+      for (const one of channels) {
+        const group = recipientsOfChannel(deliveries, one)
+        if (group.length === 0) continue
+
+        const payload: Record<string, unknown> = {
+          channel: one,
+          recipients: group,
+          entityType,
+          entityId,
+          entityReference,
+        }
+
+        if (useTemplate && selectedTemplateId) {
+          payload.templateId = selectedTemplateId
+        } else {
+          if (one === 'sms') {
+            payload.smsContent = smsContent
+          } else {
+            payload.emailSubject = emailSubject
+            payload.emailBody = emailBody
+          }
+        }
+
+        const res = await fetch('/api/send-notification', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+          body: JSON.stringify(payload),
+        })
+
+        const data: SendNotificationResult | null = await res.json().catch(() => null)
+        if (!res.ok || !data) answered = false
+
+        combined.results.push(...(data?.results ?? []))
+        combined.totalSent += data?.totalSent ?? 0
+        combined.totalFailed += data?.totalFailed ?? 0
       }
 
-      if (useTemplate && selectedTemplateId) {
-        payload.templateId = selectedTemplateId
-      } else {
-        if (channel === 'sms' || channel === 'both') {
-          payload.smsContent = smsContent
-        }
-        if (channel === 'email' || channel === 'both') {
-          payload.emailSubject = emailSubject
-          payload.emailBody = emailBody
-        }
-      }
+      combined.success = answered && combined.totalFailed === 0
 
-      const res = await fetch('/api/send-notification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
-        body: JSON.stringify(payload),
-      })
-
-      const data: SendNotificationResult = await res.json().catch(() => null)
-      setResult(data)
-      onSent?.(data)
+      setResult(combined)
+      onSent?.(combined)
 
       // A failed send answers 200 with a failed result, so the result of the
       // operation decides whether the message went out.
-      const failedRecipients = (data?.results || []).filter((r) => !r.success)
+      const failedRecipients = combined.results.filter((r) => !r.success)
 
-      if (!res.ok || !data || data.success === false || failedRecipients.length > 0) {
+      // The destinations that failed are the destinations of the next try.
+      setFailedDeliveries(
+        failedRecipients.map((r) => ({ contact: r.recipient, channel: r.channel })),
+      )
+
+      if (!combined.success || failedRecipients.length > 0) {
         setFailure(
           failedRecipients.length > 0
             ? failureTextOf(failedRecipients[0])
@@ -226,7 +318,7 @@ export function SendMessageModal({
       }
 
       // Auto-close on complete success
-      if (data?.success && data?.totalFailed === 0) {
+      if (combined.success && combined.totalFailed === 0) {
         setTimeout(onClose, 2000)
       }
     } catch {
@@ -241,6 +333,12 @@ export function SendMessageModal({
       setSending(false)
     }
   }
+
+  /**
+   * The number of the destinations of the next try: a try after a partial
+   * failure names the recipients that did not get their message.
+   */
+  const pendingRecipientCount = new Set(pendingDeliveries().map((d) => d.contact)).size
 
   const isValid = () => {
     if (recipients.length === 0) return false
@@ -507,7 +605,7 @@ export function SendMessageModal({
             disabled={!isOpen || sending || !isValid()}
             className="h-auto min-h-[44px] xl:min-h-0"
           >
-            {sending ? t('sendModal.sending') : t('sendModal.send', { count: recipients.length })}
+            {sending ? t('sendModal.sending') : t('sendModal.send', { count: pendingRecipientCount })}
           </Button>
         </div>
       </div>

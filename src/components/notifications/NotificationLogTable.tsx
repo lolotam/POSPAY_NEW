@@ -84,7 +84,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-sm font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
+      <span className={`px-2 py-1 rounded-full text-[12px] xl:text-sm font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
         {translateDynamic(t, `logs.status.${status}`, status)}
       </span>
     )
@@ -339,7 +339,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                           size="sm"
                           onClick={() => handleResend(log)}
                           disabled={resending === log.id}
-                          className="h-auto min-h-[44px] xl:min-h-0 text-sm"
+                          className="h-auto min-h-[44px] xl:min-h-0 text-[12px] xl:text-sm"
                         >
                           {resending === log.id ? t('logs.resending') : t('logs.resend')}
                         </Button>

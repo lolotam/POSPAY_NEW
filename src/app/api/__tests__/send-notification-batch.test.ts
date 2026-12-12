@@ -7,15 +7,21 @@
  *
  * The language of a message is the language of its recipient: the text that
  * reaches the provider is read here, at the boundary of the provider, and
- * not in a mock of the renderer.
+ * not in a mock of the renderer. The provider of a text message is the
+ * gateway of the company, and the provider of an email is the platform of
+ * Resend: both are mocked at their own door, so the payload of every
+ * destination is the payload the provider really receives.
  */
 
 /** The marker of a provider text that must never reach a public field. */
 const INTERNAL_MARKER = 'ECONNREFUSED 10.0.0.5:587 connect failed'
 
-const mockSendSmsWithLogging = jest.fn()
-const mockSendEmailWithLogging = jest.fn()
+const mockSendSms = jest.fn()
+const mockSendWithResend = jest.fn()
 const mockSavedLocaleOfRecipient = jest.fn()
+
+/** The platform of the emails is configured for this suite. */
+process.env.RESEND_API_KEY = 'test-resend-key'
 
 /** The template of the company: the sender reads it for every recipient. */
 const TEMPLATE = {
@@ -31,6 +37,9 @@ const TEMPLATE = {
   isActive: true,
 }
 
+/** The moment of the batch: the clock of the sender is frozen on it. */
+const NOW = new Date('2024-03-15T09:30:00.000Z')
+
 jest.mock('@/lib/auth', () => ({
   auth: jest.fn(async () => ({
     user: {
@@ -43,24 +52,100 @@ jest.mock('@/lib/auth', () => ({
 }))
 
 jest.mock('@/lib/db', () => {
-  const { notificationTemplates } = jest.requireActual('@/lib/db/schema')
-  // The template of the company is the only row the reader finds: the rows
-  // of the company itself are not read here.
-  const rowsOf = (table: unknown) => (table === notificationTemplates ? [TEMPLATE] : [])
-  const select = () => ({
-    from: (table: unknown) => ({
-      where: async () => rowsOf(table),
-    }),
-  })
+  const schema = jest.requireActual('@/lib/db/schema')
+  const { notificationTemplates, smsSettings, notificationLogs, tenants } = schema
+
+  const TENANT = {
+    id: 'tenant-1',
+    name: 'Auto Care Center',
+    slug: 'auto-care',
+    currency: 'KWD',
+    phone: '+96550000000',
+    email: 'info@example.com',
+    address: 'Kuwait City',
+    country: 'KW',
+  }
+
+  const SMS_SETTINGS = {
+    id: 'sms-settings-1',
+    tenantId: 'tenant-1',
+    provider: 'generic_http',
+    isEnabled: true,
+    genericApiUrl: 'https://sms.example.test/send',
+    genericMethod: 'POST',
+    genericMessageParam: 'text',
+    genericRecipientParam: 'to',
+    genericStaticParams: [],
+    dailyLimit: null,
+    monthlyLimit: null,
+    createdAt: new Date('2024-03-15T09:30:00.000Z'),
+    updatedAt: new Date('2024-03-15T09:30:00.000Z'),
+  }
+
+  const rowsOf = (table: unknown): unknown[] => {
+    if (table === notificationTemplates) return [TEMPLATE]
+    if (table === smsSettings) return [SMS_SETTINGS]
+    if (table === tenants) return [TENANT]
+    // The counters of the limits of the day and of the month.
+    if (table === notificationLogs) return [{ count: 0 }]
+    return []
+  }
+
+  const select = () => {
+    let rows: unknown[] = []
+    const builder: Record<string, unknown> = {}
+    builder.from = jest.fn((table: unknown) => {
+      rows = rowsOf(table)
+      return builder
+    })
+    builder.where = jest.fn(() => builder)
+    builder.limit = jest.fn(() => builder)
+    builder.orderBy = jest.fn(() => builder)
+    builder.then = (
+      resolve: (value: unknown[]) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) => Promise.resolve(rows).then(resolve, reject)
+    return builder
+  }
+
+  const insert = () => {
+    const builder: Record<string, unknown> = {}
+    builder.values = jest.fn(() => builder)
+    builder.onConflictDoUpdate = jest.fn(() => builder)
+    builder.returning = jest.fn(() => builder)
+    builder.then = (
+      resolve: (value: unknown[]) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) => Promise.resolve([{ id: 'log-1' }]).then(resolve, reject)
+    return builder
+  }
+
+  const update = () => {
+    const builder: Record<string, unknown> = {}
+    builder.set = jest.fn(() => builder)
+    builder.where = jest.fn(() => builder)
+    builder.then = (
+      resolve: (value: unknown[]) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) => Promise.resolve([]).then(resolve, reject)
+    return builder
+  }
+
+  const query = {
+    tenants: { findFirst: jest.fn(async () => TENANT) },
+    customers: { findFirst: jest.fn(async () => ({ country: 'KW' })) },
+  }
+
+  const db = { select, insert, update, query }
 
   return {
-    db: { select },
+    db,
     withTenant: jest.fn(async (session: object, cb: (db: unknown) => Promise<unknown>) => {
       // The scope of the request is loaded inside the transaction, exactly as
       // the real one does it, so the route sees a company scope.
       const { setRequestScope, COMPANY_SCOPE } = jest.requireActual('@/lib/branches/scope')
       setRequestScope(session, COMPANY_SCOPE)
-      return cb({ select })
+      return cb(db)
     }),
   }
 })
@@ -69,19 +154,17 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
-jest.mock('@/lib/notifications', () => {
-  // The renderer is the one of the product: the message that reaches the
-  // provider is the message the sender composed.
-  const { renderTemplate } = jest.requireActual('@/lib/notifications/templates/renderer')
+// The provider of a text message is the gateway of the company.
+jest.mock('@/lib/notifications/sms', () => ({
+  sendSms: (...args: unknown[]) => mockSendSms(...args),
+  testSmsConnection: jest.fn(),
+}))
 
-  return {
-    renderTemplate,
-    sendSmsWithLogging: (...args: unknown[]) => mockSendSmsWithLogging(...args),
-    sendEmailWithLogging: (...args: unknown[]) => mockSendEmailWithLogging(...args),
-    companyCountry: jest.fn(async () => 'KW'),
-    recipientCountry: jest.fn(async () => 'KW'),
-  }
-})
+// The provider of an email is the platform of Resend.
+jest.mock('@/lib/notifications/email/providers/resend', () => ({
+  sendWithResend: (...args: unknown[]) => mockSendWithResend(...args),
+  testResendConnection: jest.fn(),
+}))
 
 jest.mock('@/lib/notifications/recipient-locale', () => ({
   savedLocaleOfRecipient: (...args: unknown[]) => mockSavedLocaleOfRecipient(...args),
@@ -102,6 +185,16 @@ function request(body: unknown, contract: boolean): NextRequest {
   })
 }
 
+/** True when the destination carries a text message. */
+function isPhone(value: string): boolean {
+  return !value.includes('@') && /\d/.test(value)
+}
+
+/** True when the destination carries an email. */
+function isEmail(value: string): boolean {
+  return value.includes('@')
+}
+
 const BATCH = {
   channel: 'sms',
   smsContent: 'Hello',
@@ -109,22 +202,6 @@ const BATCH = {
     { contact: '+96550000001', name: 'First', type: 'customer', id: '11111111-1111-4111-8111-111111111111' },
     { contact: '+96550000002', name: 'Second', type: 'customer', id: '22222222-2222-4222-8222-222222222222' },
   ],
-}
-
-/** The batch that carries the template of the company. */
-const TEMPLATED_BATCH = {
-  channel: 'both',
-  templateId: TEMPLATE.id,
-  templateVariables: { customer_first_name: 'John <b>Doe</b> & "x"' },
-  recipients: BATCH.recipients,
-}
-
-/** The date of the sender, in the language of a recipient. */
-function dateOf(locale: 'en' | 'ar'): string {
-  return new Date().toLocaleDateString(
-    locale === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB',
-    { year: 'numeric', month: 'short', day: 'numeric' },
-  )
 }
 
 /** The batch that carries the template of the company over SMS only. */
@@ -135,14 +212,85 @@ const SMS_BATCH_WITH_TEMPLATE = {
   recipients: BATCH.recipients,
 }
 
+/** The batch that carries the template of the company over email only. */
+const EMAIL_BATCH_WITH_TEMPLATE = {
+  channel: 'email',
+  templateId: TEMPLATE.id,
+  templateVariables: { customer_first_name: 'John <b>Doe</b> & "x"' },
+  recipients: [
+    { contact: 'first@example.com', name: 'First', type: 'customer', id: '11111111-1111-4111-8111-111111111111' },
+    { contact: 'second@example.com', name: 'Second', type: 'customer', id: '22222222-2222-4222-8222-222222222222' },
+  ],
+}
+
+/**
+ * The batch that reaches the two channels.
+ *
+ * The destination of a text message is a telephone number and the
+ * destination of an email is a post address, so the batch carries one of
+ * each: every channel is reached on a destination it can carry.
+ */
+const BOTH_BATCH_WITH_TEMPLATE = {
+  channel: 'both',
+  templateId: TEMPLATE.id,
+  templateVariables: { customer_first_name: 'John' },
+  recipients: [
+    { contact: '+96550000001', name: 'First', type: 'customer', id: '11111111-1111-4111-8111-111111111111' },
+    { contact: 'second@example.com', name: 'Second', type: 'customer', id: '22222222-2222-4222-8222-222222222222' },
+  ],
+}
+
+/** The date of the sender, in the language of a recipient. */
+function dateOf(locale: 'en' | 'ar'): string {
+  return NOW.toLocaleDateString(
+    locale === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB',
+    { year: 'numeric', month: 'short', day: 'numeric' },
+  )
+}
+
 describe('POST /api/send-notification with a batch of recipients', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+
+    // The clock of the sender is frozen: the date of the message is the
+    // date of the moment, and not the date of the wall clock.
+    jest.useFakeTimers()
+    jest.setSystemTime(NOW)
+
     mockSavedLocaleOfRecipient.mockResolvedValue(null)
+
+    // The gateway of the company: a destination that carries no telephone
+    // number is refused, exactly as the real gateway refuses it.
+    mockSendSms.mockImplementation(async (_settings: unknown, to: string) =>
+      isPhone(to)
+        ? { success: true, messageId: 'sms-1' }
+        : {
+            success: false,
+            errorMessage: 'Invalid phone number. Expected a GCC mobile number.',
+            issue: { code: 'INVALID_RECIPIENT_PHONE' },
+          },
+    )
+
+    // The platform of the emails: a destination that carries no post address
+    // is refused, exactly as the platform refuses it.
+    mockSendWithResend.mockImplementation(
+      async (_config: unknown, to: string) =>
+        isEmail(to)
+          ? { success: true, messageId: 'email-1' }
+          : {
+              success: false,
+              errorMessage: 'The message could not be sent.',
+              issue: { code: 'EMAIL_DELIVERY_FAILED' },
+            },
+    )
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
   })
 
   test('one success and one failure keep their counts, their order and their identity', async () => {
-    mockSendSmsWithLogging
+    mockSendSms
       .mockResolvedValueOnce({ success: true, messageId: 'sms-1' })
       .mockResolvedValueOnce({
         success: false,
@@ -175,7 +323,7 @@ describe('POST /api/send-notification with a batch of recipients', () => {
   })
 
   test('the public field of a failure never carries the text of a provider', async () => {
-    mockSendSmsWithLogging.mockResolvedValue({
+    mockSendSms.mockResolvedValue({
       success: false,
       errorMessage: 'SMS delivery failed',
       issue: { code: 'SMS_DELIVERY_FAILED' },
@@ -190,7 +338,7 @@ describe('POST /api/send-notification with a batch of recipients', () => {
   })
 
   test('the legacy body of a result stays the same when the request does not ask for the new representation', async () => {
-    mockSendSmsWithLogging.mockResolvedValue({
+    mockSendSms.mockResolvedValue({
       success: false,
       errorMessage: 'SMS delivery failed',
       issue: { code: 'SMS_DELIVERY_FAILED' },
@@ -205,52 +353,65 @@ describe('POST /api/send-notification with a batch of recipients', () => {
   })
 
   test('the language of each recipient is resolved on its own', async () => {
-    mockSendSmsWithLogging.mockResolvedValue({ success: true, messageId: 'sms-1' })
     mockSavedLocaleOfRecipient
       .mockResolvedValueOnce('en')
       .mockResolvedValueOnce(null)
 
-    await POST(request(BATCH, false))
+    await POST(request(SMS_BATCH_WITH_TEMPLATE, false))
 
-    expect(mockSendSmsWithLogging.mock.calls[0][0]).toMatchObject({ locale: 'en' })
-    expect(mockSendSmsWithLogging.mock.calls[1][0]).toMatchObject({ locale: 'ar' })
+    // The message of the first recipient is written in English and the
+    // message of the second one in Arabic: the date of each message says so.
+    const englishMessage = mockSendSms.mock.calls[0][2] as string
+    const arabicMessage = mockSendSms.mock.calls[1][2] as string
+
+    expect(englishMessage).toContain(dateOf('en'))
+    expect(englishMessage).not.toContain(dateOf('ar'))
+    expect(arabicMessage).toContain(dateOf('ar'))
+    expect(arabicMessage).not.toContain(dateOf('en'))
   })
 
-  test('the message that reaches the provider is written in the language of its recipient', async () => {
-    mockSendSmsWithLogging.mockResolvedValue({ success: true, messageId: 'sms-1' })
-    mockSendEmailWithLogging.mockResolvedValue({ success: true, messageId: 'email-1' })
+  test('the text that reaches the gateway is written in the language of its recipient', async () => {
     mockSavedLocaleOfRecipient
       .mockResolvedValueOnce('en')
       .mockResolvedValueOnce(null)
 
-    await POST(request(TEMPLATED_BATCH, false))
+    await POST(request(SMS_BATCH_WITH_TEMPLATE, false))
 
-    const englishDate = dateOf('en')
-    const arabicDate = dateOf('ar')
+    const englishMessage = mockSendSms.mock.calls[0][2] as string
+    const arabicMessage = mockSendSms.mock.calls[1][2] as string
 
-    // The text of the SMS of every recipient.
-    const englishSms = mockSendSmsWithLogging.mock.calls[0][0].message as string
-    const arabicSms = mockSendSmsWithLogging.mock.calls[1][0].message as string
+    expect(englishMessage).toContain(dateOf('en'))
+    expect(englishMessage).not.toContain(dateOf('ar'))
+    expect(arabicMessage).toContain(dateOf('ar'))
+    expect(arabicMessage).not.toContain(dateOf('en'))
 
-    expect(englishSms).toContain(englishDate)
-    expect(englishSms).not.toContain(arabicDate)
-    expect(arabicSms).toContain(arabicDate)
-    expect(arabicSms).not.toContain(englishDate)
+    // The name of the customer is text in the message of the gateway.
+    expect(englishMessage).toContain('John')
+  })
 
-    // The subject of the email of every recipient.
-    const englishSubject = mockSendEmailWithLogging.mock.calls[0][0].subject as string
-    const arabicSubject = mockSendEmailWithLogging.mock.calls[1][0].subject as string
+  test('the email that reaches the platform is written in the language of its recipient', async () => {
+    mockSavedLocaleOfRecipient
+      .mockResolvedValueOnce('en')
+      .mockResolvedValueOnce(null)
 
-    expect(englishSubject).toContain(englishDate)
-    expect(englishSubject).not.toContain(arabicDate)
-    expect(arabicSubject).toContain(arabicDate)
+    await POST(request(EMAIL_BATCH_WITH_TEMPLATE, false))
 
-    // The body of the email of every recipient.
-    const englishBody = mockSendEmailWithLogging.mock.calls[0][0].body as string
-    const arabicBody = mockSendEmailWithLogging.mock.calls[1][0].body as string
+    // The destination of an email is a post address.
+    expect(mockSendWithResend.mock.calls[0][1]).toBe('first@example.com')
+    expect(mockSendWithResend.mock.calls[1][1]).toBe('second@example.com')
 
-    expect(englishBody).toContain(englishDate)
-    expect(arabicBody).toContain(arabicDate)
+    const englishSubject = mockSendWithResend.mock.calls[0][2] as string
+    const arabicSubject = mockSendWithResend.mock.calls[1][2] as string
+    const englishBody = mockSendWithResend.mock.calls[0][3] as string
+    const arabicBody = mockSendWithResend.mock.calls[1][3] as string
+
+    expect(englishSubject).toContain(dateOf('en'))
+    expect(englishSubject).not.toContain(dateOf('ar'))
+    expect(arabicSubject).toContain(dateOf('ar'))
+    expect(arabicSubject).not.toContain(dateOf('en'))
+
+    expect(englishBody).toContain(dateOf('en'))
+    expect(arabicBody).toContain(dateOf('ar'))
 
     // The subject carries no markup and the body is HTML: the name of the
     // customer is text in the one and text in the other as well.
@@ -258,8 +419,31 @@ describe('POST /api/send-notification with a batch of recipients', () => {
     expect(englishBody).toContain('John &lt;b&gt;Doe&lt;/b&gt; &amp; &quot;x&quot;')
   })
 
+  test('every channel of a batch that reaches two channels is reached on a destination it can carry', async () => {
+    mockSavedLocaleOfRecipient
+      .mockResolvedValueOnce('en')
+      .mockResolvedValueOnce(null)
+
+    const response = await POST(request(BOTH_BATCH_WITH_TEMPLATE, false))
+    const body = await response.json()
+
+    // The text message reaches the gateway on the telephone number, and the
+    // email reaches the platform on the post address.
+    expect(mockSendSms.mock.calls[0][1]).toBe('+96550000001')
+    expect(mockSendSms.mock.calls[0][2]).toContain(dateOf('en'))
+
+    expect(mockSendWithResend.mock.calls[1][1]).toBe('second@example.com')
+    expect(mockSendWithResend.mock.calls[1][2]).toContain(dateOf('ar'))
+    expect(mockSendWithResend.mock.calls[1][3]).toContain(dateOf('ar'))
+
+    // The destination that cannot carry the channel is refused by the
+    // provider, and the batch still answers 200.
+    expect(response.status).toBe(200)
+    expect(body.totalSent).toBe(2)
+    expect(body.totalFailed).toBe(2)
+  })
+
   test('a failure while the content of a recipient is composed never hides the messages that were sent', async () => {
-    mockSendSmsWithLogging.mockResolvedValue({ success: true, messageId: 'sms-1' })
     mockSavedLocaleOfRecipient
       .mockResolvedValueOnce('en')
       .mockRejectedValueOnce(new Error('the relationship could not be read'))
@@ -289,7 +473,7 @@ describe('POST /api/send-notification with a batch of recipients', () => {
     expect(body.results[1].issue).toEqual({ code: 'DELIVERY_FAILED' })
 
     // The message of the first recipient went out, and it went out once.
-    expect(mockSendSmsWithLogging).toHaveBeenCalledTimes(1)
-    expect(mockSendSmsWithLogging.mock.calls[0][0]).toMatchObject({ locale: 'en' })
+    expect(mockSendSms).toHaveBeenCalledTimes(1)
+    expect(mockSendSms.mock.calls[0][2]).toContain(dateOf('en'))
   })
 })

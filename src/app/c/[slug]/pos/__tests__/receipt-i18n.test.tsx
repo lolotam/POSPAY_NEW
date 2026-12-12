@@ -19,9 +19,26 @@ jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'user-1' } }, status: 'authenticated' }),
 }))
 
-jest.mock('@/hooks/usePrint', () => ({
-  quickPrint: jest.fn(async () => true),
-}))
+/**
+ * The real printer is used by the tests that read the document that is
+ * really printed: the mock of the module answers the arguments of the call
+ * only, and never writes a document.
+ */
+const mockRealPrint = { enabled: false }
+
+jest.mock('@/hooks/usePrint', () => {
+  const actual = jest.requireActual<typeof import('@/hooks/usePrint')>(
+    '@/hooks/usePrint',
+  )
+
+  return {
+    ...actual,
+    quickPrint: jest.fn(async (...args: Parameters<typeof actual.quickPrint>) => {
+      if (!mockRealPrint.enabled) return true
+      return actual.quickPrint(...args)
+    }),
+  }
+})
 
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
@@ -825,4 +842,135 @@ describe('POS receipt i18n', () => {
     expect(html).toContain('<span>المسترد:</span><span>KWD -10.000</span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
+
+  describe('the document that is printed', () => {
+    beforeAll(() => {
+      // jsdom knows no printer: the print of the frame is a no-op, so the
+      // document of the frame stays readable.
+      const descriptor = Object.getOwnPropertyDescriptor(
+        HTMLIFrameElement.prototype,
+        'contentWindow',
+      )!
+
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        get(this: HTMLIFrameElement) {
+          const frameWindow = descriptor.get!.call(this) as Window | null
+          if (frameWindow) {
+            try {
+              frameWindow.print = () => {}
+              frameWindow.focus = () => {}
+            } catch {
+              // The window of the frame keeps its own print.
+            }
+          }
+          return frameWindow
+        },
+      })
+    })
+
+    afterEach(() => {
+      mockRealPrint.enabled = false
+      jest.restoreAllMocks()
+    })
+
+    /**
+     * A sale that is loaded while the language of the screen changes.
+     */
+    async function saleInAnotherLanguage() {
+      const user = userEvent.setup({ delay: null })
+
+      mockApi(makeShift(), {
+        // The language of the screen changes while the sale of the receipt
+        // is read, and the screen reads itself again in the new language.
+        onSaleFetch: async () => {
+          switchToArabic?.()
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        },
+      })
+
+      render(
+        <LocaleHost initial="en">
+          <CompanyContextProvider value={KWD_COMPANY}>
+            <POSPage />
+          </CompanyContextProvider>
+        </LocaleHost>,
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'open-payment' }))
+      await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+      await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+      return user
+    }
+
+    it('carries the title, the language and the direction of the sale in the frame of the print', async () => {
+      mockRealPrint.enabled = true
+      await saleInAnotherLanguage()
+
+      // The frame of the print carries the document that is printed.
+      const frame = await waitFor(() => {
+        const found = document.querySelector('iframe')
+        expect(found).not.toBeNull()
+        return found as HTMLIFrameElement
+      })
+
+      const printed = frame.contentDocument
+      expect(printed).not.toBeNull()
+      expect(printed!.title).toBe('Receipt-INV-001')
+      expect(printed!.documentElement.getAttribute('lang')).toBe('en')
+      expect(printed!.documentElement.getAttribute('dir')).toBe('ltr')
+
+      // The labels of the receipt are the ones of the language of the sale.
+      expect(printed!.body.innerHTML).toContain('Receipt:')
+    })
+
+    it('carries the title, the language and the direction of the sale in the window of the print', async () => {
+      mockRealPrint.enabled = true
+
+      const written: string[] = []
+      const openSpy = jest.spyOn(window, 'open').mockImplementation(
+        () =>
+          ({
+            document: {
+              write: (html: string) => {
+                written.push(html)
+              },
+              close: () => {},
+            },
+          }) as unknown as Window,
+      )
+
+      // The frame of the print is not available: the print falls back to the
+      // window, and the window is what carries the document.
+      const createElement = document.createElement.bind(document)
+      jest
+        .spyOn(document, 'createElement')
+        .mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+          const element = createElement(tagName, options)
+          if (String(tagName).toLowerCase() === 'iframe') {
+            Object.defineProperty(element, 'contentDocument', {
+              configurable: true,
+              get: () => null,
+            })
+            Object.defineProperty(element, 'contentWindow', {
+              configurable: true,
+              get: () => null,
+            })
+          }
+          return element
+        }) as typeof document.createElement)
+
+      await saleInAnotherLanguage()
+
+      await waitFor(() => expect(written).toHaveLength(1))
+
+      expect(written[0]).toContain('<html lang="en" dir="ltr">')
+      expect(written[0]).toContain('<title>Receipt-INV-001</title>')
+      expect(written[0]).toContain('Receipt:')
+
+      openSpy.mockRestore()
+    })
+  });
 })

@@ -12,11 +12,24 @@
  *
  * - in a text position the value is escaped: it stays text, and a name that
  *   carries tags stays a name;
- * - in the value of an attribute the value is escaped for an attribute: it
- *   cannot end the attribute it sits in, and the address of a link is
- *   checked before it is written;
+ * - in the value of an ordinary attribute the value is escaped for an
+ *   attribute: it cannot end the attribute it sits in;
+ * - in the value of an address (`href`, `src`, `action`, `formaction`)
+ *   the address is composed first and read afterwards: the scheme of the
+ *   composed address decides whether the address is written at all;
+ * - in the value of an executable attribute (an event handler, a style, the
+ *   content of a frame) nothing of a variable is written: a program never
+ *   comes from the data of a customer;
  * - in the name of a tag or of an attribute nothing is written at all: only
  *   a text position carries the value of a variable.
+ *
+ * The template is read as markup, not as text: the reader tells a tag from
+ * the text around it, so `10 < 20` stays text and the variable that follows
+ * it is still written. The reader is a state machine of this file and not a
+ * parser of a library, because the product declares no HTML parser as a
+ * dependency: a parser that is not declared is not a dependency, and the
+ * reader of a template must not depend on what a transitive dependency
+ * happens to bring.
  */
 
 /** The options of one substitution. */
@@ -72,7 +85,7 @@ export function escapeAttributeValue(value: string, options?: { quoted?: boolean
 const ALLOWED_URL_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:']
 
 /**
- * True when the address may be written in a link of a message.
+ * The scheme of an address, or null when the address names no scheme.
  *
  * The control characters and the spaces are removed before the address is
  * read, because `java\tscript:alert(1)` is the same address as
@@ -80,15 +93,119 @@ const ALLOWED_URL_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:']
  *
  * @param value The address of a link.
  */
+function schemeOf(value: string): string | null {
+  const cleaned = value.replace(/[\u0000-\u0020\u007f]/g, '')
+  const colon = cleaned.indexOf(':')
+  if (colon <= 0) return null
+
+  const candidate = cleaned.slice(0, colon)
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*$/.test(candidate)) return null
+
+  return `${candidate.toLowerCase()}:`
+}
+
+/**
+ * True when the address names one of the allowed schemes.
+ *
+ * @param value The address of a link.
+ */
 export function isAllowedUrl(value: string): boolean {
-  const cleaned = value.replace(/[\u0000-\u0020\u007f]/g, '').toLowerCase()
-  return ALLOWED_URL_SCHEMES.some((scheme) => cleaned.startsWith(scheme))
+  const scheme = schemeOf(value)
+  return scheme !== null && ALLOWED_URL_SCHEMES.includes(scheme)
+}
+
+/**
+ * True when the composed address may be written in a link.
+ *
+ * An address that names no scheme at all is a path of the site, so it is
+ * kept. An address that names a scheme is kept only when the scheme is one
+ * of the allowed ones: a scheme that is not one of them is a program.
+ *
+ * @param value The composed address of a link.
+ */
+function isSafeLinkTarget(value: string): boolean {
+  const scheme = schemeOf(value)
+  return scheme === null || ALLOWED_URL_SCHEMES.includes(scheme)
 }
 
 /** True when the attribute carries the address of something. */
-function isLinkAttribute(name: string): boolean {
+function isUrlAttribute(name: string): boolean {
   const lower = name.toLowerCase()
-  return lower === 'href' || lower === 'src'
+  return lower === 'href' || lower === 'src' || lower === 'action' || lower === 'formaction'
+}
+
+/**
+ * True when the attribute carries a program.
+ *
+ * An event handler runs what it holds, a style is read by the engine of the
+ * document and the content of a frame is a document of its own, so a
+ * variable never reaches them.
+ */
+function isExecutableAttribute(name: string): boolean {
+  const lower = name.toLowerCase()
+  return lower.startsWith('on') || lower === 'style' || lower === 'srcdoc'
+}
+
+/**
+ * The characters that stay readable inside the address of a link.
+ *
+ * They are the characters of an address that carry no meaning of their own:
+ * the letters, the digits, the marks of a word and the signs of a telephone
+ * number or of a post address.
+ */
+const URL_SAFE_CHARACTER = /^[A-Za-z0-9\-_.~!$'()*+,@]$/
+
+/**
+ * Write a value as one part of an address.
+ *
+ * The value is written as a part of an address, so a space, a quote, a
+ * colon or a slash of the value cannot change the meaning of the address.
+ * The digits, the sign of a telephone number and the sign of a post address
+ * stay readable, because a reader of the message has to be able to read
+ * them.
+ *
+ * @param value The value of a variable.
+ */
+function encodeUrlPart(value: string): string {
+  let out = ''
+  for (const char of value) {
+    out += URL_SAFE_CHARACTER.test(char) ? char : encodeURIComponent(char)
+  }
+  return out
+}
+
+/**
+ * The characters that stay readable inside a whole address.
+ *
+ * They are the characters that carry the shape of an address: its scheme,
+ * its slashes, its query and its fragment.
+ */
+const WHOLE_URL_SAFE_CHARACTER = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]$/
+
+/**
+ * Write a value inside the address of a link.
+ *
+ * A value that is an address of its own keeps the shape of an address: its
+ * scheme, its slashes and its query stay readable. Any other value is
+ * written as one part of an address.
+ *
+ * @param value The value of a variable.
+ */
+function encodeUrlValue(value: string): string {
+  const trimmed = value.trim()
+
+  const isWholeAddress = ALLOWED_URL_SCHEMES.some((scheme) =>
+    trimmed.toLowerCase().startsWith(scheme),
+  )
+  if (!isWholeAddress) return encodeUrlPart(value)
+
+  // A whole address: only the characters that would break it are written in
+  // their encoded form.
+  let out = ''
+  for (const char of trimmed) {
+    out += WHOLE_URL_SAFE_CHARACTER.test(char) ? char : encodeURIComponent(char)
+  }
+  return out
 }
 
 /**
@@ -112,6 +229,15 @@ function variableValue(
 }
 
 /**
+ * The tag of a variable, or null when the text does not open one.
+ */
+function variableTag(text: string): { key: string; length: number } | null {
+  const match = /^\{\{(\w+)\}\}/.exec(text)
+  if (!match) return null
+  return { key: match[1], length: match[0].length }
+}
+
+/**
  * Write the variables of a text message.
  *
  * The text of a message carries no markup, so the value of a variable is
@@ -128,11 +254,25 @@ function substituteText(
 }
 
 /**
+ * True when the character opens a tag.
+ *
+ * A `<` that is followed by anything else is a sign of the text: `10 < 20`
+ * is a comparison, and not the beginning of a tag.
+ *
+ * A `<` that is followed by a brace opens a tag as well: the name of that
+ * tag is a variable, and the name of a tag is never written from a
+ * variable.
+ */
+function opensTag(char: string | undefined): boolean {
+  if (!char) return false
+  return /[A-Za-z/{!?]/.test(char)
+}
+
+/**
  * Write the variables of an HTML document.
  *
- * The document is read as it is written: the text between the tags, the
- * values of the attributes and the names of the tags are three different
- * places, and each of them takes the value in its own way.
+ * The document is read as markup: the reader tells a tag from the text
+ * around it, and every part of a tag is written in its own way.
  */
 function substituteHtml(
   template: string,
@@ -155,19 +295,21 @@ function substituteHtml(
         continue
       }
 
-      const tag = readTag(template, index, variables)
-      out += tag.text
-      index = tag.next
-      continue
+      if (opensTag(template[index + 1])) {
+        const tag = readTag(template, index, variables)
+        out += tag.text
+        index = tag.next
+        continue
+      }
     }
 
     if (char === '{' && template.startsWith('{{', index)) {
-      const match = /^\{\{(\w+)\}\}/.exec(template.slice(index))
-      if (match) {
-        const value = variableValue(variables, match[1])
+      const tag = variableTag(template.slice(index))
+      if (tag) {
+        const value = variableValue(variables, tag.key)
         if (value !== undefined) {
           out += escapeHtmlValue(value)
-          index += match[0].length
+          index += tag.length
           continue
         }
       }
@@ -185,7 +327,7 @@ function substituteHtml(
  *
  * The name of the tag and the names of its attributes are copied as they
  * are: a variable is never written in them. The value of an attribute is
- * written with the rules of an attribute.
+ * written with the rules of its own kind of attribute.
  *
  * @param template The whole template.
  * @param start The place of the `<` of the tag.
@@ -283,9 +425,9 @@ function readTag(
 /**
  * The value of an attribute of a template.
  *
- * The variables of the value are written with the rules of an attribute, and
- * the address of a link is checked before it is written: only the addresses
- * of the allowed schemes reach the document, and the others are dropped.
+ * The value of an executable attribute carries no variable at all, the
+ * value of an address is composed before it is read, and the value of any
+ * other attribute is written as text.
  *
  * @param raw The value as the author wrote it.
  * @param name The name of the attribute.
@@ -298,7 +440,82 @@ function attributeValue(
   variables: Record<string, string | undefined | null>,
   quoted: boolean,
 ): string {
-  const link = isLinkAttribute(name)
+  // A program never comes from the data of a customer: the tags of the
+  // variables are removed and the rest of the value stays as it is.
+  if (isExecutableAttribute(name)) {
+    return raw.replace(/\{\{\w*\}\}/g, '')
+  }
+
+  // The address of a link is composed first and read afterwards.
+  if (isUrlAttribute(name)) {
+    return urlAttributeValue(raw, variables, quoted)
+  }
+
+  return substituteAttributeText(raw, variables, (value) =>
+    escapeAttributeValue(value, { quoted }),
+  )
+}
+
+/**
+ * The value of an attribute that carries an address.
+ *
+ * The address is composed twice: once with the values as they are, to read
+ * the scheme of the address, and once with the values written as parts of an
+ * address, to be written in the document. The scheme of the composed
+ * address decides whether the address is written at all, and an address
+ * that names another scheme is dropped.
+ *
+ * @param raw The value as the author wrote it.
+ * @param variables The values of the variables, by name.
+ * @param quoted True when the attribute is quoted.
+ */
+function urlAttributeValue(
+  raw: string,
+  variables: Record<string, string | undefined | null>,
+  quoted: boolean,
+): string {
+  let plain = ''
+  let address = ''
+  let index = 0
+
+  while (index < raw.length) {
+    const char = raw[index]
+
+    if (char === '{' && raw.startsWith('{{', index)) {
+      const tag = variableTag(raw.slice(index))
+      if (tag) {
+        const value = variableValue(variables, tag.key)
+        if (value !== undefined) {
+          plain += value
+          address += encodeUrlValue(value)
+          index += tag.length
+          continue
+        }
+      }
+    }
+
+    plain += char
+    address += char
+    index++
+  }
+
+  if (!isSafeLinkTarget(plain)) return ''
+
+  return escapeAttributeValue(address, { quoted })
+}
+
+/**
+ * Write the variables of the value of an attribute.
+ *
+ * @param raw The value as the author wrote it.
+ * @param variables The values of the variables, by name.
+ * @param write The way one value is written.
+ */
+function substituteAttributeText(
+  raw: string,
+  variables: Record<string, string | undefined | null>,
+  write: (value: string) => string,
+): string {
   let out = ''
   let index = 0
 
@@ -306,14 +523,12 @@ function attributeValue(
     const char = raw[index]
 
     if (char === '{' && raw.startsWith('{{', index)) {
-      const match = /^\{\{(\w+)\}\}/.exec(raw.slice(index))
-      if (match) {
-        const value = variableValue(variables, match[1])
+      const tag = variableTag(raw.slice(index))
+      if (tag) {
+        const value = variableValue(variables, tag.key)
         if (value !== undefined) {
-          out += link && !isAllowedUrl(value)
-            ? ''
-            : escapeAttributeValue(value, { quoted })
-          index += match[0].length
+          out += write(value)
+          index += tag.length
           continue
         }
       }

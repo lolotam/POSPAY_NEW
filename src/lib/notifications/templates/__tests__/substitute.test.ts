@@ -102,6 +102,86 @@ describe('the substitution of the variables of a template', () => {
     ).toBe('<img src="" alt="x">')
   })
 
+  it('keeps the number of a telephone link', () => {
+    expect(
+      substituteTemplate(
+        '<a href="tel:{{customer_phone}}">call</a>',
+        { customer_phone: '+96550000000' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<a href="tel:+96550000000">call</a>')
+  })
+
+  it('keeps the number of an order inside the path of a link', () => {
+    expect(
+      substituteTemplate(
+        '<a href="https://x/orders/{{order_no}}">order</a>',
+        { order_no: 'ORD-2024-001' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<a href="https://x/orders/ORD-2024-001">order</a>')
+  })
+
+  it('keeps the address of a post inside a mail link', () => {
+    expect(
+      substituteTemplate(
+        '<a href="mailto:{{customer_email}}">mail</a>',
+        { customer_email: 'ali@example.com' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<a href="mailto:ali@example.com">mail</a>')
+  })
+
+  it('writes nothing of a variable in the value of an event handler', () => {
+    expect(
+      substituteTemplate(
+        '<button onclick="{{x}}">go</button>',
+        { x: 'alert(1)' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<button onclick="">go</button>')
+  })
+
+  it('writes nothing of a variable in the value of a style or of a frame', () => {
+    expect(
+      substituteTemplate('<p style="color:{{x}}">a</p>', { x: 'red' }, { escapeHtml: true }),
+    ).toBe('<p style="color:">a</p>')
+    expect(
+      substituteTemplate(
+        '<iframe srcdoc="{{x}}"></iframe>',
+        { x: '<script>alert(1)</script>' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<iframe srcdoc=""></iframe>')
+  })
+
+  it('reads a sign that opens no tag as text', () => {
+    expect(
+      substituteTemplate(
+        '<p>10 < 20, {{customer_name}}</p>',
+        { customer_name: '<b>Ali</b>' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<p>10 < 20, &lt;b&gt;Ali&lt;/b&gt;</p>')
+  })
+
+  it('drops an address that names a program', () => {
+    expect(
+      substituteTemplate(
+        '<a href="javascript:{{x}}">x</a>',
+        { x: 'alert(1)' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<a href="">x</a>')
+    expect(
+      substituteTemplate(
+        '<form action="{{x}}"><button>go</button></form>',
+        { x: 'javascript:alert(1)' },
+        { escapeHtml: true },
+      ),
+    ).toBe('<form action=""><button>go</button></form>')
+  })
+
   it('writes the values of a text message as they are', () => {
     const template = '<a href="{{link}}">{{name}}</a>'
 
