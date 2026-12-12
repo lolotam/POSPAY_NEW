@@ -45,7 +45,7 @@ export async function GET(
 
     return await withTenant(session, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the photos of a work order of another branch are
@@ -56,6 +56,7 @@ export async function GET(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -66,7 +67,7 @@ export async function GET(
       }
 
       const photos = await db.query.inspectionPhotos.findMany({
-        where: eq(inspectionPhotos.inspectionId, inspectionId),
+        where: and(eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)),
         with: {
           damageMark: true,
           response: true,
@@ -119,39 +120,9 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const formData = await request.formData()
-    const file = formData.get('file') as File | null
-    const damageMarkId = formData.get('damageMarkId') as string | null
-    const responseId = formData.get('responseId') as string | null
-    const caption = formData.get('caption') as string | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-    }
-
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
-    const validation = validateFile(file, { maxSize: MAX_FILE_SIZE })
-    if (!validation.valid) {
-      return NextResponse.json({ error: validation.error }, { status: 400 })
-    }
-
-    // The quota is checked against the uploaded file's own size, so a file bigger than the
-    // remaining space is refused before anything is stored.
-    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
-    if (quotaError) return quotaError
-
-    // The real type comes from the bytes, never from the MIME type the client sent.
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
-    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
-    if (!typeCheck.valid) {
-      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
-    }
-    const contentHash = computeFileHash(buffer)
-
     return await withTenant(session, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -163,6 +134,36 @@ export async function POST(
       // photo is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const formData = await request.formData()
+      const file = formData.get('file') as File | null
+      const damageMarkId = formData.get('damageMarkId') as string | null
+      const responseId = formData.get('responseId') as string | null
+      const caption = formData.get('caption') as string | null
+
+      if (!file) {
+        return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+      }
+
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+      const validation = validateFile(file, { maxSize: MAX_FILE_SIZE })
+      if (!validation.valid) {
+        return NextResponse.json({ error: validation.error }, { status: 400 })
+      }
+
+      // The quota is checked against the uploaded file's own size, so a file bigger than the
+      // remaining space is refused before anything is stored.
+      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+      if (quotaError) return quotaError
+
+      // The real type comes from the bytes, never from the MIME type the client sent.
+      const bytes = await file.arrayBuffer()
+      const buffer = Buffer.from(bytes)
+      const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+      if (!typeCheck.valid) {
+        return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+      }
+      const contentHash = computeFileHash(buffer)
+
       // Spec 007, T049: the path inspection, the multipart damage mark and the
       // multipart response are relationships under the primary work order. They
       // are validated before any object is written.
@@ -173,6 +174,7 @@ export async function POST(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -188,7 +190,7 @@ export async function POST(
 
       // Check photo count limit
       const existingPhotos = await db.query.inspectionPhotos.findMany({
-        where: eq(inspectionPhotos.inspectionId, inspectionId),
+        where: and(eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)),
       })
 
       if (existingPhotos.length >= MAX_PHOTOS_PER_INSPECTION) {
@@ -200,7 +202,7 @@ export async function POST(
 
       // Check dedup
       const existingFile = await db.query.files.findFirst({
-        where: eq(files.contentHash, contentHash),
+        where: and(eq(files.contentHash, contentHash), eq(files.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9c.iv, R-A3: a photo of an inspection is an attachment of
@@ -308,16 +310,9 @@ export async function DELETE(
     const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), inspectionId: z.string().uuid() }))
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
-    const { searchParams } = new URL(request.url)
-    const photoId = searchParams.get('photoId')
-
-    if (!photoId) {
-      return NextResponse.json({ error: 'Photo ID is required' }, { status: 400 })
-    }
-
     return await withTenant(session, async (db) => {
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -328,6 +323,13 @@ export async function DELETE(
       // of that work order has to be inside the scope of the person before the
       // photo is deleted.
       assertRowFoundInScope(scopeOf(session), workOrder)
+
+      const { searchParams } = new URL(request.url)
+      const photoId = searchParams.get('photoId')
+
+      if (!photoId) {
+        return NextResponse.json({ error: 'Photo ID is required' }, { status: 400 })
+      }
 
       // Spec 007, T049: the path inspection and the query photoId are relationships
       // under the primary work order; they are validated before any deletion.
@@ -342,6 +344,7 @@ export async function DELETE(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -357,6 +360,7 @@ export async function DELETE(
 
       const photo = await db.query.inspectionPhotos.findFirst({
         where: and(
+          eq(inspectionPhotos.tenantId, session.user.tenantId),
           eq(inspectionPhotos.id, photoId),
           eq(inspectionPhotos.inspectionId, inspectionId)
         ),
@@ -367,21 +371,21 @@ export async function DELETE(
       }
 
       // Delete from inspectionPhotos junction table
-      await db.delete(inspectionPhotos).where(eq(inspectionPhotos.id, photoId))
+      await db.delete(inspectionPhotos).where(and(eq(inspectionPhotos.id, photoId), eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)))
 
       // Delete from files table if linked
       if (photo.fileId) {
         const fileRecord = await db.query.files.findFirst({
-          where: eq(files.id, photo.fileId),
+          where: and(eq(files.id, photo.fileId), eq(files.tenantId, session.user.tenantId)),
         })
 
         if (fileRecord) {
-          await db.delete(files).where(eq(files.id, photo.fileId))
+          await db.delete(files).where(and(eq(files.id, photo.fileId), eq(files.tenantId, session.user.tenantId)))
 
           // Only delete physical file if no other records reference the same hash
           if (fileRecord.contentHash) {
             const otherRef = await db.query.files.findFirst({
-              where: eq(files.contentHash, fileRecord.contentHash),
+              where: and(eq(files.contentHash, fileRecord.contentHash), eq(files.tenantId, session.user.tenantId)),
             })
 
             if (!otherRef) {

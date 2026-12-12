@@ -1,3 +1,4 @@
+import { assertUniqueClaimNumber, ClaimNumberConflict } from '@/lib/insurance/claim-number'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -15,7 +16,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
-  assertReferencesAvailable,
+  lockReferences,
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
@@ -31,6 +32,58 @@ const validStatusTransitions: Record<string, string[]> = {
   rejected: ['draft', 'cancelled'], // Can revise (back to draft) or cancel
   work_order_created: [], // Terminal state
   cancelled: [], // Terminal state
+}
+
+/**
+ * The values this update stores, from the locked row, the status rules and
+ * the difference between an omitted field and an explicit null.
+ *
+ * A field the request omits keeps the stored value; a field the request
+ * sends as null clears it. A field that the status of the estimate does not
+ * allow to change keeps the stored value, even when the request sends it:
+ * the value that is stored is the one the operation consumes.
+ */
+function storedEstimateValues(
+  estimate: typeof insuranceEstimates.$inferSelect,
+  request: {
+    customerId?: string | null
+    vehicleId?: string | null
+    insuranceCompanyId?: string | null
+    assessorId?: string | null
+  },
+): {
+  customerId: string | null
+  vehicleId: string | null
+  insuranceCompanyId: string | null
+  assessorId: string | null
+} {
+  const draft = estimate.status === 'draft'
+  const reviewable = [
+    'submitted',
+    'under_review',
+    'approved',
+    'rejected',
+    'partially_approved',
+  ].includes(estimate.status)
+
+  return {
+    customerId:
+      draft && request.customerId !== undefined
+        ? request.customerId || null
+        : estimate.customerId,
+    vehicleId:
+      draft && request.vehicleId !== undefined
+        ? request.vehicleId || null
+        : estimate.vehicleId,
+    insuranceCompanyId:
+      draft && request.insuranceCompanyId !== undefined
+        ? request.insuranceCompanyId || null
+        : estimate.insuranceCompanyId,
+    assessorId:
+      (draft || reviewable) && request.assessorId !== undefined
+        ? request.assessorId || null
+        : estimate.assessorId,
+  }
 }
 
 // GET single insurance estimate
@@ -289,95 +342,24 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateInsuranceEstimateSchema)
-    if (!parsed.success) return parsed.response
-    const {
-      customerId,
-      vehicleId,
-      insuranceCompanyId,
-      policyNumber,
-      claimNumber,
-      assessorId,
-      assessorName,
-      assessorPhone,
-      assessorEmail,
-      incidentDate,
-      incidentDescription,
-      odometerIn,
-      status,
-      insuranceRemarks,
-      cancellationReason,
-      expectedUpdatedAt,
-      holdStock,
-    } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Spec 007 (WSR-012): every client-supplied relationship of this
-      // operation is checked against the authenticated tenant and the
-      // effective scope before any business read and before the first write.
-      // A refusal throws through the transaction boundary, so nothing of the
-      // operation is written.
-      const supplied: TenantReference[] = []
-      if (customerId) supplied.push({ kind: 'customer', id: customerId })
-      if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
-      if (insuranceCompanyId) supplied.push({ kind: 'insuranceCompany', id: insuranceCompanyId })
-      if (assessorId) {
-        // An assessor may only be stored next to the insurance company it
-        // belongs to, so both are checked as one relationship when the request
-        // supplies both.
-        supplied.push(
-          insuranceCompanyId
-            ? { kind: 'insuranceAssessorOfCompany', id: assessorId, insuranceCompanyId }
-            : { kind: 'insuranceAssessor', id: assessorId }
-        )
-      }
-      await assertReferencesAvailable(db, session, supplied)
-
-      // Validate foreign keys belong to tenant (prevent cross-tenant reference)
-      if (customerId) {
-        const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
-        })
-        if (!customer) {
-          return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
-        }
-      }
-
-      if (vehicleId) {
-        const vehicle = await db.query.vehicles.findFirst({
-          where: eq(vehicles.id, vehicleId),
-        })
-        if (!vehicle) {
-          return NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 })
-        }
-      }
-
-      if (insuranceCompanyId) {
-        const company = await db.query.insuranceCompanies.findFirst({
-          where: eq(insuranceCompanies.id, insuranceCompanyId),
-        })
-        if (!company) {
-          return NextResponse.json({ error: 'Invalid insurance company' }, { status: 400 })
-        }
-      }
-
-      if (assessorId) {
-        const assessor = await db.query.insuranceAssessors.findFirst({
-          where: eq(insuranceAssessors.id, assessorId),
-        })
-        if (!assessor) {
-          return NextResponse.json({ error: 'Invalid assessor' }, { status: 400 })
-        }
-      }
-
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const result = await db.transaction(async (tx) => {
-        // Lock and get current estimate to validate state (RLS scopes to tenant)
+        // Spec 007, review round 1 (R1-05, R1-13): the target of the
+        // operation is resolved first and it is locked at its first read.
+        // A missing estimate keeps its own 404 and the scope of the
+        // operation keeps its own 403, before any reference of the request
+        // is answered with the generic 400 of the reference contract.
         const [currentEstimate] = await tx
           .select()
           .from(insuranceEstimates)
-          .where(eq(insuranceEstimates.id, id))
+          .where(
+            and(
+              eq(insuranceEstimates.id, id),
+              eq(insuranceEstimates.tenantId, session.user.tenantId),
+            ),
+          )
           .for('update')
 
         if (!currentEstimate) {
@@ -399,14 +381,84 @@ export async function PUT(
           : []
         requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+        const parsed = await validateBody(request, updateInsuranceEstimateSchema)
+        if (!parsed.success) return { error: parsed.response }
+        const {
+          customerId,
+          vehicleId,
+          insuranceCompanyId,
+          policyNumber,
+          claimNumber,
+          assessorId,
+          assessorName,
+          assessorPhone,
+          assessorEmail,
+          incidentDate,
+          incidentDescription,
+          odometerIn,
+          status,
+          insuranceRemarks,
+          cancellationReason,
+          expectedUpdatedAt,
+          holdStock,
+        } = parsed.data
+
+        // Spec 007, review round 1 (R1-11, R1-12): the values this update
+        // stores are computed from the locked row, the status rules and the
+        // difference between an omitted field and an explicit null.
+        const stored = storedEstimateValues(currentEstimate, {
+          customerId,
+          vehicleId,
+          insuranceCompanyId,
+          assessorId,
+        })
+
+        // Spec 007 (WSR-012): every client-supplied relationship of this
+        // operation is checked against the authenticated tenant and the
+        // effective scope before any business read and before the first write.
+        // A refusal throws through the transaction boundary, so nothing of the
+        // operation is written.
+        const supplied: TenantReference[] = []
+        if (customerId) supplied.push({ kind: 'customer', id: customerId })
+        if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
+        if (insuranceCompanyId) supplied.push({ kind: 'insuranceCompany', id: insuranceCompanyId })
+        const pairChanged = stored.assessorId !== currentEstimate.assessorId ||
+          stored.insuranceCompanyId !== currentEstimate.insuranceCompanyId
+        if (pairChanged && stored.insuranceCompanyId) {
+          supplied.push({ kind: 'insuranceCompany', id: stored.insuranceCompanyId })
+        }
+        if (stored.assessorId && (pairChanged || assessorId === stored.assessorId)) {
+          supplied.push(stored.insuranceCompanyId
+            ? { kind: 'insuranceAssessorOfCompany', id: stored.assessorId, insuranceCompanyId: stored.insuranceCompanyId }
+            : { kind: 'insuranceAssessor', id: stored.assessorId })
+        }
+        if (assessorId && assessorId !== stored.assessorId) {
+          supplied.push({ kind: 'insuranceAssessor', id: assessorId })
+        }
+        // Spec 007, review round 1 (R1-13): the rows the validator locked
+        // are the rows this update reads, so a customer, a vehicle, a
+        // company or an assessor is never read again by its id alone.
+        await lockReferences(tx, session, supplied)
+
         // Spec 007: the relationships this update consumes without the
         // request supplying them — the stock location that decides the scope
         // of the estimate and the customer the notification of the result
         // carries — are checked before they are used.
         const consumed: TenantReference[] = []
         if (currentEstimate.warehouseId) consumed.push({ kind: 'warehouse', id: currentEstimate.warehouseId })
-        if (currentEstimate.customerId) consumed.push({ kind: 'customer', id: currentEstimate.customerId })
-        await assertReferencesAvailable(tx, session, consumed)
+        // Spec 007, review round 1 (R1-12): the customer of the notification
+        // is the customer this update stores, and it is checked when the
+        // notification fires. An unrelated edit of an estimate with an old
+        // customer is not refused by a customer the operation does not use.
+        const notificationFires = status === 'approved' || status === 'rejected'
+        if (
+          notificationFires &&
+          stored.customerId &&
+          stored.customerId === currentEstimate.customerId
+        ) {
+          consumed.push({ kind: 'customer', id: stored.customerId })
+        }
+        await lockReferences(tx, session, consumed)
 
         // Optimistic locking - check if record was modified since client fetched it
         if (expectedUpdatedAt) {
@@ -425,6 +477,11 @@ export async function PUT(
           }
         }
 
+        if (currentEstimate.status === 'draft' && currentEstimate.estimateType === 'insurance' &&
+          claimNumber && claimNumber !== currentEstimate.claimNumber) {
+          await assertUniqueClaimNumber(tx, session.user.tenantId, estimateWarehouse?.branchId ?? null, claimNumber, id)
+        }
+
         // Build update data
         const updateData: Record<string, unknown> = {
           updatedAt: new Date(),
@@ -432,12 +489,12 @@ export async function PUT(
 
         // Only allow certain fields to be updated based on status
         if (currentEstimate.status === 'draft') {
-          if (customerId !== undefined) updateData.customerId = customerId || null
-          if (vehicleId !== undefined) updateData.vehicleId = vehicleId || null
-          if (insuranceCompanyId !== undefined) updateData.insuranceCompanyId = insuranceCompanyId || null
+          if (customerId !== undefined) updateData.customerId = stored.customerId
+          if (vehicleId !== undefined) updateData.vehicleId = stored.vehicleId
+          if (insuranceCompanyId !== undefined) updateData.insuranceCompanyId = stored.insuranceCompanyId
           if (policyNumber !== undefined) updateData.policyNumber = policyNumber || null
           if (claimNumber !== undefined) updateData.claimNumber = claimNumber || null
-          if (assessorId !== undefined) updateData.assessorId = assessorId || null
+          if (assessorId !== undefined) updateData.assessorId = stored.assessorId
           if (assessorName !== undefined) updateData.assessorName = assessorName || null
           if (assessorPhone !== undefined) updateData.assessorPhone = assessorPhone || null
           if (assessorEmail !== undefined) updateData.assessorEmail = assessorEmail || null
@@ -448,7 +505,7 @@ export async function PUT(
 
         // Allow assessor and incident description updates even after submission (before work order created)
         if (['submitted', 'under_review', 'approved', 'rejected', 'partially_approved'].includes(currentEstimate.status)) {
-          if (assessorId !== undefined) updateData.assessorId = assessorId || null
+          if (assessorId !== undefined) updateData.assessorId = stored.assessorId
           if (assessorName !== undefined) updateData.assessorName = assessorName || null
           if (assessorPhone !== undefined) updateData.assessorPhone = assessorPhone || null
           if (assessorEmail !== undefined) updateData.assessorEmail = assessorEmail || null
@@ -474,9 +531,10 @@ export async function PUT(
               .from(insuranceEstimateItems)
               .where(and(
                 eq(insuranceEstimateItems.estimateId, id),
+                eq(insuranceEstimateItems.tenantId, session.user.tenantId),
                 eq(insuranceEstimateItems.itemType, 'part')
               ))
-            await assertReferencesAvailable(
+            await lockReferences(
               tx,
               session,
               holdItems
@@ -488,6 +546,7 @@ export async function PUT(
             const estimateParts = await tx.query.insuranceEstimateItems.findMany({
               where: and(
                 eq(insuranceEstimateItems.estimateId, id),
+                eq(insuranceEstimateItems.tenantId, session.user.tenantId),
                 eq(insuranceEstimateItems.itemType, 'part')
               ),
               with: {
@@ -525,7 +584,11 @@ export async function PUT(
                 })
                 .from(workOrderParts)
                 .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-                .where(workOrderWhere)
+                .where(and(
+                  eq(workOrderParts.tenantId, session.user.tenantId),
+                  eq(workOrders.tenantId, session.user.tenantId),
+                  workOrderWhere,
+                ))
               totalReserved += parseFloat(workOrderReserved?.reservedQty || '0')
 
               // 2. Reserved from non-expired held sales (warehouse-scoped)
@@ -533,7 +596,7 @@ export async function PUT(
                 ? and(eq(heldSales.warehouseId, currentEstimate.warehouseId), sql`${heldSales.expiresAt} > NOW()`)
                 : sql`${heldSales.expiresAt} > NOW()`
               const heldSalesData = await tx.query.heldSales.findMany({
-                where: heldSalesWhere,
+                where: and(eq(heldSales.tenantId, session.user.tenantId), heldSalesWhere),
               })
               for (const held of heldSalesData) {
                 const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
@@ -567,7 +630,11 @@ export async function PUT(
                 })
                 .from(insuranceEstimateItems)
                 .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-                .where(otherEstWhere)
+                .where(and(
+                  eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+                  eq(insuranceEstimates.tenantId, session.user.tenantId),
+                  otherEstWhere,
+                ))
               totalReserved += parseFloat(otherEstimatesReserved?.reservedQty || '0')
 
               // Get stock from specific warehouse (or aggregated if no warehouse)
@@ -581,6 +648,7 @@ export async function PUT(
                   .where(
                     and(
                       eq(warehouseStock.warehouseId, currentEstimate.warehouseId),
+                      eq(warehouseStock.tenantId, session.user.tenantId),
                       eq(warehouseStock.itemId, itemId)
                     )
                   )
@@ -591,7 +659,7 @@ export async function PUT(
                     totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
                   })
                   .from(warehouseStock)
-                  .where(eq(warehouseStock.itemId, itemId))
+                  .where(and(eq(warehouseStock.itemId, itemId), eq(warehouseStock.tenantId, session.user.tenantId)))
                 currentStock = parseFloat(stockData?.totalStock || '0')
               }
               const availableStock = Math.max(0, currentStock - totalReserved)
@@ -618,11 +686,15 @@ export async function PUT(
 
         const [updated] = await tx.update(insuranceEstimates)
           .set(updateData)
-          .where(eq(insuranceEstimates.id, id))
+          .where(and(eq(insuranceEstimates.id, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           .returning()
 
-        return { updated, previousEstimate: currentEstimate, branchId: estimateWarehouse?.branchId ?? null }
+        return { updated, previousEstimate: currentEstimate, branchId: estimateWarehouse?.branchId ?? null, input: parsed.data }
       })
+
+      if (result.error) return result.error
+      const { status, customerId, vehicleId, insuranceCompanyId, assessorId, assessorName,
+        incidentDescription, insuranceRemarks, holdStock, policyNumber, claimNumber } = result.input
 
       // Build change description for activity log
       const prev = result.previousEstimate
@@ -712,6 +784,9 @@ export async function PUT(
     logError('api/insurance-estimates/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
+    if (error instanceof ClaimNumberConflict) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Insurance estimate not found' }, { status: 404 })
     }
@@ -756,23 +831,20 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Fetch attachments before deletion (for file cleanup)
-      const attachmentsToDelete = await db.query.insuranceEstimateAttachments.findMany({
-        where: eq(insuranceEstimateAttachments.estimateId, id),
-        columns: { filePath: true, fileHash: true },
-      })
-
       // The branch of the stock location of the estimate, so the broadcast
       // carries the branch of the row it is about.
       let estimateBranchId: string | null = null
 
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
-      await db.transaction(async (tx) => {
+      const attachmentsToDelete = await db.transaction(async (tx) => {
         // Lock and get estimate to validate status (RLS scopes to tenant)
         const [estimate] = await tx
           .select()
           .from(insuranceEstimates)
-          .where(eq(insuranceEstimates.id, id))
+          .where(and(
+            eq(insuranceEstimates.id, id),
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+          ))
           .for('update')
 
         if (!estimate) {
@@ -799,28 +871,38 @@ export async function DELETE(
           throw new Error('NOT_DRAFT')
         }
 
+        // Fetch attachments before deletion (for file cleanup)
+        const attachmentsToDelete = await tx.query.insuranceEstimateAttachments.findMany({
+          where: and(
+            eq(insuranceEstimateAttachments.estimateId, id),
+            eq(insuranceEstimateAttachments.tenantId, session.user.tenantId),
+          ),
+          columns: { filePath: true, fileHash: true },
+        })
+
         // Delete attachments first
         // Spec 007: every dependent write carries the tenant of the request
         // next to the parent it belongs to.
         await tx.delete(insuranceEstimateAttachments)
           .where(and(
             eq(insuranceEstimateAttachments.estimateId, id),
-            eq(insuranceEstimateAttachments.tenantId, session.user.tenantId)
+            eq(insuranceEstimateAttachments.tenantId, session.user.tenantId),
           ))
 
         // Delete items
         await tx.delete(insuranceEstimateItems)
           .where(and(
             eq(insuranceEstimateItems.estimateId, id),
-            eq(insuranceEstimateItems.tenantId, session.user.tenantId)
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
           ))
 
         // Delete the estimate
         await tx.delete(insuranceEstimates)
           .where(and(
             eq(insuranceEstimates.id, id),
-            eq(insuranceEstimates.tenantId, session.user.tenantId)
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
           ))
+        return attachmentsToDelete
       })
 
       // Clean up files after successful DB deletion

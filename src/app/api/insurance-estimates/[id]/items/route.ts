@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, TenantDb } from '@/lib/db'
 import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderParts, items, heldSales, warehouseStock, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
-import { eq, and, inArray, sql, max } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
@@ -16,11 +16,12 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 // Helper function to get available stock for a specific warehouse
-async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: string | null, excludeEstimateId: string | undefined, scope: BranchScope): Promise<number> {
+async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeEstimateId: string | undefined, scope: BranchScope): Promise<number> {
   const item = await db.query.items.findFirst({
-    where: eq(items.id, itemId),
+    where: and(eq(items.id, itemId), eq(items.tenantId, tenantId)),
   })
 
   if (!item) return 0
@@ -49,7 +50,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
     })
     .from(workOrderParts)
     .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-    .where(workOrderReservedWhere)
+    .where(and(eq(workOrderParts.tenantId, tenantId), eq(workOrders.tenantId, tenantId), workOrderReservedWhere))
   totalReserved += parseFloat(reservedFromWorkOrders[0]?.reservedQty || '0')
 
   // 2. Reserved from non-expired held sales in the SAME warehouse
@@ -61,10 +62,10 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
   // location stays visible.
   const scopedWarehouseIds = warehouseBranchFilter(scope, warehouses.branchId)
   const heldSalesBranch = scopedWarehouseIds
-    ? inArray(heldSales.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(scopedWarehouseIds))
+    ? inArray(heldSales.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.tenantId, tenantId), scopedWarehouseIds)))
     : undefined
   const estimatesBranch = scopedWarehouseIds
-    ? inArray(insuranceEstimates.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(scopedWarehouseIds))
+    ? inArray(insuranceEstimates.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.tenantId, tenantId), scopedWarehouseIds)))
     : undefined
 
   const heldSalesWhere = warehouseId
@@ -80,7 +81,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
       )
 
   const heldSalesData = await db.query.heldSales.findMany({
-    where: heldSalesWhere,
+    where: and(eq(heldSales.tenantId, tenantId), heldSalesWhere),
   })
   for (const held of heldSalesData) {
     const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
@@ -121,7 +122,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
     })
     .from(insuranceEstimateItems)
     .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-    .where(estimatesReservedWhere)
+    .where(and(eq(insuranceEstimateItems.tenantId, tenantId), eq(insuranceEstimates.tenantId, tenantId), estimatesReservedWhere))
   totalReserved += parseFloat(reservedFromEstimates[0]?.reservedQty || '0')
 
   // 4. Reserved from outbound stock transfers
@@ -134,6 +135,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
       .innerJoin(stockTransfers, eq(stockTransferItems.transferId, stockTransfers.id))
       .where(
         and(
+          eq(stockTransfers.tenantId, tenantId),
           eq(stockTransferItems.itemId, itemId),
           eq(stockTransfers.fromWarehouseId, warehouseId),
           sql`${stockTransfers.status} IN ('approved', 'in_transit')`
@@ -153,6 +155,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
       .where(
         and(
           eq(warehouseStock.warehouseId, warehouseId),
+          eq(warehouseStock.tenantId, tenantId),
           eq(warehouseStock.itemId, itemId)
         )
       )
@@ -169,6 +172,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
       .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
       .where(
         and(
+          eq(warehouseStock.tenantId, tenantId),
           eq(warehouseStock.itemId, itemId),
           warehouseBranchFilter(scope, warehouses.branchId)
         )
@@ -184,9 +188,14 @@ async function recalculateEstimateTotals(db: TenantDb, estimateId: string, tenan
   // The currency of the tenant decides the number of decimals of every amount below.
   const currency = await getTenantCurrency(db, tenantId)
 
-  // Fetch all items for this estimate
+  // Fetch all items for this estimate (the tenant and the parent are in
+  // the predicate of the read, so a line of another estimate is never part
+  // of the totals)
   const allItems = await db.query.insuranceEstimateItems.findMany({
-    where: eq(insuranceEstimateItems.estimateId, estimateId),
+    where: and(
+      eq(insuranceEstimateItems.estimateId, estimateId),
+      eq(insuranceEstimateItems.tenantId, tenantId),
+    ),
   })
 
   // Build line items for original amounts (all items)
@@ -220,7 +229,7 @@ async function recalculateEstimateTotals(db: TenantDb, estimateId: string, tenan
       approvedTotal: toDbAmount(approvedTax.total, currency, { integerDigits: 11 }),
       updatedAt: new Date(),
     })
-    .where(eq(insuranceEstimates.id, estimateId))
+    .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, tenantId)))
 }
 
 // POST add item to estimate
@@ -233,48 +242,72 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
 
-  const parsed = await validateBody(request, addEstimateItemSchema)
-  if (!parsed.success) return parsed.response
-  const { itemType, serviceTypeId, description, hours, rate, itemId, partName, quantity, unitPrice, expectedUpdatedAt } = parsed.data as {
-    itemType: string; serviceTypeId?: string; description?: string; hours?: string; rate?: string
-    itemId?: string; partName?: string; quantity?: string; unitPrice?: string; expectedUpdatedAt?: string
-  }
-
-  // Pre-validate amounts
-  // The money amount itself is computed once the currency of the tenant is known.
-  let parsedHours: number | null = null
-  let parsedRate: number | null = null
-  let parsedQuantity: number | null = null
-  let parsedUnitPrice: number | null = null
-  if (itemType === 'service') {
-    if (!hours || !rate) {
-      return NextResponse.json({ error: 'Hours and rate are required for services' }, { status: 400 })
-    }
-    parsedHours = parseFloat(hours)
-    parsedRate = parseFloat(rate)
-    if (isNaN(parsedHours) || parsedHours <= 0) {
-      return NextResponse.json({ error: 'Hours must be a positive number' }, { status: 400 })
-    }
-    if (isNaN(parsedRate) || parsedRate < 0) {
-      return NextResponse.json({ error: 'Rate must be a non-negative number' }, { status: 400 })
-    }
-  } else {
-    if (!quantity || !unitPrice) {
-      return NextResponse.json({ error: 'Quantity and unit price are required for parts' }, { status: 400 })
-    }
-    parsedQuantity = parseFloat(quantity)
-    parsedUnitPrice = parseFloat(unitPrice)
-    if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
-      return NextResponse.json({ error: 'Quantity must be a positive number' }, { status: 400 })
-    }
-    if (isNaN(parsedUnitPrice) || parsedUnitPrice < 0) {
-      return NextResponse.json({ error: 'Unit price must be a non-negative number' }, { status: 400 })
-    }
-  }
-
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'manageInsuranceEstimates')
     if (permError) return { error: permError }
+
+    // Spec 007, review round 1 (R1-05): the estimate is locked for
+    // update at its first read, and its lines are read after that lock,
+    // inside this transaction.
+    const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
+
+    if (!estimate) {
+      return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
+    }
+
+      // Station 1.9b: a scoped person may change only the estimates of the
+      // stock locations of their own branches. An estimate without a stock
+      // location belongs to no branch, so only a company-wide person may
+      // change it.
+      const [estimateWarehouse] = estimate.warehouseId
+        ? await db.select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.tenantId, session.user.tenantId)
+            ))
+            .limit(1)
+        : []
+      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
+    const parsed = await validateBody(request, addEstimateItemSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { itemType, serviceTypeId, description, hours, rate, itemId, partName, quantity, unitPrice, expectedUpdatedAt } = parsed.data as {
+      itemType: string; serviceTypeId?: string; description?: string; hours?: string; rate?: string
+      itemId?: string; partName?: string; quantity?: string; unitPrice?: string; expectedUpdatedAt?: string
+    }
+
+    // Pre-validate amounts
+    // The money amount itself is computed once the currency of the tenant is known.
+    let parsedHours: number | null = null
+    let parsedRate: number | null = null
+    let parsedQuantity: number | null = null
+    let parsedUnitPrice: number | null = null
+    if (itemType === 'service') {
+      if (!hours || !rate) {
+        return { error: NextResponse.json({ error: 'Hours and rate are required for services' }, { status: 400 }) }
+      }
+      parsedHours = parseFloat(hours)
+      parsedRate = parseFloat(rate)
+      if (isNaN(parsedHours) || parsedHours <= 0) {
+        return { error: NextResponse.json({ error: 'Hours must be a positive number' }, { status: 400 }) }
+      }
+      if (isNaN(parsedRate) || parsedRate < 0) {
+        return { error: NextResponse.json({ error: 'Rate must be a non-negative number' }, { status: 400 }) }
+      }
+    } else {
+      if (!quantity || !unitPrice) {
+        return { error: NextResponse.json({ error: 'Quantity and unit price are required for parts' }, { status: 400 }) }
+      }
+      parsedQuantity = parseFloat(quantity)
+      parsedUnitPrice = parseFloat(unitPrice)
+      if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
+        return { error: NextResponse.json({ error: 'Quantity must be a positive number' }, { status: 400 }) }
+      }
+      if (isNaN(parsedUnitPrice) || parsedUnitPrice < 0) {
+        return { error: NextResponse.json({ error: 'Unit price must be a non-negative number' }, { status: 400 }) }
+      }
+    }
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
@@ -315,29 +348,6 @@ export async function POST(
       throw error
     }
 
-    const estimate = await db.query.insuranceEstimates.findFirst({
-      where: eq(insuranceEstimates.id, estimateId),
-    })
-
-    if (!estimate) {
-      return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
-    }
-
-      // Station 1.9b: a scoped person may change only the estimates of the
-      // stock locations of their own branches. An estimate without a stock
-      // location belongs to no branch, so only a company-wide person may
-      // change it.
-      const [estimateWarehouse] = estimate.warehouseId
-        ? await db.select({ branchId: warehouses.branchId })
-            .from(warehouses)
-            .where(and(
-              eq(warehouses.id, estimate.warehouseId),
-              eq(warehouses.tenantId, session.user.tenantId)
-            ))
-            .limit(1)
-        : []
-      requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
-
     if (!['draft', 'rejected', 'partially_approved'].includes(estimate.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify estimate in current status' }, { status: 400 }) }
     }
@@ -355,29 +365,28 @@ export async function POST(
     // is checked before the inventory is read and before the line is written.
     // The line is inserted into this estimate and its totals are recalculated,
     // so the estimate is locked for update at its first read.
-    const supplied: TenantReference[] = [{ kind: 'insuranceEstimate', id: estimateId, lock: 'update' }]
+    const existingLines = await readEstimateLines(db, estimateId, session.user.tenantId)
+    const supplied: TenantReference[] = []
+    for (const line of existingLines) {
+      if (line.itemId) supplied.push({ kind: 'item', id: line.itemId })
+    }
     if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
     if (itemId) supplied.push({ kind: 'item', id: itemId })
     if (estimate.warehouseId) supplied.push({ kind: 'warehouse', id: estimate.warehouseId })
     await assertReferencesAvailable(db, session, supplied)
 
-    const [maxSortResult] = await db
-      .select({ maxSort: max(insuranceEstimateItems.sortOrder) })
-      .from(insuranceEstimateItems)
-      .where(eq(insuranceEstimateItems.estimateId, estimateId))
-
-    const nextSortOrder = (maxSortResult?.maxSort || 0) + 1
+    const nextSortOrder = existingLines.reduce((max, line) => Math.max(max, line.sortOrder), 0) + 1
 
     // Check stock for parts
     let stockWarning: string | undefined
     if (itemType === 'part' && itemId) {
       const item = await db.query.items.findFirst({
-        where: eq(items.id, itemId),
+        where: and(eq(items.id, itemId), eq(items.tenantId, session.user.tenantId)),
       })
       if (item && item.trackStock) {
         const parsedQty = parseFloat(quantity!)
         // Issue #53: Always exclude current estimate's reservations to avoid double-counting
-        const availableStock = await getAvailableStock(db, itemId, estimate.warehouseId, estimateId, scopeOf(session))
+        const availableStock = await getAvailableStock(db, itemId, session.user.tenantId, estimate.warehouseId, estimateId, scopeOf(session))
         if (parsedQty > availableStock) {
           if (estimate.holdStock) {
             return { error: NextResponse.json({
@@ -412,7 +421,7 @@ export async function POST(
     const [updatedEstimate] = await db
       .select({ updatedAt: insuranceEstimates.updatedAt })
       .from(insuranceEstimates)
-      .where(eq(insuranceEstimates.id, estimateId))
+      .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
     // Broadcast only (no activity log - parent save logs all changes)
     logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId, { userId: session.user.id })
@@ -454,62 +463,14 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
 
-  const parsed = await validateBody(request, updateEstimateItemSchema)
-  if (!parsed.success) return parsed.response
-  const { itemId: estimateItemId, description, hours, rate, partName, quantity, unitPrice, status, approvedAmount, rejectionReason, assessorNotes, expectedUpdatedAt } = parsed.data as {
-    itemId: string; description?: string; hours?: string; rate?: string; partName?: string
-    quantity?: string; unitPrice?: string; status?: string; approvedAmount?: string
-    rejectionReason?: string; assessorNotes?: string; expectedUpdatedAt?: string
-  }
-
-  // Pre-validate numeric fields
-  if (hours !== undefined && hours !== null && hours !== '') {
-    const parsedHours = parseFloat(hours)
-    if (isNaN(parsedHours) || parsedHours <= 0) {
-      return NextResponse.json({ error: 'Hours must be a positive number' }, { status: 400 })
-    }
-  }
-  if (rate !== undefined && rate !== null && rate !== '') {
-    const parsedRate = parseFloat(rate)
-    if (isNaN(parsedRate) || parsedRate < 0) {
-      return NextResponse.json({ error: 'Rate must be a non-negative number' }, { status: 400 })
-    }
-  }
-  if (quantity !== undefined && quantity !== null && quantity !== '') {
-    const parsedQuantity = parseFloat(quantity)
-    if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
-      return NextResponse.json({ error: 'Quantity must be a positive number' }, { status: 400 })
-    }
-  }
-  if (unitPrice !== undefined && unitPrice !== null && unitPrice !== '') {
-    const parsedUnitPrice = parseFloat(unitPrice)
-    if (isNaN(parsedUnitPrice) || parsedUnitPrice < 0) {
-      return NextResponse.json({ error: 'Unit price must be a non-negative number' }, { status: 400 })
-    }
-  }
-
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'manageInsuranceEstimates')
     if (permError) return { error: permError }
 
-    // The currency of the tenant decides the number of decimals of every amount below.
-    const currency = await getTenantCurrency(db, session.user.tenantId)
-
-    // The currency is known now, so the prices of the line are checked against it.
-    for (const [label, value] of [['Rate', rate], ['Unit price', unitPrice], ['Approved amount', approvedAmount]] as const) {
-      if (value === undefined || value === null || value === '') continue
-      const parsed = parseMoneyInput(toAmountText(value), currency)
-      if (!parsed.ok) {
-        return { error: NextResponse.json(
-          { error: `${label} is not valid for ${currency}: ${parsed.reason}` },
-          { status: 400 },
-        ) }
-      }
-    }
-
-    const estimate = await db.query.insuranceEstimates.findFirst({
-      where: eq(insuranceEstimates.id, estimateId),
-    })
+    // Spec 007, review round 1 (R1-05): the estimate is locked for
+    // update at its first read, and its lines are read after that lock,
+    // inside this transaction.
+    const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
     if (!estimate) {
       return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
@@ -529,6 +490,55 @@ export async function PUT(
             .limit(1)
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
+    const parsed = await validateBody(request, updateEstimateItemSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { itemId: estimateItemId, description, hours, rate, partName, quantity, unitPrice, status, approvedAmount, rejectionReason, assessorNotes, expectedUpdatedAt } = parsed.data as {
+      itemId: string; description?: string; hours?: string; rate?: string; partName?: string
+      quantity?: string; unitPrice?: string; status?: string; approvedAmount?: string
+      rejectionReason?: string; assessorNotes?: string; expectedUpdatedAt?: string
+    }
+
+    // Pre-validate numeric fields
+    if (hours !== undefined && hours !== null && hours !== '') {
+      const parsedHours = parseFloat(hours)
+      if (isNaN(parsedHours) || parsedHours <= 0) {
+        return { error: NextResponse.json({ error: 'Hours must be a positive number' }, { status: 400 }) }
+      }
+    }
+    if (rate !== undefined && rate !== null && rate !== '') {
+      const parsedRate = parseFloat(rate)
+      if (isNaN(parsedRate) || parsedRate < 0) {
+        return { error: NextResponse.json({ error: 'Rate must be a non-negative number' }, { status: 400 }) }
+      }
+    }
+    if (quantity !== undefined && quantity !== null && quantity !== '') {
+      const parsedQuantity = parseFloat(quantity)
+      if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
+        return { error: NextResponse.json({ error: 'Quantity must be a positive number' }, { status: 400 }) }
+      }
+    }
+    if (unitPrice !== undefined && unitPrice !== null && unitPrice !== '') {
+      const parsedUnitPrice = parseFloat(unitPrice)
+      if (isNaN(parsedUnitPrice) || parsedUnitPrice < 0) {
+        return { error: NextResponse.json({ error: 'Unit price must be a non-negative number' }, { status: 400 }) }
+      }
+    }
+
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
+    // The currency is known now, so the prices of the line are checked against it.
+    for (const [label, value] of [['Rate', rate], ['Unit price', unitPrice], ['Approved amount', approvedAmount]] as const) {
+      if (value === undefined || value === null || value === '') continue
+      const parsed = parseMoneyInput(toAmountText(value), currency)
+      if (!parsed.ok) {
+        return { error: NextResponse.json(
+          { error: `${label} is not valid for ${currency}: ${parsed.reason}` },
+          { status: 400 },
+        ) }
+      }
+    }
 
     // Issue #56: Optimistic locking - check parent estimate hasn't been modified
     if (expectedUpdatedAt) {
@@ -550,7 +560,8 @@ export async function PUT(
     const currentItem = await db.query.insuranceEstimateItems.findFirst({
       where: and(
         eq(insuranceEstimateItems.id, estimateItemId),
-        eq(insuranceEstimateItems.estimateId, estimateId)
+        eq(insuranceEstimateItems.estimateId, estimateId),
+        eq(insuranceEstimateItems.tenantId, session.user.tenantId),
       ),
     })
 
@@ -561,9 +572,7 @@ export async function PUT(
     // Spec 007, T052: the relationships the edit consumes are checked before
     // the status of the converted work order is read and before the totals are
     // recalculated from the inventory of every line of the estimate.
-    const estimateLines = await db.query.insuranceEstimateItems.findMany({
-      where: eq(insuranceEstimateItems.estimateId, estimateId),
-    })
+    const estimateLines = await readEstimateLines(db, estimateId, session.user.tenantId)
     const consumed: TenantReference[] = []
     if (currentItem.convertedToWorkOrderId) {
       consumed.push({ kind: 'workOrder', id: currentItem.convertedToWorkOrderId })
@@ -577,7 +586,7 @@ export async function PUT(
     // Prevent editing converted items
     if (currentItem.convertedToWorkOrderId) {
       const linkedWorkOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, currentItem.convertedToWorkOrderId),
+        where: and(eq(workOrders.id, currentItem.convertedToWorkOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
       if (linkedWorkOrder && linkedWorkOrder.status !== 'cancelled') {
         return { error: NextResponse.json({
@@ -635,13 +644,13 @@ export async function PUT(
       // Stock validation for quantity changes
       if (quantity !== undefined && currentItem.itemType === 'part' && currentItem.itemId && estimate.holdStock) {
         const partItem = await db.query.items.findFirst({
-          where: eq(items.id, currentItem.itemId),
+          where: and(eq(items.id, currentItem.itemId), eq(items.tenantId, session.user.tenantId)),
         })
         if (partItem && partItem.trackStock) {
           const newQty = parseFloat(quantity)
           const currentQty = parseFloat(currentItem.quantity || '0')
           // Issue #53: Exclude current estimate's reservations to avoid double-counting
-        const availableStock = await getAvailableStock(db, currentItem.itemId, estimate.warehouseId, estimateId, scopeOf(session))
+        const availableStock = await getAvailableStock(db, currentItem.itemId, session.user.tenantId, estimate.warehouseId, estimateId, scopeOf(session))
           const adjustedAvailable = availableStock + currentQty
           if (newQty > adjustedAvailable) {
             return { error: NextResponse.json({
@@ -690,7 +699,8 @@ export async function PUT(
       .set(updateData)
       .where(and(
         eq(insuranceEstimateItems.id, estimateItemId),
-        eq(insuranceEstimateItems.estimateId, estimateId)
+        eq(insuranceEstimateItems.estimateId, estimateId),
+        eq(insuranceEstimateItems.tenantId, session.user.tenantId),
       ))
       .returning()
 
@@ -703,7 +713,7 @@ export async function PUT(
     const [updatedEstimate] = await db
       .select({ updatedAt: insuranceEstimates.updatedAt })
       .from(insuranceEstimates)
-      .where(eq(insuranceEstimates.id, estimateId))
+      .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
     // Broadcast only (no activity log - parent save logs all changes)
     logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId, { userId: session.user.id })
@@ -740,20 +750,14 @@ export async function DELETE(
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-  const { searchParams } = new URL(request.url)
-  const itemId = searchParams.get('itemId')
-
-  if (!itemId) {
-    return NextResponse.json({ error: 'Item ID is required' }, { status: 400 })
-  }
-
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'manageInsuranceEstimates')
     if (permError) return { error: permError }
 
-    const estimate = await db.query.insuranceEstimates.findFirst({
-      where: eq(insuranceEstimates.id, estimateId),
-    })
+    // Spec 007, review round 1 (R1-05): the estimate is locked for
+    // update at its first read, and its lines are read after that lock,
+    // inside this transaction.
+    const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
     if (!estimate) {
       return { error: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }) }
@@ -774,6 +778,13 @@ export async function DELETE(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+    const { searchParams } = new URL(request.url)
+    const itemId = searchParams.get('itemId')
+
+    if (!itemId) {
+      return { error: NextResponse.json({ error: 'Item ID is required' }, { status: 400 }) }
+    }
+
     if (!['draft', 'rejected', 'partially_approved'].includes(estimate.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify estimate in current status' }, { status: 400 }) }
     }
@@ -789,7 +800,8 @@ export async function DELETE(
     const itemToDelete = await db.query.insuranceEstimateItems.findFirst({
       where: and(
         eq(insuranceEstimateItems.id, itemId),
-        eq(insuranceEstimateItems.estimateId, estimateId)
+        eq(insuranceEstimateItems.estimateId, estimateId),
+        eq(insuranceEstimateItems.tenantId, session.user.tenantId),
       ),
     })
 
@@ -800,9 +812,7 @@ export async function DELETE(
     // Spec 007, T052: the relationships the removal consumes are checked before
     // the status of the converted work order is read and before the totals are
     // recalculated from the inventory of the lines that stay.
-    const estimateLines = await db.query.insuranceEstimateItems.findMany({
-      where: eq(insuranceEstimateItems.estimateId, estimateId),
-    })
+    const estimateLines = await readEstimateLines(db, estimateId, session.user.tenantId)
     const consumed: TenantReference[] = []
     if (itemToDelete.convertedToWorkOrderId) {
       consumed.push({ kind: 'workOrder', id: itemToDelete.convertedToWorkOrderId })
@@ -817,14 +827,17 @@ export async function DELETE(
     const [{ count: itemCount }] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(insuranceEstimateItems)
-      .where(eq(insuranceEstimateItems.estimateId, estimateId))
+      .where(and(
+        eq(insuranceEstimateItems.estimateId, estimateId),
+        eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+      ))
     if (Number(itemCount) <= 1) {
       return { error: NextResponse.json({ error: 'Cannot delete the last item. Estimates must have at least one item.' }, { status: 400 }) }
     }
 
     if (itemToDelete.convertedToWorkOrderId) {
       const linkedWorkOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, itemToDelete.convertedToWorkOrderId),
+        where: and(eq(workOrders.id, itemToDelete.convertedToWorkOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
       if (linkedWorkOrder && linkedWorkOrder.status !== 'cancelled') {
         return { error: NextResponse.json({
@@ -837,7 +850,8 @@ export async function DELETE(
     const [deleted] = await db.delete(insuranceEstimateItems)
       .where(and(
         eq(insuranceEstimateItems.id, itemId),
-        eq(insuranceEstimateItems.estimateId, estimateId)
+        eq(insuranceEstimateItems.estimateId, estimateId),
+        eq(insuranceEstimateItems.tenantId, session.user.tenantId),
       ))
       .returning()
 
@@ -850,7 +864,7 @@ export async function DELETE(
     const [updatedEstimate] = await db
       .select({ updatedAt: insuranceEstimates.updatedAt })
       .from(insuranceEstimates)
-      .where(eq(insuranceEstimates.id, estimateId))
+      .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
     // Broadcast only (no activity log - parent save logs all changes)
     logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId, { userId: session.user.id })

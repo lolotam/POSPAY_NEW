@@ -62,6 +62,7 @@ export async function GET(
 
       const fileRecords = await db.query.files.findMany({
         where: and(
+          eq(files.tenantId, session.user.tenantId),
           eq(files.attachedToType, 'estimate'),
           eq(files.attachedToId, id),
         ),
@@ -129,38 +130,9 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    const formData = await request.formData()
-    const file = formData.get('file') as File | null
-    const category = formData.get('category') as string | null
-    const description = formData.get('description') as string | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-    }
-
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
-    const validation = validateFile(file, { maxSize: 10 * 1024 * 1024 })
-    if (!validation.valid) {
-      return NextResponse.json({ error: validation.error }, { status: 400 })
-    }
-
-    // The quota is checked against the uploaded file's own size, so a file bigger than the
-    // remaining space is refused before anything is stored.
-    const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
-    if (quotaError) return quotaError
-
-    // The real type comes from the bytes, never from the MIME type the client sent.
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
-    const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
-    if (!typeCheck.valid) {
-      return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
-    }
-    const contentHash = computeFileHash(buffer)
-
     return await withTenant(session, async (db) => {
       const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, id),
+        where: and(eq(insuranceEstimates.id, id), eq(insuranceEstimates.tenantId, session.user.tenantId)),
       })
 
       if (!estimate) {
@@ -180,9 +152,39 @@ export async function POST(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const formData = await request.formData()
+      const file = formData.get('file') as File | null
+      const category = formData.get('category') as string | null
+      const description = formData.get('description') as string | null
+
+      if (!file) {
+        return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+      }
+
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
+      const validation = validateFile(file, { maxSize: 10 * 1024 * 1024 })
+      if (!validation.valid) {
+        return NextResponse.json({ error: validation.error }, { status: 400 })
+      }
+
+      // The quota is checked against the uploaded file's own size, so a file bigger than the
+      // remaining space is refused before anything is stored.
+      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+      if (quotaError) return quotaError
+
+      // The real type comes from the bytes, never from the MIME type the client sent.
+      const bytes = await file.arrayBuffer()
+      const buffer = Buffer.from(bytes)
+      const typeCheck = checkUploadedFileType({ name: file.name, type: file.type, buffer }, allowedTypes)
+      if (!typeCheck.valid) {
+        return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
+      }
+      const contentHash = computeFileHash(buffer)
+
       // Check for duplicate in same estimate
       const duplicateInEstimate = await db.query.files.findFirst({
         where: and(
+          eq(files.tenantId, session.user.tenantId),
           eq(files.attachedToType, 'estimate'),
           eq(files.attachedToId, id),
           eq(files.contentHash, contentHash),
@@ -203,7 +205,7 @@ export async function POST(
 
       // Check for existing file with same hash in tenant (for file reuse)
       const existingFile = await db.query.files.findFirst({
-        where: eq(files.contentHash, contentHash),
+        where: and(eq(files.contentHash, contentHash), eq(files.tenantId, session.user.tenantId)),
       })
 
       let fileUrl: string
@@ -242,7 +244,7 @@ export async function POST(
           documentInScope(scopeOf(session), await documentBranches(db, 'estimate', existingFile.attachedToId))
         ) {
           const sourceEstimate = await db.query.insuranceEstimates.findFirst({
-            where: eq(insuranceEstimates.id, existingFile.attachedToId),
+            where: and(eq(insuranceEstimates.id, existingFile.attachedToId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
             columns: { estimateNo: true },
           })
           linkedFrom = sourceEstimate?.estimateNo || null
@@ -345,16 +347,9 @@ export async function DELETE(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-    const { searchParams } = new URL(request.url)
-    const attachmentId = searchParams.get('attachmentId')
-
-    if (!attachmentId) {
-      return NextResponse.json({ error: 'Attachment ID required' }, { status: 400 })
-    }
-
     return await withTenant(session, async (db) => {
       const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
+        where: and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
       })
 
       if (!estimate) {
@@ -374,6 +369,13 @@ export async function DELETE(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const { searchParams } = new URL(request.url)
+      const attachmentId = searchParams.get('attachmentId')
+
+      if (!attachmentId) {
+        return NextResponse.json({ error: 'Attachment ID required' }, { status: 400 })
+      }
+
       // Spec 007, T054: the removed row is an attachment of THIS estimate, and
       // the stock location of the estimate decides the branch of the event.
       // The attachment row is deleted by this request, so it is locked for
@@ -386,6 +388,7 @@ export async function DELETE(
 
       const attachment = await db.query.files.findFirst({
         where: and(
+          eq(files.tenantId, session.user.tenantId),
           eq(files.id, attachmentId),
           eq(files.attachedToType, 'estimate'),
           eq(files.attachedToId, estimateId),
@@ -397,12 +400,12 @@ export async function DELETE(
       }
 
       // Delete from database
-      await db.delete(files).where(eq(files.id, attachmentId))
+      await db.delete(files).where(and(eq(files.id, attachmentId), eq(files.attachedToType, 'estimate'), eq(files.attachedToId, estimateId), eq(files.tenantId, session.user.tenantId)))
 
       // Only delete file if no other records reference the same hash
       if (attachment.contentHash) {
         const otherReference = await db.query.files.findFirst({
-          where: eq(files.contentHash, attachment.contentHash),
+          where: and(eq(files.contentHash, attachment.contentHash), eq(files.tenantId, session.user.tenantId)),
         })
 
         if (!otherReference) {

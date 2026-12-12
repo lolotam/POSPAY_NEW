@@ -14,6 +14,7 @@ import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 // POST submit estimate to insurance
 export async function POST(
@@ -42,17 +43,17 @@ export async function POST(
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Get estimate with items (RLS scopes to tenant)
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
-        with: {
-          items: true,
-        },
-      })
+      // Spec 007, review round 1 (R1-05): the estimate is locked for
+      // update at its first read, and its lines are read after that lock,
+      // inside this transaction. The snapshot below is therefore a snapshot
+      // of the state this submission writes.
+      const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      const estimateItems = await readEstimateLines(db, estimateId, session.user.tenantId)
 
       // Station 1.9b: a scoped person may submit only the estimates of the
       // stock locations of their own branches. An estimate without a stock
@@ -75,7 +76,7 @@ export async function POST(
       }
 
       // Validate estimate has items
-      if (!estimate.items || estimate.items.length === 0) {
+      if (estimateItems.length === 0) {
         return NextResponse.json({ error: 'Estimate must have at least one item to submit' }, { status: 400 })
       }
 
@@ -98,7 +99,7 @@ export async function POST(
       if (estimate.insuranceCompanyId) {
         consumed.push({ kind: 'insuranceCompany', id: estimate.insuranceCompanyId })
       }
-      for (const line of estimate.items) {
+      for (const line of estimateItems) {
         if (line.serviceTypeId) consumed.push({ kind: 'serviceType', id: line.serviceTypeId })
         if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
       }
@@ -124,7 +125,7 @@ export async function POST(
         originalTotal: moneyText(estimate.originalTotal, currency),
       }
 
-      const itemsSnapshot = estimate.items.map(item => ({
+      const itemsSnapshot = estimateItems.map(item => ({
         id: item.id,
         itemType: item.itemType,
         serviceTypeId: item.serviceTypeId,
@@ -160,17 +161,17 @@ export async function POST(
           submittedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(insuranceEstimates.id, estimateId))
+        .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
       // Fetch and return updated estimate
       const updatedEstimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
+        where: and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
         with: {
           customer: true,
           vehicle: true,
           insuranceCompany: true,
-          items: true,
-          revisions: true,
+          items: { where: (line, { eq }) => eq(line.tenantId, session.user.tenantId) },
+          revisions: { where: (revision, { eq }) => eq(revision.tenantId, session.user.tenantId) },
         },
       })
 

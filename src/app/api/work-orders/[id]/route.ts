@@ -22,6 +22,7 @@ import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
+  lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
   WorkOrderCancellationError,
 } from '@/lib/commissions/cancellation'
@@ -37,6 +38,7 @@ import {
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
+import { hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -301,10 +303,6 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateWorkOrderSchema)
-    if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason, changesSummary } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (tenantDb) => {
       // The currency of the tenant decides the number of decimals of every amount below.
@@ -316,11 +314,15 @@ export async function PUT(
         const [currentWorkOrder] = await tx
           .select()
           .from(workOrders)
-          .where(eq(workOrders.id, id))
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
           .for('update')
 
       // Station 1.9b, B27: fail when RLS hides the work order.
       assertRowFoundInScope(scopeOf(session), currentWorkOrder)
+
+      const parsed = await validateBody(request, updateWorkOrderSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason } = parsed.data
 
       // Spec 007 (WSR-012): every relationship this update supplies, and the
       // previous assignee the assignment history copies, has to be available
@@ -387,7 +389,7 @@ export async function PUT(
         }
         // Check if parts exist - cannot change warehouse if parts have been added
         const existingParts = await tx.query.workOrderParts.findMany({
-          where: eq(workOrderParts.workOrderId, id),
+          where: and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)),
           columns: { id: true },
           limit: 1,
         })
@@ -418,7 +420,7 @@ export async function PUT(
       let customerNameSnapshot: string | null | undefined = undefined
       if (customerId !== undefined) {
         if (customerId) {
-          const cust = await tx.query.customers.findFirst({ where: eq(customers.id, customerId) })
+          const cust = await tx.query.customers.findFirst({ where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)) })
           customerNameSnapshot = cust?.name || null
         } else {
           customerNameSnapshot = null
@@ -428,7 +430,7 @@ export async function PUT(
       let vehicleDescSnapshot: string | null | undefined = undefined
       if (vehicleId !== undefined) {
         if (vehicleId) {
-          const veh = await tx.query.vehicles.findFirst({ where: eq(vehicles.id, vehicleId) })
+          const veh = await tx.query.vehicles.findFirst({ where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)) })
           vehiclePlateSnapshot = veh?.licensePlate || null
           vehicleDescSnapshot = veh ? [veh.year, veh.make, veh.model].filter(Boolean).join(' ') : null
         } else {
@@ -440,11 +442,27 @@ export async function PUT(
       let sale: typeof sales.$inferSelect | undefined
       let eventTime: Date | undefined
       let preparedVoid: Awaited<ReturnType<typeof prepareSalonVoidReversals>> = null
+      // Spec 007, review round 1 (R1-09): the payments of the invoice that
+      // the cancellation voids, verified against the scope of the person.
+      let verifiedPaymentIds: string[] = []
       if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
         // Station 4.5: a return can share the work order ID. Resolve the original
         // from the locked work order before checking for active returns.
         sale = await resolveWorkOrderCancellationTarget(tx, currentWorkOrder, scopeOf(session))
         if (sale.status !== 'void') {
+          // R1-09: the money tables carry a restrictive branch policy, so a
+          // payment of another branch disappears from the set the cancellation
+          // verifies and from the update that voids it, while the invoice is
+          // voided around it. The set of the invoice is read with the branch
+          // scope lifted, inside this transaction and before the first
+          // financial effect, and a payment outside the scope of the person
+          // refuses the whole operation: nothing is written at all.
+          verifiedPaymentIds = await lockInvoicePaymentSet(
+            tx,
+            sale.id,
+            session.user.tenantId,
+            scopeOf(session),
+          )
           await assertNoActiveReturn(tx, { tenantId: session.user.tenantId, originalSaleId: sale.id })
           const instant = await sampleOperationClock(tx)
           eventTime = new Date(instant)
@@ -469,12 +487,11 @@ export async function PUT(
             if (sale.customerId) {
               cancellationConsumed.push({ kind: 'customer', id: sale.customerId, lock: 'update' })
             }
-            const salePayments = await tx
-              .select({ id: payments.id })
-              .from(payments)
-              .where(eq(payments.saleId, sale.id))
-            for (const payment of salePayments) {
-              cancellationConsumed.push({ kind: 'payment', id: payment.id, saleId: sale.id, lock: 'update' })
+            // Spec 007, review round 1 (R1-09): the set of the payments is
+            // the set the check above verified and locked, not a read that the
+            // branch policy of the person could shorten.
+            for (const paymentId of verifiedPaymentIds) {
+              cancellationConsumed.push({ kind: 'payment', id: paymentId, saleId: sale.id, lock: 'update' })
             }
           }
         }
@@ -485,7 +502,7 @@ export async function PUT(
           const restoredParts = await tx
             .select({ itemId: workOrderParts.itemId })
             .from(workOrderParts)
-            .where(eq(workOrderParts.workOrderId, id))
+            .where(and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)))
           for (const part of restoredParts) {
             if (part.itemId) cancellationConsumed.push({ kind: 'item', id: part.itemId })
           }
@@ -493,21 +510,21 @@ export async function PUT(
         const linkedAppointmentRows = await tx
           .select({ id: appointments.id })
           .from(appointments)
-          .where(eq(appointments.workOrderId, id))
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
         for (const linked of linkedAppointmentRows) {
           cancellationConsumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
         }
         const linkedEstimateRows = await tx
           .select({ id: insuranceEstimates.id })
           .from(insuranceEstimates)
-          .where(eq(insuranceEstimates.workOrderId, id))
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
         for (const estimate of linkedEstimateRows) {
           cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimate.id, lock: 'update' })
         }
         const convertedLineRows = await tx
           .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
           .from(insuranceEstimateItems)
-          .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         for (const line of convertedLineRows) {
           cancellationConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
         }
@@ -542,7 +559,7 @@ export async function PUT(
         .set(updateData)
         .where(and(
           eq(workOrders.id, id),
-          eq(workOrders.tenantId, session.user.tenantId)
+          eq(workOrders.tenantId, session.user.tenantId),
         ))
         .returning()
 
@@ -561,7 +578,7 @@ export async function PUT(
             const [prevUser] = await tx
               .select({ fullName: users.fullName })
               .from(users)
-              .where(eq(users.id, oldAssignedTo))
+              .where(and(eq(users.id, oldAssignedTo), eq(users.tenantId, session.user.tenantId)))
             previousAssignedToName = prevUser?.fullName || null
           }
 
@@ -569,7 +586,7 @@ export async function PUT(
             const [newUser] = await tx
               .select({ fullName: users.fullName })
               .from(users)
-              .where(eq(users.id, newAssignedTo))
+              .where(and(eq(users.id, newAssignedTo), eq(users.tenantId, session.user.tenantId)))
             assignedToName = newUser?.fullName || null
           }
 
@@ -577,7 +594,7 @@ export async function PUT(
           const [changingUser] = await tx
             .select({ fullName: users.fullName })
             .from(users)
-            .where(eq(users.id, userId))
+            .where(and(eq(users.id, userId), eq(users.tenantId, session.user.tenantId)))
           const changedByName = changingUser?.fullName || session.user.name || 'Unknown'
 
           await tx.insert(workOrderAssignmentHistory).values({
@@ -614,7 +631,13 @@ export async function PUT(
           currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided
             ? await tx.update(payments)
                 .set({ voidedAt: eventTime })
-                .where(eq(payments.saleId, sale.id))
+                // Spec 007 R1-09: only the locked, verified payment set of the
+                // tenant is voided.
+                .where(and(
+                  eq(payments.saleId, sale.id),
+                  eq(payments.tenantId, session.user.tenantId),
+                  inArray(payments.id, verifiedPaymentIds),
+                ))
                 .returning({ id: payments.id })
             : []
 
@@ -665,7 +688,7 @@ export async function PUT(
                 voidReason: cancellationReason || 'Work order cancelled',
                 voidedAt: eventTime,
               })
-              .where(eq(sales.id, sale.id))
+              .where(and(eq(sales.id, sale.id), eq(sales.tenantId, session.user.tenantId)))
 
             // Reverse customer credit transactions if any
             if (sale.customerId && creditReversal && compareMoney(creditReversal.balanceChange, '0', currency) !== 0) {
@@ -676,7 +699,7 @@ export async function PUT(
                   balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                   updatedAt: new Date(),
                 })
-                .where(eq(customers.id, sale.customerId))
+                .where(and(eq(customers.id, sale.customerId), eq(customers.tenantId, session.user.tenantId)))
 
               // Create reversal credit transaction record
               await tx.insert(customerCreditTransactions).values({
@@ -721,7 +744,7 @@ export async function PUT(
           }
 
           const parts = await tx.query.workOrderParts.findMany({
-            where: eq(workOrderParts.workOrderId, id),
+            where: and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)),
             with: {
               item: true,
             },
@@ -748,7 +771,7 @@ export async function PUT(
                     currentStock: sql`${warehouseStock.currentStock} + ${part.quantity}`,
                     updatedAt: new Date(),
                   })
-                  .where(eq(warehouseStock.id, existingStock.id))
+                  .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
               } else {
                 // Create warehouse stock record
                 await tx.insert(warehouseStock).values({
@@ -798,7 +821,7 @@ export async function PUT(
 
         // Handle linked appointments based on user's choice
         linkedAppointmentsList = await tx.query.appointments.findMany({
-          where: eq(appointments.workOrderId, id),
+          where: and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)),
         })
 
         for (const linkedAppt of linkedAppointmentsList) {
@@ -815,7 +838,7 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(appointments.id, linkedAppt.id))
+              .where(and(eq(appointments.id, linkedAppt.id), eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           } else if (appointmentAction === 'revert') {
             // Revert appointment - determine appropriate status based on current status
             // If 'arrived' (customer showed up but work cancelled), set to 'confirmed'
@@ -827,7 +850,7 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(appointments.id, linkedAppt.id))
+              .where(and(eq(appointments.id, linkedAppt.id), eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           } else {
             // Default: just clear the link (keep appointment status as is)
             await tx.update(appointments)
@@ -835,13 +858,13 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(appointments.id, linkedAppt.id))
+              .where(and(eq(appointments.id, linkedAppt.id), eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           }
         }
 
         // Handle linked insurance estimate based on user's choice
         linkedEstimate = await tx.query.insuranceEstimates.findFirst({
-          where: eq(insuranceEstimates.workOrderId, id),
+          where: and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)),
         })
 
         if (linkedEstimate) {
@@ -855,12 +878,12 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(insuranceEstimates.id, linkedEstimate.id))
+              .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           } else if (estimateAction === 'revert') {
             // Issue 9: Determine correct status based on item statuses
             // If any items are rejected, revert to 'partially_approved', otherwise 'approved'
             const estimateItems = await tx.query.insuranceEstimateItems.findMany({
-              where: eq(insuranceEstimateItems.estimateId, linkedEstimate.id),
+              where: and(eq(insuranceEstimateItems.estimateId, linkedEstimate.id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)),
             })
 
             const hasRejectedItems = estimateItems.some(item => item.status === 'rejected')
@@ -873,12 +896,12 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(insuranceEstimates.id, linkedEstimate.id))
+              .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           } else {
             // Default: clear the link and update status appropriately
             // Since item conversion tracking will be cleared, update status to reflect items are available
             const estimateItems = await tx.query.insuranceEstimateItems.findMany({
-              where: eq(insuranceEstimateItems.estimateId, linkedEstimate.id),
+              where: and(eq(insuranceEstimateItems.estimateId, linkedEstimate.id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)),
             })
             const hasRejectedItems = estimateItems.some(item => item.status === 'rejected')
             const updatedStatus = hasRejectedItems ? 'partially_approved' : 'approved'
@@ -889,13 +912,13 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(insuranceEstimates.id, linkedEstimate.id))
+              .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           }
 
           // Clear convertedToWorkOrderId from estimate items
           await tx.update(insuranceEstimateItems)
             .set({ convertedToWorkOrderId: null })
-            .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+            .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
       }
 
@@ -907,6 +930,7 @@ export async function PUT(
         return {
           workOrder: updated,
           previousWorkOrder: currentWorkOrder,
+          input: parsed.data,
           modifiedAppointmentIds: linkedAppointmentsList?.map(a => a.id) || [],
           linkedAppointments: linkedAppointmentsList,
           modifiedEstimateId: linkedEstimate?.id || null,
@@ -914,10 +938,13 @@ export async function PUT(
       })
 
       // Build change description for activity log
+      if (result.error) return result.error
+      const { status, customerId, vehicleId, priority, costCenterId, warehouseId, customerComplaint,
+        diagnosis, odometerIn, changesSummary } = result.input
       const prev = result.previousWorkOrder
       const changes: string[] = []
       if (status !== undefined && status !== prev.status) {
-        changes.push(`status → ${status}`)
+        changes.push(`status â†’ ${status}`)
       }
       if (customerId !== undefined && customerId !== prev.customerId) {
         changes.push('customer changed')
@@ -932,7 +959,7 @@ export async function PUT(
         changes.push('cost center changed')
       }
       if (priority !== undefined && priority !== prev.priority) {
-        changes.push(`priority → ${priority}`)
+        changes.push(`priority â†’ ${priority}`)
       }
       if (odometerIn !== undefined && odometerIn !== prev.odometerIn) {
         changes.push('odometer updated')
@@ -1079,24 +1106,13 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (tenantDb) => {
-      // Fetch inspections with their photos before deletion (for file cleanup) - RLS scopes
-      const inspectionsToCleanup = await tenantDb.query.vehicleInspections.findMany({
-        where: eq(vehicleInspections.workOrderId, id),
-        columns: { id: true },
-        with: {
-          photos: {
-            columns: { photoUrl: true },
-          },
-        },
-      })
-
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const deletedWorkOrder = await tenantDb.transaction(async (tx) => {
         // Lock and get work order to validate status (RLS scopes the query)
         const [workOrder] = await tx
           .select()
           .from(workOrders)
-          .where(eq(workOrders.id, id))
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
           .for('update')
 
         // Station 1.9b, B27: fail when RLS hides the work order before any write.
@@ -1105,6 +1121,22 @@ export async function DELETE(
         if (workOrder.status !== 'draft') {
           throw new Error('NOT_DRAFT')
         }
+
+        if (await hasForeignInspectionChildren(tx, id, null)) {
+          throw new Error('FOREIGN_INSPECTION_CHILDREN')
+        }
+
+        // Fetch inspections with their photos before deletion (for file cleanup) - RLS scopes
+        const inspectionsToCleanup = await tx.query.vehicleInspections.findMany({
+          where: and(eq(vehicleInspections.workOrderId, id), eq(vehicleInspections.tenantId, session.user.tenantId)),
+          columns: { id: true },
+          with: {
+            photos: {
+              where: (photo, { eq }) => eq(photo.tenantId, session.user.tenantId),
+              columns: { photoUrl: true },
+            },
+          },
+        })
 
         // Spec 007 (T044): the cleanup of a deletion is constrained to the
         // authorized work order: every inspection, appointment, estimate and
@@ -1117,21 +1149,21 @@ export async function DELETE(
         const linkedAppointmentRows = await tx
           .select({ id: appointments.id })
           .from(appointments)
-          .where(eq(appointments.workOrderId, id))
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
         for (const linked of linkedAppointmentRows) {
           cleanupConsumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
         }
         const linkedEstimateRows = await tx
           .select({ id: insuranceEstimates.id })
           .from(insuranceEstimates)
-          .where(eq(insuranceEstimates.workOrderId, id))
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
         for (const estimate of linkedEstimateRows) {
           cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimate.id, lock: 'update' })
         }
         const convertedLineRows = await tx
           .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
           .from(insuranceEstimateItems)
-          .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         for (const line of convertedLineRows) {
           cleanupConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
         }
@@ -1140,23 +1172,24 @@ export async function DELETE(
         // Issue 5: Clear workOrderId from linked appointments before deletion
         const clearedAppointments = await tx.update(appointments)
           .set({ workOrderId: null, updatedAt: new Date() })
-          .where(eq(appointments.workOrderId, id))
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           .returning({ branchId: appointments.branchId })
 
         // Also clear from linked estimates
         await tx.update(insuranceEstimates)
           .set({ workOrderId: null, updatedAt: new Date() })
-          .where(eq(insuranceEstimates.workOrderId, id))
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
         // Clear convertedToWorkOrderId from estimate items
         await tx.update(insuranceEstimateItems)
           .set({ convertedToWorkOrderId: null })
-          .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
 
         await tx.delete(workOrders)
-          .where(eq(workOrders.id, id))
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
 
         return {
+          inspectionsToCleanup,
           branchId: workOrder.branchId,
           appointmentBranchIds: [...new Set(clearedAppointments.map((a) => a.branchId))],
         }
@@ -1164,8 +1197,8 @@ export async function DELETE(
 
       // Clean up inspection photo files after successful DB deletion
       // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
-      if (inspectionsToCleanup.length > 0) {
-        await deleteWorkOrderInspectionFiles(inspectionsToCleanup)
+      if (deletedWorkOrder.inspectionsToCleanup.length > 0) {
+        await deleteWorkOrderInspectionFiles(deletedWorkOrder.inspectionsToCleanup)
       }
 
       // Clean up any files attached via files table (photos, documents, etc.)
@@ -1198,6 +1231,9 @@ export async function DELETE(
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+    }
+    if (message === 'FOREIGN_INSPECTION_CHILDREN') {
+      return NextResponse.json({ error: 'This work order cannot be deleted because its inspections contain records owned by another company.' }, { status: 409 })
     }
     if (message === 'NOT_DRAFT') {
       return NextResponse.json({ error: 'Only draft work orders can be deleted' }, { status: 400 })

@@ -1,3 +1,4 @@
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -74,72 +75,13 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
 
-    // Parse request body (empty body is OK for backward compatibility)
-    let checkOnly = false
-    let itemAdjustments: { itemId: string; action: 'convert' | 'skip' | 'partial'; quantity?: number }[] = []
-    try {
-      const parsed = await validateBody(request, convertEstimateSchema)
-      if (!parsed.success) return parsed.response
-      checkOnly = parsed.data.checkOnly
-      itemAdjustments = parsed.data.itemAdjustments
-    } catch {
-      // Empty body is OK for backward compatibility
-    }
-
-    // Review round 1, R1-14: the validator matches a supplied identifier in
-    // its canonical form, so this conversion matches the same form in the
-    // execution as well. An adjustment whose identifier is spelled in another
-    // case is the adjustment of that line, not a second adjustment nobody
-    // reads: the line would otherwise convert with its original quantity.
-    itemAdjustments = itemAdjustments.map((adjustment) => ({
-      ...adjustment,
-      itemId: normalizeReferenceId(adjustment.itemId) ?? adjustment.itemId,
-    }))
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Spec 007: the conversion changes this estimate and its lines, so the
-      // estimate is locked before it is read and its lines stay authoritative
-      // for the whole operation.
-      await db
-        .select({ id: insuranceEstimates.id })
-        .from(insuranceEstimates)
-        .where(and(
-          eq(insuranceEstimates.id, estimateId),
-          eq(insuranceEstimates.tenantId, session.user.tenantId)
-        ))
-        .for('update')
-
-      // Review round 1 (R1-06 sweep): this conversion writes the lines of the
-      // estimate, so they are locked FOR UPDATE before they are read, in id
-      // order. The read below is then the authoritative one.
-      await db
-        .select({ id: insuranceEstimateItems.id })
-        .from(insuranceEstimateItems)
-        .where(and(
-          eq(insuranceEstimateItems.estimateId, estimateId),
-          eq(insuranceEstimateItems.tenantId, session.user.tenantId)
-        ))
-        .orderBy(insuranceEstimateItems.id)
-        .for('update')
-
-      // Get estimate with items (RLS scopes to tenant)
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
-        with: {
-          items: {
-            with: {
-              serviceType: true,
-              item: true,
-            },
-          },
-        },
-      })
-
-      if (!estimate) {
+      const lockedEstimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
+      if (!lockedEstimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
 
@@ -150,16 +92,41 @@ export async function POST(
       // stock location belongs to no branch, so only a company-wide person
       // may convert it. The check sits before the first write, so a refusal
       // can never leave a half-converted estimate behind.
-      const [estimateWarehouse] = estimate.warehouseId
+      const [estimateWarehouse] = lockedEstimate.warehouseId
         ? await db.select({ branchId: warehouses.branchId })
             .from(warehouses)
             .where(and(
-              eq(warehouses.id, estimate.warehouseId),
+              eq(warehouses.id, lockedEstimate.warehouseId),
               eq(warehouses.tenantId, session.user.tenantId)
             ))
             .limit(1)
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
+      // Parse request body (empty body is OK for backward compatibility)
+      let checkOnly = false
+      let itemAdjustments: { itemId: string; action: 'convert' | 'skip' | 'partial'; quantity?: number }[] = []
+      try {
+        const parsed = await validateBody(request, convertEstimateSchema)
+        if (!parsed.success) return parsed.response
+        checkOnly = parsed.data.checkOnly
+        itemAdjustments = parsed.data.itemAdjustments
+      } catch {
+        // Empty body is OK for backward compatibility
+      }
+
+      // Review round 1, R1-14: the validator matches a supplied identifier in
+      // its canonical form, so this conversion matches the same form in the
+      // execution as well. An adjustment whose identifier is spelled in another
+      // case is the adjustment of that line, not a second adjustment nobody
+      // reads: the line would otherwise convert with its original quantity.
+      itemAdjustments = itemAdjustments.map((adjustment) => ({
+        ...adjustment,
+        itemId: normalizeReferenceId(adjustment.itemId) ?? adjustment.itemId,
+      }))
+
+      const estimate = lockedEstimate
+      const estimateItems = await readEstimateLines(db, estimateId, session.user.tenantId, true)
 
       // Spec 007 (WSR-012): every relationship this conversion consumes — the
       // carried customer, vehicle and stock location, the work orders the
@@ -176,7 +143,7 @@ export async function POST(
       if (estimate.vehicleId) consumed.push({ kind: 'vehicle', id: estimate.vehicleId })
       if (estimate.workOrderId) consumed.push({ kind: 'workOrder', id: estimate.workOrderId })
       for (const linkedId of estimate.workOrderIds || []) consumed.push({ kind: 'workOrder', id: linkedId })
-      for (const item of estimate.items) {
+      for (const item of estimateItems) {
         if (item.serviceTypeId) consumed.push({ kind: 'serviceType', id: item.serviceTypeId })
         // Review round 1, R1-06: this conversion locks the inventory item of
         // every part it converts FOR UPDATE, so the item is locked with that
@@ -215,7 +182,7 @@ export async function POST(
       // For direct estimates: all items at original amounts
       // For insurance estimates: only approved/price_adjusted items at approved amounts
       // C7: Services must have hours > 0 to be converted
-      const approvedServices = estimate.items.filter(
+      const approvedServices = estimateItems.filter(
         item => item.itemType === 'service' &&
                 !item.convertedToWorkOrderId && // Not yet converted
                 parseFloat(item.hours || '0') > 0 && // C7: Must have positive hours
@@ -223,7 +190,7 @@ export async function POST(
       )
 
       // Track services with zero hours that would otherwise be approved
-      const servicesWithZeroHours = estimate.items.filter(
+      const servicesWithZeroHours = estimateItems.filter(
         item => item.itemType === 'service' &&
                 !item.convertedToWorkOrderId && // Not yet converted
                 parseFloat(item.hours || '0') <= 0 && // Zero or negative hours
@@ -231,7 +198,7 @@ export async function POST(
       )
 
       // E1: Track parts that would be approved but lack itemId (cannot be added to work order)
-      const partsNeedingInventoryLink = estimate.items.filter(
+      const partsNeedingInventoryLink = estimateItems.filter(
         item => item.itemType === 'part' &&
                 !item.convertedToWorkOrderId && // Not yet converted
                 !item.itemId && // Missing inventory item link
@@ -239,7 +206,7 @@ export async function POST(
       )
 
       // C7: Parts must have itemId and quantity > 0 to be converted to work order
-      const approvedParts = estimate.items.filter(
+      const approvedParts = estimateItems.filter(
         item => item.itemType === 'part' &&
                 !item.convertedToWorkOrderId && // Not yet converted
                 item.itemId && // Must have linked inventory item
@@ -286,6 +253,7 @@ export async function POST(
                 .from(warehouseStock)
                 .where(
                   and(
+                    eq(warehouseStock.tenantId, session.user.tenantId),
                     eq(warehouseStock.warehouseId, estimate.warehouseId),
                     eq(warehouseStock.itemId, part.itemId)
                   )
@@ -297,7 +265,7 @@ export async function POST(
                   totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
                 })
                 .from(warehouseStock)
-                .where(eq(warehouseStock.itemId, part.itemId))
+                .where(and(eq(warehouseStock.itemId, part.itemId), eq(warehouseStock.tenantId, session.user.tenantId)))
               currentStock = parseFloat(stockData?.totalStock || '0')
             }
 
@@ -385,7 +353,7 @@ export async function POST(
           const existing = part.conversionSkippedReason
           await db.update(insuranceEstimateItems)
             .set({ conversionSkippedReason: existing ? `${existing}; ${reason}` : reason })
-            .where(eq(insuranceEstimateItems.id, part.id))
+            .where(and(eq(insuranceEstimateItems.id, part.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
 
         for (const part of partsSkippedByUser) {
@@ -393,7 +361,7 @@ export async function POST(
           const existing = part.conversionSkippedReason
           await db.update(insuranceEstimateItems)
             .set({ conversionSkippedReason: existing ? `${existing}; ${reason}` : reason })
-            .where(eq(insuranceEstimateItems.id, part.id))
+            .where(and(eq(insuranceEstimateItems.id, part.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
 
         return NextResponse.json({
@@ -452,29 +420,6 @@ export async function POST(
 
       // Create work order in transaction
       const result = await db.transaction(async (tx) => {
-        // Lock estimate to prevent double conversion
-        const [lockedEstimate] = await tx
-          .select({ status: insuranceEstimates.status })
-          .from(insuranceEstimates)
-          .where(eq(insuranceEstimates.id, estimateId))
-          .for('update')
-
-        if (!lockedEstimate) {
-          throw new Error('ESTIMATE_NOT_FOUND')
-        }
-
-        // Reject terminal statuses explicitly (defense-in-depth against race conditions)
-        if (['rejected', 'cancelled'].includes(lockedEstimate.status)) {
-          throw new Error('INVALID_STATUS')
-        }
-
-        const allowedStatuses = isDirectEstimate
-          ? ['draft', 'work_order_created']
-          : ['approved', 'partially_approved', 'work_order_created']
-        if (!allowedStatuses.includes(lockedEstimate.status)) {
-          throw new Error('INVALID_STATUS')
-        }
-
         // Create work order with customer complaint containing estimate info
         const customerComplaint = isDirectEstimate
           ? `Estimate: ${estimate.estimateNo}\n${estimate.incidentDescription || ''}`
@@ -576,7 +521,7 @@ export async function POST(
           for (const service of approvedServices) {
             await tx.update(insuranceEstimateItems)
               .set({ convertedToWorkOrderId: newWorkOrder.id })
-              .where(eq(insuranceEstimateItems.id, service.id))
+              .where(and(eq(insuranceEstimateItems.id, service.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
           }
         }
 
@@ -603,6 +548,7 @@ export async function POST(
                   .from(warehouseStock)
                   .where(
                     and(
+                      eq(warehouseStock.tenantId, session.user.tenantId),
                       eq(warehouseStock.warehouseId, estimate.warehouseId),
                       eq(warehouseStock.itemId, p.itemId)
                     )
@@ -673,7 +619,7 @@ export async function POST(
                   ? `Partial: ${part.adjustedQuantity} of ${originalQty} converted`
                   : null
               })
-              .where(eq(insuranceEstimateItems.id, part.id))
+              .where(and(eq(insuranceEstimateItems.id, part.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
           }
         }
 
@@ -682,7 +628,7 @@ export async function POST(
           const existing = part.conversionSkippedReason
           await tx.update(insuranceEstimateItems)
             .set({ conversionSkippedReason: existing ? `${existing}; ${reason}` : reason })
-            .where(eq(insuranceEstimateItems.id, part.id))
+            .where(and(eq(insuranceEstimateItems.id, part.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
 
         for (const part of partsSkippedByUser) {
@@ -690,7 +636,7 @@ export async function POST(
           const existing = part.conversionSkippedReason
           await tx.update(insuranceEstimateItems)
             .set({ conversionSkippedReason: existing ? `${existing}; ${reason}` : reason })
-            .where(eq(insuranceEstimateItems.id, part.id))
+            .where(and(eq(insuranceEstimateItems.id, part.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
 
         for (const part of partsNeedingInventoryLink) {
@@ -698,7 +644,7 @@ export async function POST(
           const existing = part.conversionSkippedReason
           await tx.update(insuranceEstimateItems)
             .set({ conversionSkippedReason: existing ? `${existing}; ${reason}` : reason })
-            .where(eq(insuranceEstimateItems.id, part.id))
+            .where(and(eq(insuranceEstimateItems.id, part.id), eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
 
         // Update estimate status - set work_order_created and link work order(s)
@@ -718,23 +664,25 @@ export async function POST(
 
         await tx.update(insuranceEstimates)
           .set(updateData)
-          .where(eq(insuranceEstimates.id, estimateId))
+          .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
         return newWorkOrder
       })
 
       // Fetch the complete work order
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, result.id),
+        where: and(eq(workOrders.id, result.id), eq(workOrders.tenantId, session.user.tenantId)),
         with: {
           customer: true,
           vehicle: true,
           services: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
             with: {
               serviceType: true,
             },
           },
           parts: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
             with: {
               item: true,
             },
@@ -837,12 +785,6 @@ export async function POST(
     // An amount that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
-    }
-    if (message === 'ESTIMATE_NOT_FOUND') {
-      return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
-    }
-    if (message === 'INVALID_STATUS') {
-      return NextResponse.json({ error: 'Estimate can no longer be converted' }, { status: 400 })
     }
     return NextResponse.json({ error: 'Failed to convert estimate' }, { status: 500 })
   }

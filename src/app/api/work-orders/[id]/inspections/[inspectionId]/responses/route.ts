@@ -39,7 +39,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the responses of a work order of another branch are
@@ -51,6 +51,7 @@ export async function GET(
       // Verify inspection belongs to this work order
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -61,7 +62,7 @@ export async function GET(
       }
 
       const responses = await db.query.inspectionResponses.findMany({
-        where: eq(inspectionResponses.inspectionId, inspectionId),
+        where: and(eq(inspectionResponses.inspectionId, inspectionId), eq(inspectionResponses.tenantId, session.user.tenantId)),
         with: {
           checklistItem: true,
           photos: true,
@@ -107,15 +108,11 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const parsed = await validateBody(request, upsertInspectionResponseSchema)
-    if (!parsed.success) return parsed.response
-    const body = parsed.data
-
     // Execute with RLS tenant context + transaction for atomicity of bulk updates
     return await withTenantTransaction(session, async (db) => {
       // Verify access and that inspection is not completed (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -127,6 +124,10 @@ export async function POST(
       // before the response is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const parsed = await validateBody(request, upsertInspectionResponseSchema)
+      if (!parsed.success) return parsed.response
+      const body = parsed.data
+
       // Spec 007, T047: the path inspection is a relationship under the primary
       // work order, so an unavailable one is the generic refusal and not a 404.
       // The responses of this inspection are written by this request, so the
@@ -137,6 +138,7 @@ export async function POST(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -172,6 +174,7 @@ export async function POST(
         // Check if response already exists
         const existingResponse = await db.query.inspectionResponses.findFirst({
           where: and(
+            eq(inspectionResponses.tenantId, session.user.tenantId),
             eq(inspectionResponses.inspectionId, inspectionId),
             eq(inspectionResponses.checklistItemId, checklistItemId)
           ),
@@ -186,7 +189,7 @@ export async function POST(
               value: value !== undefined ? value : existingResponse.value,
               notes: notes !== undefined ? notes : existingResponse.notes,
             })
-            .where(eq(inspectionResponses.id, existingResponse.id))
+            .where(and(eq(inspectionResponses.id, existingResponse.id), eq(inspectionResponses.tenantId, session.user.tenantId)))
             .returning()
 
           // Broadcast work order update for inspection response change
@@ -220,6 +223,7 @@ export async function POST(
         for (const resp of body.responses) {
           const existingResponse = await db.query.inspectionResponses.findFirst({
             where: and(
+              eq(inspectionResponses.tenantId, session.user.tenantId),
               eq(inspectionResponses.inspectionId, inspectionId),
               eq(inspectionResponses.checklistItemId, resp.checklistItemId)
             ),
@@ -233,7 +237,7 @@ export async function POST(
                 value: resp.value !== undefined ? resp.value : existingResponse.value,
                 notes: resp.notes !== undefined ? resp.notes : existingResponse.notes,
               })
-              .where(eq(inspectionResponses.id, existingResponse.id))
+              .where(and(eq(inspectionResponses.id, existingResponse.id), eq(inspectionResponses.tenantId, session.user.tenantId)))
           } else {
             await db.insert(inspectionResponses).values({
               tenantId: session.user.tenantId,

@@ -73,7 +73,7 @@ export async function GET(
 
   const result = await withAuthTenant(async (session, db) => {
     const appointment = await db.query.appointments.findFirst({
-      where: eq(appointments.id, id),
+      where: and(eq(appointments.id, id), eq(appointments.tenantId, session.user.tenantId)),
       with: {
         customer: true,
         vehicle: true,
@@ -118,33 +118,34 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, updateAppointmentSchema)
-  if (!parsed.success) return parsed.response
-  const body = parsed.data
+  const result = await withAuthTenantTransaction(async (session, db) => {
+    const permError = requirePermission(session, 'manageAppointments')
+    if (permError) return { error: permError }
 
-  const { customerId, vehicleId, serviceTypeId, scheduledDate, scheduledTime, durationMinutes, status, notes, createWorkOrder, warehouseId, workOrderId, cancellationReason, expectedUpdatedAt } = body
+    const userId = await resolveUserId(session)
 
-  // If creating work order from appointment - use transaction
-  if (createWorkOrder) {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
-      const permError = requirePermission(session, 'manageAppointments')
-      if (permError) return { error: permError }
+    // Lock appointment row
+    const [currentAppointment] = await db
+      .select()
+      .from(appointments)
+      .where(and(
+        eq(appointments.id, id),
+        eq(appointments.tenantId, session.user.tenantId),
+      ))
+      .for('update')
 
-      const userId = await resolveUserId(session)
+    // Station 1.9b, B27: fail when RLS hides the appointment.
+    assertRowFoundInScope(scopeOf(session), currentAppointment)
 
-      // Lock appointment row
-      const [lockedAppointment] = await tx
-        .select()
-        .from(appointments)
-        .where(and(
-          eq(appointments.id, id),
-          eq(appointments.tenantId, session.user.tenantId),
-        ))
-        .for('update')
+    const parsed = await validateBody(request, updateAppointmentSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const body = parsed.data
 
-      // Station 1.9b, B27: fail when RLS hides the appointment.
-      assertRowFoundInScope(scopeOf(session), lockedAppointment)
+    const { customerId, vehicleId, serviceTypeId, scheduledDate, scheduledTime, durationMinutes, status, notes, createWorkOrder, warehouseId, workOrderId, cancellationReason, expectedUpdatedAt } = body
 
+    if (createWorkOrder) {
+      const lockedAppointment = currentAppointment
+      const tx = db
       if (lockedAppointment.workOrderId) {
         return { error: NextResponse.json({ error: 'Work order already exists for this appointment' }, { status: 400 }) }
       }
@@ -189,6 +190,7 @@ export async function PUT(
           // of this appointment, not of the whole company.
           const defaultWarehouse = await tx.query.warehouses.findFirst({
             where: and(
+              eq(warehouses.tenantId, session.user.tenantId),
               eq(warehouses.isActive, true),
               appointmentBranchId ? eq(warehouses.branchId, appointmentBranchId) : undefined
             ),
@@ -200,7 +202,7 @@ export async function PUT(
           effectiveWarehouseId = defaultWarehouse.id
         } else {
           const warehouse = await tx.query.warehouses.findFirst({
-            where: and(eq(warehouses.id, effectiveWarehouseId), eq(warehouses.isActive, true)),
+            where: and(eq(warehouses.id, effectiveWarehouseId), eq(warehouses.isActive, true), eq(warehouses.tenantId, session.user.tenantId)),
           })
           if (!warehouse) {
             return { error: NextResponse.json({ error: 'Invalid or inactive warehouse' }, { status: 400 }) }
@@ -228,7 +230,7 @@ export async function PUT(
       // AEW-2: Validate customer exists if specified
       if (lockedAppointment.customerId) {
         const customer = await tx.query.customers.findFirst({
-          where: eq(customers.id, lockedAppointment.customerId),
+          where: and(eq(customers.id, lockedAppointment.customerId), eq(customers.tenantId, session.user.tenantId)),
         })
         if (!customer) {
           return { error: NextResponse.json({ error: 'Customer no longer exists' }, { status: 400 }) }
@@ -238,7 +240,7 @@ export async function PUT(
       // AEW-2: Validate vehicle exists if specified
       if (lockedAppointment.vehicleId) {
         const vehicle = await tx.query.vehicles.findFirst({
-          where: eq(vehicles.id, lockedAppointment.vehicleId),
+          where: and(eq(vehicles.id, lockedAppointment.vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
         })
         if (!vehicle) {
           return { error: NextResponse.json({ error: 'Vehicle no longer exists' }, { status: 400 }) }
@@ -256,7 +258,7 @@ export async function PUT(
       let serviceToAdd = null
       if (lockedAppointment.serviceTypeId) {
         serviceToAdd = await tx.query.serviceTypes.findFirst({
-          where: eq(serviceTypes.id, lockedAppointment.serviceTypeId),
+          where: and(eq(serviceTypes.id, lockedAppointment.serviceTypeId), eq(serviceTypes.tenantId, session.user.tenantId)),
         })
       }
 
@@ -313,7 +315,7 @@ export async function PUT(
       const newStatus = ['scheduled', 'confirmed'].includes(lockedAppointment.status) ? 'arrived' : lockedAppointment.status
       await tx.update(appointments)
         .set({ workOrderId: newWorkOrder.id, status: newStatus, updatedAt: new Date() })
-        .where(eq(appointments.id, id))
+        .where(and(eq(appointments.id, id), eq(appointments.tenantId, session.user.tenantId)))
 
       logAndBroadcast(session.user.tenantId, 'appointment', 'updated', id, { branchIds: [appointmentBranchId] })
       logAndBroadcast(session.user.tenantId, 'work-order', 'created', newWorkOrder.id, { branchIds: [newWorkOrder.branchId] })
@@ -324,27 +326,7 @@ export async function PUT(
           workOrder: newWorkOrder
         }
       }
-    })
-
-    if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if ('error' in result) return result.error
-    return NextResponse.json(result.data)
-  }
-
-  // Regular update
-  const result = await withAuthTenant(async (session, db) => {
-    const permError = requirePermission(session, 'manageAppointments')
-    if (permError) return { error: permError }
-
-    const userId = await resolveUserId(session)
-
-    const currentAppointment = await db.query.appointments.findFirst({
-      where: eq(appointments.id, id),
-    })
-
-    // Station 1.9b, B27: the appointment must exist and be in scope before
-    // any other read or write.
-    assertRowFoundInScope(scopeOf(session), currentAppointment)
+    }
 
     // 8L: Fetch tenant timezone for past-date validation
     const tenant = await db.query.tenants.findFirst({
@@ -382,12 +364,23 @@ export async function PUT(
     // like every other supplied relationship instead of being ignored.
     if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
     if (currentAppointment.workOrderId) supplied.push({ kind: 'workOrder', id: currentAppointment.workOrderId })
+    // Spec 007, review round 1 (R1-12): the customer the notification of the
+    // confirmation carries is the customer this update stores, and it is
+    // checked when the notification fires. A customer the operation does not
+    // use is not checked, so an unrelated edit of an appointment with an old
+    // customer is not refused by it.
+    const confirmationNotifies = status === 'confirmed' && status !== currentAppointment.status
+    const notificationCustomerId =
+      customerId !== undefined ? customerId || null : currentAppointment.customerId
+    if (confirmationNotifies && notificationCustomerId) {
+      supplied.push({ kind: 'customer', id: notificationCustomerId })
+    }
     await assertReferencesAvailable(db, session, supplied)
 
     // Check if linked work order prevents editing
     if (currentAppointment.workOrderId) {
       const linkedWorkOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, currentAppointment.workOrderId),
+        where: and(eq(workOrders.id, currentAppointment.workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (linkedWorkOrder && linkedWorkOrder.status !== 'cancelled') {
@@ -446,15 +439,15 @@ export async function PUT(
 
     // Validate foreign keys
     if (customerId) {
-      const customer = await db.query.customers.findFirst({ where: eq(customers.id, customerId) })
+      const customer = await db.query.customers.findFirst({ where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)) })
       if (!customer) return { error: NextResponse.json({ error: 'Invalid customer' }, { status: 400 }) }
     }
     if (vehicleId) {
-      const vehicle = await db.query.vehicles.findFirst({ where: eq(vehicles.id, vehicleId) })
+      const vehicle = await db.query.vehicles.findFirst({ where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)) })
       if (!vehicle) return { error: NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 }) }
     }
     if (serviceTypeId) {
-      const serviceType = await db.query.serviceTypes.findFirst({ where: eq(serviceTypes.id, serviceTypeId) })
+      const serviceType = await db.query.serviceTypes.findFirst({ where: and(eq(serviceTypes.id, serviceTypeId), eq(serviceTypes.tenantId, session.user.tenantId)) })
       if (!serviceType) return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
     }
 
@@ -515,7 +508,7 @@ export async function PUT(
           .set({ customerComplaint: newComplaint, updatedAt: new Date() })
           .where(and(
             eq(workOrders.id, workOrderId),
-            eq(workOrders.tenantId, session.user.tenantId)
+            eq(workOrders.tenantId, session.user.tenantId),
           ))
       }
     }
@@ -544,7 +537,7 @@ export async function PUT(
       .set(updateData)
       .where(and(
         eq(appointments.id, id),
-        eq(appointments.tenantId, session.user.tenantId)
+        eq(appointments.tenantId, session.user.tenantId),
       ))
       .returning()
 
@@ -638,7 +631,7 @@ export async function DELETE(
 
     // Check if appointment exists (RLS filters by tenant)
     const existingAppointment = await tx.query.appointments.findFirst({
-      where: eq(appointments.id, id),
+      where: and(eq(appointments.id, id), eq(appointments.tenantId, session.user.tenantId)),
     })
 
     // Station 1.9b, B27: fail when RLS hides the appointment before child reads/writes.
@@ -736,7 +729,7 @@ export async function DELETE(
       await tx.delete(appointments)
         .where(and(
           eq(appointments.parentAppointmentId, id),
-          eq(appointments.tenantId, session.user.tenantId)
+          eq(appointments.tenantId, session.user.tenantId),
         ))
     }
 
@@ -744,7 +737,7 @@ export async function DELETE(
     const [deleted] = await tx.delete(appointments)
       .where(and(
         eq(appointments.id, id),
-        eq(appointments.tenantId, session.user.tenantId)
+        eq(appointments.tenantId, session.user.tenantId),
       ))
       .returning()
 

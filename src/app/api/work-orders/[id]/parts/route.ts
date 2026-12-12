@@ -18,7 +18,7 @@ import { assertReferencesAvailable, referenceErrorResponse, type TenantReference
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId: string | undefined, scope: BranchScope) {
   const item = await db.query.items.findFirst({
-    where: eq(items.id, itemId),
+    where: and(eq(items.id, itemId), eq(items.tenantId, tenantId)),
   })
 
   if (!item) return 0
@@ -49,7 +49,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
     })
     .from(workOrderParts)
     .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-    .where(workOrderReservedWhere)
+    .where(and(eq(workOrderParts.tenantId, tenantId), eq(workOrders.tenantId, tenantId), workOrderReservedWhere))
   totalReserved += parseFloat(reservedFromWorkOrders[0]?.reservedQty || '0')
 
   // 2. Reserved from non-expired held sales in the SAME warehouse (JSONB cart items)
@@ -61,10 +61,10 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
   // location stays visible.
   const scopedWarehouseIds = warehouseBranchFilter(scope, warehouses.branchId)
   const heldSalesBranch = scopedWarehouseIds
-    ? inArray(heldSales.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(scopedWarehouseIds))
+    ? inArray(heldSales.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.tenantId, tenantId), scopedWarehouseIds)))
     : undefined
   const estimatesBranch = scopedWarehouseIds
-    ? inArray(insuranceEstimates.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(scopedWarehouseIds))
+    ? inArray(insuranceEstimates.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.tenantId, tenantId), scopedWarehouseIds)))
     : undefined
 
   const heldSalesWhere = warehouseId
@@ -80,7 +80,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       )
 
   const heldSalesData = await db.query.heldSales.findMany({
-    where: heldSalesWhere,
+    where: and(eq(heldSales.tenantId, tenantId), heldSalesWhere),
   })
   for (const held of heldSalesData) {
     const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
@@ -119,7 +119,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
     })
     .from(insuranceEstimateItems)
     .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-    .where(estimatesReservedWhere)
+    .where(and(eq(insuranceEstimateItems.tenantId, tenantId), eq(insuranceEstimates.tenantId, tenantId), estimatesReservedWhere))
   totalReserved += parseFloat(reservedFromEstimates[0]?.reservedQty || '0')
 
   // 4. Reserved from outbound stock transfers (approved/in_transit) from this warehouse
@@ -132,6 +132,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       .innerJoin(stockTransfers, eq(stockTransferItems.transferId, stockTransfers.id))
       .where(
         and(
+          eq(stockTransfers.tenantId, tenantId),
           eq(stockTransferItems.itemId, itemId),
           eq(stockTransfers.fromWarehouseId, warehouseId),
           sql`${stockTransfers.status} IN ('approved', 'in_transit')`
@@ -152,6 +153,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       .where(
         and(
           eq(warehouseStock.warehouseId, warehouseId),
+          eq(warehouseStock.tenantId, tenantId),
           eq(warehouseStock.itemId, itemId)
         )
       )
@@ -168,6 +170,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
       .where(
         and(
+          eq(warehouseStock.tenantId, tenantId),
           eq(warehouseStock.itemId, itemId),
           warehouseBranchFilter(scope, warehouses.branchId)
         )
@@ -188,11 +191,6 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
 
-  const parsed = await validateBody(request, addWorkOrderPartSchema)
-  if (!parsed.success) return parsed.response
-  const { itemId, quantity: parsedQuantity, unitPrice } = parsed.data
-
-  // Use transaction for stock locking
   const result = await withAuthTenantTransaction(async (session, db) => {
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
@@ -200,6 +198,22 @@ export async function POST(
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
+
+    // Lock work order with FOR UPDATE to prevent concurrent part additions from producing incorrect totals
+    const [workOrder] = await db
+      .select()
+      .from(workOrders)
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+      .for('update')
+
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
+
+    const parsed = await validateBody(request, addWorkOrderPartSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { itemId, quantity: parsedQuantity, unitPrice } = parsed.data
+
+    // Use transaction for stock locking
 
     // The currency of the tenant decides the number of decimals of every amount below.
     const currency = await getTenantCurrency(db, session.user.tenantId)
@@ -215,16 +229,6 @@ export async function POST(
       }
     }
 
-    // Lock work order with FOR UPDATE to prevent concurrent part additions from producing incorrect totals
-    const [workOrder] = await db
-      .select()
-      .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
-      .for('update')
-
-    // Station 1.9b, B27: fail when RLS hides the work order.
-    assertRowFoundInScope(scopeOf(session), workOrder)
-
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
@@ -237,7 +241,7 @@ export async function POST(
 
     // Get item details
     const item = await db.query.items.findFirst({
-      where: eq(items.id, itemId),
+      where: and(eq(items.id, itemId), eq(items.tenantId, session.user.tenantId)),
     })
 
     if (!item) {
@@ -267,6 +271,7 @@ export async function POST(
       .where(
         and(
           eq(workOrderParts.workOrderId, workOrderId),
+        eq(workOrderParts.tenantId, session.user.tenantId),
           eq(workOrderParts.itemId, itemId)
         )
       )
@@ -294,7 +299,7 @@ export async function POST(
           quantity: String(newQty),
           total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
         })
-        .where(eq(workOrderParts.id, matchingPart.id))
+        .where(and(eq(workOrderParts.id, matchingPart.id), eq(workOrderParts.tenantId, session.user.tenantId)))
         .returning()
 
       resultPart = { ...updated, combined: true }
@@ -323,14 +328,14 @@ export async function POST(
     const [updatedWorkOrder] = await db
       .select({ updatedAt: workOrders.updatedAt })
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
 
     // The branch of the warehouse the stock of this work order belongs to.
     const [stockWarehouse] = workOrder.warehouseId
       ? await db
           .select({ branchId: warehouses.branchId })
           .from(warehouses)
-          .where(eq(warehouses.id, workOrder.warehouseId))
+          .where(and(eq(warehouses.id, workOrder.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
           .limit(1)
       : []
     // Broadcast work order update + stock change
@@ -376,15 +381,26 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
 
-  const parsed = await validateBody(request, updateWorkOrderPartSchema)
-  if (!parsed.success) return parsed.response
-  const { partId, quantity: parsedQuantity, unitPrice: parsedUnitPrice, expectedUpdatedAt } = parsed.data
-
-  // Use transaction to ensure part update + total recalculation are atomic
   const result = await withAuthTenantTransaction(async (session, db) => {
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
     if (permError) return { error: permError }
+
+    // Lock work order with FOR UPDATE to prevent concurrent modifications from producing incorrect totals
+    const [workOrder] = await db
+      .select()
+      .from(workOrders)
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+      .for('update')
+
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
+
+    const parsed = await validateBody(request, updateWorkOrderPartSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { partId, quantity: parsedQuantity, unitPrice: parsedUnitPrice, expectedUpdatedAt } = parsed.data
+
+    // Use transaction to ensure part update + total recalculation are atomic
 
     // The currency of the tenant decides the number of decimals of every amount below.
     const currency = await getTenantCurrency(db, session.user.tenantId)
@@ -399,16 +415,6 @@ export async function PUT(
         ) }
       }
     }
-
-    // Lock work order with FOR UPDATE to prevent concurrent modifications from producing incorrect totals
-    const [workOrder] = await db
-      .select()
-      .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
-      .for('update')
-
-    // Station 1.9b, B27: fail when RLS hides the work order.
-    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Optimistic locking (checked after lock)
     if (expectedUpdatedAt) {
@@ -437,6 +443,7 @@ export async function PUT(
     // Get the current part
     const currentPart = await db.query.workOrderParts.findFirst({
       where: and(
+        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.id, partId),
         eq(workOrderParts.workOrderId, workOrderId)
       ),
@@ -471,6 +478,7 @@ export async function PUT(
         total: toDbAmount(total, currency, { integerDigits: 11 }),
       })
       .where(and(
+        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.id, partId),
         eq(workOrderParts.workOrderId, workOrderId),
       ))
@@ -487,14 +495,14 @@ export async function PUT(
     const [updatedWorkOrder] = await db
       .select({ updatedAt: workOrders.updatedAt })
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
 
     // The branch of the warehouse the stock of this work order belongs to.
     const [stockWarehouse] = workOrder.warehouseId
       ? await db
           .select({ branchId: warehouses.branchId })
           .from(warehouses)
-          .where(eq(warehouses.id, workOrder.warehouseId))
+          .where(and(eq(warehouses.id, workOrder.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
           .limit(1)
       : []
     // Broadcast work order update + stock change
@@ -539,14 +547,6 @@ export async function DELETE(
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
-  const { searchParams } = new URL(request.url)
-  const partId = searchParams.get('partId')
-
-  if (!partId) {
-    return NextResponse.json({ error: 'Part ID is required' }, { status: 400 })
-  }
-
-  // Use transaction to ensure part deletion + total recalculation are atomic
   const result = await withAuthTenantTransaction(async (session, db) => {
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
@@ -556,11 +556,20 @@ export async function DELETE(
     const [workOrder] = await db
       .select()
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
       .for('update')
 
     // Station 1.9b, B27: fail when RLS hides the work order.
     assertRowFoundInScope(scopeOf(session), workOrder)
+
+    const { searchParams } = new URL(request.url)
+    const partId = searchParams.get('partId')
+
+    if (!partId) {
+      return { error: NextResponse.json({ error: 'Part ID is required' }, { status: 400 }) }
+    }
+
+    // Use transaction to ensure part deletion + total recalculation are atomic
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
@@ -576,6 +585,7 @@ export async function DELETE(
 
     const [deleted] = await db.delete(workOrderParts)
       .where(and(
+        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.id, partId),
         eq(workOrderParts.workOrderId, workOrderId),
       ))
@@ -593,14 +603,14 @@ export async function DELETE(
     const [updatedWorkOrder] = await db
       .select({ updatedAt: workOrders.updatedAt })
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
 
     // The branch of the warehouse the stock of this work order belongs to.
     const [stockWarehouse] = workOrder.warehouseId
       ? await db
           .select({ branchId: warehouses.branchId })
           .from(warehouses)
-          .where(eq(warehouses.id, workOrder.warehouseId))
+          .where(and(eq(warehouses.id, workOrder.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
           .limit(1)
       : []
     // Broadcast work order update + stock change

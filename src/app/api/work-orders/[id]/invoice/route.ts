@@ -51,22 +51,47 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    // Pre-validate accounting config before starting transaction
-    const acctError = await requireAccountingConfig(null, session.user.tenantId, 'work_order_invoice')
-    if (acctError) return acctError
-
     // Resolve valid user ID (session.user.id may be accountId for stale JWTs)
     const userId = await resolveUserIdRequired(session)
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
-    const parsed = await validateBody(request, createWorkOrderInvoiceSchema)
-    if (!parsed.success) return parsed.response
-    const { expectedUpdatedAt, paymentMethod, paidAmount, creditAmount, reference, addOverpaymentToCredit } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Get work order with services and parts (RLS scopes to tenant)
+      const workOrder = await db.query.workOrders.findFirst({
+        where: and(
+          eq(workOrders.id, workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId),
+        ),
+        with: {
+          services: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
+            with: {
+              serviceType: true,
+            },
+          },
+          parts: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
+            with: {
+              item: true,
+            },
+          },
+        },
+      })
+
+      // Station 1.9b, B27: fail when RLS hides the work order.
+      assertRowFoundInScope(scopeOf(session), workOrder)
+
+      const parsed = await validateBody(request, createWorkOrderInvoiceSchema)
+      if (!parsed.success) return parsed.response
+      const { expectedUpdatedAt, paymentMethod, paidAmount, creditAmount, reference, addOverpaymentToCredit } = parsed.data
+
+      // Validate accounting configuration for the authorized order
+      const acctError = await requireAccountingConfig(db, session.user.tenantId, 'work_order_invoice', { readThroughHandle: true })
+      if (acctError) return acctError
+
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -85,29 +110,6 @@ export async function POST(
           { status: 400 },
         )
       }
-
-      // Get work order with services and parts (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: and(
-          eq(workOrders.id, workOrderId),
-          eq(workOrders.tenantId, session.user.tenantId),
-        ),
-        with: {
-          services: {
-            with: {
-              serviceType: true,
-            },
-          },
-          parts: {
-            with: {
-              item: true,
-            },
-          },
-        },
-      })
-
-      // Station 1.9b, B27: fail when RLS hides the work order.
-      assertRowFoundInScope(scopeOf(session), workOrder)
 
       // W2: Optimistic locking - check if work order was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -260,7 +262,10 @@ export async function POST(
         })
         .from(insuranceEstimateItems)
         .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-        .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+        .leftJoin(warehouses, and(
+          eq(insuranceEstimates.warehouseId, warehouses.id),
+          eq(warehouses.tenantId, session.user.tenantId),
+        ))
         .where(estimatesReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
 

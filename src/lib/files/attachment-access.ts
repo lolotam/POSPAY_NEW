@@ -32,7 +32,7 @@
  * here. The one line to change is TENANT_WIDE_ATTACHMENT_TYPES below.
  */
 
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import {
   insuranceEstimates,
   purchaseOrders,
@@ -141,14 +141,15 @@ export function isTenantWideAttachmentType(type: string | null | undefined): boo
 async function parentBranchOf(
   db: AttachmentParentDb,
   type: string,
-  id: string
+  id: string,
+  tenantId?: string,
 ): Promise<string | null> {
   switch (type) {
     case 'purchase': {
       const [row] = await db
         .select({ branchId: purchases.branchId })
         .from(purchases)
-        .where(eq(purchases.id, id))
+        .where(and(eq(purchases.id, id), tenantId ? eq(purchases.tenantId, tenantId) : undefined))
         .limit(1)
       return row?.branchId ?? null
     }
@@ -156,7 +157,7 @@ async function parentBranchOf(
       const [row] = await db
         .select({ branchId: purchaseOrders.branchId })
         .from(purchaseOrders)
-        .where(eq(purchaseOrders.id, id))
+        .where(and(eq(purchaseOrders.id, id), tenantId ? eq(purchaseOrders.tenantId, tenantId) : undefined))
         .limit(1)
       return row?.branchId ?? null
     }
@@ -164,7 +165,7 @@ async function parentBranchOf(
       const [row] = await db
         .select({ branchId: workOrders.branchId })
         .from(workOrders)
-        .where(eq(workOrders.id, id))
+        .where(and(eq(workOrders.id, id), tenantId ? eq(workOrders.tenantId, tenantId) : undefined))
         .limit(1)
       return row?.branchId ?? null
     }
@@ -173,7 +174,11 @@ async function parentBranchOf(
         .select({ branchId: workOrders.branchId })
         .from(vehicleInspections)
         .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
-        .where(eq(vehicleInspections.id, id))
+        .where(and(
+          eq(vehicleInspections.id, id),
+          tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
+          tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
+        ))
         .limit(1)
       return row?.branchId ?? null
     }
@@ -182,7 +187,11 @@ async function parentBranchOf(
         .select({ branchId: warehouses.branchId })
         .from(insuranceEstimates)
         .innerJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
-        .where(eq(insuranceEstimates.id, id))
+        .where(and(
+          eq(insuranceEstimates.id, id),
+          tenantId ? eq(insuranceEstimates.tenantId, tenantId) : undefined,
+          tenantId ? eq(warehouses.tenantId, tenantId) : undefined,
+        ))
         .limit(1)
       return row?.branchId ?? null
     }
@@ -199,7 +208,8 @@ async function parentBranchOf(
  */
 export async function resolveAttachmentBranch(
   db: AttachmentParentDb,
-  file: AttachmentBranchInput
+  file: AttachmentBranchInput,
+  tenantId?: string,
 ): Promise<AttachmentBranchResolution> {
   const type = file.attachedToType ?? null
 
@@ -243,7 +253,7 @@ export async function resolveAttachmentBranch(
   // A row written before the migration: the parent row answers.
   if (!file.attachedToId) return { kind: 'company-only' }
 
-  const branchId = await parentBranchOf(db, type as string, file.attachedToId)
+  const branchId = await parentBranchOf(db, type as string, file.attachedToId, tenantId)
   if (!branchId) return { kind: 'company-only' }
   return { kind: 'branch', branchId }
 }

@@ -17,6 +17,7 @@ import {
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
+import { hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { serializeInspectionAnswer } from '@/lib/files/attachment-serialize'
 
@@ -39,7 +40,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the inspection of a work order of another branch is
@@ -50,6 +51,7 @@ export async function GET(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -136,15 +138,11 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const parsed = await validateBody(request, updateInspectionSchema)
-    if (!parsed.success) return parsed.response
-    const { status, fuelLevel, odometerReading, customerSignature, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -156,17 +154,10 @@ export async function PUT(
       // before the inspection is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
-      // Check if work order can be modified (not invoiced or cancelled)
-      if (workOrder.status === 'invoiced') {
-        return NextResponse.json({ error: 'Cannot modify inspections for invoiced work orders' }, { status: 400 })
-      }
-      if (workOrder.status === 'cancelled') {
-        return NextResponse.json({ error: 'Cannot modify inspections for cancelled work orders' }, { status: 400 })
-      }
-
       // Verify inspection belongs to work order
       const existingInspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -178,6 +169,18 @@ export async function PUT(
 
       // Spec 007, T046: the pair above is the primary target and keeps its 404.
       // The inspection is consumed as a child of this work order.
+
+      // Check if work order can be modified (not invoiced or cancelled)
+      if (workOrder.status === 'invoiced') {
+        return NextResponse.json({ error: 'Cannot modify inspections for invoiced work orders' }, { status: 400 })
+      }
+      if (workOrder.status === 'cancelled') {
+        return NextResponse.json({ error: 'Cannot modify inspections for cancelled work orders' }, { status: 400 })
+      }
+
+      const parsed = await validateBody(request, updateInspectionSchema)
+      if (!parsed.success) return parsed.response
+      const { status, fuelLevel, odometerReading, customerSignature, notes } = parsed.data
       await assertReferencesAvailable(db, session, [
         { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
       ])
@@ -200,12 +203,12 @@ export async function PUT(
       await db
         .update(vehicleInspections)
         .set(updateData)
-        .where(eq(vehicleInspections.id, inspectionId))
+        .where(and(eq(vehicleInspections.id, inspectionId), eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)))
         .returning()
 
       // Fetch and return the complete inspection
       const updatedInspection = await db.query.vehicleInspections.findFirst({
-        where: eq(vehicleInspections.id, inspectionId),
+        where: and(eq(vehicleInspections.id, inspectionId), eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)),
         with: {
           vehicle: {
             with: {
@@ -222,9 +225,9 @@ export async function PUT(
             },
           },
           inspectedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
-          responses: true,
-          damageMarks: true,
-          photos: true,
+          responses: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
+          damageMarks: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
+          photos: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
         },
       })
 
@@ -273,9 +276,9 @@ export async function DELETE(
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
-      })
+      const [workOrder] = await db.select().from(workOrders)
+        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+        .for('update')
 
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
@@ -286,7 +289,18 @@ export async function DELETE(
       // before the inspection is deleted.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
-      // Check if work order can be modified (not invoiced or cancelled)
+      const [existingInspection] = await db.select().from(vehicleInspections)
+        .where(and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
+          eq(vehicleInspections.id, inspectionId),
+          eq(vehicleInspections.workOrderId, workOrderId)
+        ))
+        .for('update')
+
+      if (!existingInspection) {
+        return NextResponse.json({ error: 'Inspection not found' }, { status: 404 })
+      }
+
       if (workOrder.status === 'invoiced') {
         return NextResponse.json({ error: 'Cannot delete inspections for invoiced work orders' }, { status: 400 })
       }
@@ -294,25 +308,17 @@ export async function DELETE(
         return NextResponse.json({ error: 'Cannot delete inspections for cancelled work orders' }, { status: 400 })
       }
 
-      // Verify inspection is in draft status
-      const existingInspection = await db.query.vehicleInspections.findFirst({
-        where: and(
-          eq(vehicleInspections.id, inspectionId),
-          eq(vehicleInspections.workOrderId, workOrderId)
-        ),
-      })
-
-      if (!existingInspection) {
-        return NextResponse.json({ error: 'Inspection not found' }, { status: 404 })
-      }
-
       if (existingInspection.status === 'completed') {
         return NextResponse.json({ error: 'Cannot delete completed inspections' }, { status: 400 })
       }
 
+      if (await hasForeignInspectionChildren(db, workOrderId, inspectionId)) {
+        return NextResponse.json({ error: 'This inspection cannot be deleted because it contains records owned by another company.' }, { status: 409 })
+      }
+
       // Fetch photos before deletion (for file cleanup)
       const photosToDelete = await db.query.inspectionPhotos.findMany({
-        where: eq(inspectionPhotos.inspectionId, inspectionId),
+        where: and(eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)),
         columns: { id: true, photoUrl: true },
       })
 
@@ -329,7 +335,7 @@ export async function DELETE(
       await assertReferencesAvailable(db, session, consumed)
 
       // Delete will cascade to responses, damage marks, and photos
-      await db.delete(vehicleInspections).where(eq(vehicleInspections.id, inspectionId))
+      await db.delete(vehicleInspections).where(and(eq(vehicleInspections.id, inspectionId), eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)))
 
       // Clean up photo files after successful DB deletion
       // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)

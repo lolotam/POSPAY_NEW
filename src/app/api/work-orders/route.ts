@@ -30,9 +30,9 @@ import {
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
-async function getAvailableStock(db: TenantDb, itemId: string, scope: BranchScope) {
+async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, scope: BranchScope) {
   const item = await db.query.items.findFirst({
-    where: eq(items.id, itemId),
+    where: and(eq(items.id, itemId), eq(items.tenantId, tenantId)),
   })
 
   if (!item) return { available: 0, itemName: 'Unknown' }
@@ -47,6 +47,8 @@ async function getAvailableStock(db: TenantDb, itemId: string, scope: BranchScop
     .where(
       and(
         eq(workOrderParts.itemId, itemId),
+        eq(workOrderParts.tenantId, tenantId),
+        eq(workOrders.tenantId, tenantId),
         eq(workOrders.status, 'draft'),
         // Station 1.9b, B5: a reservation of a branch outside the scope of the
         // person is not part of the stock this person may read.
@@ -68,6 +70,8 @@ async function getAvailableStock(db: TenantDb, itemId: string, scope: BranchScop
     .where(
       and(
         eq(warehouseStock.itemId, itemId),
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouses.tenantId, tenantId),
         warehouseBranchFilter(scope, warehouses.branchId)
       )
     )
@@ -281,7 +285,7 @@ export async function POST(request: NextRequest) {
       let customerSnapshot: string | null = null
       if (customerId) {
         const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
+          where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)),
         })
         if (!customer) {
           return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
@@ -294,7 +298,7 @@ export async function POST(request: NextRequest) {
       let vehicleDescSnapshot: string | null = null
       if (vehicleId) {
         const vehicle = await db.query.vehicles.findFirst({
-          where: eq(vehicles.id, vehicleId),
+          where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
         })
         if (!vehicle) {
           return NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 })
@@ -312,7 +316,7 @@ export async function POST(request: NextRequest) {
 
           // Get vehicle owner's name for the warning
           const vehicleOwner = await db.query.customers.findFirst({
-            where: eq(customers.id, vehicle.customerId),
+            where: and(eq(customers.id, vehicle.customerId), eq(customers.tenantId, session.user.tenantId)),
           })
           return NextResponse.json({
             error: 'CUSTOMER_VEHICLE_MISMATCH',
@@ -358,7 +362,7 @@ export async function POST(request: NextRequest) {
 
       // Validate stock availability for all parts before transaction
       for (const part of parts) {
-        const { available, itemName } = await getAvailableStock(db, part.itemId, scopeOf(session))
+        const { available, itemName } = await getAvailableStock(db, part.itemId, session.user.tenantId, scopeOf(session))
         if (part.quantity > available) {
           return NextResponse.json({
             error: `Insufficient stock for "${itemName}". Available: ${available.toFixed(0)}, Requested: ${part.quantity}`

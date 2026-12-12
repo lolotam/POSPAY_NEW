@@ -1,12 +1,13 @@
 import { and, eq } from 'drizzle-orm'
 import { requireBranchAccess, withScopeElevated, type BranchScope } from '@/lib/branches/scope'
-import { sales, workOrders } from '@/lib/db/schema'
+import { payments, sales, workOrders } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 type CancellationCode =
   | 'WORK_ORDER_LINK_INVALID'
   | 'WORK_ORDER_ORIGINAL_NOT_FOUND'
   | 'WORK_ORDER_ORIGINAL_AMBIGUOUS'
+  | 'INVOICE_PAYMENTS_OUT_OF_SCOPE'
 
 export class WorkOrderCancellationError extends Error {
   constructor(readonly code: CancellationCode, message: string) {
@@ -52,4 +53,31 @@ export async function resolveWorkOrderCancellationTarget(
   }
   requireBranchAccess(scope, invoice.branchId)
   return invoice
+}
+
+/** Lock the complete payment set after locking the invoice and before any void. */
+export async function lockInvoicePaymentSet(
+  tx: TenantDb,
+  saleId: string,
+  tenantId: string,
+  scope: BranchScope,
+): Promise<string[]> {
+  const rows = await withScopeElevated(tx, () => tx
+    .select({ id: payments.id, branchId: payments.branchId })
+    .from(payments)
+    .where(and(
+      eq(payments.tenantId, tenantId),
+      eq(payments.saleId, saleId),
+    ))
+    .orderBy(payments.id)
+    .for('update'))
+
+  if (scope.mode === 'scoped' && rows.some(({ branchId }) => !branchId || !scope.branchIds.includes(branchId))) {
+    throw new WorkOrderCancellationError(
+      'INVOICE_PAYMENTS_OUT_OF_SCOPE',
+      'This invoice carries payments outside your scope and cannot be cancelled.',
+    )
+  }
+
+  return rows.map((row) => row.id)
 }

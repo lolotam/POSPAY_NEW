@@ -39,7 +39,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the damage marks of a work order of another branch
@@ -51,6 +51,7 @@ export async function GET(
       // Verify inspection belongs to this work order
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -61,7 +62,7 @@ export async function GET(
       }
 
       const damageMarks = await db.query.inspectionDamageMarks.findMany({
-        where: eq(inspectionDamageMarks.inspectionId, inspectionId),
+        where: and(eq(inspectionDamageMarks.inspectionId, inspectionId), eq(inspectionDamageMarks.tenantId, session.user.tenantId)),
         with: {
           diagramView: true,
           photos: true,
@@ -108,15 +109,11 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const parsed = await validateBody(request, createDamageMarkSchema)
-    if (!parsed.success) return parsed.response
-    const { diagramViewId, positionX, positionY, damageType, severity, description, isPreExisting } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -128,12 +125,17 @@ export async function POST(
       // before the damage mark is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const parsed = await validateBody(request, createDamageMarkSchema)
+      if (!parsed.success) return parsed.response
+      const { diagramViewId, positionX, positionY, damageType, severity, description, isPreExisting } = parsed.data
+
       // Spec 007, T048: the path inspection is a relationship under the primary
       // work order; an unavailable one is the generic refusal and not a 404.
       await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -218,15 +220,11 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const parsed = await validateBody(request, updateDamageMarkSchema)
-    if (!parsed.success) return parsed.response
-    const { markId, damageType, severity, description, isPreExisting } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -237,6 +235,10 @@ export async function PUT(
       // branch of that work order has to be inside the scope of the person
       // before the damage mark is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
+
+      const parsed = await validateBody(request, updateDamageMarkSchema)
+      if (!parsed.success) return parsed.response
+      const { markId, damageType, severity, description, isPreExisting } = parsed.data
 
       // Spec 007, T048: the path inspection and the body markId are relationships
       // under the primary work order; an unavailable one is the generic refusal.
@@ -251,6 +253,7 @@ export async function PUT(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -274,6 +277,7 @@ export async function PUT(
         .update(inspectionDamageMarks)
         .set(updateData)
         .where(and(
+          eq(inspectionDamageMarks.tenantId, session.user.tenantId),
           eq(inspectionDamageMarks.id, markId),
           eq(inspectionDamageMarks.inspectionId, inspectionId)
         ))
@@ -319,18 +323,10 @@ export async function DELETE(
     const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), inspectionId: z.string().uuid() }))
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
-    const { searchParams } = new URL(request.url)
-    const markId = searchParams.get('markId')
-
-    if (!markId) {
-      return NextResponse.json({ error: 'Mark ID is required' }, { status: 400 })
-    }
-
-    // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -341,6 +337,15 @@ export async function DELETE(
       // branch of that work order has to be inside the scope of the person
       // before the damage mark is deleted.
       assertRowFoundInScope(scopeOf(session), workOrder)
+
+      const { searchParams } = new URL(request.url)
+      const markId = searchParams.get('markId')
+
+      if (!markId) {
+        return NextResponse.json({ error: 'Mark ID is required' }, { status: 400 })
+      }
+
+      // Execute with RLS tenant context
 
       // Spec 007, T048: the path inspection and the query markId are relationships
       // under the primary work order; an unavailable one is the generic refusal.
@@ -355,6 +360,7 @@ export async function DELETE(
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -372,6 +378,7 @@ export async function DELETE(
       const deleted = await db
         .delete(inspectionDamageMarks)
         .where(and(
+          eq(inspectionDamageMarks.tenantId, session.user.tenantId),
           eq(inspectionDamageMarks.id, markId),
           eq(inspectionDamageMarks.inspectionId, inspectionId)
         ))

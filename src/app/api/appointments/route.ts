@@ -265,14 +265,14 @@ export async function POST(request: NextRequest) {
 
     // Verify foreign keys (RLS filters by tenant)
     const customer = await tx.query.customers.findFirst({
-      where: eq(customers.id, customerId),
+      where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)),
     })
     if (!customer) {
       return { error: NextResponse.json({ error: 'Invalid customer' }, { status: 400 }) }
     }
 
     const vehicle = await tx.query.vehicles.findFirst({
-      where: eq(vehicles.id, vehicleId),
+      where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
     })
     if (!vehicle) {
       return { error: NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 }) }
@@ -287,7 +287,7 @@ export async function POST(request: NextRequest) {
       await assertReferencesAvailable(tx, session, [{ kind: 'customer', id: vehicle.customerId }])
 
       const vehicleOwner = await tx.query.customers.findFirst({
-        where: eq(customers.id, vehicle.customerId),
+        where: and(eq(customers.id, vehicle.customerId), eq(customers.tenantId, session.user.tenantId)),
       })
       return { error: NextResponse.json({
         error: 'CUSTOMER_VEHICLE_MISMATCH',
@@ -298,7 +298,7 @@ export async function POST(request: NextRequest) {
     }
 
     const serviceType = await tx.query.serviceTypes.findFirst({
-      where: eq(serviceTypes.id, serviceTypeId),
+      where: and(eq(serviceTypes.id, serviceTypeId), eq(serviceTypes.tenantId, session.user.tenantId)),
     })
     if (!serviceType) {
       return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { insuranceEstimates, files, warehouses } from '@/lib/db/schema'
-import { eq, and, inArray } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { invalidateStorageCache, requireQuota } from '@/lib/db/storage-quota'
@@ -14,7 +14,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import {
-  assertReferencesAvailable,
+  lockReferences,
   normalizeReferenceId,
   referenceErrorResponse,
   ReferenceUnavailableError,
@@ -41,20 +41,9 @@ export async function POST(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-    const parsed = await validateBody(request, linkAttachmentsSchema)
-    if (!parsed.success) return parsed.response
-    const { attachmentIds: suppliedIds } = parsed.data
-
-    // Review round 1, R1-14: the validator matches a supplied identifier in
-    // its canonical form, so the link matches the same form in the execution
-    // as well. One source named in two spellings is one source, not two
-    // references: the set of the requested sources is built from the
-    // normalized identifiers.
-    const attachmentIds = suppliedIds.map((id) => normalizeReferenceId(id) ?? id)
-
     return await withTenant(session, async (db) => {
       const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
+        where: and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
       })
 
       if (!estimate) {
@@ -74,6 +63,17 @@ export async function POST(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const parsed = await validateBody(request, linkAttachmentsSchema)
+      if (!parsed.success) return parsed.response
+      const { attachmentIds: suppliedIds } = parsed.data
+
+      // Review round 1, R1-14: the validator matches a supplied identifier in
+      // its canonical form, so the link matches the same form in the execution
+      // as well. One source named in two spellings is one source, not two
+      // references: the set of the requested sources is built from the
+      // normalized identifiers.
+      const attachmentIds = suppliedIds.map((id) => normalizeReferenceId(id) ?? id)
+
       // Spec 007, T055: every supplied source is checked in one batch, before
       // anything is copied. The stock location of the target decides the branch
       // the copies would be readable from.
@@ -83,11 +83,11 @@ export async function POST(
         targetEstimateId: estimateId,
       }))
       if (estimate.warehouseId) supplied.push({ kind: 'warehouse', id: estimate.warehouseId })
-      await assertReferencesAvailable(db, session, supplied)
-
-      // Fetch source files
-      const sourceFiles = await db.query.files.findMany({
-        where: inArray(files.id, attachmentIds),
+      const locked = await lockReferences(db, session, supplied)
+      const sourceFiles = [...new Set(attachmentIds)].map((id) => {
+        const source = locked.row('attachmentSource', id)
+        if (!source) throw new ReferenceUnavailableError()
+        return source
       })
 
       // Station 1.9b, review round 2 (finding 2): a source file may be linked
@@ -115,7 +115,7 @@ export async function POST(
         // Spec 007, T055: a source that cannot be resolved for this target is
         // unavailable, exactly like one that does not exist.
         if (!source.attachedToId) throw new ReferenceUnavailableError()
-        const resolution = await resolveAttachmentBranch(db, source)
+        const resolution = await resolveAttachmentBranch(db, source, session.user.tenantId)
         if (resolution.kind === 'branch') {
           if (!visibleRow(scope, { branchId: resolution.branchId })) throw new ReferenceUnavailableError()
           // Station 1.9c.iv, review round 1 (finding 4): the copy may not
@@ -153,6 +153,7 @@ export async function POST(
       // Get existing content hashes in this estimate to avoid duplicates
       const existingFiles = await db.query.files.findMany({
         where: and(
+          eq(files.tenantId, session.user.tenantId),
           eq(files.attachedToType, 'estimate'),
           eq(files.attachedToId, estimateId),
         ),

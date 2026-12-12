@@ -1,3 +1,4 @@
+import { assertUniqueClaimNumber, ClaimNumberConflict } from '@/lib/insurance/claim-number'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -243,7 +244,7 @@ export async function POST(request: NextRequest) {
       // Validate foreign keys belong to tenant (RLS scopes the queries)
       if (customerId) {
         const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
+          where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)),
         })
         if (!customer) {
           return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
@@ -252,7 +253,7 @@ export async function POST(request: NextRequest) {
 
       if (vehicleId) {
         const vehicle = await db.query.vehicles.findFirst({
-          where: eq(vehicles.id, vehicleId),
+          where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
         })
         if (!vehicle) {
           return NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 })
@@ -268,7 +269,7 @@ export async function POST(request: NextRequest) {
 
           // Get vehicle owner's name for the warning
           const vehicleOwner = await db.query.customers.findFirst({
-            where: eq(customers.id, vehicle.customerId),
+            where: and(eq(customers.id, vehicle.customerId), eq(customers.tenantId, session.user.tenantId)),
           })
           return NextResponse.json({
             error: 'CUSTOMER_VEHICLE_MISMATCH',
@@ -281,7 +282,7 @@ export async function POST(request: NextRequest) {
 
       if (insuranceCompanyId) {
         const company = await db.query.insuranceCompanies.findFirst({
-          where: eq(insuranceCompanies.id, insuranceCompanyId),
+          where: and(eq(insuranceCompanies.id, insuranceCompanyId), eq(insuranceCompanies.tenantId, session.user.tenantId)),
         })
         if (!company) {
           return NextResponse.json({ error: 'Invalid insurance company' }, { status: 400 })
@@ -290,25 +291,10 @@ export async function POST(request: NextRequest) {
 
       if (assessorId) {
         const assessor = await db.query.insuranceAssessors.findFirst({
-          where: eq(insuranceAssessors.id, assessorId),
+          where: and(eq(insuranceAssessors.id, assessorId), eq(insuranceAssessors.tenantId, session.user.tenantId)),
         })
         if (!assessor) {
           return NextResponse.json({ error: 'Invalid assessor' }, { status: 400 })
-        }
-      }
-
-      // E8: Pre-check for duplicate claim number (fast UX feedback) - RLS scopes
-      if (estimateType === 'insurance' && claimNumber) {
-        const existingClaim = await db.query.insuranceEstimates.findFirst({
-          where: and(
-            eq(insuranceEstimates.claimNumber, claimNumber),
-            eq(insuranceEstimates.estimateType, 'insurance')
-          ),
-        })
-        if (existingClaim) {
-          return NextResponse.json({
-            error: `An estimate with claim number "${claimNumber}" already exists (${existingClaim.estimateNo})`
-          }, { status: 400 })
         }
       }
 
@@ -327,26 +313,18 @@ export async function POST(request: NextRequest) {
 
       // Create estimate in transaction with atomic number generation and race condition prevention
       const result = await db.transaction(async (tx) => {
-        // Re-verify claim number uniqueness inside transaction to prevent race conditions (RLS scopes)
-        if (estimateType === 'insurance' && claimNumber) {
-          const existingClaimInTx = await tx.query.insuranceEstimates.findFirst({
-            where: and(
-              eq(insuranceEstimates.claimNumber, claimNumber),
-              eq(insuranceEstimates.estimateType, 'insurance')
-            ),
-          })
-          if (existingClaimInTx) {
-            throw new Error(`DUPLICATE_CLAIM:${existingClaimInTx.estimateNo}`)
-          }
-        }
-
         // Advisory lock prevents duplicate estimate numbers under concurrent load
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('insurance_estimate_' || ${session.user.tenantId}))`)
+        if (estimateType === 'insurance' && claimNumber) {
+          await assertUniqueClaimNumber(tx, session.user.tenantId, estimateWarehouse?.branchId ?? null, claimNumber)
+        } else {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('insurance_estimate_' || ${session.user.tenantId}))`)
+        }
 
         // Generate estimate number atomically inside transaction (RLS scopes)
         const [maxResult] = await tx
           .select({ maxNo: sql<string>`MAX(${insuranceEstimates.estimateNo})` })
           .from(insuranceEstimates)
+          .where(eq(insuranceEstimates.tenantId, session.user.tenantId))
 
       const lastEstimateNo = maxResult?.maxNo
       const nextNumber = lastEstimateNo ? parseInt(lastEstimateNo.replace(/\D/g, '')) + 1 : 1
@@ -445,16 +423,11 @@ export async function POST(request: NextRequest) {
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }
+    if (error instanceof ClaimNumberConflict) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
     logError('api/insurance-estimates', error)
     console.error('POST /api/insurance-estimates error:', error)
-
-    // Handle duplicate claim number race condition (business logic error, safe to expose)
-    if (message.startsWith('DUPLICATE_CLAIM:')) {
-      const existingEstimateNo = message.replace('DUPLICATE_CLAIM:', '')
-      return NextResponse.json({
-        error: `An estimate with this claim number already exists (${existingEstimateNo})`
-      }, { status: 400 })
-    }
 
     return NextResponse.json({ error: 'Failed to create insurance estimate' }, { status: 500 })
   }

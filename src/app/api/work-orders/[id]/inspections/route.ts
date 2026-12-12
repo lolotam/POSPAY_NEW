@@ -42,7 +42,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the inspections of a work order of another branch are
@@ -52,7 +52,7 @@ export async function GET(
       }
 
       const inspections = await db.query.vehicleInspections.findMany({
-        where: eq(vehicleInspections.workOrderId, workOrderId),
+        where: and(eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)),
         with: {
           vehicle: {
             with: {
@@ -115,15 +115,11 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
 
-    const parsed = await validateBody(request, createInspectionSchema)
-    if (!parsed.success) return parsed.response
-    const { inspectionType, templateId, fuelLevel, odometerReading, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
         with: {
           vehicle: {
             with: {
@@ -141,6 +137,10 @@ export async function POST(
       // branch of that work order has to be inside the scope of the person
       // before the inspection is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
+
+      const parsed = await validateBody(request, createInspectionSchema)
+      if (!parsed.success) return parsed.response
+      const { inspectionType, templateId, fuelLevel, odometerReading, notes } = parsed.data
 
       if (!workOrder.vehicleId) {
         return NextResponse.json({ error: 'Work order has no vehicle assigned' }, { status: 400 })
@@ -178,7 +178,7 @@ export async function POST(
       if (selectedTemplateId) {
         selectedTemplate =
           (await db.query.inspectionTemplates.findFirst({
-          where: eq(inspectionTemplates.id, selectedTemplateId),
+          where: and(eq(inspectionTemplates.id, selectedTemplateId), or(isNull(inspectionTemplates.tenantId), eq(inspectionTemplates.tenantId, session.user.tenantId))),
           with: {
             categories: {
               with: {
@@ -218,6 +218,7 @@ export async function POST(
       // Check if inspection of this type already exists
       const existingInspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.workOrderId, workOrderId),
           eq(vehicleInspections.inspectionType, inspectionType || 'check_in')
         ),
@@ -262,7 +263,11 @@ export async function POST(
 
       // Fetch and return the complete inspection
       const createdInspection = await db.query.vehicleInspections.findFirst({
-        where: eq(vehicleInspections.id, newInspection.id),
+        where: and(
+          eq(vehicleInspections.id, newInspection.id),
+          eq(vehicleInspections.workOrderId, workOrderId),
+          eq(vehicleInspections.tenantId, session.user.tenantId),
+        ),
         with: {
           vehicle: {
             with: {
@@ -279,9 +284,9 @@ export async function POST(
             },
           },
           inspectedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
-          responses: true,
-          damageMarks: true,
-          photos: true,
+          responses: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
+          damageMarks: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
+          photos: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
         },
       })
 

@@ -16,6 +16,7 @@ import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 interface TemplateItem {
   itemType: 'service' | 'part'
@@ -49,19 +50,15 @@ export async function POST(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-    const parsed = await validateBody(request, applyTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const { templateId } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Verify estimate exists and is in draft status (RLS scopes to tenant)
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
-      })
+      // Spec 007, review round 1 (R1-05): the estimate is locked for
+      // update at its first read, and its lines are read after that lock,
+      // inside this transaction.
+      const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
@@ -82,6 +79,10 @@ export async function POST(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const parsed = await validateBody(request, applyTemplateSchema)
+      if (!parsed.success) return parsed.response
+      const { templateId } = parsed.data
+
       if (estimate.status !== 'draft') {
         return NextResponse.json({ error: 'Can only apply templates to draft estimates' }, { status: 400 })
       }
@@ -98,7 +99,7 @@ export async function POST(
 
       // Get the template (RLS scopes to tenant)
       const template = await db.query.estimateTemplates.findFirst({
-        where: eq(estimateTemplates.id, templateId),
+        where: and(eq(estimateTemplates.id, templateId), eq(estimateTemplates.tenantId, session.user.tenantId)),
       })
 
       if (!template || !template.isActive) {
@@ -121,9 +122,7 @@ export async function POST(
       await assertReferencesAvailable(db, session, consumed)
 
       // Get current max sort order
-      const existingItems = await db.query.insuranceEstimateItems.findMany({
-        where: eq(insuranceEstimateItems.estimateId, estimateId),
-      })
+      const existingItems = await readEstimateLines(db, estimateId, session.user.tenantId)
       let maxSortOrder = existingItems.reduce((max, item) => Math.max(max, item.sortOrder), 0)
 
       // Add template items to the estimate
@@ -162,9 +161,7 @@ export async function POST(
       }
 
       // Recalculate estimate totals
-      const allItems = await db.query.insuranceEstimateItems.findMany({
-        where: eq(insuranceEstimateItems.estimateId, estimateId),
-      })
+      const allItems = await readEstimateLines(db, estimateId, session.user.tenantId)
 
       // The subtotal is money: the lines are summed exactly at the currency's decimals.
       const subtotal = sumMoney(
@@ -180,7 +177,7 @@ export async function POST(
           originalTotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
-        .where(eq(insuranceEstimates.id, estimateId))
+        .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId)

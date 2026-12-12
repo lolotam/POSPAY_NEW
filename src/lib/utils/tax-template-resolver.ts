@@ -125,8 +125,8 @@ export async function getDefaultPurchaseTaxTemplate(
   if (!settings?.defaultPurchaseTaxTemplateId) return null
 
   const template = await db.query.taxTemplates.findFirst({
-    where: eq(taxTemplates.id, settings.defaultPurchaseTaxTemplateId),
-    with: { items: true },
+    where: and(eq(taxTemplates.id, settings.defaultPurchaseTaxTemplateId), eq(taxTemplates.tenantId, tenantId)),
+    with: { items: { where: eq(taxTemplateItems.tenantId, tenantId) } },
   })
 
   if (!template || !template.isActive) return null
