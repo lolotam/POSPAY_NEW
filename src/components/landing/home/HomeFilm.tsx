@@ -17,7 +17,7 @@ import { localizedHref } from '@/components/landing/i18n/locale'
 import type { FilmChapterId, LandingDictionary, LandingLocale } from '@/components/landing/i18n/types'
 
 interface HomeFilmProps {
-  /** The language of the page: it decides the caption track that opens first. */
+  /** Only English pages enable captions by default because the film already shows Arabic text. */
   locale: LandingLocale
   /** The words of the film, taken from the dictionary of the page. */
   labels: LandingDictionary['film']
@@ -87,9 +87,11 @@ function chapterAt(seconds: number): FilmChapterId | null {
 export function HomeFilm({ locale, labels }: HomeFilmProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [active, setActive] = useState<FilmChapterId | null>(null)
+  const [salonLinkFocused, setSalonLinkFocused] = useState(false)
   // The chapter of the salon shows the way to the page of the salon in the
-  // same line of the caption bar.
-  const salonChapter = active === 'salon'
+  // same line of the caption bar. The link stays there while it holds the
+  // focus, even when the film has moved on to another chapter.
+  const salonChapter = active === 'salon' || salonLinkFocused
   // The server cannot show the row: it would be a row of buttons that do
   // nothing yet. The client shows it as soon as the page is alive.
   const alive = useSyncExternalStore(
@@ -146,6 +148,8 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
             data-visible={salonChapter ? 'true' : undefined}
             aria-hidden={salonChapter ? undefined : 'true'}
             tabIndex={salonChapter ? undefined : -1}
+            onFocus={() => setSalonLinkFocused(true)}
+            onBlur={() => setSalonLinkFocused(false)}
           >
             {labels.salonLink}
           </Link>

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getDictionary } from '@/components/landing/i18n'
 import { dirOf, localizedHref } from '@/components/landing/i18n/locale'
@@ -56,6 +56,16 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
         if (index === 2) {
           expect(links).toHaveLength(1)
           expect(links[0]).toHaveAttribute('href', localizedHref('/salon', locale))
+          act(() => links[0].focus())
+          film.currentTime = 17
+          fireEvent.timeUpdate(film)
+          expect(scenes[3]).toHaveAttribute('aria-current', 'true')
+          expect(links[0]).toHaveFocus()
+          expect(links[0]).toHaveAttribute('data-visible', 'true')
+          expect(links[0]).not.toHaveAttribute('aria-hidden', 'true')
+          await user.tab()
+          expect(links[0]).toHaveAttribute('aria-hidden', 'true')
+          expect(links[0]).toHaveAttribute('tabindex', '-1')
         } else {
           expect(links).toHaveLength(0)
         }
