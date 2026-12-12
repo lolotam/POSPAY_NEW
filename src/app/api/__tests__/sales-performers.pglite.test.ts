@@ -90,6 +90,10 @@ const USER_INACTIVE = 'dddd7777-7777-4777-8777-111111114307'
 const USER_FOREIGN = 'dddd8888-8888-4888-8888-222222224308'
 
 const CUSTOMER_ID = 'eeee1111-1111-4111-8111-111111114301'
+// Owner decision A of 2026-12-11: the register and the shift the cashier
+// works in.
+const POS_PROFILE_ID = 'aaaa3333-1111-4111-8111-111111114301'
+const CASHIER_SHIFT_ID = 'bbbb3333-1111-4111-8111-111111114301'
 const SERVICE_ITEM_ID = 'ffff1111-1111-4111-8111-111111114301'
 const GIFT_CARD_ITEM_ID = 'ffff2222-2222-4222-8222-111111114302'
 
@@ -173,6 +177,49 @@ async function seedCleanState() {
       .update(schema.users)
       .set({ isActive: false })
       .where(eq(schema.users.id, USER_INACTIVE))
+  })
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): a sale that
+ * takes cash needs an open shift of the cashier. The helper opens the
+ * register of the branch and the shift the cashier works in, with the cash
+ * the drawer holds when the shift opens.
+ *
+ * The rows are written without the tenant scope: the fixture of the suite is
+ * the login role, which is the role that may write them.
+ */
+async function openShiftForCashier() {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.posProfiles).values({
+      id: POS_PROFILE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_A,
+      name: 'Main POS',
+      warehouseId: WH_A,
+    })
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_OWNER,
+    })
+    await tx.insert(schema.posOpeningEntries).values({
+      id: CASHIER_SHIFT_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_A,
+      entryNumber: 'OPEN-000001',
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_OWNER,
+      warehouseId: WH_A,
+      status: 'open',
+      openingTime: new Date(),
+    })
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: CASHIER_SHIFT_ID,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
+    })
   })
 }
 
@@ -312,6 +359,10 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
         },
       ])
     })
+
+    // The cashier works in an open shift: a sale that takes cash needs one
+    // (owner decision A of 2026-12-11).
+    await openShiftForCashier()
   }, 240_000)
 
   beforeEach(async () => {

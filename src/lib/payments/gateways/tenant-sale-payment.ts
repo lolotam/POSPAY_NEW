@@ -1,7 +1,7 @@
 import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 import { withTenantTransaction, type TenantContext } from '@/lib/db/tenant-context'
 import { isSystemTenant, systemTenant } from '@/lib/db/system-tenant'
-import { COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, requireBranchAccess, scopeOf, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { gatewayTransactions, payments, sales, tenants } from '@/lib/db/schema'
 import { addMoney, compareMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
@@ -306,16 +306,17 @@ export async function applyTenantSalePayment(
     }
 
     // Station 1.9c.ii (R-B2): the mode is named. The money of the sale is
-    // read from every branch the transaction can see: the system (the webhook
-    // of the provider) sees the whole company, and a person sees what the
-    // branch scope of the transaction allows.
-    const allocations = await readSalePaymentAllocations(
-      { elevated: true },
-      COMPANY_SCOPE,
-      tx,
-      tenantId,
-      saleId,
-      currency,
+    // read from every branch: the system (the webhook of the provider) sees
+    // the whole company, and a person sees what the branch scope of the
+    // transaction allows.
+    //
+    // Stage 3 critique, item 2: the invoice is authorised above, so the money
+    // of the invoice is read at COMPANY scope, whoever asks. The manual check
+    // of the link and this settlement then read the same basis, and a
+    // collection that was taken in another branch counts in both. The read
+    // writes nothing: the scope of the transaction is restored right after it.
+    const allocations = await withScopeElevated(tx as unknown as ScopeElevationClient, () =>
+      readSalePaymentAllocations({ elevated: true }, COMPANY_SCOPE, tx, tenantId, saleId, currency),
     )
     const { outstanding } = saleOutstanding(moneyText(sale.total, currency), allocations, currency)
 

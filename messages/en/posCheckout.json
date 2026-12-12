@@ -106,6 +106,7 @@
     "selectProfile": "Select profile...",
     "openingBalances": "Opening Balances",
     "openingBalancesHint": "Enter the cash and other payment method amounts in the drawer",
+    "invalidAmount": "Enter a valid amount.",
     "notesLabel": "Notes (optional)",
     "notesPlaceholder": "Any notes for this shift..."
   },
@@ -223,6 +224,7 @@
     "vehicleNoLongerExists": "Vehicle no longer exists",
     "heldSaleDeleted": "Held sale deleted",
     "failedToDeleteHeldSale": "Failed to delete held sale",
+    "shiftOpenedReconfirm": "Shift opened. Confirm the payment again.",
     "recalled": "Recalled {holdNumber}",
     "saleHeldAs": "Sale held as {holdNumber}",
     "tableAssigned": "Table assigned — Order {orderNo}",
@@ -406,6 +408,12 @@
     "totalLabel": "TOTAL:",
     "servedBy": "Served by",
     "refundTotalLabel": "REFUND:"
+  },
+  "errors": {
+    "openShiftRequired": "Open a shift on this register to accept cash.",
+    "shiftNotOpen": "This shift has closed. Open a shift to continue.",
+    "shiftRefusalGeneric": "The payment was refused because of the shift. Open a shift and try again.",
+    "refusalGeneric": "The server refused this payment. Check the last sale and try again."
   },
   "performers": {
     "sharesInvalid": "Shares must add up to 100%",

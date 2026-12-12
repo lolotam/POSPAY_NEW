@@ -1,16 +1,16 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { moneyText } from '@/lib/utils/money-values'
+import { formatMoneyPlain, parseMoneyInput } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
+import { Input, InputGroup } from '@ui-sdk/react/input'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
-import { Loader2, DollarSign, CreditCard, Banknote, Landmark, Settings } from 'lucide-react'
+import { Loader2, CreditCard, Banknote, Landmark, Building2, Wallet, Gift, Smartphone, Settings } from 'lucide-react'
 
 interface POSProfile {
   id: string
@@ -29,7 +29,12 @@ interface POSProfile {
 
 interface OpeningBalance {
   paymentMethod: string
-  amount: number
+  /**
+   * The opening balance as the cashier typed it: an exact decimal text, so a
+   * third decimal of a Kuwaiti dinar is never rounded on the way to the
+   * drawer.
+   */
+  amount: string
 }
 
 interface ShiftOpenModalProps {
@@ -49,18 +54,24 @@ const SHIFT_PAYMENT_METHODS = [
   'knet',
 ] as const
 
+// The icons of the methods are currency neutral (station QA): a dollar sign
+// stands for no currency of this product, and the company may bill in any of
+// the six currencies of the Gulf.
 const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
   cash: <Banknote size={18} />,
   card: <CreditCard size={18} />,
-  bank_transfer: <DollarSign size={18} />,
-  credit: <DollarSign size={18} />,
-  gift_card: <CreditCard size={18} />,
-  mobile_payment: <CreditCard size={18} />,
+  bank_transfer: <Building2 size={18} />,
+  credit: <Wallet size={18} />,
+  gift_card: <Gift size={18} />,
+  mobile_payment: <Smartphone size={18} />,
   knet: <Landmark size={18} />,
 }
 
+/** The icon of a method the screen does not know: a neutral wallet. */
+const FALLBACK_METHOD_ICON = <Wallet size={18} />
+
 export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModalProps) {
-  const { currency } = useCurrency()
+  const { currency, currencySymbol, fCurrency } = useCurrency()
   const t = useTranslations('posCheckout')
 
   // A tender the POS profile does not know keeps its raw code as its caption.
@@ -130,12 +141,12 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
         setOpeningBalances(
           profile.paymentMethods.map(pm => ({
             paymentMethod: pm.paymentMethod,
-            amount: 0,
+            amount: '',
           }))
         )
       } else {
         // Default to cash only if no payment methods configured
-        setOpeningBalances([{ paymentMethod: 'cash', amount: 0 }])
+        setOpeningBalances([{ paymentMethod: 'cash', amount: '' }])
       }
     }
   }, [selectedProfileId, profiles])
@@ -149,10 +160,21 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
     onClose()
   }
 
-  function updateBalance(index: number, amount: number) {
+  function updateBalance(index: number, amount: string) {
     const newBalances = [...openingBalances]
-    newBalances[index] = { ...newBalances[index], amount: Math.max(0, amount) }
+    newBalances[index] = { ...newBalances[index], amount }
     setOpeningBalances(newBalances)
+  }
+
+  /** The amount of a balance read as money, or null when it is not one yet. */
+  function readBalance(amount: string): string | null {
+    const parsed = parseMoneyInput(amount, currency)
+    return parsed.ok ? parsed.value : null
+  }
+
+  /** Whether the cashier typed a text the money module refuses. An empty field is not invalid. */
+  function amountIsInvalid(amount: string): boolean {
+    return amount.trim() !== '' && readBalance(amount) === null
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -160,6 +182,14 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
 
     if (!selectedProfileId) {
       setError(t('shiftOpen.selectProfileError'))
+      return
+    }
+
+    // An amount the money module refuses is never dropped in silence: the
+    // submit is blocked and the cashier reads the same error the field already
+    // shows (fix round 2, P1-5).
+    if (openingBalances.some((balance) => amountIsInvalid(balance.amount))) {
+      setError(t('shiftOpen.invalidAmount'))
       return
     }
 
@@ -172,7 +202,13 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           posProfileId: selectedProfileId,
-          openingBalances: openingBalances.filter(b => b.amount > 0),
+          // The amounts travel as exact decimal text; a balance that carries
+          // no money is left out, like it was before.
+          openingBalances: openingBalances
+            .map((balance) => ({ paymentMethod: balance.paymentMethod, amount: readBalance(balance.amount) }))
+            .filter((balance): balance is { paymentMethod: string; amount: string } =>
+              balance.amount !== null && Number(balance.amount) > 0,
+            ),
           notes: notes || null,
         }),
       })
@@ -253,7 +289,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
             <select
               value={selectedProfileId}
               onChange={(e) => setSelectedProfileId(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full min-h-11 lg:min-h-0 px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             >
               <option value="">{t('shiftOpen.selectProfile')}</option>
@@ -280,26 +316,36 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
                     >
                       <div className="flex items-center gap-2 w-40">
                         <span className="text-pp-fg-muted">
-                          {PAYMENT_METHOD_ICONS[balance.paymentMethod] || <DollarSign size={18} />}
+                          {PAYMENT_METHOD_ICONS[balance.paymentMethod] || FALLBACK_METHOD_ICON}
                         </span>
                         <span className="text-sm font-medium">
                           {methodLabel(balance.paymentMethod)}
                         </span>
                       </div>
-                      <div className="flex-1 flex items-center border rounded focus-within:ring-2 focus-within:ring-pp-ring">
-                        {/* The prefix of the opening balance is the currency of the company, not a dollar sign (QA-016).
-                            It stands in the flow of the field, beside the digits, so a code of three letters
-                            never covers what the cashier types. */}
-                        <span className="ps-3 pe-1.5 text-pp-fg-muted select-none shrink-0">{currency}</span>
-                        <input
-                          type="number"
-                          value={balance.amount || ''}
-                          onChange={(e) => updateBalance(index, parseFloat(e.target.value) || 0)}
-                          className="min-w-0 flex-1 py-2 pe-3 border-0 bg-transparent focus:outline-none focus:ring-0"
-                          placeholder={moneyText(0, currency)}
-                          min="0"
-                          step={moneyInputStep(currency)}
-                        />
+                      <div className="flex-1 min-w-0">
+                        {/* The prefix of the opening balance is the symbol of the currency of the company, not a
+                            dollar sign (QA-016). It stands in the flow of the field, beside the digits, so it
+                            never covers what the cashier types. The amount itself stays the exact decimal text
+                            the cashier typed: a third decimal of a Kuwaiti dinar is not rounded on the way in. */}
+                        <InputGroup className="flex items-center border rounded focus-within:ring-2 focus-within:ring-pp-ring">
+                          <span className="ps-3 pe-1.5 text-pp-fg-muted select-none shrink-0">{currencySymbol}</span>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={balance.amount}
+                            onChange={(event) => updateBalance(index, event.target.value)}
+                            aria-label={methodLabel(balance.paymentMethod)}
+                            className="min-w-0 flex-1 min-h-[44px] py-2 pe-3 border-0 bg-transparent focus:outline-none focus:ring-0"
+                            placeholder={formatMoneyPlain(0, currency)}
+                          />
+                        </InputGroup>
+                        {/* What the typed text means as money, in the words of the company currency. A text the
+                            money module refuses is named instead of being silently read as zero. */}
+                        <p className={`mt-1 text-xs ${amountIsInvalid(balance.amount) ? 'text-pp-danger' : 'text-pp-fg-muted'}`}>
+                          {amountIsInvalid(balance.amount)
+                            ? t('shiftOpen.invalidAmount')
+                            : fCurrency(readBalance(balance.amount) ?? '0')}
+                        </p>
                       </div>
                     </div>
                   ))}
@@ -323,14 +369,14 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+              className="min-h-11 lg:min-h-0 px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               {t('shiftOpen.cancel')}
             </button>
             <button
               type="submit"
               disabled={loading || !selectedProfileId}
-              className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+              className="min-h-11 lg:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftOpen.submit')}

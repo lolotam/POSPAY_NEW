@@ -1,0 +1,668 @@
+/** @jest-environment node */
+
+/**
+ * The drawer of a later collection (owner decision B of 2026-12-11).
+ *
+ * A cash collection taken later belongs to the drawer of the collector: it is
+ * refused when the collector has no open shift, and the money lands in the
+ * drawer of the shift that is open now, not in the drawer of the shift of the
+ * invoice.
+ *
+ * A receipt that was written before the column existed names no shift at all:
+ * it is still read through its sale, the way every receipt was read before.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+
+jest.mock('@/lib/db/pool', () => {
+  const makePool = () => {
+    const pool = pgliteAsPool(pglite)
+    return {
+      ...pool,
+      query: async (
+        q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+        v?: unknown[],
+      ) => (await pool.connect()).query(q, v),
+    }
+  }
+  return {
+    getSharedPool: makePool,
+    getTenantPool: makePool,
+    closeSharedPool: jest.fn(),
+  }
+})
+
+/**
+ * The session of the company that the routes read.
+ *
+ * The mock of the auth module reads this variable instead of carrying an
+ * answer of its own: the route and the test always agree on the session,
+ * whichever instance of the mock each of them holds.
+ */
+let mockCompanySession: unknown = null
+
+jest.mock('@/lib/auth', () => {
+  const actual = jest.requireActual('@/lib/auth/resolve-user')
+  return {
+    authWithCompany: jest.fn(async () => mockCompanySession),
+    resolveUserId: actual.resolveUserId,
+    resolveUserIdRequired: actual.resolveUserIdRequired,
+  }
+})
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditSaleIntegrity: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+  logWarning: jest.fn(),
+  logInfo: jest.fn(),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  broadcastAccountChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+import { closeAllPools, db } from '@/lib/db'
+import * as schema from '@/lib/db/schema'
+import { POST as addPayment } from '@/app/api/sales/[id]/payments/route'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
+
+const TENANT_ID = '11111111-1111-4111-8111-111111111111'
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const USER_ID = '22222222-2222-4222-8222-222222222222'
+const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
+const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444444'
+const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
+const ITEM_ID = '77777777-7777-4777-8777-777777777771'
+const CASH_METHOD_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1'
+
+const ACCOUNTS = {
+  receivable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+  income: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+  cash: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+  cardBank: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+  stock: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
+  cogs: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
+  tax: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8',
+  payable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9',
+  advance: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10',
+  cashOverShort: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12',
+}
+const FISCAL_YEAR_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+const SETTINGS_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+
+async function seedLedger() {
+  await db.insert(schema.fiscalYears).values({
+    id: FISCAL_YEAR_ID,
+    tenantId: TENANT_ID,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+    isClosed: false,
+  })
+
+  await db.insert(schema.chartOfAccounts).values([
+    { id: ACCOUNTS.receivable, tenantId: TENANT_ID, currency: 'KWD', name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+    { id: ACCOUNTS.income, tenantId: TENANT_ID, currency: 'KWD', name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+    { id: ACCOUNTS.cash, tenantId: TENANT_ID, currency: 'KWD', name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+    { id: ACCOUNTS.cardBank, tenantId: TENANT_ID, currency: 'KWD', name: 'Card Bank', accountNumber: '1210', rootType: 'asset', accountType: 'bank' },
+    { id: ACCOUNTS.stock, tenantId: TENANT_ID, currency: 'KWD', name: 'Stock', accountNumber: '1400', rootType: 'asset', accountType: 'stock' },
+    { id: ACCOUNTS.cogs, tenantId: TENANT_ID, currency: 'KWD', name: 'Cost of Goods Sold', accountNumber: '5100', rootType: 'expense', accountType: 'cost_of_goods_sold' },
+    { id: ACCOUNTS.tax, tenantId: TENANT_ID, currency: 'KWD', name: 'Sales Tax Payable', accountNumber: '2110', rootType: 'liability', accountType: 'tax' },
+    { id: ACCOUNTS.payable, tenantId: TENANT_ID, currency: 'KWD', name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
+    { id: ACCOUNTS.advance, tenantId: TENANT_ID, currency: 'KWD', name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+    { id: ACCOUNTS.cashOverShort, tenantId: TENANT_ID, currency: 'KWD', name: 'Cash Over/Short', accountNumber: '5200', rootType: 'expense', accountType: 'expense_account' },
+  ])
+
+  await db.insert(schema.accountingSettings).values({
+    id: SETTINGS_ID,
+    tenantId: TENANT_ID,
+    defaultReceivableAccountId: ACCOUNTS.receivable,
+    defaultIncomeAccountId: ACCOUNTS.income,
+    defaultCashAccountId: ACCOUNTS.cash,
+    defaultBankAccountId: ACCOUNTS.cardBank,
+    defaultStockAccountId: ACCOUNTS.stock,
+    defaultCOGSAccountId: ACCOUNTS.cogs,
+    defaultTaxAccountId: ACCOUNTS.tax,
+    defaultPayableAccountId: ACCOUNTS.payable,
+    defaultAdvanceReceivedAccountId: ACCOUNTS.advance,
+    defaultCashOverShortAccountId: ACCOUNTS.cashOverShort,
+    currentFiscalYearId: FISCAL_YEAR_ID,
+    autoPostSales: true,
+  })
+
+  await db.insert(schema.modesOfPayment).values([
+    {
+      id: CASH_METHOD_ID,
+      tenantId: TENANT_ID,
+      name: 'Cash',
+      type: 'cash',
+      methodKey: 'cash',
+      defaultAccountId: ACCOUNTS.cash,
+      isEnabled: true,
+      sortOrder: 1,
+    },
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
+      tenantId: TENANT_ID,
+      name: 'Card',
+      type: 'bank',
+      methodKey: 'card',
+      defaultAccountId: ACCOUNTS.cardBank,
+      isEnabled: true,
+      sortOrder: 2,
+    },
+  ])
+}
+
+/** The company, its branch, its cashier, its register and its goods. */
+async function seedCompany() {
+  await db.insert(schema.tenants).values({
+    id: TENANT_ID,
+    name: 'Due Store',
+    slug: 'due-store',
+    email: 'due@example.com',
+    currency: 'KWD',
+  })
+  await db.insert(schema.activities).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    name: 'retail',
+    businessType: 'retail',
+    isDefault: true,
+    isActive: true,
+  })
+  await db.insert(schema.branches).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    activityId: BRANCH_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+  await db.insert(schema.users).values({
+    id: USER_ID,
+    tenantId: TENANT_ID,
+    email: 'cashier@example.com',
+    passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+    fullName: 'Cashier',
+    role: 'cashier',
+  })
+  await db.insert(schema.warehouses).values({
+    id: WAREHOUSE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+  })
+  await db.insert(schema.posProfiles).values({
+    id: POS_PROFILE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    name: 'Main POS',
+    warehouseId: WAREHOUSE_ID,
+    allowRateChange: true,
+    allowDiscountChange: true,
+    maxDiscountPercent: '100',
+  })
+  await db.insert(schema.posProfileUsers).values({
+    tenantId: TENANT_ID,
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+  })
+  await db.insert(schema.customers).values({
+    id: CUSTOMER_ID,
+    tenantId: TENANT_ID,
+    name: 'Due Customer',
+    balance: '0.000',
+  })
+  await db.insert(schema.items).values({
+    id: ITEM_ID,
+    tenantId: TENANT_ID,
+    name: 'Guarded Item',
+    sku: 'GRD-1',
+    sellingPrice: '10.000',
+    costPrice: '2.000',
+    trackStock: false,
+    trackSerialNumbers: false,
+  })
+  await db.insert(schema.warehouseStock).values({
+    tenantId: TENANT_ID,
+    warehouseId: WAREHOUSE_ID,
+    itemId: ITEM_ID,
+    currentStock: '100.000',
+    minStock: '0',
+  })
+}
+
+/** The rows of a test are gone before the next one starts. */
+async function clearRows() {
+  await db.delete(schema.idempotencyKeys)
+  await db.delete(schema.activityLogs)
+  await db.delete(schema.documentCounters)
+  await db.delete(schema.glEntries)
+  await db.delete(schema.customerCreditTransactions)
+  await db.delete(schema.payments)
+  await db.delete(schema.refunds)
+  await db.delete(schema.saleItems)
+  await db.delete(schema.sales)
+  await db.delete(schema.posOpeningBalances)
+  await db.delete(schema.posOpeningEntries)
+}
+
+const COLLECTOR_ID = '22222222-2222-4222-8222-222222222223'
+const COLLECTOR_PROFILE_ID = '44444444-4444-4444-8444-444444444445'
+const BRANCH_B_ID = 'b0000000-0000-4000-8000-000000000002'
+const WAREHOUSE_B_ID = '33333333-3333-4333-8333-333333333334'
+const COLLECTOR_PROFILE_B_ID = '44444444-4444-4444-8444-444444444446'
+const SHIFT_ORIGINAL_ID = '55555555-5555-4555-8555-555555555501'
+const SHIFT_COLLECTOR_ID = '55555555-5555-4555-8555-555555555502'
+const SALE_ID = '99999999-9999-4999-8999-999999999901'
+const LEGACY_SALE_ID = '99999999-9999-4999-8999-999999999902'
+
+function paymentsRequest(saleId: string, body: Record<string, unknown>): NextRequest {
+  return new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+/** The session of the collector. */
+function buildCollectorSession() {
+  return {
+    user: {
+      id: COLLECTOR_ID,
+      accountId: null,
+      email: 'collector@example.com',
+      name: 'Collector',
+      role: 'owner' as const,
+      tenantId: TENANT_ID,
+      tenantSlug: 'due-store',
+      tenantName: 'Due Store',
+      businessType: 'retail',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      mode: 'company' as const,
+    },
+  }
+}
+
+describe('The drawer of a later collection follows the collector (PGlite)', () => {
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    await seedCompany()
+    await seedLedger()
+
+    // The collector is a second cashier of the company, with a register of
+    // his own.
+    await db.insert(schema.users).values({
+      id: COLLECTOR_ID,
+      tenantId: TENANT_ID,
+      email: 'collector@example.com',
+      passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+      fullName: 'Collector',
+      role: 'cashier',
+    })
+    await db.insert(schema.posProfiles).values({
+      id: COLLECTOR_PROFILE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      name: 'Second POS',
+      warehouseId: WAREHOUSE_ID,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+    await db.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: COLLECTOR_PROFILE_ID,
+      userId: COLLECTOR_ID,
+    })
+
+    // A second branch of the company, with a stock location and a register of
+    // its own: the collector may work there as well.
+    await db.insert(schema.branches).values({
+      id: BRANCH_B_ID,
+      tenantId: TENANT_ID,
+      activityId: BRANCH_ID,
+      name: 'Second',
+      code: 'SECOND',
+      isDefault: false,
+      isActive: true,
+    })
+    await db.insert(schema.warehouses).values({
+      id: WAREHOUSE_B_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_B_ID,
+      name: 'Second',
+      code: 'SECOND',
+      isDefault: false,
+    })
+    await db.insert(schema.posProfiles).values({
+      id: COLLECTOR_PROFILE_B_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_B_ID,
+      name: 'Second POS',
+      warehouseId: WAREHOUSE_B_ID,
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    await closeAllPools()
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    mockCompanySession = buildCollectorSession()
+    await clearRows()
+  })
+
+  /** A shift of a cashier, with the cash it was opened with. */
+  async function seedShift(options: {
+    id: string
+    userId: string
+    posProfileId: string
+    status: 'open' | 'closed'
+    openingAmount: string
+    branchId?: string
+    warehouseId?: string
+  }) {
+    await db.insert(schema.posOpeningEntries).values({
+      id: options.id,
+      tenantId: TENANT_ID,
+      branchId: options.branchId ?? BRANCH_ID,
+      entryNumber: `OPEN-${options.id.slice(-3)}`,
+      posProfileId: options.posProfileId,
+      userId: options.userId,
+      warehouseId: options.warehouseId ?? WAREHOUSE_ID,
+      status: options.status,
+      openingTime: new Date('2026-12-01T08:00:00Z'),
+    })
+    await db.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: options.id,
+      paymentMethod: 'cash',
+      openingAmount: options.openingAmount,
+    })
+  }
+
+  /** The drawer of a shift, read the way the close of a shift reads it. */
+  async function drawerOf(shiftId: string) {
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, shiftId)
+    if (!entry) throw new Error(`the shift ${shiftId} does not exist`)
+    return computeShiftDrawerSummary({
+      db,
+      tenantId: TENANT_ID,
+      entry,
+      currency: 'KWD',
+    })
+  }
+
+  it('puts a later cash collection in the drawer of the collector', async () => {
+    // The shift that was open when the invoice was made is closed now.
+    await seedShift({
+      id: SHIFT_ORIGINAL_ID,
+      userId: USER_ID,
+      posProfileId: POS_PROFILE_ID,
+      status: 'closed',
+      openingAmount: '10.000',
+    })
+    // The collector has a shift of his own, and it is open.
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID,
+      userId: COLLECTOR_ID,
+      posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open',
+      openingAmount: '0.000',
+    })
+    // The invoice was created without a shift of its own.
+    await db.insert(schema.sales).values({
+      id: SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-DUE-002',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '0.000',
+      paymentMethod: 'cash',
+      status: 'partial',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+    })
+
+    const res = await addPayment(
+      paymentsRequest(SALE_ID, { amount: 5, method: 'cash' }),
+      { params: Promise.resolve({ id: SALE_ID }) },
+    )
+    expect(res.status).toBe(200)
+
+    // The receipt names the shift of the collector.
+    const [payment] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_ID))
+    expect(payment.method).toBe('cash')
+    expect(payment.amount).toBe('5.000')
+    expect(payment.posOpeningEntryId).toBe(SHIFT_COLLECTOR_ID)
+
+    // The cash is in the drawer of the collector.
+    const collectorDrawer = await drawerOf(SHIFT_COLLECTOR_ID)
+    expect(collectorDrawer.expectedCash).toBe('5.000')
+    // It is not a sale of the shift of the collector: it is money that was
+    // collected against an invoice of another drawer.
+    expect(collectorDrawer.totalSales).toBe('0.000')
+
+    // The drawer of the original shift holds its own opening balance only:
+    // the collection was taken in another drawer.
+    const originalDrawer = await drawerOf(SHIFT_ORIGINAL_ID)
+    expect(originalDrawer.expectedCash).toBe('10.000')
+  })
+
+  it('refuses a cash collection when the collector has no open shift in the branch of the invoice (fix round 2, P1-6)', async () => {
+    // The shift of the collector is open, but in the SECOND branch: the
+    // invoice belongs to the first one.
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID,
+      userId: COLLECTOR_ID,
+      posProfileId: COLLECTOR_PROFILE_B_ID,
+      status: 'open',
+      openingAmount: '0.000',
+      branchId: BRANCH_B_ID,
+      warehouseId: WAREHOUSE_B_ID,
+    })
+    await db.insert(schema.sales).values({
+      id: SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-DUE-005',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '0.000',
+      paymentMethod: 'cash',
+      status: 'partial',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+    })
+
+    const res = await addPayment(
+      paymentsRequest(SALE_ID, { amount: 5, method: 'cash' }),
+      { params: Promise.resolve({ id: SALE_ID }) },
+    )
+
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('OPEN_SHIFT_REQUIRED')
+
+    // Nothing was written, and no money landed in the drawer of another branch.
+    const rows = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_ID))
+    expect(rows).toHaveLength(0)
+  })
+
+  it('answers 409 SHIFT_NOT_OPEN when the shift of the collector closed meanwhile (fix round 2, P2-10)', async () => {
+    // The collector worked in the branch of the invoice and his shift closed.
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID,
+      userId: COLLECTOR_ID,
+      posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'closed',
+      openingAmount: '0.000',
+    })
+    await db.insert(schema.sales).values({
+      id: SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-DUE-006',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '0.000',
+      paymentMethod: 'cash',
+      status: 'partial',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+    })
+
+    const res = await addPayment(
+      paymentsRequest(SALE_ID, { amount: 5, method: 'cash' }),
+      { params: Promise.resolve({ id: SALE_ID }) },
+    )
+
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.reason).toBe('SHIFT_NOT_OPEN')
+
+    const rows = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_ID))
+    expect(rows).toHaveLength(0)
+  })
+
+  it('keeps a receipt that names no shift in the drawer of the shift of its sale', async () => {
+    await seedShift({
+      id: SHIFT_ORIGINAL_ID,
+      userId: USER_ID,
+      posProfileId: POS_PROFILE_ID,
+      status: 'open',
+      openingAmount: '0.000',
+    })
+
+    // The sale belongs to the shift.
+    await db.insert(schema.sales).values({
+      id: LEGACY_SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-DUE-003',
+      subtotal: '7.000',
+      total: '7.000',
+      paidAmount: '7.000',
+      paymentMethod: 'cash',
+      status: 'completed',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+      posOpeningEntryId: SHIFT_ORIGINAL_ID,
+    })
+    // The receipt was written before the column existed: it names no shift,
+    // and it is read through its sale.
+    await db.insert(schema.payments).values({
+      tenantId: TENANT_ID,
+      saleId: LEGACY_SALE_ID,
+      branchId: BRANCH_ID,
+      method: 'cash',
+      amount: '7.000',
+      appliedAmount: '7.000',
+      receivedBy: USER_ID,
+      posOpeningEntryId: null,
+    })
+
+    const drawer = await drawerOf(SHIFT_ORIGINAL_ID)
+    expect(drawer.expectedCash).toBe('7.000')
+  })
+
+  it('does not read the header of a sale whose every receipt was collected in another drawer', async () => {
+    await seedShift({
+      id: SHIFT_ORIGINAL_ID,
+      userId: USER_ID,
+      posProfileId: POS_PROFILE_ID,
+      status: 'open',
+      openingAmount: '0.000',
+    })
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID,
+      userId: COLLECTOR_ID,
+      posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open',
+      openingAmount: '0.000',
+    })
+
+    // The invoice belongs to the original shift and carried no receipt of its
+    // own: it was paid later, in the drawer of the collector.
+    await db.insert(schema.sales).values({
+      id: SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-DUE-004',
+      subtotal: '5.000',
+      total: '5.000',
+      paidAmount: '5.000',
+      paymentMethod: 'cash',
+      status: 'completed',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+      posOpeningEntryId: SHIFT_ORIGINAL_ID,
+    })
+    await db.insert(schema.payments).values({
+      tenantId: TENANT_ID,
+      saleId: SALE_ID,
+      branchId: BRANCH_ID,
+      method: 'cash',
+      amount: '5.000',
+      appliedAmount: '5.000',
+      receivedBy: COLLECTOR_ID,
+      posOpeningEntryId: SHIFT_COLLECTOR_ID,
+    })
+
+    // The money is in the drawer of the collector...
+    const collectorDrawer = await drawerOf(SHIFT_COLLECTOR_ID)
+    expect(collectorDrawer.expectedCash).toBe('5.000')
+
+    // ...and the drawer of the original shift does not read the header of the
+    // sale as money of its own: the only receipt of that sale names the shift
+    // of the collector, so the header would count the same money twice.
+    const originalDrawer = await drawerOf(SHIFT_ORIGINAL_ID)
+    expect(originalDrawer.expectedCash).toBe('0.000')
+  })
+})

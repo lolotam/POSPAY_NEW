@@ -7,7 +7,7 @@ import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -341,8 +341,11 @@ export async function GET(
           // Station 3.4 (decision D4): the money that can still be paid back
           // over the money tenders of the sale.
           refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
-          totalPaid: String(moneyNumber(totalPaid, currency)),
-          balanceDue: String(moneyNumber(outstanding, currency)),
+          // Station QA (shift prefill): the money of the invoice travels as
+          // exact decimal text at the decimals of the currency, so a fil is
+          // never rounded away by a number on the way out.
+          totalPaid: moneyText(totalPaid, currency),
+          balanceDue: moneyText(outstanding, currency),
           returns: publicReturns,
         })
       }
@@ -402,10 +405,12 @@ export async function GET(
               refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
             }
           : {}),
-        totalPaid: String(moneyNumber(paidInScope, currency)),
-        balanceDue: String(moneyNumber(outstanding, currency)),
+        // Station QA (shift prefill): the money of the invoice travels as
+        // exact decimal text at the decimals of the currency.
+        totalPaid: moneyText(paidInScope, currency),
+        balanceDue: moneyText(outstanding, currency),
         ...(mayPostReturn ? { returns: publicReturns } : {}),
-        paidAmountInScope: String(moneyNumber(inScopeAllocations.directPaid, currency)),
+        paidAmountInScope: moneyText(inScopeAllocations.directPaid, currency),
         settledOutsideScope,
         // Station 1.9c.ii (review round 2): a person who may not process a
         // return never receives the returns themselves, but the void of an

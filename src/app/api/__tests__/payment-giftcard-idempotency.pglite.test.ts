@@ -66,6 +66,9 @@ const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444'
 const KEY_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
 const KEY_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
+const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444401'
+const SHIFT_ID = '55555555-5555-4555-8555-555555555501'
+const COLLECTOR_SHIFT_ID = '55555555-5555-4555-8555-555555555502'
 
 let advanceAccountId: string
 let giftCardAccountId: string
@@ -202,6 +205,39 @@ function redeemRequest(cardId: string, body: Record<string, unknown>, idempotenc
   })
 }
 
+/**
+ * The open shift of a cashier (owner decision B of 2026-12-11).
+ *
+ * A cash collection taken later belongs to the drawer of the collector, so
+ * the collector needs an open shift of their own. The fixture opens one shift
+ * on the register of the branch.
+ */
+async function openShiftFor(userId: string, shiftId: string) {
+  // The assignment of the cashier on the register of the shift. The row
+  // is written once: a test that opens a shift again keeps it.
+  await db
+    .insert(schema.posProfileUsers)
+    .values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_ID,
+      userId,
+      isDefault: true,
+    })
+    .onConflictDoNothing()
+
+  await db.insert(schema.posOpeningEntries).values({
+    id: shiftId,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: shiftId === SHIFT_ID ? 'OPEN-000001' : 'OPEN-000002',
+    posProfileId: POS_PROFILE_ID,
+    userId,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+}
+
 describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem idempotency (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
@@ -274,6 +310,18 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
       name: 'Walk-in Customer',
       balance: '0.000',
     })
+
+    await db.insert(schema.posProfiles).values({
+      id: POS_PROFILE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      warehouseId: WAREHOUSE_ID,
+      name: 'Main POS',
+      status: 'active',
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
   }, 240_000)
 
   beforeEach(async () => {
@@ -295,6 +343,9 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
     await db.delete(schema.stockMovements)
     await db.delete(schema.activityLogs)
     await db.delete(schema.sales)
+    // The shifts of the previous test go with it: a shift of the previous test
+    // may name a user this test provisions again.
+    await db.delete(schema.posOpeningEntries)
     await db.delete(schema.users).where(eq(schema.users.accountId, ACCOUNT_ONLY_ID))
     await db
       .update(schema.customers)
@@ -302,6 +353,10 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
       .where(eq(schema.customers.id, CUSTOMER_ID))
 
     await seedLedger()
+
+    // The cashier opens a shift before the collection: the cash of the
+    // collection belongs to the drawer of that shift (owner decision B).
+    await openShiftFor(USER_ID, SHIFT_ID)
   })
 
   afterAll(async () => {
@@ -426,6 +481,24 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
       expect(
         await db.select().from(schema.users).where(eq(schema.users.accountId, ACCOUNT_ONLY_ID)),
       ).toHaveLength(0)
+
+      // The collector of a cash collection needs an open shift of their own
+      // (owner decision B). The request below is refused for that reason, and
+      // it resolves the tenant user of the account first: the shift is opened
+      // for that user, so the collection that follows is taken in a drawer.
+      const refused = await addSalePayment(
+        paymentRequest(sale.id, { amount: 6, method: 'cash' }),
+        { params: Promise.resolve({ id: sale.id }) },
+      )
+      expect(refused.status).toBe(400)
+      expect((await refused.json()).code).toBe('OPEN_SHIFT_REQUIRED')
+
+      const [collector] = await db
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.accountId, ACCOUNT_ONLY_ID))
+      expect(collector).toBeDefined()
+      await openShiftFor(collector.id, COLLECTOR_SHIFT_ID)
 
       const res = await addSalePayment(
         paymentRequest(sale.id, { amount: 6, creditAmount: 4, method: 'cash' }, KEY_1),

@@ -1100,6 +1100,13 @@
       "when": 1797006341282,
       "tag": "0156_accounts_phone_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1797021298753,
+      "tag": "0157_payment_shift",
+      "breakpoints": true
     }
   ]
 }

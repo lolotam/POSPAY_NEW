@@ -24,6 +24,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 
 // POST convert work order to invoice
@@ -298,6 +299,31 @@ export async function POST(
         }, { status: 400 })
       }
 
+      // Fix round 2, P1-2 (owner decision A): the cash of this invoice is
+      // taken in the open shift of the cashier. The shift is resolved and
+      // locked here, before the lock of the work order, so an invoice never
+      // waits for a shift behind a work order another request already holds.
+      // The refusal comes before the transaction, so it writes nothing at all.
+      const cashMethod = (paymentMethod || 'cash') === 'cash'
+      const hasCashTender = cashMethod && compareMoney(paidAmountText.value, '0', currency) > 0
+      let invoiceShiftCheck: OpenShiftCheck = await checkOpenShiftForCash({
+        db,
+        tenantId: session.user.tenantId,
+        branchId: workOrder.branchId,
+        userId,
+        hasCashTender,
+      })
+      if (!invoiceShiftCheck.ok) {
+        return NextResponse.json(
+          {
+            error: invoiceShiftCheck.error,
+            code: invoiceShiftCheck.code,
+            ...(invoiceShiftCheck.reason ? { reason: invoiceShiftCheck.reason } : {}),
+          },
+          { status: invoiceShiftCheck.status },
+        )
+      }
+
       // Create sale and items in transaction
       const result = await db.transaction(async (tx) => {
         // Lock work order row to prevent double invoicing race condition
@@ -340,6 +366,25 @@ export async function POST(
         if (!['draft', 'confirmed', 'in_progress', 'completed'].includes(lockedWO.status)) {
           throw new Error('INVALID_STATUS')
         }
+
+        // The shift was resolved against the branch the work order carried
+        // before the lock. When the locked row carries another branch, the
+        // shift is resolved again against the branch of the locked row.
+        if (hasCashTender && lockedWO.branchId !== workOrder.branchId) {
+          invoiceShiftCheck = await checkOpenShiftForCash({
+            db: tx,
+            tenantId: session.user.tenantId,
+            branchId: lockedWO.branchId,
+            userId,
+            hasCashTender: true,
+          })
+          if (!invoiceShiftCheck.ok) {
+            throw new Error('OPEN_SHIFT_REQUIRED')
+          }
+        }
+
+        // The money of this invoice belongs to the drawer of that shift.
+        const invoiceShiftId = invoiceShiftCheck.ok ? invoiceShiftCheck.shiftId : null
 
         // Station 1.8: the branch of this operation.
         //
@@ -438,6 +483,9 @@ export async function POST(
           paymentMethod: (paymentMethod || 'cash') as typeof sales.$inferInsert['paymentMethod'],
           status: saleStatus,
           createdBy: userId,
+          // Fix round 2, P1-2: the money of this invoice belongs to the
+          // drawer of the shift of the cashier.
+          posOpeningEntryId: invoiceShiftId,
         })).returning()
         const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
@@ -572,6 +620,9 @@ export async function POST(
             method: (paymentMethod || 'cash') as typeof payments.$inferInsert['method'],
             reference: reference || null,
             receivedBy: userId,
+            // Fix round 2, P1-2: a cash row carries the shift whose drawer
+            // holds the money; a card row belongs to no drawer.
+            posOpeningEntryId: invoiceShiftId,
           }))
         }
 
@@ -739,6 +790,15 @@ export async function POST(
     if (message.startsWith('INSUFFICIENT_STOCK:')) {
       return NextResponse.json({
         error: `Insufficient stock: ${message.replace('INSUFFICIENT_STOCK:', '')}`,
+      }, { status: 400 })
+    }
+
+    // Fix round 2, P1-2 (owner decision A): the cash of an invoice needs the
+    // open shift of the cashier.
+    if (message === 'OPEN_SHIFT_REQUIRED') {
+      return NextResponse.json({
+        error: 'A cash sale needs an open shift: open a shift before you sell',
+        code: 'OPEN_SHIFT_REQUIRED',
       }, { status: 400 })
     }
 

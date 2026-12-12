@@ -51,6 +51,14 @@ const CUSTOMER_ID = '88888888-8888-4888-8888-888888888888'
 const SAR_CUSTOMER_ID = '88888888-8888-4888-8888-888888888889'
 const INITIAL_CREDIT = '15.000'
 
+// Owner decision A of 2026-12-11: the register and the shift the cashier
+// works in. The session of the suite resolves the same cashier for both
+// tenants, so every tenant gets a shift of its own for that cashier.
+const KWD_POS_PROFILE_ID = '84848484-8484-4484-8484-848484848484'
+const SAR_POS_PROFILE_ID = '84848484-8484-4484-8484-848484848485'
+const KWD_SHIFT_ID = '94949494-9494-4494-8494-949494949494'
+const SAR_SHIFT_ID = '94949494-9494-4494-8494-949494949495'
+
 /** The ledger of one tenant: a fiscal year, its accounts and the settings that post to them. */
 interface LedgerFixture {
   tenantId: string
@@ -234,6 +242,52 @@ async function seedLedger(ledger: LedgerFixture) {
     defaultGiftCardLiabilityAccountId: giftCard,
     currentFiscalYearId: ledger.fiscalYearId,
     autoPostSales: true,
+  })
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): a sale that
+ * takes cash needs an open shift of the cashier, and a later cash collection
+ * needs one too (owner decision B).
+ *
+ * The helper opens the register of the branch and the shift the cashier works
+ * in, with the cash the drawer holds when the shift opens.
+ */
+async function openShiftForCashier(input: {
+  tenantId: string
+  branchId: string
+  warehouseId: string
+  posProfileId: string
+  shiftId: string
+}) {
+  await testDb.insert(schema.posProfiles).values({
+    id: input.posProfileId,
+    tenantId: input.tenantId,
+    branchId: input.branchId,
+    name: 'Main POS',
+    warehouseId: input.warehouseId,
+  })
+  await testDb.insert(schema.posProfileUsers).values({
+    tenantId: input.tenantId,
+    posProfileId: input.posProfileId,
+    userId: USER_ID,
+  })
+  await testDb.insert(schema.posOpeningEntries).values({
+    id: input.shiftId,
+    tenantId: input.tenantId,
+    branchId: input.branchId,
+    entryNumber: 'OPEN-000001',
+    posProfileId: input.posProfileId,
+    userId: USER_ID,
+    warehouseId: input.warehouseId,
+    status: 'open',
+    openingTime: new Date(),
+  })
+  await testDb.insert(schema.posOpeningBalances).values({
+    tenantId: input.tenantId,
+    openingEntryId: input.shiftId,
+    paymentMethod: 'cash',
+    openingAmount: '100.000',
   })
 }
 
@@ -570,6 +624,24 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
 
     await seedLedger(KWD_LEDGER)
     await seedLedger(SAR_LEDGER)
+
+    // The cashier works in an open shift of every tenant: a sale that takes
+    // cash needs one, and so does a later cash collection (owner decisions A
+    // and B of 2026-12-11).
+    await openShiftForCashier({
+      tenantId: KWD_TENANT_ID,
+      branchId: KWD_BRANCH_ID,
+      warehouseId: KWD_WAREHOUSE_ID,
+      posProfileId: KWD_POS_PROFILE_ID,
+      shiftId: KWD_SHIFT_ID,
+    })
+    await openShiftForCashier({
+      tenantId: SAR_TENANT_ID,
+      branchId: SAR_BRANCH_ID,
+      warehouseId: SAR_WAREHOUSE_ID,
+      posProfileId: SAR_POS_PROFILE_ID,
+      shiftId: SAR_SHIFT_ID,
+    })
   }, 240_000)
 
   afterAll(async () => {

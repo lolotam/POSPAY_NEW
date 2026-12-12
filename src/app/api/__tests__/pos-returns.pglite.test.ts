@@ -33,6 +33,8 @@ const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444'
 const SECOND_CUSTOMER_ID = '44444444-4444-4444-8444-444444444445'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
+const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444401'
+const SHIFT_ID = '55555555-5555-4555-8555-555555555501'
 
 // Station 1.8: the branch of the company that the fixtures below use. Every
 // operational row carries a branch stamp, so the fixture seeds the default
@@ -333,6 +335,55 @@ async function expectNothingWritten() {
   expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
 }
 
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11).
+ *
+ * A cash sale needs an open shift of the cashier, and the cash of a refund
+ * comes out of the drawer of the shift of the operation. The fixture opens
+ * one shift for the cashier, with the register of the branch and a cash
+ * opening balance, so the drawer of the shift holds the money a refund takes
+ * out.
+ */
+async function openShiftForCashier() {
+  await testDb.insert(schema.posProfiles).values({
+    id: POS_PROFILE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    warehouseId: WAREHOUSE_ID,
+    name: 'Main POS',
+    status: 'active',
+    allowRateChange: true,
+    allowDiscountChange: true,
+    maxDiscountPercent: '100',
+  })
+
+  await testDb.insert(schema.posProfileUsers).values({
+    tenantId: TENANT_ID,
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    isDefault: true,
+  })
+
+  await testDb.insert(schema.posOpeningEntries).values({
+    id: SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000001',
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+
+  await testDb.insert(schema.posOpeningBalances).values({
+    tenantId: TENANT_ID,
+    openingEntryId: SHIFT_ID,
+    paymentMethod: 'cash',
+    openingAmount: '100.000',
+  })
+}
+
 describe('POS returns through POST /api/sales (PGlite)', () => {
   beforeAll(async () => {
     pglite = new PGlite()
@@ -458,6 +509,10 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       currentStock: '3.000',
       minStock: '0',
     })
+
+    // The cashier opens a shift before the sale: the cash of the sale and
+    // the cash of the refund belong to the drawer of that shift.
+    await openShiftForCashier()
 
     await seedLedger(KWD_LEDGER)
   }, 240_000)

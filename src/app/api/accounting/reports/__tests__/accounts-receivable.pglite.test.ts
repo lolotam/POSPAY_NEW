@@ -418,7 +418,9 @@ describe('The receivables of the company (PGlite)', () => {
     )
     expect(saleResponse.status).toBe(200)
     const saleBody = await saleResponse.json()
-    expect(saleBody.balanceDue).toBe('0')
+    // Station QA (shift prefill): the balance of the invoice is exact decimal
+    // text for the currency of the company, so nothing is owed reads 0.000.
+    expect(saleBody.balanceDue).toBe('0.000')
   })
 
   it('answers for the day of the report: the money that came later does not count', async () => {

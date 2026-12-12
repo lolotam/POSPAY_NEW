@@ -118,6 +118,37 @@ export function OnlinePaymentLink({
 
   const usable = providers.filter((entry) => entry.configured)
 
+  /**
+   * The words of a refusal, decided by the stable code of the answer and not by
+   * the sentence the server wrote for a log: the screen says the same thing in
+   * Arabic and in English, whatever language the server answered in.
+   */
+  function messageForError(
+    payload: { code?: string; outstanding?: string } | null,
+    fallback: string,
+  ): string {
+    switch (payload?.code) {
+      case 'AMOUNT_OVER_OUTSTANDING':
+        return t('onlinePayment.errors.amountOverOutstanding', {
+          amount: payload?.outstanding ?? outstandingLabel,
+        })
+      case 'SALE_NOT_PAYABLE':
+        return t('onlinePayment.errors.saleNotPayable')
+      case 'INVALID_AMOUNT':
+        return t('onlinePayment.errors.invalidAmount')
+      case 'PAYMENT_IN_PROGRESS':
+        return t('onlinePayment.errors.paymentInProgress')
+      case 'CONNECTOR_NOT_READY':
+        return t('onlinePayment.errors.connectorNotReady')
+      case 'CURRENCY_MISMATCH':
+        return t('onlinePayment.errors.currencyMismatch')
+      case 'PAYMENT_LINK_CLOSED':
+        return t('onlinePayment.errors.linkClosed')
+      default:
+        return fallback
+    }
+  }
+
   async function createLink() {
     if (!provider) return
     setBusy('create')
@@ -130,7 +161,7 @@ export function OnlinePaymentLink({
       })
       const payload = await res.json().catch(() => null)
       if (!res.ok) {
-        setError(payload?.error ?? t('onlinePayment.createFailed'))
+        setError(messageForError(payload, t('onlinePayment.createFailed')))
         if (payload?.code === 'PAYMENT_IN_PROGRESS') await load()
         return
       }
@@ -162,7 +193,7 @@ export function OnlinePaymentLink({
       })
       const payload = await res.json().catch(() => null)
       if (!res.ok) {
-        setError(payload?.error ?? t('onlinePayment.providerUnreachable'))
+        setError(messageForError(payload, t('onlinePayment.providerUnreachable')))
         return
       }
       await load()

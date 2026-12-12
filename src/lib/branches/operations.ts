@@ -28,7 +28,7 @@
 // BranchAccessError instead: the shift of another cashier and a missing
 // register assignment. Section 3 of the spec keeps those on 401/403.
 
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import {
   activities,
   appointments,
@@ -709,7 +709,8 @@ export async function lockBoundShift(
 export async function findOpenShiftOfCashier(
   tx: TenantDb,
   tenantId: string,
-  actorUserId: string
+  actorUserId: string,
+  branchId?: string | null
 ): Promise<{ id: string; branchId: string } | null> {
   const rows = await tx
     .select({ id: posOpeningEntries.id, branchId: posOpeningEntries.branchId })
@@ -718,11 +719,47 @@ export async function findOpenShiftOfCashier(
       and(
         eq(posOpeningEntries.tenantId, tenantId),
         eq(posOpeningEntries.userId, actorUserId),
-        eq(posOpeningEntries.status, 'open')
+        eq(posOpeningEntries.status, 'open'),
+        // The branch of the operation, when the caller names one (fix round 2,
+        // P1-6): the drawer of a shift of another branch holds the money of
+        // another site.
+        branchId ? eq(posOpeningEntries.branchId, branchId) : undefined
       )
     )
+    // The search is deterministic: without an order the database may answer
+    // with any of the open shifts of the cashier (fix round 2, P1-6).
+    .orderBy(desc(posOpeningEntries.openingTime), desc(posOpeningEntries.id))
     .limit(1)
     .for('update')
+  return rows[0] ?? null
+}
+
+/**
+ * The most recent shift of a cashier in a branch, whatever its state.
+ *
+ * It tells a collector who never opened a shift in that branch (the caller
+ * answers OPEN_SHIFT_REQUIRED) from a collector whose shift closed meanwhile
+ * (the caller answers SHIFT_NOT_OPEN, fix round 2, P2-10). The read locks
+ * nothing: the caller has no open shift to lock.
+ */
+export async function findLatestShiftOfCashier(
+  tx: TenantDb,
+  tenantId: string,
+  actorUserId: string,
+  branchId: string
+): Promise<{ id: string; status: string } | null> {
+  const rows = await tx
+    .select({ id: posOpeningEntries.id, status: posOpeningEntries.status })
+    .from(posOpeningEntries)
+    .where(
+      and(
+        eq(posOpeningEntries.tenantId, tenantId),
+        eq(posOpeningEntries.userId, actorUserId),
+        eq(posOpeningEntries.branchId, branchId)
+      )
+    )
+    .orderBy(desc(posOpeningEntries.openingTime), desc(posOpeningEntries.id))
+    .limit(1)
   return rows[0] ?? null
 }
 

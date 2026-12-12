@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Search, Plus, Minus, Trash2, CreditCard, Banknote, X, CheckCircle, ShoppingBag, Pause, Play, Clock, Package, RotateCcw, Loader2, Warehouse } from 'lucide-react'
@@ -34,7 +35,9 @@ import {
   type CheckoutIntentKind,
   type CurrentCheckout,
 } from '@/lib/pos/checkout-intent'
+import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
 import { PendingAttemptDialog } from '@/components/pos/PendingAttemptDialog'
+import { ShiftOpenModal } from '@/components/pos'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -180,6 +183,13 @@ export default function POSPage() {
   // hold and every sale, so the server knows the branch and the stock
   // location of the operation.
   const [activeShift, setActiveShift] = useState<{ id: string; warehouseId: string | null } | null>(null)
+  // Station QA (shift prefill): after the cash of a checkout was refused for want of an
+  // open shift, the register offers to open one over the cart that was kept.
+  const [showShiftOpenModal, setShowShiftOpenModal] = useState(false)
+  const [shiftRecovery, setShiftRecovery] = useState(false)
+  // The words of the refusals of the shift are the words of the product: the register
+  // is read in Arabic and in English, like the other POS client.
+  const t = useTranslations('posCheckout')
 
   // Modal states
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -376,25 +386,54 @@ export default function POSPage() {
   // Station 1.8: the open shift of the cashier is read from the server. A
   // request that names no shift while a shift of the cashier is open is
   // refused by the server, so the page has to send the id of the shift.
+  const loadCurrentShift = useCallback(async () => {
+    try {
+      const res = await fetch('/api/pos-opening-entries?current=true')
+      if (!res.ok) return
+      const data = await res.json()
+      const shift = data.shift ?? null
+      setActiveShift(shift ? { id: shift.id, warehouseId: shift.warehouseId ?? null } : null)
+    } catch (error) {
+      console.error('Error fetching active shift:', error)
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
-    const loadCurrentShift = async () => {
-      try {
-        const res = await fetch('/api/pos-opening-entries?current=true')
-        if (!res.ok) return
-        const data = await res.json()
-        if (cancelled) return
-        const shift = data.shift ?? null
-        setActiveShift(shift ? { id: shift.id, warehouseId: shift.warehouseId ?? null } : null)
-      } catch (error) {
-        console.error('Error fetching active shift:', error)
-      }
+    const load = async () => {
+      if (cancelled) return
+      await loadCurrentShift()
     }
-    void loadCurrentShift()
+    void load()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [loadCurrentShift])
+
+  /**
+   * The server refused the cash of this checkout because the shift it named is not
+   * open for this cashier any more. The refusal is definitive: nothing was written.
+   *
+   * The cart, the tenders and the credit stay exactly as the cashier left them, the
+   * state of the shift is read again, and the register offers to open a shift. The
+   * payment is never sent again by itself: after the shift is opened the cashier
+   * confirms it.
+   */
+  async function handleShiftRefusal(reason?: string) {
+    setShiftRecovery(true)
+    setShowShiftOpenModal(true)
+    toast.error(
+      reason === 'SHIFT_NOT_OPEN'
+        ? t('errors.shiftNotOpen')
+        : reason === 'OPEN_SHIFT_REQUIRED'
+          ? t('errors.openShiftRequired')
+          // A reason the screen does not know is answered in the words of the
+          // screen, never with the English sentence of the server (fix round 2,
+          // P2-11).
+          : t('errors.shiftRefusalGeneric')
+    )
+    await loadCurrentShift()
+  }
 
   // Refetch items when search changes (server-side filtering)
   useEffect(() => {
@@ -1483,14 +1522,27 @@ export default function POSPage() {
         setConflictNotice({ open: true, kind: 'sale' })
         toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
       } else {
-        const error = result.json as { error?: string } | null
-        // R2: the hold was changed by another cashier. The cart stays, the cashier has to
-        // recall the hold again before it is paid.
-        toast.error(
-          result.status === 409 && error?.error === 'Held sale was changed by another cashier'
-            ? 'The held sale was changed by another cashier. Recall the hold again before paying.'
-            : error?.error || 'Failed to complete sale. Please try again.'
-        )
+        const error = result.json as { error?: string; code?: string; reason?: string } | null
+        const refusalCode = readRefusalCode(error)
+        if (isShiftRefusalCode(refusalCode)) {
+          // Station QA (shift prefill): the cash of this checkout was refused because
+          // the shift it named is not open for this cashier. The cart and the tenders
+          // stay, the shift is read again and the register offers to open one.
+          await handleShiftRefusal(refusalCode)
+        } else {
+          // R2: the hold was changed by another cashier. The cart stays, the cashier has to
+          // recall the hold again before it is paid.
+          toast.error(
+            result.status === 409 && error?.error === 'Held sale was changed by another cashier'
+              ? 'The held sale was changed by another cashier. Recall the hold again before paying.'
+              // A refusal the screen does not know is answered in the words of the
+              // screen, never with the English sentence of the server (fix round 2,
+              // P2-11).
+              : refusalCode
+                ? t('errors.refusalGeneric')
+                : error?.error || 'Failed to complete sale. Please try again.'
+          )
+        }
       }
     } catch (error) {
       console.error('Error completing sale:', error)
@@ -2628,6 +2680,22 @@ export default function POSPage() {
         message="Clear current cart and start a return?"
         confirmText="Continue"
         variant="warning"
+      />
+
+      {/* Station QA (shift prefill): the register is never left without a way to open
+          a shift. After a refusal for want of an open shift the dialog opens over the
+          cart that was kept, and the payment is confirmed again by the cashier. */}
+      <ShiftOpenModal
+        isOpen={showShiftOpenModal}
+        onClose={() => setShowShiftOpenModal(false)}
+        onShiftOpened={(shift) => {
+          setActiveShift({ id: shift.id, warehouseId: shift.warehouseId ?? null })
+          setShowShiftOpenModal(false)
+          if (shiftRecovery) {
+            setShiftRecovery(false)
+            toast.success(t('posPage.shiftOpenedReconfirm'))
+          }
+        }}
       />
 
       {/* Issue #11: Return processing confirmation */}

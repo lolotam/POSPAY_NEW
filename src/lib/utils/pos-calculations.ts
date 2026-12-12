@@ -93,6 +93,17 @@ export interface ShiftSaleInput {
 export interface ComputeShiftKeptInput {
   sales: readonly ShiftSaleInput[]
   currency: string
+  /**
+   * The money that was collected in this shift against a sale of ANOTHER
+   * shift (owner decision B of 2026-12-11).
+   *
+   * A later cash collection belongs to the drawer of the collector, not to
+   * the drawer of the invoice. Such a row is money the shift kept, so it is
+   * counted per method; it is not a sale of the shift, so it never touches the
+   * total of the sales, the total of the returns or the number of the
+   * transactions of the shift.
+   */
+  extraPayments?: readonly ShiftPaymentRowInput[]
 }
 
 export interface ShiftMethodTotals {
@@ -288,6 +299,26 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
         methodTotals[method].transactionCount += 1
       }
     }
+  }
+
+  // The money that was collected in this shift against a sale of another
+  // shift (owner decision B): it is money of this drawer, and it is not a
+  // sale of this shift.
+  for (const payment of input.extraPayments ?? []) {
+    if (payment.voidedAt) continue
+    if (payment.reference === LEGACY_HEADER_PRIOR_ROWS_REFERENCE) continue
+    // Store credit is not money in the drawer, and neither is a payment the
+    // customer made on the page of the provider.
+    if (payment.method === 'credit' || payment.method === 'online') continue
+
+    ensureMethod(payment.method)
+    const amount = roundMoney(payment.amount, currency)
+    keptByMethod[payment.method] = addMoney(keptByMethod[payment.method] ?? zero, amount, currency)
+    methodTotals[payment.method].sales = addMoney(methodTotals[payment.method].sales, amount, currency)
+    methodTotals[payment.method].netSales = addMoney(methodTotals[payment.method].netSales, amount, currency)
+    // The number of the transactions of a method counts the transactions of
+    // the shift. A later collection against a sale of another shift is money
+    // of this drawer, not a transaction of the shift (fix round 2, P2-8).
   }
 
   return {

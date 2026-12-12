@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
+import { compareMoney, moneyInputStep, subMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
@@ -89,11 +89,14 @@ interface SaleData {
   /** The returns that are posted against the sale (station 3.4, decision D5). */
   returns?: { id: string; total: string }[]
   /**
-   * Station 1.9c.ii (review round 2): what the server answered a scoped person
-   * on the money of the sale. The screen takes the figures of a scoped person
-   * from the latest answer of the detail, and never works them out.
+   * Station 1.9c.ii (review round 2) and station QA (shift prefill): what the
+   * server answered on the money of the sale. The screen takes the amount
+   * that is still due from the latest answer of the detail (a realtime
+   * refresh carries a collection that happened while the screen was open) and
+   * never works it out for a scoped person.
    */
   totalPaid?: string
+  /** The amount that is still due, as exact decimal text. */
   balanceDue?: string
   settledOutsideScope?: boolean
   /** Whether the sale has a return that is not voided. */
@@ -878,8 +881,7 @@ export default function SalesInvoiceDetailPage() {
   const scopedDetail = sale.scope?.partial === true
   const detailPaidText =
     scopedDetail && sale.totalPaid !== undefined ? String(sale.totalPaid) : null
-  const detailDueText =
-    scopedDetail && sale.balanceDue !== undefined ? String(sale.balanceDue) : null
+  const detailDueText = sale.balanceDue !== undefined ? String(sale.balanceDue) : null
   const serverPaid =
     detailPaidText !== null
       ? parseFloat(detailPaidText)
@@ -896,14 +898,21 @@ export default function SalesInvoiceDetailPage() {
       : serverCarriesChange
         ? Math.max(0, serverPaid - changeAmount)
         : serverPaid
-  const balanceDue =
-    detailDueText !== null
-      ? parseFloat(detailDueText)
-      : serverTotals
-        ? parseFloat(serverTotals.balanceDue)
-        : scopedDetail
-          ? 0
-          : parseFloat(sale.total) - computedTotalPaid
+  // Station QA (shift prefill): the amount that is still owed, as the exact
+  // decimal text the server answered (the latest answer of the detail first,
+  // so a realtime refresh carries a collection that happened while the screen
+  // was open). A single fil is an amount, so the display and the action are
+  // never gated on a hundredth, and an invoice that owes nothing takes no
+  // money. A scoped person never falls back to a figure the screen worked out.
+  //
+  // This is the ONE balance of the screen: the figure that is displayed, the
+  // availability of the action and the prefill of the payment entry all read
+  // this text (Codex round 3, P2).
+  const balanceDueText = detailDueText
+    ?? serverTotals?.balanceDue
+    ?? (scopedDetail
+      ? '0'
+      : moneyText(subMoney(sale.total, computedTotalPaid, currency), currency))
   // Station 1.9c.ii (R-B7): the amount that is still due is the real one, and
   // the server says whether a part of the sale was settled with money the
   // person does not see. The screen never computes it: the difference between
@@ -922,7 +931,11 @@ export default function SalesInvoiceDetailPage() {
   // being a payment.
   function getPaymentEntryUrl() {
     if (!sale) return ''
-    const amountDue = Number.isFinite(balanceDue) ? Math.max(0, balanceDue) : 0
+    // The prefill is the balance of the screen itself: the freshest answer of
+    // the server, never a figure the screen worked out on its own.
+    const amountDue = compareMoney(balanceDueText, '0', currency) > 0
+      ? balanceDueText
+      : moneyText('0', currency)
     const params = new URLSearchParams({
       paymentType: 'receive',
       partyType: 'customer',
@@ -930,14 +943,15 @@ export default function SalesInvoiceDetailPage() {
       partyName: sale.customerName || sale.customer?.name || '',
       referenceType: 'sale',
       referenceId: sale.id,
-      amount: String(amountDue),
+      amount: amountDue,
       returnUrl: `/c/${tenantSlug}/sales/${sale.id}`,
     })
     return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
   }
 
+  const hasBalanceDue = compareMoney(balanceDueText, '0', currency) > 0
   const isVoid = sale.status === 'void'
-  const canPay = !isVoid && !sale.isReturn && (sale.status === 'pending' || sale.status === 'partial')
+  const canPay = !isVoid && !sale.isReturn && hasBalanceDue
   // Station 3.4 (decision D5): a sale that has an active return is not voided
   // (the mistake is corrected with a return, not with a void), so the action
   // is not offered and the reason is told (QA-047).
@@ -1171,10 +1185,10 @@ export default function SalesInvoiceDetailPage() {
                       {paidElsewhere && (
                         <p className="text-xs text-pp-fg-muted">{t('salesInvoice.paidElsewhereNote')}</p>
                       )}
-                      {balanceDue > 0.01 && (
+                      {hasBalanceDue && (
                         <div className="flex justify-between text-sm font-medium text-pp-warning">
                           <span>{t('salesInvoice.summaryBalanceDue')}</span>
-                          <span>{displayMoney(balanceDue, currency)}</span>
+                          <span>{displayMoney(balanceDueText, currency)}</span>
                         </div>
                       )}
                     </div>
@@ -1386,10 +1400,10 @@ export default function SalesInvoiceDetailPage() {
               <span className="text-pp-fg">{t('salesInvoice.summaryTotal')}</span>
               <span className="text-pp-fg">{displayMoney(parseFloat(sale.total), currency)}</span>
             </div>
-            {balanceDue > 0.01 && (
+            {hasBalanceDue && (
               <div className="flex justify-between text-sm font-semibold text-pp-warning">
                 <span>{t('salesInvoice.summaryBalanceDue')}</span>
-                <span>{displayMoney(balanceDue, currency)}</span>
+                <span>{displayMoney(balanceDueText, currency)}</span>
               </div>
             )}
           </div>

@@ -30,6 +30,8 @@ const ALLOWED_RELATIVE_PATHS = new Set(['src/lib/db/schema.ts'])
  */
 const ALLOWED_PRICE_ASSIGNMENT_PATHS = new Set([
   'src/lib/db/schema.ts',
+  // Test-only fixture rows shared by the shift checkout suites (sellingPrice: '10.000')
+  'src/lib/db/test-support/shift-checkout.ts',
   // New line-item row initializers (unitPrice: 0)
   'src/app/(dashboard)/purchase-orders/[id]/page.tsx',
   'src/app/(dashboard)/purchases/[id]/page.tsx',

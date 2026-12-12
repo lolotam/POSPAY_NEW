@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -657,5 +657,62 @@ describe('POSPaymentModal', () => {
     expect(screen.getByText('KWD 4.000')).toBeInTheDocument()
     expect(screen.getByText('Reduces what the customer owes')).toBeInTheDocument()
     expect(screen.getByText('KWD 6.000')).toBeInTheDocument()
+  })
+
+  // Station QA (append_cash_uses_all_lines): the new tender takes what is
+  // still due on the WHOLE list, the line the screen edits included. It used to
+  // take the amount of the line before it, because the remaining of the active
+  // line leaves that line out so it can be edited.
+  it('append_cash_uses_all_lines', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onTendersChangeSpy } = renderPaymentModal({
+      initialTenders: [{ id: 'tender-1', method: 'card', amount: '4.125' }],
+      initialCreditAmount: '1.000',
+      overrides: { total: 10 },
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Add another payment method' }))
+
+    // 10.000 less the card 4.125 and the store credit 1.000 is 4.875.
+    expect(onTendersChangeSpy).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'tender-1', method: 'card', amount: '4.125' }),
+      expect.objectContaining({ id: 'tender-2', method: 'cash', amount: '4.875' }),
+    ])
+
+    // The amount is a default: the cashier may still hand over more cash, and
+    // the change of the whole list is shown.
+    const amount = screen.getByDisplayValue('4.875')
+    await user.clear(amount)
+    await user.type(amount, '10')
+    expect(await screen.findByText('Change Due')).toBeInTheDocument()
+    expect(screen.getByText('KWD 5.125')).toBeInTheDocument()
+  })
+
+  it('append_cash_uses_all_lines starts a new tender at zero when the list already covers the sale', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    // The tenders cover the sale exactly.
+    const covered = renderPaymentModal({
+      initialTenders: [{ id: 'tender-1', method: 'card', amount: '10.000' }],
+      overrides: { total: 10 },
+    })
+    await user.click(await screen.findByRole('button', { name: 'Add another payment method' }))
+    expect(covered.onTendersChangeSpy).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'tender-1', method: 'card', amount: '10.000' }),
+      expect.objectContaining({ id: 'tender-2', method: 'cash', amount: '0.000' }),
+    ])
+
+    cleanup()
+
+    // The tenders are more than the sale: the new tender never goes negative.
+    const overpaid = renderPaymentModal({
+      initialTenders: [{ id: 'tender-1', method: 'card', amount: '12.000' }],
+      overrides: { total: 10 },
+    })
+    await user.click(await screen.findByRole('button', { name: 'Add another payment method' }))
+    expect(overpaid.onTendersChangeSpy).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'tender-1', method: 'card', amount: '12.000' }),
+      expect.objectContaining({ id: 'tender-2', method: 'cash', amount: '0.000' }),
+    ])
   })
 })

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   uuidSchema, optionalUuid, paginatedSearchSchema,
-  cartItemSchema, recordablePaymentMethodSchema, discountTypeSchema,
+  cartItemSchema, recordablePaymentMethodSchema, salePaymentReferenceSchema, discountTypeSchema,
   salesOrderStatusSchema, optimisticLockSchema, positiveCurrencySchema,
   currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
 } from './common'
@@ -87,7 +87,7 @@ const saleCartItemSchema = cartItemSchema.extend({
 const saleTenderSchema = z.object({
   method: recordablePaymentMethodSchema,
   amount: positiveCurrencySchema,
-  reference: z.string().max(255).optional(),
+  reference: salePaymentReferenceSchema.max(255).optional(),
   giftCardId: optionalUuid,
 })
 
@@ -254,7 +254,7 @@ export const voidSaleSchema = z.object({
 export const addSalePaymentSchema = z.object({
   amount: z.coerce.number().min(0, 'Amount cannot be negative').default(0),
   method: recordablePaymentMethodSchema.default('cash'),
-  reference: z.string().max(255).optional(),
+  reference: salePaymentReferenceSchema.max(255).optional(),
   creditAmount: z.coerce.number().min(0).default(0),
   addOverpaymentToCredit: z.boolean().optional().default(false),
 })

@@ -139,6 +139,8 @@ interface TenantFixture {
   itemId: string
   serviceTypeId: string
   branchId: string
+  posProfileId: string
+  shiftId: string
 }
 
 const KWD: TenantFixture = {
@@ -153,6 +155,8 @@ const KWD: TenantFixture = {
   vehicleId: '11111111-1111-4111-8111-111111111104',
   itemId: '11111111-1111-4111-8111-111111111105',
   serviceTypeId: '11111111-1111-4111-8111-111111111106',
+  posProfileId: '11111111-1111-4111-8111-111111111107',
+  shiftId: '11111111-1111-4111-8111-111111111108',
 }
 
 const SAR: TenantFixture = {
@@ -167,6 +171,8 @@ const SAR: TenantFixture = {
   vehicleId: '22222222-2222-4222-8222-222222222204',
   itemId: '22222222-2222-4222-8222-222222222205',
   serviceTypeId: '22222222-2222-4222-8222-222222222206',
+  posProfileId: '22222222-2222-4222-8222-222222222207',
+  shiftId: '22222222-2222-4222-8222-222222222208',
 }
 
 let activeTenant: TenantFixture = KWD
@@ -265,6 +271,21 @@ async function seedTenant(tenant: TenantFixture) {
     warehouseId: tenant.warehouseId,
     itemId: tenant.itemId,
     currentStock: '100.000',
+  })
+  await testDb.insert(schema.posProfiles).values({
+    id: tenant.posProfileId,
+    tenantId: tenant.tenantId,
+    branchId: tenant.branchId,
+    name: 'Main POS',
+    code: 'MAIN-POS',
+    warehouseId: tenant.warehouseId,
+  })
+  // The cashier of the shift is assigned to the register of that shift.
+  await testDb.insert(schema.posProfileUsers).values({
+    tenantId: tenant.tenantId,
+    posProfileId: tenant.posProfileId,
+    userId: tenant.userId,
+    isDefault: true,
   })
   await testDb.insert(schema.serviceTypes).values({
     id: tenant.serviceTypeId,
@@ -484,6 +505,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
     await testDb.delete(schema.payments)
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.sales)
+    await testDb.delete(schema.posOpeningEntries)
     await testDb.delete(schema.stockMovements)
     await testDb.delete(schema.workOrderParts)
     await testDb.delete(schema.workOrderServices)
@@ -492,6 +514,23 @@ describe('work order money at the currency decimals (PGlite)', () => {
       .update(schema.warehouseStock)
       .set({ currentStock: '100.000' })
     await testDb.update(schema.customers).set({ balance: '0.000' })
+
+    // Fix round 2, P1-2: the cash of an invoice is taken in the open shift of
+    // the cashier in the branch of the work order, so every tenant of this
+    // fixture works in an open shift.
+    for (const tenant of [KWD, SAR]) {
+      await testDb.insert(schema.posOpeningEntries).values({
+        id: tenant.shiftId,
+        tenantId: tenant.tenantId,
+        branchId: tenant.branchId,
+        entryNumber: `OPEN-${tenant.slug}`,
+        posProfileId: tenant.posProfileId,
+        userId: tenant.userId,
+        warehouseId: tenant.warehouseId,
+        status: 'open',
+        openingTime: new Date('2026-12-01T08:00:00Z'),
+      })
+    }
   })
 
   it('stores a KWD work order with a fil-priced part and fil-priced labour at three decimals', async () => {

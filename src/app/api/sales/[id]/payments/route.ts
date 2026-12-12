@@ -19,6 +19,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { findLatestShiftOfCashier, findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
@@ -211,8 +212,10 @@ export async function GET(
             allocatedAmount: je.allocatedAmount,
             createdAt: je.createdAt,
           })),
-          totalPaid: String(moneyNumber(totalPaid, currency)),
-          balanceDue: String(moneyNumber(balanceDue, currency)),
+          // Station QA (shift prefill): the money of the invoice travels as
+          // exact decimal text at the decimals of the currency.
+          totalPaid: moneyText(totalPaid, currency),
+          balanceDue: moneyText(balanceDue, currency),
         })
       }
 
@@ -258,7 +261,9 @@ export async function GET(
           status: sale.status,
           // The header of the sale is the sum of every branch, so it is not
           // answered; the sum of the rows the person may see takes its place.
-          paidAmountInScope: String(moneyNumber(inScopeAllocations.directPaid, currency)),
+          // Station QA (shift prefill): exact decimal text at the decimals of
+          // the currency, like every other balance of the answer.
+          paidAmountInScope: moneyText(inScopeAllocations.directPaid, currency),
         },
         payments: scopedPaymentRows.map(p => {
           const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
@@ -294,8 +299,10 @@ export async function GET(
           allocatedAmount: je.allocatedAmount,
           createdAt: je.createdAt,
         })),
-        totalPaid: String(moneyNumber(paidInScope, currency)),
-        balanceDue: String(moneyNumber(balanceDue, currency)),
+        // Station QA (shift prefill): exact decimal text at the decimals of
+        // the currency.
+        totalPaid: moneyText(paidInScope, currency),
+        balanceDue: moneyText(balanceDue, currency),
         settledOutsideScope,
         scope: { mode: 'scoped', partial: true },
       })
@@ -408,6 +415,73 @@ export async function POST(
 
           if (totalPayment <= 0) {
             return NextResponse.json({ error: 'Payment amount is required' }, { status: 400 })
+          }
+
+          // Owner decision B (2026-12-11): a cash collection taken later belongs
+          // to the drawer of the collector. It is refused when the collector has
+          // no open shift, and the money lands in the drawer of the shift that
+          // is open now, not in the drawer of the shift of the invoice.
+          //
+          // Only cash is gated: a card or a KNET collection is not money of a
+          // drawer, and the store credit of a customer is not money at all.
+          //
+          // The shift is the FIRST lock of this write, the same order the sale
+          // takes (shift -> sale), so two writers cannot deadlock.
+          const collectionMethod = method || 'cash'
+          const takesCash =
+            collectionMethod === 'cash' &&
+            compareMoney(moneyText(cashCardAmount, currency), '0', currency) > 0
+          let collectorShiftId: string | null = null
+          if (takesCash) {
+            // The branch of the invoice is read before any lock: the shift of
+            // the collector is the FIRST lock of this write (shift -> sale) and
+            // it has to be a shift of the branch of the invoice (fix round 2,
+            // P1-6). This read locks nothing, so the order of the locks does
+            // not change. An invoice the person does not see is answered by
+            // the transaction below (404), never by a refusal about a shift.
+            const [invoiceBranch] = await db
+              .select({ branchId: sales.branchId })
+              .from(sales)
+              .where(and(eq(sales.id, saleId), eq(sales.tenantId, session.user.tenantId)))
+              .limit(1)
+
+            if (invoiceBranch) {
+              const openShift = await findOpenShiftOfCashier(
+                db,
+                session.user.tenantId,
+                userId,
+                invoiceBranch.branchId,
+              )
+              if (!openShift) {
+                // The collector worked in the branch of the invoice and his
+                // shift closed meanwhile: the collection is refused because
+                // that shift is not open any more (fix round 2, P2-10).
+                const lastShift = await findLatestShiftOfCashier(
+                  db,
+                  session.user.tenantId,
+                  userId,
+                  invoiceBranch.branchId,
+                )
+                if (lastShift) {
+                  return NextResponse.json(
+                    {
+                      error: 'This shift is not open',
+                      code: 'SHIFT_NOT_OPEN',
+                      reason: 'SHIFT_NOT_OPEN',
+                    },
+                    { status: 409 },
+                  )
+                }
+                return NextResponse.json(
+                  {
+                    error: 'A cash collection needs an open shift: open a shift before you collect',
+                    code: 'OPEN_SHIFT_REQUIRED',
+                  },
+                  { status: 400 },
+                )
+              }
+              collectorShiftId = openShift.id
+            }
           }
 
           // Create payment in transaction with row-level locking
@@ -558,7 +632,10 @@ export async function POST(
 
             // Reject payment that exceeds remaining balance unless overpayment-to-credit is explicitly requested
             if (totalPayment > balanceDue && !addOverpaymentToCredit) {
-              throw new Error(`OVERPAYMENT:${balanceDue}`)
+              // The figure of the refusal travels as the exact decimal text
+              // of the money module: a number would drop the fils of a dinar
+              // (fix round 2, P2-12).
+              throw new Error(`OVERPAYMENT:${moneyText(outstanding, currency)}`)
             }
 
             // Station 3.4 (decision D4, fix round 6): the excess of the
@@ -727,9 +804,14 @@ export async function POST(
                           // above stays gross: it is the cash the cashier
                           // handed over.
                           appliedAmount: toDbAmount(appliedCashText, currency, { integerDigits: 11 }),
-                          method: method || 'cash',
+                          method: collectionMethod,
                           reference: reference || null,
                           receivedBy: userId,
+                          // Owner decision B: the cash of a later collection
+                          // counts in the drawer of the collector. A row that
+                          // is not cash keeps NULL, so it is still read through
+                          // its sale, the way it was before.
+                          posOpeningEntryId: collectionMethod === 'cash' ? collectorShiftId : null,
                         }),
                       ]
                     : []),

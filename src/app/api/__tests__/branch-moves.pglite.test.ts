@@ -96,6 +96,8 @@ const BRANCH_B = 'bbbb2222-2222-4222-8222-222222222222'
 const WH_A = 'cccc1111-1111-4111-8111-111111111111'
 const WH_B = 'cccc2222-2222-4222-8222-222222222222'
 const PROFILE_A = 'dddd1111-1111-4111-8111-111111111111'
+/** The shift the collector opens after the move (owner decision B). */
+const COLLECTOR_SHIFT_ID = 'eeee1111-1111-4111-8111-111111111111'
 
 function makeRequest(
   url: string,
@@ -260,6 +262,26 @@ async function createClosedShiftWithPartialSale() {
   const closeBody = (await closeRes.json()) as { closingEntry: { id: string } }
 
   return { openingId: opening.id, saleId: sale.id, closingId: closeBody.closingEntry.id }
+}
+
+/**
+ * An open shift of the collector: the cash of a later collection counts in
+ * the drawer of the collector and not in the drawer of the shift of the
+ * invoice (owner decision B of 2026-12-11).
+ */
+async function openCollectorShift(branchId: string) {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.posOpeningEntries).values({
+      id: COLLECTOR_SHIFT_ID,
+      tenantId: TENANT_ID,
+      branchId,
+      entryNumber: 'OPEN-000002',
+      posProfileId: PROFILE_A,
+      userId: USER_ID,
+      warehouseId: WH_A,
+      status: 'open',
+    })
+  })
 }
 
 describe('Station 1.8 dispatch 5: branch moves with history & post-move refusals (PGlite)', () => {
@@ -557,6 +579,15 @@ describe('Station 1.8 dispatch 5: branch moves with history & post-move refusals
     expect(voidMovements).toHaveLength(0)
     expect(paymentsBeforePay).toHaveLength(1)
     expect(paymentsBeforePay[0].voidedAt).toBeNull()
+
+    // The collector opens a shift of his own: the cash of the collection
+    // belongs to the drawer of the collector (owner decision B of
+    // 2026-12-11). The shift of the invoice is closed and cannot take it.
+    //
+    // Fix round 2, P1-6: the shift of the collector has to be an open shift
+    // in the branch of the invoice he collects on, so this one is opened in
+    // BRANCH_A (the branch the invoice still carries after the move).
+    await openCollectorShift(BRANCH_A)
 
     // Paying the remaining balance on the old invoice after the warehouse moved still stamps BRANCH_A
     const idemKey = crypto.randomUUID()

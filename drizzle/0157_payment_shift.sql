@@ -1,0 +1,4 @@
+ALTER TABLE "payments" ADD COLUMN "pos_opening_entry_id" uuid;--> statement-breakpoint
+ALTER TABLE "pos_opening_entries" ADD CONSTRAINT "pos_opening_entries_tenant_id_id_key" UNIQUE("tenant_id","id");--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_tenant_id_pos_opening_entry_id_fkey" FOREIGN KEY ("tenant_id","pos_opening_entry_id") REFERENCES "public"."pos_opening_entries"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_payments_tenant_shift" ON "payments" USING btree ("tenant_id","pos_opening_entry_id") WHERE "payments"."pos_opening_entry_id" IS NOT NULL;

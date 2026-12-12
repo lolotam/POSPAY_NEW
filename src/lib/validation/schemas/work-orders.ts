@@ -14,6 +14,7 @@ import {
   checklistResponseSchema,
   checklistItemTypeSchema,
   recordablePaymentMethodSchema,
+  salePaymentReferenceSchema,
 } from './common'
 
 // ==================== WORK ORDERS ====================
@@ -116,7 +117,7 @@ export const createWorkOrderInvoiceSchema = z.object({
   paymentMethod: recordablePaymentMethodSchema.optional(),
   paidAmount: z.coerce.number().min(0).default(0),
   creditAmount: z.coerce.number().min(0).default(0),
-  reference: z.string().max(500).nullish(),
+  reference: salePaymentReferenceSchema.max(500).nullish(),
   addOverpaymentToCredit: z.boolean().optional(),
 })
 

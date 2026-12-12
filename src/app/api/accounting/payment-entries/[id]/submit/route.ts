@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, sales } from '@/lib/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { addMoney, compareMoney, roundMoney } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPaymentEntryToGL, updateInvoiceOutstanding, createPaymentLedgerEntries } from '@/lib/accounting/payment-entry'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -10,7 +13,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -89,6 +92,87 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         amount: Number(d.amount),
         description: d.description,
       })),
+    }
+
+    // Stage 3 critique, item 1: the draft carries the balance the client sent
+    // when it was created, and that balance may be stale by the time the entry
+    // is submitted: two drafts of the same amount can be written against one
+    // debt. The live balance is recomputed here, before a single line reaches
+    // the ledger, so a second draft is refused with no GL effect.
+    //
+    // The sales the entry allocates to are locked FOR UPDATE in a fixed order
+    // (the order of their ids), so two submits of the same invoices take the
+    // locks in the same order and cannot deadlock, and the balance cannot
+    // change between this check and the update of the invoice below.
+    const saleReferenceIds = [
+      ...new Set(
+        references
+          .filter((reference) => reference.referenceType === 'sale')
+          .map((reference) => reference.referenceId),
+      ),
+    ].sort()
+
+    if (saleReferenceIds.length > 0) {
+      const lockedSales = new Map<string, string>()
+      for (const saleId of saleReferenceIds) {
+        const [lockedSale] = await tx
+          .select({ id: sales.id, total: sales.total, status: sales.status, isReturn: sales.isReturn, branchId: sales.branchId })
+          .from(sales)
+          .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
+          .for('update')
+        assertRowFoundInScope(COMPANY_SCOPE, lockedSale)
+        if (
+          lockedSale.isReturn ||
+          !['pending', 'partial', 'completed'].includes(lockedSale.status)
+        ) {
+          return NextResponse.json(
+            { error: 'This invoice cannot receive a payment', code: 'SALE_NOT_PAYABLE', saleId },
+            { status: 400 },
+          )
+        }
+        lockedSales.set(lockedSale.id, moneyText(lockedSale.total, currency))
+      }
+
+      // Every allocation of this entry is summed per sale: one entry may
+      // allocate to the same invoice more than once.
+      const allocatedBySale = new Map<string, string>()
+      for (const reference of references) {
+        if (reference.referenceType !== 'sale') continue
+        const previous = allocatedBySale.get(reference.referenceId) ?? roundMoney('0', currency)
+        allocatedBySale.set(
+          reference.referenceId,
+          addMoney(previous, moneyText(reference.allocatedAmount, currency), currency),
+        )
+      }
+
+      // The screen of this route is a company screen, so the money of the
+      // invoice is read at company scope: a payment that was taken in another
+      // branch counts, and the entry can never allocate more than what is
+      // still owed.
+      for (const [saleId, allocatedText] of allocatedBySale) {
+        const saleTotal = lockedSales.get(saleId)
+        if (saleTotal === undefined) continue
+        const allocations = await readSalePaymentAllocations(
+          { elevated: true },
+          COMPANY_SCOPE,
+          tx,
+          tenantId,
+          saleId,
+          currency,
+        )
+        const { outstanding } = saleOutstanding(saleTotal, allocations, currency)
+        if (compareMoney(allocatedText, outstanding, currency) > 0) {
+          return NextResponse.json(
+            {
+              error: `Allocated amount (${allocatedText}) exceeds what is still due on the invoice (${outstanding})`,
+              code: 'AMOUNT_OVER_OUTSTANDING',
+              saleId,
+              outstanding,
+            },
+            { status: 400 },
+          )
+        }
+      }
     }
 
     // 1. Create GL entries

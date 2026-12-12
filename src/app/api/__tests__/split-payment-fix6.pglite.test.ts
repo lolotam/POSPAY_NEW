@@ -99,6 +99,8 @@ const USER_ID = '22222222-2222-4222-8222-222222222222'
 const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444444'
 const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
+/** The shift the cashier of the suite works in (owner decision A of 2026-12-11). */
+const CASHIER_SHIFT_ID = '55555555-5555-4555-8555-555555555555'
 
 /** The line of 4.000, the line of 6.000 and the tracked item of the legacy line. */
 const ITEM_A = '77777777-7777-4777-8777-777777777771'
@@ -200,6 +202,35 @@ async function seedModesOfPayment() {
     { tenantId: TENANT_ID, name: 'KNET', type: 'bank', methodKey: 'knet', defaultAccountId: ACCOUNTS.knetBank, isEnabled: true, sortOrder: 3 },
     { tenantId: TENANT_ID, name: 'Transfer', type: 'bank', methodKey: 'bank_transfer', defaultAccountId: ACCOUNTS.cardBank, isEnabled: true, sortOrder: 4 },
   ])
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11): a sale that
+ * takes cash needs an open shift of the cashier, and a later cash collection
+ * needs one too (owner decision B).
+ *
+ * The helper opens the shift the cashier of the suite works in, on the
+ * register and the stock location of the branch, with the cash the drawer
+ * holds when the shift opens.
+ */
+async function openShiftForCashier() {
+  await db.insert(schema.posOpeningEntries).values({
+    id: CASHIER_SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000001',
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date(),
+  })
+  await db.insert(schema.posOpeningBalances).values({
+    tenantId: TENANT_ID,
+    openingEntryId: CASHIER_SHIFT_ID,
+    paymentMethod: 'cash',
+    openingAmount: '100.000',
+  })
 }
 
 async function ledgerBalance(voucherType: string, voucherId: string) {
@@ -400,6 +431,10 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
     })
 
     await seedLedger()
+
+    // The cashier works in an open shift: a sale that takes cash needs one,
+    // and so does a later cash collection (owner decisions A and B of 2026-12-11).
+    await openShiftForCashier()
   }, 240_000)
 
   afterAll(async () => {

@@ -862,12 +862,20 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // money that is really still due, so the read of the money of the sale
     // lifts the scope as well. The read writes nothing. No other path may
     // lift the scope.
+    //
+    // Station QA (stage 3 critique, item 2): the settlement of the provider
+    // reads the money of the authorised invoice at company scope as well,
+    // and the drawer of a shift lifts it for the payment rows that name the
+    // shift while their invoice lives in another branch (owner decision B).
+    // No other path may lift the scope.
     expect(callers.sort()).toEqual([
       'src/app/api/sales/[id]/payment-link/route.ts',
       'src/app/api/sales/[id]/payments/route.ts',
       'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',
       'src/lib/branches/scope.ts',
+      'src/lib/payments/gateways/tenant-sale-payment.ts',
+      'src/lib/pos/shift-drawer-cash.ts',
     ])
   })
 
@@ -893,6 +901,10 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // header and the payments that were taken in another branch as well).
     // That read reads only, and the money of the branches of the person
     // stays a figure of its own.
+    //
+    // Station QA (shift prefill, stage 3 critique, item 5): that one read
+    // answers EVERY row of the visible page, a company person included, and
+    // it is restricted to the ids of the sales of the page.
     //
     // The count is four in the merged code: the named read of the list
     // (B12), the read of the origin of the return (station 1.9, K7), the
@@ -928,6 +940,23 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     expect(content).toContain('readSalePaymentAllocations')
   })
 
+
+  it('lifts the branch scope in the read of the drawer of a shift only', () => {
+    const content = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/lib/pos/shift-drawer-cash.ts'),
+      'utf8',
+    )
+    const calls = content.split('withScopeElevated(').length - 1
+
+    // Station QA (shift prefill), owner decision B: a payment that names a
+    // shift belongs to the drawer of that shift wherever the invoice lives.
+    // The row of a later collection carries the branch of the invoice, and
+    // the money tables hide the rows of the other branches, so the read of
+    // the payments that name this shift against a sale of another shift lifts
+    // the scope for the time of the read. It reads only.
+    expect(calls).toBe(1)
+    expect(content).toContain('eq(payments.posOpeningEntryId, openingEntryId)')
+  })
 
   it('lifts the branch scope in the reads of the sale and in the void path only', () => {
     const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/[id]/route.ts'), 'utf8')

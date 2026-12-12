@@ -79,6 +79,8 @@ const SECOND_ITEM_ID = '55555555-5555-4555-8555-555555555556'
 const ORIG_SALE_ID = '66666666-6666-4666-8666-666666666666'
 const KEY_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
 const KEY_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
+const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444401'
+const SHIFT_ID = '55555555-5555-4555-8555-555555555501'
 
 function buildSession() {
   return {
@@ -194,6 +196,53 @@ function validSaleBody(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11).
+ *
+ * A cash sale needs an open shift of the cashier, and the cash of the sale
+ * belongs to the drawer of that shift. The fixture opens one shift for the
+ * cashier, with the register of the branch and a cash opening balance.
+ */
+async function openShiftForCashier() {
+  await db.insert(schema.posProfiles).values({
+    id: POS_PROFILE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    warehouseId: WAREHOUSE_ID,
+    name: 'Main POS',
+    status: 'active',
+    allowRateChange: true,
+    allowDiscountChange: true,
+    maxDiscountPercent: '100',
+  })
+
+  await db.insert(schema.posProfileUsers).values({
+    tenantId: TENANT_ID,
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    isDefault: true,
+  })
+
+  await db.insert(schema.posOpeningEntries).values({
+    id: SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000001',
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+
+  await db.insert(schema.posOpeningBalances).values({
+    tenantId: TENANT_ID,
+    openingEntryId: SHIFT_ID,
+    paymentMethod: 'cash',
+    openingAmount: '100.000',
+  })
+}
+
 describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
@@ -287,6 +336,10 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
         currentStock: '10.000',
       },
     ])
+
+    // The cashier opens a shift before the checkout: the cash of the sale
+    // belongs to the drawer of that shift.
+    await openShiftForCashier()
   }, 240_000)
 
   beforeEach(async () => {

@@ -936,6 +936,10 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       expect(woRes.status).toBe(200)
       const wo = (await woRes.json()) as { id: string }
 
+      // Fix round 2, P1-2: the cash of the invoice is taken in the open
+      // shift of the cashier in the branch of the work order.
+      const invoiceShift = await openShiftViaApi(PROFILE_B1)
+
       const invRes = await invoiceWorkOrder(
         makeRequest(`http://localhost/api/work-orders/${wo.id}/invoice`, 'POST', {
           paymentMethod: 'cash',
@@ -944,6 +948,15 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         idParams(wo.id)
       )
       expect(invRes.status).toBe(200)
+
+      // The shift is closed before the branch is deactivated: a branch that
+      // still has an open shift cannot be deactivated.
+      await withoutTenant((tx) =>
+        tx
+          .update(schema.posOpeningEntries)
+          .set({ status: 'closed' })
+          .where(eq(schema.posOpeningEntries.id, invoiceShift.id))
+      )
 
       // 4. Prepare submitted Purchase on WH_B1
       const purchCreate = mustRespond(

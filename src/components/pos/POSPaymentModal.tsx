@@ -317,8 +317,6 @@ export function POSPaymentModal({
       currencyCode,
     )
     const payableText = compareMoney(rawPayable, zero, currencyCode) < 0 ? zero : rawPayable
-    const rawRemaining = subMoney(payableText, parseInputMoneyText(creditAmount, currencyCode), currencyCode)
-    const remainingText = compareMoney(rawRemaining, zero, currencyCode) < 0 ? zero : rawRemaining
     const exactValue = moneyNumber(activeRemainingText, currencyCode)
     const payableValue = moneyNumber(payableText, currencyCode)
     const amounts: { id: string; label: string; value: number }[] = [
@@ -368,7 +366,13 @@ export function POSPaymentModal({
       enabledPaymentMethods.find((pm) => pm.isDefault)?.paymentMethod ??
       enabledPaymentMethods[0]?.paymentMethod ??
       'cash'
-    const amount = activeRemainingText
+    // Station QA: the new tender takes what is still due on the WHOLE list,
+    // the last line included. `activeRemainingText` leaves the last line out
+    // so that line can be edited, which made a new tender repeat the amount
+    // of the line before it. `balanceDueText` counts every tender and the
+    // store credit and never goes below zero, so a sale that is already
+    // covered starts its new tender at zero.
+    const amount = balanceDueText
     // The identity of the tender is the first free number: it is stable and
     // it never repeats, so a tender can be removed by it.
     const used = new Set(tenders.map((tender) => tender.id))

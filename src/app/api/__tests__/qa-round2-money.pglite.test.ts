@@ -185,6 +185,9 @@ const WAREHOUSE_ID = '77777777-7777-4777-8777-777777777777'
 const ITEM_ID = '88888888-8888-4888-8888-888888888888'
 const PROFILE_ID = '44444444-4444-4444-8444-444444444444'
 const SHIFT_ID = '55555555-5555-4555-8555-555555555555'
+// The shift the collector opens: the cash of a collection needs a drawer
+// (owner decision B of 2026-12-11).
+const COLLECTOR_SHIFT_ID = '55555555-5555-4555-8555-555555555556'
 const LEGACY_SALE_ID = '99999999-9999-4999-8999-999999999991'
 const JE_SALE_ID = '99999999-9999-4999-8999-999999999992'
 const DRAFT_PE_SALE_ID = '99999999-9999-4999-8999-999999999993'
@@ -248,6 +251,24 @@ async function drawerCashOf(shiftId: string): Promise<string> {
     currency: 'KWD',
   })
   return summary.expectedCash
+}
+
+/**
+ * An open shift of the collector: the cash of a later collection needs
+ * the drawer of the collector (owner decision B of 2026-12-11).
+ */
+async function openShift() {
+  await db.insert(schema.posOpeningEntries).values({
+    id: COLLECTOR_SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000003',
+    posProfileId: PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date(SALE_DAY),
+  })
 }
 
 describe('The money of a legacy sale and the end of a day (PGlite)', () => {
@@ -365,6 +386,10 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
   // ─── R2-01: the legacy money of a sale ─────────────────────────────────────
 
   it('writes the money of the header of a legacy sale as a row of its own (R2-01)', async () => {
+    // The collector opens a shift: the cash of the collection needs a
+    // drawer (owner decision B of 2026-12-11).
+    await openShift()
+
     // A sale that was paid before the tenders existed: 4.000 on the header
     // of the sale, and no payment row at all.
     await db.insert(schema.sales).values({
@@ -483,6 +508,10 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
   })
 
   it('keeps the money of the header when a collection follows a cancelled entry (R2-01)', async () => {
+    // The collector opens a shift: the cash of the collection needs a
+    // drawer (owner decision B of 2026-12-11).
+    await openShift()
+
     // A sale of 10.000 that was paid 2.000 at the counter before the
     // tenders existed, and 3.000 with a journal entry that was cancelled
     // afterwards. The header of the sale still carries the 5.000.

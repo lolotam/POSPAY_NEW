@@ -1205,6 +1205,11 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   index('idx_pos_opening_entries_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   // The branch key of the shift stamp (station 1.8): the tenant is on both sides.
   unique('pos_opening_entries_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
+  // The tenant key of the shift (owner decision B): a payment row names the
+  // shift whose drawer holds its money with the tenant on both sides. The key
+  // is the tenant and the id alone, because the collector of a later payment
+  // may work in another branch than the branch of the invoice.
+  unique('pos_opening_entries_tenant_id_id_key').on(table.tenantId, table.id),
   foreignKey({
     name: 'pos_opening_entries_branch_id_branches_tenant_id_id_fk',
     columns: [table.tenantId, table.branchId],
@@ -2702,6 +2707,13 @@ export const payments = pgTable('payments', {
   saleId: uuid('sale_id').notNull().references(() => sales.id),
   // The branch this payment was taken at (station 1.8): required after the contract step.
   branchId: uuid('branch_id').notNull(),
+  // The shift whose drawer holds this money (station QA, owner decision B).
+  // A cash payment that is collected later belongs to the drawer of the
+  // collector, which is not the shift of the invoice: the drawer can no longer
+  // reach the money through the sale alone. NULL means the row was written
+  // before this column existed: such a row is read through its sale, the way
+  // every row was read before. No backfill.
+  posOpeningEntryId: uuid('pos_opening_entry_id'),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   // Station 3.4, fix round 7 (QA): the part of the receipt that settled the
   // invoice. The gross amount above is what the cashier handed over (the
@@ -2736,7 +2748,25 @@ export const payments = pgTable('payments', {
     columns: [table.tenantId, table.branchId, table.saleId],
     foreignColumns: [sales.tenantId, sales.branchId, sales.id],
   }),
+  // The shift of the payment is a shift of the same company (owner decision B).
+  // The branch is deliberately not part of the key: a payment still sits on
+  // the branch of its invoice, while the collector who took the money later may
+  // work in another branch.
+  foreignKey({
+    // The name stays inside the 63 characters PostgreSQL keeps for an
+    // identifier: a longer one is truncated by the database and the catalog of
+    // the schema no longer matches the name declared here.
+    name: 'payments_tenant_id_pos_opening_entry_id_fkey',
+    columns: [table.tenantId, table.posOpeningEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.id],
+  }),
   index('idx_payments_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
+  // The read path of the drawer (owner decision B): the rows that name a
+  // shift. A legacy row (NULL) is read through its sale, so it is not in the
+  // index (fix round 2, P1-4).
+  index('idx_payments_tenant_shift')
+    .on(table.tenantId, table.posOpeningEntryId)
+    .where(sql`${table.posOpeningEntryId} IS NOT NULL`),
 ])
 
 // Refund audit trail (8K)

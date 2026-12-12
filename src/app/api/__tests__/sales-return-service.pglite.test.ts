@@ -84,6 +84,8 @@ const WAREHOUSE_ID = 'cccc1111-1111-4111-8111-111111114001'
 const CUSTOMER_ID = 'dddd1111-1111-4111-8111-111111114001'
 const SERVICE_ID = 'eeee1111-1111-4111-8111-111111114001'
 const PRODUCT_ID = 'eeee2222-2222-4222-8222-222222224001'
+const POS_PROFILE_ID = 'ffff1111-1111-4111-8111-111111114001'
+const SHIFT_ID = 'ffff2222-2222-4222-8222-222222224001'
 
 function buildSession() {
   return {
@@ -110,6 +112,57 @@ function makeSaleRequest(body: unknown): NextRequest {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+  })
+}
+
+/**
+ * The open shift of the cashier (owner decision A of 2026-12-11).
+ *
+ * A cash sale needs an open shift of the cashier, and the cash of a refund
+ * comes out of the drawer of the shift of the operation. The fixture opens
+ * one shift for the cashier, with the register of the branch and a cash
+ * opening balance, so the drawer of the shift holds the money a refund takes
+ * out.
+ */
+async function openShiftForCashier() {
+  await withoutTenant(async (tx) => {
+    await tx.insert(schema.posProfiles).values({
+      id: POS_PROFILE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      warehouseId: WAREHOUSE_ID,
+      name: 'Main POS',
+      status: 'active',
+      allowRateChange: true,
+      allowDiscountChange: true,
+      maxDiscountPercent: '100',
+    })
+
+    await tx.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID,
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
+      isDefault: true,
+    })
+
+    await tx.insert(schema.posOpeningEntries).values({
+      id: SHIFT_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      entryNumber: 'OPEN-000001',
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
+      warehouseId: WAREHOUSE_ID,
+      status: 'open',
+      openingTime: new Date('2026-12-01T08:00:00Z'),
+    })
+
+    await tx.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: SHIFT_ID,
+      paymentMethod: 'cash',
+      openingAmount: '100.000',
+    })
   })
 }
 
@@ -219,6 +272,10 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         },
       ])
     })
+
+    // The cashier opens a shift before the sale: the cash of the sale and the
+    // cash of the refund belong to the drawer of that shift.
+    await openShiftForCashier()
   }, 240_000)
 
   afterAll(async () => {

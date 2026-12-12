@@ -296,7 +296,7 @@ async function saleWallClock(saleId: string): Promise<string> {
 }
 
 /** A cash sale that names no shift. */
-function cashSaleRequest() {
+function cashSaleRequest(overrides: Record<string, unknown> = {}) {
   return saleRequest({
     customerId: CUSTOMER_ID,
     warehouseId: WAREHOUSE_ID,
@@ -313,6 +313,7 @@ function cashSaleRequest() {
     tax: 0,
     total: 10,
     payments: [{ method: 'cash', amount: 10 }],
+    ...overrides,
   })
 }
 
@@ -493,6 +494,60 @@ describe('The money of a sale and the receivables of the company (fix round 3, P
     expect(sale.posOpeningEntryId).toBe(SHIFT_ID)
   })
 
+  it('refuses a late shift on another register and warehouse in the same branch', async () => {
+    const otherWarehouseId = '33333333-3333-4333-8333-333333333334'
+    const otherProfileId = '44444444-4444-4444-8444-444444444445'
+    await db.insert(schema.warehouses).values({
+      id: otherWarehouseId, tenantId: TENANT_ID, branchId: BRANCH_ID,
+      name: 'Other Warehouse', code: 'OTHER',
+    })
+    await db.insert(schema.posProfiles).values({
+      id: otherProfileId, tenantId: TENANT_ID, branchId: BRANCH_ID,
+      name: 'Other Register', warehouseId: otherWarehouseId,
+    })
+    await db.insert(schema.posProfileUsers).values({
+      tenantId: TENANT_ID, posProfileId: otherProfileId, userId: USER_ID,
+    })
+    await openShift()
+    await db.update(schema.posOpeningEntries)
+      .set({ posProfileId: otherProfileId, warehouseId: otherWarehouseId })
+      .where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+    mockFindOpenShiftOfCashier.mockResolvedValueOnce(null)
+
+    const response = await createSale(cashSaleRequest())
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'OPEN_SHIFT_REQUIRED' })
+    expect(await db.select().from(schema.sales)).toHaveLength(0)
+    expect(await db.select().from(schema.payments)).toHaveLength(0)
+    expect(await db.select().from(schema.glEntries)).toHaveLength(0)
+  })
+
+  it('locks a matching late shift before locking the held cart', async () => {
+    await openShift()
+    const expiresAt = new Date(Date.now() + 60_000)
+    const [hold] = await db.insert(schema.heldSales).values({
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      warehouseId: WAREHOUSE_ID,
+      holdNumber: 'HOLD-LATE',
+      heldBy: USER_ID,
+      cartItems: [],
+      expiresAt,
+    }).returning()
+    mockFindOpenShiftOfCashier.mockResolvedValueOnce(null)
+    recordedQueries.length = 0
+
+    const response = await createSale(cashSaleRequest({
+      heldSaleId: hold.id,
+      heldSaleRevision: hold.expiresAt.toISOString(),
+    }))
+    expect(response.status).toBe(200)
+    const shiftLock = recordedQueries.findIndex(({ text }) => /from "pos_opening_entries".*for share/i.test(text))
+    const holdLock = recordedQueries.findIndex(({ text }) => /from "held_sales".*for update/i.test(text))
+    expect(shiftLock).toBeGreaterThanOrEqual(0)
+    expect(holdLock).toBeGreaterThan(shiftLock)
+  })
+
   // ─── R2-01: the money of the header of a sale that carries rows ──────────
 
   it('pins the money of the header of a sale that already carries rows (R2-01)', async () => {
@@ -570,6 +625,12 @@ describe('The money of a sale and the receivables of the company (fix round 3, P
     expect(before.legacyHeaderPaid).toBe('3.000')
     expect(saleOutstanding('10.000', before, 'KWD').outstanding).toBe('3.000')
 
+    // Owner decision B (2026-12-11): the collector of a cash collection
+    // needs an open shift of his own: the cash of the collection counts in
+    // the drawer of the collector, not in the drawer of the shift of the
+    // invoice.
+    await openShift()
+
     const res = await addPayment(
       paymentRequest(LEGACY_SALE_ID, { amount: 3, method: 'cash' }),
       { params: Promise.resolve({ id: LEGACY_SALE_ID }) },
@@ -626,6 +687,10 @@ describe('The money of a sale and the receivables of the company (fix round 3, P
       createdBy: USER_ID,
       createdAt: new Date(SALE_DAY),
     })
+
+    // Owner decision B (2026-12-11): the collector of a cash collection
+    // needs an open shift of his own.
+    await openShift()
 
     const res = await addPayment(
       paymentRequest(LEGACY_SALE_ID, { amount: 6, method: 'cash' }),

@@ -106,6 +106,7 @@
     "selectProfile": "اختر الملف...",
     "openingBalances": "الأرصدة الافتتاحية",
     "openingBalancesHint": "أدخل مبالغ النقد وطرق الدفع الأخرى الموجودة في الدرج",
+    "invalidAmount": "أدخل مبلغًا صالحًا.",
     "notesLabel": "ملاحظات (اختياري)",
     "notesPlaceholder": "أي ملاحظات حول هذه الوردية..."
   },
@@ -223,6 +224,7 @@
     "vehicleNoLongerExists": "المركبة لم تعد موجودة",
     "heldSaleDeleted": "تم حذف عملية البيع المعلّقة",
     "failedToDeleteHeldSale": "تعذّر حذف عملية البيع المعلّقة",
+    "shiftOpenedReconfirm": "تم فتح الوردية. أكّد الدفع مرة أخرى.",
     "recalled": "تم استرجاع {holdNumber}",
     "saleHeldAs": "تم تعليق عملية البيع كـ {holdNumber}",
     "tableAssigned": "تم إسناد الطاولة — الطلب {orderNo}",
@@ -406,6 +408,12 @@
     "totalLabel": "الإجمالي:",
     "servedBy": "المنفّذ:",
     "refundTotalLabel": "المسترد:"
+  },
+  "errors": {
+    "openShiftRequired": "افتح وردية على جهاز نقطة البيع هذا لتحصيل المدفوعات النقدية.",
+    "shiftNotOpen": "أُغلقت هذه الوردية. افتح وردية للمتابعة.",
+    "shiftRefusalGeneric": "تم رفض الدفع بسبب الوردية. افتح وردية وحاول مرة أخرى.",
+    "refusalGeneric": "رفض الخادم هذه العملية. راجع آخر فاتورة وحاول مرة أخرى."
   },
   "performers": {
     "sharesInvalid": "مجموع النسب لازم يكون 100%",

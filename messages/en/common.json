@@ -37,6 +37,15 @@
     "linkReady": "The payment link is ready",
     "createFailed": "The payment link could not be created",
     "providerUnreachable": "The provider could not be asked",
+    "errors": {
+      "amountOverOutstanding": "Maximum payment is {amount}.",
+      "saleNotPayable": "This invoice cannot receive an online payment.",
+      "invalidAmount": "Enter a valid positive amount.",
+      "paymentInProgress": "This invoice already has an open payment link.",
+      "connectorNotReady": "This payment provider is not connected for this company.",
+      "currencyMismatch": "The currency of the provider is not the currency of the company.",
+      "linkClosed": "This payment link was closed while it was being created."
+    },
     "reviewTitle": "Payments that wait for a person",
     "status": {
       "pending": "Waiting for the customer",

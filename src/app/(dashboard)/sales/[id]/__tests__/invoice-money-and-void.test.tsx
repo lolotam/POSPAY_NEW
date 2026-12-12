@@ -14,8 +14,9 @@
  */
 
 import * as React from 'react'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useRouter } from 'next/navigation'
 import { renderWithIntl } from '@/test-utils/intl'
 import SalesInvoiceDetailPage from '../page'
 
@@ -31,15 +32,20 @@ jest.mock('next/navigation', () => {
 
 // The invoice is loaded through the realtime hook: the hook reads the sale
 // once, the way it does in the app.
+const mockSaleRefresh = new Set<() => Promise<void>>()
+
 jest.mock('@/hooks', () => {
   const React = jest.requireActual('react')
   return {
-    useRealtimeData: (refresh: () => void) => {
+    useRealtimeData: (refresh: () => Promise<void>) => {
       const loaded = React.useRef(false)
       React.useEffect(() => {
-        if (loaded.current) return
-        loaded.current = true
-        refresh()
+        mockSaleRefresh.add(refresh)
+        if (!loaded.current) {
+          loaded.current = true
+          void refresh()
+        }
+        return () => { mockSaleRefresh.delete(refresh) }
       }, [refresh])
       return { refresh: jest.fn(), isRealtime: false, isConnected: false }
     },
@@ -183,6 +189,26 @@ describe('The invoice of a sale (RTL)', () => {
     expect(amountNextTo('Paid')).toBe('12.000')
     expect(amountNextTo('Cash tendered')).toBe('15.000')
     expect(amountNextTo('Change')).toBe('3.000')
+  })
+
+  it('updates Add Payment and its prefill from realtime invoice detail', async () => {
+    const responses = { sale: { ...SALE, status: 'partial', balanceDue: '0.000' } }
+    mockFetch(responses)
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    await screen.findAllByText(SALE.invoiceNo)
+    expect(screen.queryByRole('button', { name: 'Add Payment' })).toBeNull()
+
+    responses.sale = { ...responses.sale, balanceDue: '0.001' }
+    await act(async () => { await Promise.all([...mockSaleRefresh].map((refresh) => refresh())) })
+    const addPayment = screen.getByRole('button', { name: 'Add Payment' })
+    fireEvent.click(addPayment)
+    const target = (useRouter().push as jest.Mock).mock.calls.at(-1)?.[0]
+    expect(new URL(target, 'https://app.example.com').searchParams.get('amount')).toBe('0.001')
+
+    responses.sale = { ...responses.sale, balanceDue: '0.000' }
+    await act(async () => { await Promise.all([...mockSaleRefresh].map((refresh) => refresh())) })
+    expect(screen.queryByRole('button', { name: 'Add Payment' })).toBeNull()
   })
 
   it('does not offer the void of an invoice that has an active return', async () => {

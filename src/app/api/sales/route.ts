@@ -48,7 +48,7 @@ import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-a
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
-import { checkOpenShiftForCash } from '@/lib/pos/open-shift'
+import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
@@ -199,10 +199,14 @@ export async function GET(request: NextRequest) {
         db,
         session.user.tenantId,
         originalSaleIds,
-        // Station 1.9c.ii (review round 3): the refunds are the money of the
-        // answer of a scoped person. The answer of a company person is the
-        // answer of PR A, so it reads no refund at all.
-        { withRefundMoney: isScoped },
+        // Station 1.9c.ii (review round 3): the refunds are read in a query of
+        // their own, never inside the query of the returns of the page, so the
+        // order the returns come back in is the order of PR A.
+        //
+        // Station QA (shift prefill): that money is the money of the balance
+        // of every sale of the page, a company person included. The `all=true`
+        // array of a company person carries no balance, so it reads no refund.
+        { withRefundMoney: isScoped || !all },
       )
 
       const paidInScopeBySaleId = new Map<string, string>()
@@ -272,6 +276,26 @@ export async function GET(request: NextRequest) {
         // branches of the person is a figure of its own (paidAmountInScope,
         // read above with the scope of the person), and it never feeds the
         // balance.
+      }
+
+      // Station QA (shift prefill): the amount that is still due is answered
+      // for EVERY sale of the page, a company person included. The collection
+      // works from the list, so a row without a balance asks the screen to
+      // work it out from the total and from the money it can see. The read is
+      // restricted to the ids of the sales of the page and reads the money of
+      // the sale itself from every branch, whatever the scope of the person is.
+      //
+      // The query of the returns of the page is the query of PR A and it is
+      // the only read of the returns of the page (review round 3, BLOCK): the
+      // refunds were read in a query of their own, restricted to the ids of
+      // those returns, and their rows only feed the balance below. The
+      // returns of the page are handed over, so the reading of the money never
+      // joins the refunds itself.
+      //
+      // The `all=true` array of a company person keeps the answer of PR A:
+      // that legacy shape carries no balance from the server, so the read is
+      // not run for it at all.
+      if (result.length > 0 && (isScoped || !all)) {
         // Scope lift (ratchet 3 -> 4, payments lead): balanceDue must count legacy pin rows and other-branch payments; only the balance number leaves this block.
         const allocationsBySaleId = await withScopeElevated(
           db as unknown as ScopeElevationClient,
@@ -284,6 +308,10 @@ export async function GET(request: NextRequest) {
               session.user.tenantId,
               result,
               currency,
+              // The returns of the page were read with the branch scope
+              // lifted above, and the refunds of those returns were read in a
+              // query of their own, so they are handed over instead of being
+              // read a second time with a join on the refunds.
               { returns: pageReturnRows },
             ),
         )
@@ -359,10 +387,20 @@ export async function GET(request: NextRequest) {
           linkedReturns,
         }
 
+        // Station QA (shift prefill): the amount that is still due is the
+        // exact decimal text at the decimals of the currency, whatever the
+        // scope of the person is (a number would drop the fils of a dinar).
+        const balanceDue = roundMoney(balanceDueBySaleId.get(sale.id) ?? '0', currency)
+
         // Station 1.9c.ii (R-B9): a scoped person reads the money of their own
         // branches; the header of the sale is the sum of every branch, so it is
         // not answered.
-        if (!isScoped) return row
+        if (!isScoped) {
+          // The `all=true` array of a company person is the answer of PR A: it
+          // carries no balance from the server.
+          if (all) return row
+          return { ...row, balanceDue }
+        }
 
         const scopedRow: typeof row = { ...row }
         delete (scopedRow as { paidAmount?: unknown }).paidAmount
@@ -371,7 +409,7 @@ export async function GET(request: NextRequest) {
           paidAmountInScope: paidInScopeBySaleId.get(sale.id) ?? roundMoney('0', currency),
           // Station 1.9c.ii (review round 2): the real amount that is still
           // due, computed by the server.
-          balanceDue: balanceDueBySaleId.get(sale.id) ?? roundMoney('0', currency),
+          balanceDue,
         }
       })
 
@@ -437,10 +475,13 @@ export async function GET(request: NextRequest) {
  * as a row.
  *
  * Station 1.9c.ii (review round 3): the query of the returns is the query of
- * PR A, unchanged. The refunds are read in a second query, for the answer of
- * a scoped person only: a `LEFT JOIN refunds` inside the query of the returns
- * changes the order the rows come back in, and the answer of a company person
- * has to list the returns in the order PR A answered them.
+ * PR A, unchanged. The refunds are read in a second query, of the refunds
+ * table alone: a `LEFT JOIN refunds` inside the query of the returns changes
+ * the order the rows come back in, and the answer has to list the returns in
+ * the order PR A answered them. That second query filters on
+ * `refunds.tenant_id` (never on RLS alone) and binds the ids of the returns
+ * of the sales of the page as one `uuid[]` parameter; its rows feed the
+ * balance of the page and nothing else.
  *
  * This is the second allowed caller of the elevation; the ratchet pins it by
  * name.
@@ -510,6 +551,13 @@ async function pageReturns(
         return { rows: returnRows, refundRows: [] }
       }
 
+      // The tenant is filtered by the query itself and never by RLS alone
+      // (WSR-012), and the ids of the returns of the page travel as ONE
+      // `uuid[]` parameter (`= ANY($n::uuid[])`), the way
+      // `readSalePaymentAllocationsBatch` binds the ids of the sales of a
+      // batch: a statement binds at most 65,535 parameters, so the number of
+      // parameters never grows with the number of returns of the page
+      // (station 1.9c.ii, review round 3, P1).
       const refundsOfReturns = await db
         .select({
           saleId: refunds.saleId,
@@ -519,7 +567,7 @@ async function pageReturns(
         .from(refunds)
         .where(and(
           eq(refunds.tenantId, tenantId),
-          inArray(refunds.saleId, returnIds),
+          sql`${refunds.saleId} = ANY(${sql.param([...returnIds])}::uuid[])`,
         ))
 
       return { rows: returnRows, refundRows: refundsOfReturns }
@@ -592,6 +640,12 @@ export async function POST(request: NextRequest) {
     // the list the server works with; the older clients pay in one method and
     // send `paymentMethod` and `amountPaid`.
     const usesTenderList = !isReturn && Array.isArray(bodyPayments) && bodyPayments.length > 0
+
+    // A legacy request that names no method is a cash sale: that is the method
+    // the sale is recorded with, so the method is resolved here, before the
+    // cash of the sale and the change are worked out (stage 3 critique,
+    // non-blocking item). Every later read of the method uses this one.
+    const effectivePaymentMethod = paymentMethod ?? 'cash'
 
     // Check permission: createSales for regular sales, processReturns for returns
     if (isReturn) {
@@ -827,18 +881,10 @@ export async function POST(request: NextRequest) {
             shiftWarehouseId = shift.warehouseId
           }
 
-          // The hold of this checkout carries its own branch, its own shift and
-          // its own stock location (K7). They are read under the row lock
-          // below and they have to agree with the branch of this sale.
-          let holdBranchId: string | null = null
-          let holdWarehouseId: string | null = null
-          let holdOpeningEntryId: string | null = null
-
-          // K4: the hold this sale consumes is locked (tenant + id) before the stock
-          // checks, so a hold that is gone or expired refuses the sale with 409 and the
-          // whole write (the key row included) rolls back.
-          if (heldSaleId) {
-            const [heldSale] = await db
+          // Read the hold's operation context first. A shift that opened after
+          // the first search must still be locked before the hold is locked.
+          const readHold = (id: string, lock: boolean) => {
+            const query = db
               .select({
                 id: heldSales.id,
                 expiresAt: heldSales.expiresAt,
@@ -848,33 +894,20 @@ export async function POST(request: NextRequest) {
                 warehouseId: heldSales.warehouseId,
               })
               .from(heldSales)
-              .where(and(
-                eq(heldSales.id, heldSaleId),
-                eq(heldSales.tenantId, session.user.tenantId),
-              ))
-              .for('update')
+              .where(and(eq(heldSales.id, id), eq(heldSales.tenantId, session.user.tenantId)))
 
-            if (!heldSale || heldSale.isExpired) {
-              return NextResponse.json(
-                { error: 'Held sale is no longer available' },
-                { status: 409 },
-              )
-            }
-
-            // R2: the revision of the hold (the moment it expires) is compared under the
-            // row lock. Another cashier that re-held the cart in the meantime renewed it:
-            // this sale pays a stale copy of the hold and must not delete the newer one.
-            if (!sameHoldRevision(heldSale.expiresAt, heldSaleRevision)) {
-              return NextResponse.json(
-                { error: 'Held sale was changed by another cashier' },
-                { status: 409 },
-              )
-            }
-
-            holdBranchId = heldSale.branchId
-            holdWarehouseId = heldSale.warehouseId
-            holdOpeningEntryId = heldSale.posOpeningEntryId
+            return lock ? query.for('update') : query
           }
+          const [holdSnapshot] = heldSaleId ? await readHold(heldSaleId, false) : []
+          if (heldSaleId && (!holdSnapshot || holdSnapshot.isExpired)) {
+            return NextResponse.json({ error: 'Held sale is no longer available' }, { status: 409 })
+          }
+          if (holdSnapshot && !sameHoldRevision(holdSnapshot.expiresAt, heldSaleRevision)) {
+            return NextResponse.json({ error: 'Held sale was changed by another cashier' }, { status: 409 })
+          }
+          const holdBranchId = holdSnapshot?.branchId
+          const holdWarehouseId = holdSnapshot?.warehouseId
+          const holdOpeningEntryId = holdSnapshot?.posOpeningEntryId
 
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed sale replays even when the quota ran
@@ -1196,6 +1229,47 @@ export async function POST(request: NextRequest) {
             )
           }
 
+          // Cash uses the same locked shift resolution as a named checkout.
+          // Defer the refusal until the hold checks have had their usual priority.
+          const cashOfSaleText = isReturn ? '0' : usesTenderList
+            ? cashOfTenders(bodyPayments, currency)
+            : effectivePaymentMethod === 'cash' ? moneyText(amountPaid ?? 0, currency) : '0'
+          const shiftCheck = await checkOpenShiftForCash({
+            db,
+            tenantId: session.user.tenantId,
+            validatedOpenShiftId: effectiveShiftId,
+            branchId: resolvedBranchId,
+            warehouseId,
+            userId,
+            hasCashTender: compareMoney(cashOfSaleText, '0', currency) > 0,
+          })
+          if (shiftCheck.ok && shiftCheck.shiftId && !effectiveShiftId) {
+            await resolveBranch(db, session.user.tenantId, {
+              kind: 'shift',
+              openingEntryId: shiftCheck.shiftId,
+              actorUserId: userId,
+              requestedWarehouseId: warehouseId,
+            })
+            effectiveShiftId = shiftCheck.shiftId
+          }
+
+          // Recheck the hold under its lock before writing, including any changes
+          // since its branch and stock location were used to resolve the shift.
+          if (heldSaleId) {
+            const [lockedHold] = await readHold(heldSaleId, true)
+            if (!lockedHold || lockedHold.isExpired) {
+              return NextResponse.json({ error: 'Held sale is no longer available' }, { status: 409 })
+            }
+            if (
+              !sameHoldRevision(lockedHold.expiresAt, heldSaleRevision) ||
+              lockedHold.branchId !== holdBranchId ||
+              lockedHold.warehouseId !== holdWarehouseId ||
+              lockedHold.posOpeningEntryId !== holdOpeningEntryId
+            ) {
+              return NextResponse.json({ error: 'Held sale was changed by another cashier' }, { status: 409 })
+            }
+          }
+
           // The consumed hold has to agree with this sale: its branch, its
           // shift and its stock location (K7).
           if (heldSaleId) {
@@ -1231,62 +1305,13 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          // QA-015: the cash of a company that works with shifts is counted in
-          // the drawer of a shift. A cash sale that happens in no shift is
-          // money that no drawer holds and no reconciliation sees, so it is
-          // refused. A return is left alone here: it gives the money back, it
-          // does not take it in.
-          //
-          // The rule comes after the rule of the hold: a hold that is bound to
-          // a shift is refused with its own reason (409), and the cash of
-          // that sale is never the first thing the cashier is told about.
-          if (!isReturn) {
-            const hasCashTender = usesTenderList
-              ? (bodyPayments ?? []).some((tender) => tender.method === 'cash')
-              : paymentMethod === 'cash' && (amountPaid ?? 0) > 0
-            const shiftCheck = await checkOpenShiftForCash({
-              db,
-              tenantId: session.user.tenantId,
-              posOpeningEntryId: effectiveShiftId,
-              // The resolver of the shift already refused a shift that
-              // is closed, a shift of another cashier and a shift of
-              // another branch (station 1.10, K2).
-              validatedOpenShiftId: effectiveShiftId,
-              // The rule of the shift is the rule of the branch of the
-              // operation, not the rule of the company.
-              branchId: resolvedBranchId,
-              userId,
-              hasCashTender,
-            })
-            if (!shiftCheck.ok) {
-              return NextResponse.json(
-                { error: shiftCheck.error, code: shiftCheck.code },
-                { status: shiftCheck.status },
-              )
-            }
-            // The check may find an open shift that the first search did
-            // not see: the shift was opened between the two reads, or it
-            // belongs to the branch of the operation while the search of
-            // the cashier looked wider. The sale belongs to THAT shift
-            // (fix round 3, P2-1 and R2-02): the sale carries its id, so
-            // the cash of the sale lands in the drawer of that shift and
-            // the reconciliation of that shift sees it. The id of the
-            // first search is stale and is dropped here.
-            if (shiftCheck.shiftId && shiftCheck.shiftId !== effectiveShiftId) {
-              effectiveShiftId = shiftCheck.shiftId
-              // A hold is bound to a shift (K7): the hold of another shift
-              // is refused with its own reason, and the hold of THIS shift
-              // is collected here.
-              if (holdOpeningEntryId && holdOpeningEntryId !== effectiveShiftId) {
-                return NextResponse.json(
-                  {
-                    error: 'The held cart belongs to another shift.',
-                    reason: 'HELD_SHIFT_MISMATCH',
-                  },
-                  { status: 409 }
-                )
-              }
-            }
+          if (!shiftCheck.ok) {
+            return NextResponse.json(
+              shiftCheck.reason
+                ? { error: shiftCheck.error, code: shiftCheck.code, reason: shiftCheck.reason }
+                : { error: shiftCheck.error, code: shiftCheck.code },
+              { status: shiftCheck.status },
+            )
           }
 
           // Resolve denormalized names
@@ -1778,7 +1803,7 @@ export async function POST(request: NextRequest) {
           // Credit payment method means "sell on credit" — no money received now
           const cashCardAmount = tenderPlan
             ? moneyNumber(tenderPlan.moneyTotal, currency)
-            : (paymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
+            : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
           const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
           // A return never produces a customer overpayment, and a sale with a
           // list of tenders does not either: the excess of the tenders is the
@@ -1795,12 +1820,12 @@ export async function POST(request: NextRequest) {
             ? null
             : tenderPlan
               ? moneyText(tenderPlan.cashTendered, currency)
-              : moneyText(paymentMethod === 'cash' ? cashCardAmount : 0, currency)
+              : moneyText(effectivePaymentMethod === 'cash' ? cashCardAmount : 0, currency)
           const changeText = isReturn
             ? null
             : tenderPlan
               ? moneyText(tenderPlan.change, currency)
-              : moneyText(paymentMethod === 'cash' && !addOverpaymentToCredit ? overpayment : 0, currency)
+              : moneyText(effectivePaymentMethod === 'cash' && !addOverpaymentToCredit ? overpayment : 0, currency)
 
           // Credit sales require a customer (need to know who owes the money)
           if (paymentMethod === 'credit' && !customerId) {
@@ -2734,7 +2759,7 @@ export async function POST(request: NextRequest) {
                   ? (creditUsed > 0 && tenderPlan.moneyTotal === '0.000'
                       ? 'credit'
                       : (tenderPlan.largestMethod as PaymentMethod))
-                  : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : (paymentMethod || 'cash')),
+                  : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : effectivePaymentMethod),
               // The cash the cashier handed over and the change he gave back
               // (decision D2): for the audit and for the receipt.
               cashTendered: cashTenderedText === null
@@ -2881,6 +2906,12 @@ export async function POST(request: NextRequest) {
                 tenantId: session.user.tenantId,
                 saleId: newSale.id,
                 branchId: newSale.branchId,
+                // Owner decision B: the money of a tender taken at the sale
+                // belongs to the drawer of the shift of the sale. Only cash is
+                // money of a drawer: a row of another method names no shift
+                // and is read through its sale, the way every non-cash row was
+                // read before (fix round 2, P2-9).
+                posOpeningEntryId: tender.method === 'cash' ? (effectiveShiftId ?? null) : null,
                 amount: toDbAmount(tender.amount, currency, { integerDigits: 11 }),
                 // Station 3.4, fix round 7: the part of the receipt that
                 // settled the invoice.
@@ -2898,15 +2929,19 @@ export async function POST(request: NextRequest) {
               tenantId: session.user.tenantId,
               saleId: newSale.id,
               branchId: newSale.branchId,
+              // Owner decision B: the money taken at the sale belongs to the
+              // drawer of the shift of the sale. Only cash is money of a
+              // drawer (fix round 2, P2-9).
+              posOpeningEntryId: effectivePaymentMethod === 'cash' ? (effectiveShiftId ?? null) : null,
               amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
               // Station 3.4, fix round 7: the part of the receipt that
               // settled the invoice.
               appliedAmount: toDbAmount(
-                appliedOfTender(moneyText(cashCardAmount, currency), paymentMethod || 'cash'),
+                appliedOfTender(moneyText(cashCardAmount, currency), effectivePaymentMethod),
                 currency,
                 { integerDigits: 11 },
               ),
-              method: paymentMethod || 'cash',
+              method: effectivePaymentMethod,
               receivedBy: userId,
             }))
           }
@@ -2917,6 +2952,9 @@ export async function POST(request: NextRequest) {
               tenantId: session.user.tenantId,
               saleId: newSale.id,
               branchId: newSale.branchId,
+              // Store credit is not money of a drawer: the row names no
+              // shift and is read through its sale (fix round 2, P2-9).
+              posOpeningEntryId: null,
               amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
               // Station 3.4, fix round 7: the part of the receipt that
               // settled the invoice.
@@ -3494,6 +3532,9 @@ export async function POST(request: NextRequest) {
                     tenantId: session.user.tenantId,
                     saleId: newSale.id,
                     branchId: newSale.branchId,
+                    // The money a refund takes out of the drawer of the shift
+                    // the return happens in (owner decision B).
+                    posOpeningEntryId: effectiveShiftId ?? null,
                     // Negative to indicate money out
                     amount: toDbAmount(subMoney('0', share.amount, currency), currency, { integerDigits: 11 }),
                     method: share.method as PaymentMethod,
@@ -3830,7 +3871,7 @@ export async function POST(request: NextRequest) {
                     ? overpaymentCredited
                     : undefined,
                   costOfGoodsSold: totalCOGS,
-                  paymentMethod: paymentMethod || 'cash',
+                  paymentMethod: effectivePaymentMethod,
                   changeAmount: undefined,
                   refundMethod: isReturn ? effectiveRefundMethod : undefined,
                   // Station 3.4 (decision D3): the refund of a sale that was
@@ -3868,7 +3909,7 @@ export async function POST(request: NextRequest) {
                   invoiceNumber: newSale.invoiceNo,
                   saleDate: new Date().toISOString().split('T')[0],
                   amount: giftCardItemTotal,
-                  paymentMethod: paymentMethod || 'cash',
+                  paymentMethod: effectivePaymentMethod,
                   customerId: customerId || null,
                   costCenterId: costCenterId || null,
                 })
