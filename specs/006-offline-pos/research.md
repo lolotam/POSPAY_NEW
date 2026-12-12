@@ -2,7 +2,7 @@
 
 The [specification](spec.md) and its dated clarifications govern behaviour.
 
-The owner settled Q2 on 2026-12-12. The recommended M1–M3 details await PM confirmation.
+The owner settled Q2 on 2026-12-12. The PM settled M1, M2 and M3 on the same date.
 
 The current application supplies authentication, checkout recovery, financial posting, tenant isolation and PWA installation. Station 5.0 supplies the planned restaurant command model.
 
@@ -473,7 +473,7 @@ The calculation includes direct payments, payment-entry allocations, journal all
 
 Use the existing outstanding calculation as the authoritative source of posted invoice exposure.
 
-M2 recommends these tenant defaults.
+M2 establishes these tenant defaults.
 
 | Currency | Customer cap | Device cap |
 |---|---:|---:|
@@ -481,6 +481,8 @@ M2 recommends these tenant defaults.
 | SAR, AED, QAR | 100.00 | 500.00 |
 
 Require a known eligible customer with a positive remaining credit limit.
+
+The effective customer cap cannot exceed that customer's remaining credit at the last successful synchronization.
 
 A missing or non-positive customer limit gives zero offline customer capacity.
 
@@ -530,15 +532,15 @@ Preserve ordinary connected customer policy where no offline exposure exists.
 
 ### Installation scope
 
-Use one device consumption balance per generation. Keep it outside cashier-specific partitions.
+Use one device consumption balance per generation. Keep it outside cashier-specific and branch-specific partitions.
 
-If the device has a cap of KWD 50.000, all cashiers on that installation together can use at most KWD 50.000 of that generation.
+If the device has a cap of KWD 50.000, all cashiers and branches using that installation together can use at most KWD 50.000 of that generation.
 
-Hold the balance through reloads, user changes, revocation, expiry, quarantine and interrupted reconciliation.
+Hold the balance through reloads, user changes, branch changes, revocation, expiry, quarantine and interrupted reconciliation.
 
 An allowance generation cannot be replaced or replenished while earlier exposure remains unaccounted for.
 
-A device remains enrolled in one branch. The customer reservation calculation spans all branches.
+Each grant and enrollment retains its authorized branch. A branch change cannot create fresh installation capacity. The customer reservation calculation spans all branches.
 
 ### Reduced limits
 
@@ -601,7 +603,7 @@ If another sale committed first, preserve the terminal evidence and reconcile th
 
 ## 14. How are manager decisions authorized?
 
-M3 recommends existing effective `manageSales` permission.
+M3 requires the existing effective `manageSales` permission.
 
 The inspected `roles.ts` assigns that permission by default to `owner`, `manager` and `sales_manager`.
 
@@ -615,6 +617,8 @@ Use it for:
 Apply the original branch restriction.
 
 Use `manageCustomerCredit` for cap settings and allocation. Use `manageSettings` for idle minutes. Require company-level authority for these settings.
+
+Audit every decision. Record the actor, original scope, time, reason, applicable previous and new values and resulting records.
 
 Keep separately protected business operations under their existing permissions. A `sales_manager` can perform the authorized reconciliation without becoming a restaurant administrator or receiving unrelated access.
 
@@ -648,9 +652,9 @@ The close route locks `pos_opening_entries`, writes `pos_closing_entries` and `p
 
 The existing variance calculation uses submitted actual amounts less expected amounts.
 
-The current GL operation debits cash and credits Cash Over/Short for a positive variance. It reverses those directions for a shortage.
+The current GL operation debits Cash and credits Cash Over/Short for a positive variance. It reverses those directions for a shortage.
 
-### M1 decision proposed
+### M1 decision
 
 Detect closure before applying a dependent offline order chain.
 
@@ -662,11 +666,43 @@ Keep ordinary open-shift validation unchanged.
 
 A late settlement creates:
 
-1. One authoritative sale and its normal financial effects.
-2. One immutable late-sale reconciliation.
-3. One corresponding late-sale adjustment where required.
+1. One authoritative sale and its normal business effects.
+2. One manager-approved, immutable late-sale reconciliation linked to the original shift, submitted closure, sale and amount.
+3. The applicable GL effects only when auto-post is enabled.
 
-Use the original opening and submitted closing identities.
+Never reopen or change the closed shift. Preserve its submitted closure and recorded variance.
+
+### Shared posting rule
+
+The PM ratified the shared helper on 2026-12-12.
+
+`src/lib/accounting/post-if-enabled.ts` does not exist in the inspected implementation. Whichever of layaway, 3.5 or 4.6 lands first creates it.
+
+It must land before 5.7a.
+
+Use its shared contract:
+
+```text
+postIfEnabled<T>(settings | null, post)
+  -> { autoPostSales, result }
+```
+
+The late-sale posting function belongs in `src/lib/accounting/auto-post.ts`.
+
+Use the existing transaction and accounting configuration. Pass the posting function to `postIfEnabled`.
+
+Do not introduce another auto-post decision or another helper for offline work.
+
+| Shared helper outcome | Required treatment |
+|---|---|
+| Auto-post off | Complete the approved business operation and append the reconciliation. Create no late-sale GL entries or voucher. |
+| Auto-post on, posting succeeds | Commit the approved business operation, reconciliation and applicable GL entries together. Preserve the returned posting references. |
+| Auto-post on, posting returns null | `postIfEnabled` raises `PostingRequiredError`. Roll back the reviewed operation. |
+| Posting throws | Roll back the reviewed operation. Preserve the outstanding review and evidence. |
+
+Use one authoritative posting path for each financial effect. An ordinary sale posting already performed inside the reviewed operation cannot be repeated by the reconciliation function.
+
+### Cash accounting
 
 Let:
 
@@ -680,36 +716,63 @@ T = C + N
 
 Require the manager to establish `C` and `N` from evidence.
 
-The ordinary sale records `T` of retained cash. The variance correction removes the duplicate cash recognition for `C`.
+Record `T`, `C` and `N` in the append-only reconciliation regardless of the auto-post setting.
 
-For the counted portion, debit Cash Over/Short and credit Cash by `C`. Link it to the original closing variance through a separate late-sale voucher.
+The sale accounts for `T` of retained cash once.
+
+With auto-post off, create no GL debit or credit for the late-sale operation. Preserve the sale, retained cash, evidence and reconciliation.
+
+With auto-post on, use the ordinary sale posting for `T` once.
+
+Where the original closing GL already recognized the counted portion, remove duplicate cash recognition through the applicable linked late-sale adjustment.
+
+For that evidenced portion, debit Cash Over/Short and credit Cash by `C`.
+
+Use a separate late-sale voucher identity linked to the original closing record. Preserve the original closing voucher.
 
 For `N`, retain the sale's ordinary cash effect. Record its separate physical receipt evidence.
 
-A zero counted portion creates no duplicate cash correction.
+A zero counted portion requires no duplicate cash correction.
 
-Show the explanatory reconciled variance alongside the original:
+Check the original closing posting evidence. Do not reverse an amount that was never posted or was already reconciled.
+
+An enabled posting operation must return its required financial result. Do not treat a missing required posting as a successful zero adjustment.
+
+### Variance reporting
+
+Keep the original calculation:
 
 ```text
 submitted variance = submitted actual - submitted expected
-
-reconciled variance =
-  submitted variance
-  + separately received late cash
-  - total retained late cash
 ```
 
-Use cumulative confirmed adjustments.
+Show the approved reconciliation total as a separate “late sales” line in the shift's variance report.
 
-Do not update the submitted amounts or variance.
+Link the line to the original sales and reconciliation events. Show the tender, retained cash, counted portion, separately received portion and applicable GL references.
 
-For a late on-account sale, post the receivable once and record zero retained cash.
+Keep unresolved amounts separate from approved amounts.
 
-For a previously pending card or KNET transaction verified after close, post its verified electronic tender once. Record zero drawer cash.
+Do not add late sales to submitted expected cash, submitted actual cash or counted variance.
 
-Use the actual applicable tender account. Never send electronic or on-account amounts through the cash variance correction.
+Do not replace the original variance with a recalculated variance.
 
-Require approval of the posting rule and its accounting comparison before 5.7a.
+### Non-cash accounting
+
+Use the same approved historical-opening operation for late on-account sales and for card or KNET verified after close.
+
+For a late on-account sale, create the receivable and consume the original allocation once.
+
+For a previously pending card or KNET transaction verified after close, record the verified electronic tender once.
+
+Record zero retained cash for both.
+
+With auto-post off, preserve the approved sale and reconciliation without GL entries.
+
+With auto-post on, post the applicable receivable or electronic tender through the shared posting rule.
+
+Use the actual applicable tender account. Never send electronic or on-account amounts through a cash correction.
+
+Show both on the separate “late sales” line with their original tender and zero drawer contribution.
 
 ## 16. How are kitchen dispositions frozen?
 
@@ -803,10 +866,12 @@ Correct the lifecycle in 5.6a. Prove deletion with a populated offline-enabled c
 
 ## 20. Remaining approvals
 
-M1, M2 and M3 are recommended, awaiting PM.
+The owner and PM product decisions are recorded in the specification.
 
 The first feasibility exercise must establish supported browser combinations and measured restart behaviour.
 
 Station 5.0's merged implementation must supply the financial and restaurant base.
+
+The shared `postIfEnabled` implementation must be merged before 5.7a.
 
 These design decisions do not authorize production operations.

@@ -20,11 +20,15 @@ Preserve original prices, shift attribution, receipt references and kitchen hand
 
 The [dated clarifications](spec.md#clarifications) govern behaviour. The owner settled Q2 on 2026-12-12.
 
-**Planning status.** The design incorporates the recommended M1, M2 and M3 answers. They await PM confirmation. Record the confirmed decisions and physical feasibility results before `/speckit-tasks`.
+**Planning status.** The PM settled M1, M2 and M3 on 2026-12-12. Record physical feasibility results before `/speckit-tasks`.
 
 **Implementation hold.** Station 5.0's specification is merged. Its implementation is outstanding. Start these stations only after the station 5.0 implementation and its financial prerequisites are merged and verified.
 
+The shared accounting helper `postIfEnabled` must land before 5.7a.
+
 Station 5.3 now uses browser printing. Share document presentation and copy rules. Offline documents must render from local facts without server rendering or a print queue.
+
+**Future printing.** Native apps + print agent is an end-of-roadmap station. It is not a dependency of 5.6.
 
 These stations supply the offline part of the [restaurant pilot](../../docs/pospay/RESTAURANT_PILOT_READINESS.md) exit gate G3.
 
@@ -53,12 +57,12 @@ These are design assessments. The physical feasibility exercise, implementation 
 | Principle | Before research | After design |
 |---|---|---|
 | I. Tenant isolation | PASS. Require tenant transactions, explicit predicates and two-tenant persistence tests. | PASS in design. Qualify touched reads, counts, relationships and writes. Preserve branch RLS. Restrict company-wide financial calculations to bounded aggregate reads. Test two branches per tenant and populated tenant deletion. |
-| II. Money correctness | PASS under K1. Preserve exact restaurant calculations and original opening attribution. | PASS in design subject to M1 and M2 confirmation. Use scale-3 storage, bigint minor units, deterministic line ordering, shared receivable calculations, reservation protection and append-only late adjustments. Preserve ordinary open-shift enforcement. |
+| II. Money correctness | PASS under K1. Preserve exact restaurant calculations and original opening attribution. | PASS in design. Use scale-3 storage, bigint minor units, deterministic line ordering, shared receivable calculations, reservation protection and append-only late reconciliation. Use `postIfEnabled` for late-sale GL posting. Preserve ordinary open-shift enforcement and submitted variance. |
 | III. Test-backed delivery | PASS under K2. Require regression-first delivery. | PASS in design. Use migrated PGlite for persistence. Reserve disposable PostgreSQL for observed independent-connection races. Require physical feasibility, browser interruption and the four gates. |
 | IV. Migration discipline | PASS. The PM assigns numbers in merge order. | PASS. Use contiguous journaled SQL. Exercise every pending migration in one outer transaction and prove complete rollback. No historical order, payment or identity backfill. |
 | V. Arabic-first, responsive UI | PASS. Require paired translations, ui-sdk and tenant presentation settings. | PASS in design. Check all eight width and language combinations. Preserve complete phone tables, internal scrolling, touch targets and visible checkout status. |
 | VI. Production and secret safety | PASS. Research and revision are read-only. | PASS. Use isolated synthetic fixtures. Keep signing and recovery private keys outside the client and repository. No production operation is authorized. |
-| VII. Spec-driven delivery | HOLD. Q2 is settled. M1–M3 require confirmation. | HOLD pending recorded decisions and physical feasibility. Five independently usable heavy slices. Preserve independent authorship, K3 review, existing business writers and only structures needed by current callers. |
+| VII. Spec-driven delivery | PASS. Q2 and M1–M3 are settled. | PASS in design. Physical feasibility remains an approval condition. Five independently usable heavy slices. Preserve independent authorship, K3 review, existing business writers and only structures needed by current callers. |
 
 ## Project Structure
 
@@ -103,9 +107,9 @@ New files below are proposed implementation locations. Station 5.0 modules remai
 | Restaurant order | Station 5.0's planned `src/lib/pos/restaurant-bill.ts`, restaurant order and item handlers. Preserve original line UUIDs, historical pricing and exact version checks. |
 | Kitchen | Station 5.0's planned `src/lib/pos/restaurant-kitchen.ts`, send handler, kitchen reads and `src/app/c/[slug]/restaurant/kitchen/page.tsx`. Preserve handoff revisions and outstanding delivery independently of departure. |
 | Checkout | `src/lib/pos/checkout-intent.ts`, `src/lib/idempotency/server.ts`, `src/app/api/sales/route.ts`, restaurant completion PUT. Share permanent identities from first online submission. |
-| Financial integration | `src/lib/sales/{tenders,outstanding}.ts`, `src/lib/pos/{profile-rules,open-shift,shift-drawer-cash}.ts`, `src/lib/utils/pos-calculations.ts`, `src/lib/accounting/{auto-post,gl}.ts`. Exact accepted sale projection, aggregate credit protection and late-sale posting. |
+| Financial integration | `src/lib/sales/{tenders,outstanding}.ts`, `src/lib/pos/{profile-rules,open-shift,shift-drawer-cash}.ts`, `src/lib/utils/pos-calculations.ts`, `src/lib/accounting/{auto-post,gl}.ts`. Exact accepted sale projection, aggregate credit protection and late-sale posting. Use the prerequisite `src/lib/accounting/post-if-enabled.ts`. |
 | Receipt access | `src/app/api/sales/route.ts`, `src/app/api/sales/[id]/route.ts`, `src/lib/db/document-number.ts`. Qualify list, count, detail and relations. Search both receipt numbers. |
-| Shifts | `src/app/api/pos-opening-entries/[id]/route.ts`, `[id]/close/route.ts`. Preserve submitted closure and show later reconciliation separately. |
+| Shifts | `src/app/api/pos-opening-entries/[id]/route.ts`, `[id]/close/route.ts`. Preserve submitted closure and variance. Show a separate “late sales” line in the variance report. |
 | POS | `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/{RegisterLayout,CartPanel,POSPaymentModal,PendingAttemptDialog,ShiftCloseModal}.tsx`, planned `RunningBillsModal.tsx`. |
 | Offline UI | New `src/components/pos/{OfflineStatus,OfflineLock,OfflineQueue,OfflineTicket,OfflineReview}.tsx`. Include unmatched terminal flags and review decisions. |
 | Browser documents | New `src/lib/pos/offline/documents.ts`. Share escaped HTML, localized receipt and ticket facts with `printReceiptForSale`, `quickPrint` and station 5.3's browser presentation. |
@@ -173,11 +177,23 @@ Accept cash against the original confirmed opening.
 
 Reserve on-account exposure across the entire tenant and installation. Use exact posted receivables and outstanding reservations. Prevent connected credit writes from spending reserved capacity.
 
+Apply M2's currency defaults. Bound each customer's offline cap by their remaining credit at the last successful sync. Maintain one device balance across cashiers and branches.
+
 Register standalone card and KNET attempts under the restaurant order lock. Both settlement writers must refuse competing collection.
 
 Reconcile each attempt against a manager-confirmed terminal report. Keep missing and inconsistent transactions visible until resolved.
 
 Use an explicit reviewer-authorized financial operation for quarantined and late transactions. Preserve the historical cashier and opening independently of the reviewing actor.
+
+When the original opening is closed, hold the complete unresolved order chain. Require manager approval of an append-only reconciliation linked to the original shift, sale and amount.
+
+Preserve the closed shift, submitted closure and recorded variance. Show approved late transactions on a separate “late sales” line in the variance report.
+
+Apply the same rule to on-account sales and to card/KNET verified after close.
+
+Use `postIfEnabled` for GL posting. With auto-post off, save the approved reconciliation without GL entries. With auto-post on, require a successful posting result.
+
+Audit every review and configuration decision under M3.
 
 #### 6. Recover kitchen work
 
@@ -223,8 +239,8 @@ Convert touched manual controls while preserving existing props and exports.
 | Kitchen | Show local ticket and actual handoff. Separate recovered history from newly actionable preparation. Retain unresolved delivery after departure. |
 | Electronic reconciliation | Show awaiting-report, unmatched, inconsistent, approved and declined results. Keep unmatched cases prominent for `manageSales`. |
 | Review | Compare immutable evidence and confirmed state. Require a reason, current revision and valid decision authority. |
-| Shift close | Block closure through a register holding unresolved financial work for the opening. Display later adjustments separately from submitted closure. |
-| Settings | Company-level credit caps and idle time with field-specific permissions. |
+| Shift close | Block closure through a register holding unresolved financial work for the opening. Preserve the submitted closure and counted variance. Show a separate “late sales” line in the variance report. |
+| Settings | Company-level credit caps and idle time with field-specific permissions. Audit every change. |
 | Documents | Render translated HTML from frozen facts and cached fonts. Offer printing on supported PCs and laptops. Use iPads for screen presentation. |
 
 Check Arabic RTL and English LTR at 390, 820, 1024 and 1440 px.
@@ -244,8 +260,8 @@ Each slice is heavy. Each ships its own required recovery behaviour.
 | 5.6a | Enrollment, personal credential, grant, verified locked shell, durable storage and readiness. No offline business mutations. Include POS tenant-deletion integration and idle settings. | Physical feasibility, fresh sign-in, AC5, device revocation, personal unlock, installed launch, storage failure, migration rollback and populated enrollment deletion. |
 | 5.6b | Offline order entry, parking, ordered replay, permanent duplicate protection, conflict and quarantine recovery. | First online and offline command recovery, 30-day replay, savepoint rollback, two-tenant access, competing submissions, protected intake and final acknowledgements. |
 | 5.6c | Offline kitchen handoff, browser ticket presentation and complete recovery. | Frozen dispositions, split uploads, cancelled printing, additional sends, duplicate suppression, departed obligations and delayed kitchen reconnect. |
-| 5.7a | Cash-only offline settlement, receipts, invoice linkage, drawer accounting, manager resolution and approved late-cash handling. | Exact money, atomic automatic sends, durable linked completion, lost responses, reviewer attribution, closed opening, GL adjustment, F3 and competing settlement races. |
-| 5.7b | Capped on-account and standalone-terminal reconciliation, unmatched escalation and full pilot rehearsal. | Tenant-setting defaults, cross-branch and cross-cashier exposure, online reservation guards, report coverage, terminal uniqueness, competing writers, all SC-001–018 and physical browser evidence. |
+| 5.7a | Cash-only offline settlement, receipts, invoice linkage, drawer accounting, manager resolution and approved late-cash handling. | Exact money, atomic automatic sends, durable linked completion, lost responses, reviewer attribution, closed opening, separate late-sales reporting, auto-post off and on, required-posting rollback, F3 and competing settlement races. |
+| 5.7b | Capped on-account and standalone-terminal reconciliation, unmatched escalation and full pilot rehearsal. | Tenant-setting defaults, cross-branch and cross-cashier exposure, online reservation guards, report coverage, terminal uniqueness, competing writers, late non-cash reconciliation, all SC-001–018 and physical browser evidence. |
 
 Do not enable offline cash before its complete recovery operation ships.
 
@@ -260,7 +276,8 @@ The final product includes every owner-approved tender.
 | Station 5.0 | Mandatory merged implementation before 5.6a. Revalidate actual commands, locks, stable line IDs, automatic submission, exact settlement, recovery and departure rules. |
 | Station 1.10 | Preserve current request fingerprints, reservations, authorized replay and deferred effects. Add permanent ownership from first submission. |
 | Station 3.4 | Reuse `planTenders`, `credit`, `card`, `knet`, cash change, original terminal references and existing receivable allocation rules. |
-| Payments | Confirm M1 and exact posting integration. Require settlement parity and protected drawer and ledger calculations. |
+| Payments | Require settlement parity and protected drawer and ledger calculations. Apply M1 to every approved late sale. |
+| Shared accounting helper | `src/lib/accounting/post-if-enabled.ts` must land before 5.7a. Whichever of layaway, 3.5 or 4.6 lands first creates it. Reuse `postIfEnabled` and `PostingRequiredError`. Implement the late-sale posting function in `src/lib/accounting/auto-post.ts`. Do not introduce another posting rule. |
 | Station 5.3 | Share browser document facts, language, copy and uncertainty rules. No server renderer, print queue, printer agent or thermal transport prerequisite. |
 | Stage 1 infrastructure | Preserve tenant isolation, branch scope, session security and required delivery capabilities. The wider outbox remains separately scheduled. |
 | Tenant lifecycle | Include the required POS profile, opening, closure and new offline record deletion integration in 5.6a. Extend its populated fixture through every later slice. |
@@ -270,10 +287,10 @@ The final product includes every owner-approved tender.
 
 Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and constitution 1.1.0.
 
-1. Record M1–M3 and the feasibility outcomes.
-2. Align the specification's stale assumptions with the confirmed owner decisions during the authorized specification update.
+1. Record the physical feasibility outcomes.
+2. Align the specification's stale assumptions with the confirmed owner and PM decisions during the authorized specification update.
 3. Complete `/speckit-tasks` and `/speckit-analyze`.
-4. Revalidate the implementation brief against merged station 5.0.
+4. Revalidate the implementation brief against merged station 5.0. Verify the shared accounting helper before 5.7a.
 5. Use independent implementation and test authorship.
 6. Capture original failing regressions before production changes.
 7. The lead runs the four gates before review.
@@ -326,15 +343,15 @@ Offline module paths are relative to `src/lib/pos/offline/`. Offline API routes 
 | FR-043 | Existing tender planner and original opening validation. |
 | FR-044 | Cash, on-account, standalone card and KNET command validation and payment UI. |
 | FR-044a | Typed terminal review fields, report confirmation, unmatched escalation and protected payment outcomes. |
-| FR-044b | `settings/route.ts`, `credit.ts`, tenant customer and device defaults. |
-| FR-045–048 | Company-wide allocation, locked customer exposure, shared installation consumption, generation reconciliation and online credit guards. |
+| FR-044b | `settings/route.ts`, `credit.ts`, M2 tenant customer and device defaults, audited `manageCustomerCredit` changes. |
+| FR-045–048 | Company-wide allocation, locked customer exposure, shared installation consumption across cashiers and branches, generation reconciliation and online credit guards. |
 | FR-049 | `src/lib/sales/{tenders,outstanding}.ts`, sale receivable and existing GL posting. |
 | FR-050–051 | Pending electronic registration, both settlement guards, verified report matching and decline handling. |
 | FR-052 | Offline menu, action, keyboard and shift guards. |
 | FR-053 | `ShiftCloseModal.tsx`, opening close route and unresolved financial evidence. |
 | FR-054–056 | Exact-text adapter, signed historical prices, stable line UUIDs, `allocateDiscount` and exact taxes. |
 | FR-057 | Sales writer, `shift-drawer-cash.ts`, `computeShiftKeptByMethod` and GL. |
-| FR-058–059 | Complete late order-chain review, append-only late reconciliation and variance-linked accounting. |
+| FR-058–059 | Complete late order-chain review, append-only reconciliation, `postIfEnabled`, `auto-post.ts` and a separate “late sales” line in the shift variance report. |
 | FR-060 | Protected attempts, locked order state and durable linked completion. |
 | FR-061–063 | `documents.ts`, frozen receipt facts, device-prefixed counter and browser HTML. |
 | FR-064–065 | Permanent unique reference, invoice association, tenant-qualified sale search, count and detail. |
@@ -365,6 +382,10 @@ Use `createMigratedPglite`, `applyJournaledMigration` and `pgliteAsPool`.
 Test two tenants with two branches each. Include company and restricted users, `sales_manager`, inactive accounts, changed memberships, foreign references and reused receipt strings across tenants.
 
 Exercise populated tenant deletion, review authority, report coverage, credit generation reconciliation, failure rollback and protected intake.
+
+Test late-sale reconciliation with auto-post off and on. With auto-post on, force a null posting result and verify `PostingRequiredError` and complete rollback.
+
+Verify immutable submitted closure and variance. Verify the separate “late sales” line across all supported late tenders.
 
 #### Duplicate protection
 
@@ -415,7 +436,8 @@ Follow [quickstart.md](quickstart.md) for SC-001–018.
 | Another cashier settles a pending bill | Lock pending registration and both settlement writers on the same order. |
 | Credit is spent across registers or branches | Customer-wide reservations, shared installation consumption and guarded online credit writes. |
 | A shift closes before order creation replays | Inspect the complete original chain before the first dependent mutation. |
-| Late cash is counted twice | Separate ordinary sale posting from the evidenced variance correction. |
+| Late cash is counted twice | Preserve counted variance. Separate late-sale evidence and any required GL correction through the shared posting rule. |
+| Required late-sale posting returns no result | `postIfEnabled` raises `PostingRequiredError` when auto-post is on. Roll back the reviewed operation. |
 | Kitchen work vanishes at payment | Persist its delivery obligation independently of active preparation. |
 | A revoked user needs to transfer evidence | Signed write-only intake and opaque final acknowledgement. |
 | New references prevent tenant deletion | Explicit lifecycle integration and populated two-tenant deletion tests. |
@@ -423,22 +445,22 @@ Follow [quickstart.md](quickstart.md) for SC-001–018.
 
 ### Open questions and approval conditions
 
-| Decision | Status | Proposed treatment |
+| Decision | Status | Treatment |
 |---|---|---|
 | Q1 — Kitchen during outage | Settled | Cashier ticket and optional browser print. Recover each batch once. Apply the owner's browser-only 5.3 direction. |
 | Q2 — Offline tenders | Owner decision recorded, 2026-12-12 | Cash, capped on-account and standalone card/KNET pending verification. Reconciliation and unmatched escalation are mandatory. |
 | Q3 — Maximum age | Settled | Fixed 24 hours. |
 | Q4 — Receipt identity | Settled | Device prefix and permanent final invoice association. |
 | Q5 — Offline authority | Settled | Fresh online sign-in on an enrolled device, signed grant, non-exportable storage where supported, revocation and same-user lock. |
-| M1 — Closed-shift reconciliation | **recommended, awaiting PM** | Preserve closure and variance. Review the complete chain. Append a manager-approved late-sale reconciliation and post its variance-linked adjustment. Apply the same review rule to on-account and subsequently verified card/KNET. |
-| M2 — Credit defaults | **recommended, awaiting PM** | KWD/BHD/OMR 10.000 per customer and 50.000 per device. SAR/AED/QAR 100.00 and 500.00. Bound customer capacity by remaining credit. |
-| M3 — Authority | **recommended, awaiting PM** | `manageSales` for reconciliation, flags, quarantine and late reviews. `manageCustomerCredit` for caps and allocations. `manageSettings` for idle minutes. |
+| M1 — Closed-shift reconciliation | PM decision recorded, 2026-12-12 | Preserve the closed shift, closure and variance. Review the complete chain. Append a manager-approved reconciliation linked to the shift, sale and amount. Use `postIfEnabled` for GL posting. Show a separate “late sales” line. Apply the same rule to on-account and subsequently verified card/KNET. |
+| M2 — Credit defaults | PM decision recorded, 2026-12-12 | KWD/BHD/OMR 10.000 per customer and 50.000 per device. SAR/AED/QAR 100.00 and 500.00. Bound customer capacity by remaining credit at the last sync. Share one device balance across cashiers and branches. |
+| M3 — Authority | PM decision recorded, 2026-12-12 | `manageSales` for reconciliation, unmatched flags, quarantine and late reviews. `manageCustomerCredit` for caps and allocations. `manageSettings` for idle minutes. Audit every decision. |
 | Browser feasibility | Evidence required | Verify each actual device, browser and personal authenticator combination. Preserve recovery after restart. Suspend selling whenever elapsed authority is uncertain. |
 
-Keep M1 in one late-posting rule, M2 in one currency defaults definition and M3 in one permission mapping. A changed answer must not require a different queue or settlement identity model.
+Keep M1 on the shared accounting rule, M2 in one currency defaults definition and M3 in one permission mapping. A changed value must not require a different queue or settlement identity model.
 
 ## Complexity Tracking
 
 No constitutional exception is requested.
 
-This remains a design draft until M1–M3 and the physical feasibility evidence are recorded. Principle VII's approval gate remains in force.
+The product decisions are recorded. Physical feasibility evidence remains required before task generation. Principle VII's approval gate remains in force.

@@ -55,7 +55,7 @@ Record a separate result for each combination. Browser feature documentation alo
 
 Confirm:
 
-1. M1, M2 and M3 have been recorded.
+1. The implemented rules match the PM's recorded M1, M2 and M3 decisions.
 2. The owner-approved Q2 requirements are implemented.
 3. Station 5.0's implementation and financial prerequisites are merged.
 4. The original command, lock, pricing and settlement contracts have been revalidated.
@@ -63,6 +63,8 @@ Confirm:
 6. The populated tenant lifecycle correction is available.
 7. The PM has assigned migration numbers.
 8. Test signing and recovery keys are available through the approved isolated environment.
+9. Before 5.7a, the shared `src/lib/accounting/post-if-enabled.ts` has landed through layaway, 3.5 or 4.6.
+10. The late-sale posting function in `src/lib/accounting/auto-post.ts` uses the shared `postIfEnabled` rule.
 
 Record the implementation revision and applicable evidence.
 
@@ -230,9 +232,9 @@ Verify the M2 currency defaults:
 | AED | 100.00 | 500.00 |
 | QAR | 100.00 | 500.00 |
 
-Verify a missing idle setting resolves to five minutes.
+Read the idle setting as the settings administrator. Verify a missing idle setting resolves to five minutes.
 
-Set explicit values, including zero.
+Set explicit values, including zero for credit caps.
 
 Verify the values survive a reload.
 
@@ -251,6 +253,10 @@ Test:
 - Tenant B attempting to use tenant A identifiers.
 
 Verify one tenant-owned settings row per targeted key.
+
+Confirm `manageCustomerCredit` controls both caps and `manageSettings` controls idle minutes.
+
+Verify an audit record for every accepted change. Check the actor, original and new values, time and reason.
 
 Confirm an explicit zero creates no new usable allowance.
 
@@ -702,7 +708,7 @@ Use the last available tracked item from two disconnected devices. Preserve both
 
 ### Customer-wide limit
 
-Use a KWD tenant with the recommended KWD 10.000 customer cap and KWD 50.000 device cap.
+Use a KWD tenant with the approved defaults of KWD 10.000 per customer and KWD 50.000 per device.
 
 Give a known customer:
 
@@ -711,6 +717,8 @@ Personal credit limit       KWD 20.000
 Posted outstanding          KWD 12.000
 Remaining personal credit   KWD  8.000
 ```
+
+Verify the effective customer cap at the last successful sync is KWD 8.000.
 
 Allocate KWD 5.000 to A1 and KWD 3.000 to A2.
 
@@ -756,6 +764,14 @@ Attempt KWD 3.001. It must fail.
 
 Accept KWD 3.000. Further credit fails.
 
+Repeat with a branch change or attempted re-enrollment under another branch.
+
+Verify the original installation consumption remains protected. A new branch cannot obtain a second device balance.
+
+Refuse replacement or new capacity while the earlier exposure remains unresolved.
+
+Verify the new branch cannot read the original branch's private bills or evidence.
+
 ### Reconciliation and reductions
 
 Interrupt consumption acknowledgement.
@@ -773,6 +789,8 @@ Attempt generation replacement and device replacement before reconciliation. Bot
 Complete the original authorized exposure reconciliation. Confirm capacity can be issued again only through the approved operation.
 
 Repeat with missing limits, zero limits, expired assignments and currency mismatches.
+
+Verify every allocation, release and reconciliation decision is audited under the applicable authority.
 
 All on-account flows must add zero expected drawer cash.
 
@@ -848,6 +866,8 @@ Repeat the original report confirmation and verified approval. Require the origi
 Verify one card and one KNET attempt after their original opening has closed.
 
 Both require late-sale reconciliation. Neither increases drawer cash.
+
+Exercise both auto-post settings through section 25.
 
 ## 22. Revocation and protected recovery — SC-013
 
@@ -952,6 +972,25 @@ Switch companies on one device.
 
 Verify the new company cannot inspect, submit, relabel or erase the original partition.
 
+### M3 authority
+
+Verify the following effective permissions independently.
+
+| Operation | Required authority |
+|---|---|
+| Read the terminal reconciliation queue | `manageSales` and original branch access. |
+| Read and resolve unmatched flags | `manageSales` and original branch access. |
+| Review quarantine | `manageSales` and original branch access. |
+| Approve a late sale | `manageSales` and original branch access. |
+| Change either credit cap | Company-level `manageCustomerCredit`. |
+| Change idle-lock minutes | Company-level `manageSettings`. |
+
+Exercise the default owner, manager and sales manager permissions.
+
+Remove each permission independently and verify access is denied.
+
+Verify every accepted decision records its actor, scope, server time, reason and outcome.
+
 ## 24. Receipt references and physical printing — SC-015
 
 Produce 100 original offline receipts across the two installations.
@@ -993,6 +1032,12 @@ On iPads, verify screen presentation and recovery. Printing is outside the promi
 
 ## 25. Late transactions and variance — SC-016
 
+Run independent fixtures with auto-post off and on.
+
+Use the shared `postIfEnabled` implementation and the actual late-sale posting function in `src/lib/accounting/auto-post.ts`.
+
+Capture the original closed opening, submitted closure, reconciliation rows, counted variance and applicable existing GL evidence before each approval.
+
 ### Late cash already counted
 
 Prepare an original opening with KWD 20.000.
@@ -1001,11 +1046,13 @@ Collect KWD 4.750 offline.
 
 Submit the original closure elsewhere with KWD 24.750 counted and KWD 20.000 expected.
 
-Record the original variance of KWD 4.750 and its GL evidence.
+Record the original variance of KWD 4.750.
 
 Reconnect the selling device.
 
 Verify the complete original chain enters review before ordinary order creation.
+
+Attempt approval without `manageSales`. It must fail.
 
 Approve the historical order and settlement with:
 
@@ -1019,12 +1066,73 @@ Verify:
 
 - One original restaurant order and sale.
 - Original cashier and opening preserved.
-- Submitted closure and original variance unchanged.
-- One append-only late reconciliation.
-- One ordinary financial effect.
-- One linked Cash Over/Short correction for KWD 4.750.
+- Closed opening unchanged.
+- Submitted closure, reconciliation rows and original variance unchanged.
+- One manager-approved append-only late reconciliation.
+- Original opening, closing, sale and amount linked.
+- One ordinary business effect.
+- Manager identity, reason and time audited.
 - No duplicate net cash.
-- Derived reconciled variance of KWD 0.000.
+
+Inspect the shift's variance report.
+
+Require:
+
+```text
+Submitted expected         KWD 20.000
+Submitted actual           KWD 24.750
+Counted variance           KWD  4.750
+Late sales                 KWD  4.750
+```
+
+Open the separate “late sales” line. Verify it links to the approved reconciliation and original sale.
+
+Confirm the counted variance remains KWD 4.750.
+
+### Auto-post off
+
+Use a fixture with `autoPostSales` disabled.
+
+Approve the late cash sale.
+
+Verify:
+
+- The approved sale and reconciliation commit.
+- The shared helper reports `autoPostSales: false`.
+- No late-sale GL entries are created.
+- No adjustment voucher is created.
+- The original closing records remain unchanged.
+- The separate “late sales” line includes KWD 4.750.
+- Repeating approval returns the original result without a posting.
+
+Enable auto-post after the completed decision.
+
+Replay that original decision. Verify it still returns the recorded disabled-posting outcome and creates no new GL entries.
+
+### Auto-post on
+
+Use a fresh fixture with `autoPostSales` enabled and valid accounting configuration.
+
+Confirm the original closing GL recognized the counted KWD 4.750.
+
+Approve the late cash sale.
+
+Verify:
+
+- The shared helper reports `autoPostSales: true`.
+- The ordinary sale posting occurs once.
+- The applicable linked adjustment debits Cash Over/Short by KWD 4.750.
+- The adjustment credits Cash by KWD 4.750.
+- The adjustment has its own voucher identity.
+- The original closing voucher and entries remain unchanged.
+- The approved reconciliation retains the posting references.
+- The net cash effect contains no duplicate recognition.
+- The separate “late sales” line shows KWD 4.750.
+- Counted variance remains KWD 4.750.
+
+Repeat when the original closing GL did not recognize the counted cash.
+
+Verify no unsupported reversal is created.
 
 ### Late cash received separately
 
@@ -1034,7 +1142,11 @@ Record KWD 4.750 separately received after the count.
 
 Verify KWD 4.750 of ordinary retained cash and no counted-cash correction.
 
-Require unchanged submitted figures and a zero unexplained derived difference.
+With auto-post off, require no GL entries.
+
+With auto-post on, require the ordinary applicable sale posting once.
+
+Require unchanged submitted figures, counted variance of KWD 0.000 and a separate “late sales” line of KWD 4.750.
 
 ### Mixed counted treatment
 
@@ -1045,7 +1157,11 @@ Already counted            KWD 3.000
 Separately received        KWD 1.750
 ```
 
-Verify the adjustment applies only to KWD 3.000.
+With auto-post on and corresponding original closing evidence, verify the adjustment applies only to KWD 3.000.
+
+With auto-post off, verify no GL adjustment.
+
+In both cases preserve the original counted variance and show one separate late sale of KWD 4.750.
 
 Test two late decisions against the same closure. Confirm cumulative evidence cannot reuse the same physical receipt.
 
@@ -1059,15 +1175,50 @@ Reconcile card and KNET approvals received after close.
 
 Verify the original electronic tender once and zero drawer cash correction.
 
+Run each tender with auto-post off and on.
+
+| Tender | Auto-post off | Auto-post on |
+|---|---|---|
+| On-account | One approved sale and receivable. No GL entries. | One applicable receivable posting through the shared helper. |
+| Card | One approved original verified tender. No GL entries. | One applicable electronic tender posting through the shared helper. |
+| KNET | One approved original verified tender. No GL entries. | One applicable electronic tender posting through the shared helper. |
+
+For every case require:
+
+- The original closed opening and submitted figures remain unchanged.
+- One manager-approved append-only reconciliation.
+- The original shift, sale and amount are linked.
+- Zero drawer cash.
+- A separate “late sales” line showing the approved amount.
+- No change to counted variance.
+- No repeated charge or duplicate financial effect.
+
 ### Failure and retry
 
-Fail ledger posting, inventory posting and reconciliation recording independently.
+With auto-post enabled, force the posting callback to return null in an isolated integration test.
+
+Require `PostingRequiredError`.
+
+Verify:
+
+- No accepted late-sale reconciliation.
+- No partially committed new sale, GL entries or inventory effects.
+- No consumed credit allocation from the failed operation.
+- The original review and evidence remain outstanding.
+- The original shift, closure and variance remain unchanged.
+- No failed amount appears in the approved late-sales total.
+
+Repeat with missing required ledger configuration and a failed posting.
+
+With auto-post disabled, verify the absence of a posting result does not prevent successful reconciliation.
+
+Fail inventory posting and reconciliation recording independently under both settings.
 
 Require no partial accepted settlement.
 
 Repeat the same review decision after a lost response.
 
-Require one sale, one append-only reconciliation and one applicable financial adjustment.
+Require one sale, one append-only reconciliation and only the originally applicable GL effects.
 
 Search by original branch, cashier, device, opening, order, offline receipt and final invoice.
 
@@ -1138,6 +1289,7 @@ Inspect:
 - Credit settings and allocations.
 - Device enrollment and revocation.
 - Late-sale reconciliation.
+- Separate “late sales” line and unchanged counted variance.
 - Offline receipt and copy.
 
 Require:
@@ -1320,7 +1472,7 @@ Complete this record after implementation.
 | SC-004 | 50 interrupted payment attempts with zero duplicate business effects. |
 | SC-005 | 40 cash sales with change and KWD 0.000 unexplained difference. |
 | SC-006 | Six GCC currencies, stable line ordering, exact receipt agreement and rejection of inconsistent totals. |
-| SC-007 | 30 kitchen batches with complete disposition, including delayed reconnect after departure. |
+| SC-007 | 30 batches with complete disposition, including delayed reconnect after departure. |
 | SC-008 | 20 connection interruptions with ordered automatic recovery. |
 | SC-009 | 20 conflict cases with zero silent overwrite. |
 | SC-010 | All credit scenarios remain within customer and installation limits across branches and cashiers. |
@@ -1329,7 +1481,7 @@ Complete this record after implementation.
 | SC-013 | Ten revoked and ten expired cases with protected money and authorized resolution. |
 | SC-014 | Two tenants with two branches each. Zero unauthorized access, delivery or decision. |
 | SC-015 | 100 receipts and 30 copies with permanent unique invoice linkage. |
-| SC-016 | Complete late-action audit and explicit append-only reconciliation without modifying submitted closures. |
+| SC-016 | Complete late-action audit. Approved append-only reconciliation with auto-post off and on. Required-posting failure rolls back. Submitted closure and counted variance remain unchanged. The variance report shows a separate “late sales” line. |
 | SC-017 | Unsuccessful service check visible within ten seconds. Exact waiting count throughout. |
 | SC-018 | All eight responsive and language combinations pass. |
 

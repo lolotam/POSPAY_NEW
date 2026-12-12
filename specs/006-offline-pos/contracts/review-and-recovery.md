@@ -2,7 +2,7 @@
 
 Use the permanent command, review and event identities in the [data model](../data-model.md).
 
-M1 and M3 are recommended, awaiting PM.
+M1 and M3 were settled by the PM on 2026-12-12.
 
 ## 1. Current authority
 
@@ -19,6 +19,8 @@ Use the existing applicable permissions for separate restaurant administration, 
 Use `manageCustomerCredit` for company credit configuration and allocations.
 
 Use `manageSettings` for idle configuration.
+
+Audit every review, reconciliation, allocation and settings decision. Preserve the actor, authorized scope, time, reason and resulting records.
 
 A cashier can inspect their own accessible waiting work and retry an unchanged action. They cannot approve an exception merely because they originated it.
 
@@ -380,7 +382,7 @@ For an approval:
 1. Recover any matching existing original settlement.
 2. Confirm the approved terminal assignment.
 3. Use the original protected attempt.
-4. Submit through the existing financial operation once.
+4. Submit through the existing financial operation once when the opening remains open. Route a closed opening through section 11.
 5. Preserve the original tender reference.
 6. Clear the pending pointer only with the confirmed business outcome.
 
@@ -491,6 +493,8 @@ Ordinary `resolveShiftBranch` and `checkOpenShiftForCash` remain unchanged for c
 
 A manager-approved open-shift reconciliation validates the historical opening through its dedicated trusted context. It cannot be invoked as an ordinary sale request.
 
+A closed opening requires section 11. Quarantine approval alone cannot bypass late-sale review.
+
 An existing matching sale is recovered. A competing sale requires money disposition.
 
 **Response.** Original action outcome, confirmed business references, new review revision and remaining obligations.
@@ -503,7 +507,7 @@ An existing matching sale is recovered. A competing sale requires money disposit
 
 `POST /api/pos/offline/reviews/{reviewId}/reconcile-late-sale`
 
-M1 is recommended, awaiting PM.
+Apply the PM's M1 decision to late cash, on-account sales and standalone card/KNET verified after close.
 
 **Permission.** Effective `manageSales` for the original branch.
 
@@ -523,6 +527,12 @@ M1 is recommended, awaiting PM.
   "reason": "The original count included this late sale"
 }
 ```
+
+Derive the sale amount and tender from the verified original action.
+
+Require both cash fields to be zero for a non-cash operation.
+
+The client cannot choose the auto-post setting, GL accounts, posting result or voucher identity.
 
 ### Scope and original order creation
 
@@ -558,17 +568,52 @@ Use one atomic reviewed financial operation.
 2. Validate current accepted prices, quantities, credit or terminal evidence.
 3. Calculate exact retained money.
 4. Validate counted and separately received cash evidence.
-5. Create or recover the original sale and business effects.
-6. Append the immutable `late_sale_reconciled` event.
-7. Post the required late-sale adjustment through the shared GL implementation.
-8. Record the original decision response.
-9. Commit.
+5. Create or recover the original sale and its business effects.
+6. Resolve the tenant's accounting settings within the transaction.
+7. Apply the shared posting operation and require its applicable result.
+8. Append the immutable `late_sale_reconciled` event with the original shift, closure, sale, amount, reviewer and posting outcome.
+9. Record the original decision response and audit.
+10. Commit.
 
-Use the dedicated late-sale voucher identity and original closing reference.
-
-Never modify the original submitted closure, its expected amount, actual amount or recorded variance.
+Never modify the original closed shift, submitted closure, expected amount, actual amount or recorded variance.
 
 Do not reopen the shift.
+
+### Shared accounting operation
+
+Use the prerequisite `src/lib/accounting/post-if-enabled.ts`.
+
+Its contract is:
+
+```text
+postIfEnabled<T>(settings | null, post)
+  -> { autoPostSales, result }
+```
+
+The posting function lives in `src/lib/accounting/auto-post.ts`.
+
+Use the shared helper's decision. Do not introduce another posting rule.
+
+When auto-post is off:
+
+- Complete the approved sale and business effects.
+- Append the reconciliation with `autoPostSales: false`.
+- Create no late-sale GL entries.
+- Return a null adjustment voucher.
+
+When auto-post is on:
+
+- Require the applicable sale and reconciliation posting exactly once.
+- Preserve the confirmed posting references.
+- Use a dedicated late-sale voucher identity for an applicable adjustment.
+- Link the adjustment to the original closing reference.
+- Preserve the original closing voucher and its entries.
+
+A null required posting result raises `PostingRequiredError`.
+
+The reviewed operation must roll back on that error. The original evidence and outstanding review remain available.
+
+Do not repeat an ordinary sale posting that already belongs to the same reviewed transaction.
 
 ### Counted cash
 
@@ -578,75 +623,78 @@ For the retained sale amount `T`:
 T = already counted cash + separately received cash
 ```
 
+Record each component in the approved reconciliation.
+
 The sale supplies the ordinary retained cash effect.
 
-For cash already represented in the submitted drawer, debit Cash Over/Short and credit Cash by that evidenced amount.
+With auto-post on, where the original closing GL already recognized the counted portion, debit Cash Over/Short and credit Cash by that evidenced amount.
 
-This reverses the duplicate cash recognition attributable to the original variance.
+This removes duplicate cash recognition attributable to the original closing posting.
+
+With auto-post off, record the same evidence without a GL correction.
 
 For separately received cash, preserve the ordinary cash effect and its physical receipt evidence.
 
+Do not reverse cash that the original closing GL never recognized.
+
 Account for cumulative earlier late decisions under the closing lock. No original counted amount or financial evidence may be assigned twice.
 
-Display:
+### Variance report
 
-```text
-submitted expected
-submitted actual
-submitted variance
-approved late retained cash
-approved separately received cash
-reconciled expected
-reconciled actual
-reconciled variance
-```
+Keep the original submitted expected amount, actual amount and counted variance.
 
-Derive:
-
-```text
-reconciled expected = submitted expected + approved late retained cash
-
-reconciled actual = submitted actual + approved separately received cash
-
-reconciled variance = reconciled actual - reconciled expected
-```
+Show a separate “late sales” line in the original shift's variance report.
 
 For example:
 
 ```text
 Submitted expected                 KWD 20.000
 Submitted actual                   KWD 24.750
-Submitted variance                 KWD  4.750
-Late cash already counted          KWD  4.750
-Separately received cash           KWD  0.000
-Reconciled expected                KWD 24.750
-Reconciled actual                  KWD 24.750
-Reconciled variance                KWD  0.000
+Counted variance                   KWD  4.750
+Late sales                         KWD  4.750
 ```
 
-The original KWD 4.750 recorded variance remains unchanged.
+The counted variance remains KWD 4.750 after approval.
+
+The late-sales line links to the approved sale, original tender, retained amount, cash evidence and reconciliation.
+
+Show the applicable GL references and whether auto-post was enabled.
+
+Aggregate confirmed late events once. Keep outstanding review amounts distinguishable from approved late sales.
+
+Do not calculate a replacement variance. Do not add late sales to the submitted actual or expected figures.
 
 ### Non-cash work
 
-A late on-account sale posts its original receivable and consumes its original allocation once.
+A late on-account sale records its original receivable and consumes its original allocation once.
 
-A card or KNET transaction verified after close posts the confirmed electronic tender once.
+A card or KNET transaction verified after close records the confirmed electronic tender once.
 
 Both use the historical opening and manager-approved late-sale reconciliation.
+
+Apply `postIfEnabled` to the applicable financial posting. With auto-post off, preserve the business result and reconciliation without GL entries.
 
 Cash retained, already counted cash and separately received cash are zero.
 
 Do not adjust drawer cash for either operation.
 
+Include both tenders in the separate “late sales” line. Preserve their individual tender identities.
+
 ### Failure
 
-Missing ledger configuration, closed posting period, unresolved inventory, incompatible credit evidence or an unverified terminal outcome leaves the review open.
+Unresolved inventory, incompatible credit evidence or an unverified terminal outcome leaves the review open.
+
+When auto-post is enabled, missing required ledger configuration, a closed posting period, a null required result or another posting failure leaves the review open.
+
+When auto-post is disabled, the absence of a GL posting is the expected outcome.
 
 Do not acknowledge a successful late sale when a required financial effect failed.
 
-**Response.** Confirmed original sale and invoice, append-only reconciliation identity, applicable adjustment voucher, original and derived reconciliation projections and new revision.
+**Response.** Confirmed original sale and invoice, append-only reconciliation identity, original opening and closing references, accepted amount, tender, effective auto-post setting, applicable posting references, unchanged submitted figures, separate late-sales amount and new revision.
 
-**Idempotency.** Unique accepted reconciliation per sale. A repeated approval cannot post another adjustment.
+**Errors.** Common review errors. A required posting failure returns a financial failure with no accepted reconciliation. Preserve the existing error handling for `PostingRequiredError`.
+
+**Idempotency.** Unique accepted reconciliation per sale. A repeated approval returns its recorded outcome, including the original auto-post setting. It cannot post another adjustment or change a previously accepted reconciliation when settings later change.
 
 ## 12. Reject evidence and dispose money
 
@@ -781,6 +829,7 @@ Preserve:
 - Terminal identity, applicable report and coverage.
 - Decision identity, reason, revision and durable response.
 - Applicable financial and adjustment records.
+- Original submitted closing reference and effective auto-post outcome for late sales.
 
 Permit authorized search by branch, shift, cashier, device, order, receipt and terminal reference.
 

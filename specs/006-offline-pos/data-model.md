@@ -181,7 +181,11 @@ Use a single defaults definition.
 | AED | 100.00 | 500.00 |
 | QAR | 100.00 | 500.00 |
 
-These M2 values are recommended, awaiting PM.
+The PM approved these M2 defaults on 2026-12-12.
+
+Bound the effective customer cap by the customer's remaining credit at the last successful synchronization.
+
+Use one device balance across cashiers and branches.
 
 Resolve missing settings at read time. Do not backfill historical companies.
 
@@ -192,6 +196,8 @@ Permissions:
 - `manageCustomerCredit` for both monetary settings.
 - `manageSettings` for idle minutes.
 - Company scope for configuration.
+
+Audit every settings decision. Preserve the original and new values, actor, tenant, time and reason.
 
 Store effective currency and settings revision in each issued snapshot and allocation generation.
 
@@ -385,7 +391,7 @@ One authorized customer assignment within a shared installation generation.
 | `generation_id` | uuid | One generation shared across installation assignments. |
 | `customer_id` | uuid | Known eligible customer. |
 | `currency` | varchar(3) | Original tenant currency. |
-| `customer_cap` | numeric(14,3) | Effective authorized customer ceiling at assignment. |
+| `customer_cap` | numeric(14,3) | Effective customer ceiling bounded by remaining credit at the last authorized sync. |
 | `device_cap` | numeric(14,3) | Frozen installation ceiling for the generation. |
 | `assigned_amount` | numeric(14,3) | Positive reserved amount. |
 | `consumed_amount` | numeric(14,3) | Confirmed posted credit. Default zero. |
@@ -410,7 +416,13 @@ Keep the current generation ID and effective aggregate cap on the locked enrollm
 
 Use indexes on customer and active generation.
 
-No allocation or consumption is keyed by cashier.
+Neither cashier nor branch forms part of the device consumption balance.
+
+Keep the original branch on each assignment and action for authorization and audit.
+
+A change of cashier or branch cannot reset the balance. Refuse replacement or replenishment until the previous exposure is reconciled.
+
+Audit allocation, release and reconciliation decisions under `manageCustomerCredit`.
 
 #### Exposure calculation
 
@@ -429,6 +441,12 @@ D = tenant device cap
 Use `readSalePaymentAllocationsBatch` and `saleOutstanding`. Include applicable payment allocations and return receivable reductions.
 
 Never substitute `customers.balance` or an unverified sale-header balance.
+
+At the last successful authorized sync, bound the customer's effective offline ceiling by:
+
+```text
+effective customer cap = min(C, max(0, L - O))
+```
 
 For a new allocation `x` require:
 
@@ -521,6 +539,8 @@ Keep additional findings on the same case through events.
 
 A complete order-chain review references its original action IDs and immutable digest. Individual actions retain their own permanent identities and outcomes.
 
+Require current `manageSales` and original branch access for the reconciliation queue, unmatched flags, quarantine and late-sale reviews.
+
 ### 2.12 `pos_offline_action_events`
 
 Append-only history for original actions, review decisions, report coverage and late-sale reconciliation.
@@ -574,7 +594,7 @@ Use typed nullable fields on `late_sale_reconciled` events:
 
 | Column | Type | Rule |
 |---|---|---|
-| `opening_entry_id` | uuid | Original opening. |
+| `opening_entry_id` | uuid | Original closed opening. |
 | `closing_entry_id` | uuid | Original submitted closure. |
 | `sale_id` | uuid | Final late sale. |
 | `currency` | varchar(3) | Original currency. |
@@ -582,7 +602,8 @@ Use typed nullable fields on `late_sale_reconciled` events:
 | `cash_retained` | numeric(14,3) | Zero for non-cash. |
 | `cash_already_counted` | numeric(14,3) | Evidenced portion in submitted actual cash. |
 | `cash_received_separately` | numeric(14,3) | Remaining evidenced physical receipt. |
-| `adjustment_voucher_id` | uuid, nullable | Dedicated late-sale adjustment identity when required. |
+| `auto_post_sales` | boolean | Effective `autoPostSales` returned by `postIfEnabled` for this approved operation. |
+| `adjustment_voucher_id` | uuid, nullable | Dedicated late-sale adjustment identity when an applicable adjustment was posted. |
 
 Require:
 
@@ -598,7 +619,29 @@ Use a unique accepted late reconciliation per tenant and sale.
 
 Use a unique adjustment voucher identity when present.
 
-Retain the original submitted closure. Derive later reconciled amounts from the append-only events.
+Require the original opening, submitted closing, sale, amount, manager decision and reviewed action on each accepted reconciliation.
+
+Preserve the historical cashier independently of the approving manager.
+
+Record the original tender and applicable posting references in the validated decision evidence.
+
+With auto-post off, persist the approved reconciliation with `auto_post_sales = false` and a null adjustment voucher. Create no GL entries.
+
+With auto-post on, require a successful result from the shared `postIfEnabled` operation. Preserve the returned posting references. A null required result raises `PostingRequiredError` and rolls back the approval.
+
+Use an adjustment voucher only for an applicable posted adjustment. A separately received cash sale or a non-cash sale does not require a duplicate cash correction.
+
+The late-sale posting function belongs in `src/lib/accounting/auto-post.ts`. The shared `src/lib/accounting/post-if-enabled.ts` is a prerequisite of 5.7a.
+
+Apply the same append-only model to on-account sales and to card/KNET verified after close. Require zero retained cash and zero cash components for these tenders.
+
+Keep the closed opening, submitted closing, reconciliation rows and recorded variance unchanged.
+
+Aggregate approved late-sale events by original tenant, branch and opening for the separate “late sales” line in the variance report.
+
+Show the sale amount and tender breakdown. Provide links to the original sale, immutable reconciliation and applicable posting evidence.
+
+Never include these events in counted variance. Keep unresolved amounts outside the approved total.
 
 No separate terminal engine or mutable closure replacement is required.
 
@@ -635,7 +678,7 @@ Scope business records by the full partition. A URL slug alone cannot select an 
 | `receipts` | Partition and receipt reference | Frozen encrypted original, print ownership and later invoice association. |
 | `allowances` | Tenant, device, generation and customer assignment | Shared installation consumption, outstanding reserved actions and confirmed exposure. |
 
-The aggregate allowance record is keyed by tenant, device and generation. It contains no cashier dimension.
+The aggregate allowance record is keyed by tenant, device and generation. It contains no cashier or branch dimension.
 
 Store only the shared minimum amount and allocation counters needed by authorized subsequent cashiers. Encrypt shared values with an installation-bound non-extractable key.
 
@@ -745,6 +788,22 @@ A temporary failure cannot create a completed reservation.
 A failure to persist the review rolls back the entire outer transaction.
 
 Single-connection savepoints must preserve the transaction's tenant and branch settings.
+
+### Approved late sale
+
+Use one reviewed tenant transaction for the historical order chain, settlement, inventory, allocation consumption where applicable, immutable reconciliation and required GL effects.
+
+Resolve the original closed opening through the approved historical context.
+
+Use `postIfEnabled` with the transaction's accounting settings and the applicable posting function.
+
+Capture its effective auto-post setting and posting result before inserting the final immutable reconciliation event.
+
+A required posting failure rolls back the reviewed business changes and decision. Preserve the original review and evidence.
+
+A successful disabled-posting decision commits without a GL voucher.
+
+Never update the original shift's closure or counted variance.
 
 ### Lock order
 
@@ -900,7 +959,7 @@ Use a validated tenant-qualified membership relation where the membership exists
 
 Do not clear `tenant_id` or the required original branch through composite nulling.
 
-The GL voucher reference is an immutable typed voucher identity. It is verified against the resulting scoped GL entries.
+The GL voucher reference is an immutable typed voucher identity. When present, it is verified against the resulting scoped GL entries.
 
 ### Tenant deletion
 
