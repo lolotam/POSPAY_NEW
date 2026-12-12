@@ -6,6 +6,33 @@ Owner request (2026-12-03): take the colour palette, the "soul" and the scroll-a
 https://bajri.app/, look at competitor pages for section ideas, build the PosPay landing page around
 "multi tenants, multi business", and generate the assets with Higgsfield.
 
+## Phase 3 home revision (2026-12-12)
+
+This revision supersedes the original home composition in sections 6 and 7. The owner requested a
+responsive ScrollCraft treatment that shows how a multi-company POS serves different businesses
+and departments. The English and Arabic home pages share one implementation. Existing marketing
+routes, app authentication, tenant data and subscription terms remain outside the change.
+
+- Open with a localized HTML receipt feeding through the slot of a transparent printer image.
+  The Higgsfield cutout is an illustration of a sale. The page makes no hardware offer. Keep the
+  receipt total readable before scrolling and when motion is disabled.
+- Connect one login to four example companies and show the address, currency and business type of
+  each. Keep the established story order of salon, restaurant, laundry, retail, supermarket,
+  auto service and dealership. The first and third use examples without dedicated landing routes.
+  Laundry illustrates a retail counter. The available company types live in
+  `src/lib/constants/business-types.ts`.
+- Follow the trades with selectable department previews. Match payroll runs and slips to
+  `hr/payroll-runs`, IT to `settings/module-access` and `activity-log`, and marketing to
+  `settings/loyalty`, `settings/gift-cards` and `customers` under `src/app/c/[slug]/`. Use static
+  examples and never fetch company data for a public preview.
+- Keep the currency example, language comparison, setup steps, FAQ and registration links.
+  Use the existing motion components and CSS timeline support. Touch and reduced-motion visitors
+  can reach each trade without pinning.
+
+Verify the receipt in both directions, its slot alignment during scroll, the seven trade links,
+the five detail destinations and each department tab. Check 390, 820, 1024 and 1440 px in both
+languages, with additional dark, reduced-motion and script-disabled passes.
+
 ## 1. Scope
 
 - `src/app/(landing)/**` and `src/components/landing/**`: home (main deliverable), features, pricing,
