@@ -129,7 +129,7 @@ The planning assessment does not substitute for execution-stage review evidence.
 
 Implementation still requires the normal independent critique, updated cross-artifact analysis and execution checks. This documentation assessment makes no claim that implementation, tests, CI or reviews have already run.
 
-T008 may reopen a conflicting settled decision through the PM and owner authority if subsequent analysis establishes a genuine constitutional conflict beyond the recorded interim disposition. Record the resolution and repeat the affected planning checks before implementation proceeds.
+T008 may reopen a conflicting settled decision through the PM and owner authority if subsequent analysis establishes a genuine constitutional conflict beyond the K3 routing ratified in constitution 1.1.0. Record the resolution and repeat the affected planning checks before implementation proceeds.
 
 **Product scope**: GCC operating currencies, Arabic-first behavior, existing business types and owner roadmap order remain unchanged. No subscription, connector, pricing or pilot-scheduling changes are introduced.
 
@@ -999,7 +999,7 @@ Investigate any load-sensitive failure, rerun the affected suite independently a
 
 This plan contains the research outcomes, constrained data-model fields, formatter contract, channel contract, isolation strategy, performance acceptance method and complete validation guide.
 
-The specification contains the dated authoritative answers and interim PM4 disposition. The tasks consume these completed definitions.
+The specification contains the dated authoritative answers and the PM4 disposition (K3, ratified in constitution 1.1.0). The tasks consume these completed definitions.
 
 No implementation task is responsible for creating missing planning artifacts or obtaining confirmation of the settled decisions. T008 retains the authority to escalate a newly discovered conflicting decision through the PM and owner process.
 
@@ -1055,7 +1055,7 @@ Follow `.specify/memory/constitution.md`, `docs/pospay/PIPELINE.md` and the bind
 6. Classify money and tenancy work as heavy.
 7. Run the four mandatory gates and affected Playwright scenarios before review.
 8. Before every review round, record the full base SHA and complete candidate diff fingerprint or tree hash using the procedure below.
-9. Conduct the interim heavy-review sequence through read-only Codex sol (`gpt-6.2-sol` through `codex-delegate`) followed by read-only Gemini carbon 4 debate (`gemini-4-carbon-high` through the agy debate route). Both stages are outside the MiniMax implementation family. Each stage checks all seven constitutional principles and documented deviations and records its own result against the same candidate.
+9. Conduct the heavy-review sequence (K3, constitution 1.1.0) through read-only Codex sol (`gpt-6.2-sol` through `codex-delegate`) followed by read-only Gemini carbon 4 debate (`gemini-4-carbon-high` through the agy debate route). Both stages are outside the MiniMax implementation family. Each stage checks all seven constitutional principles and documented deviations and records its own result against the same candidate.
 10. Limit heavy local review to three rounds. A fourth requires the owner's approval. Respect any stricter applicable UI round limit.
 11. Record findings and disposition. Assign accepted implementation fixes to MiniMax M3.1 Flash and rerun all mandatory gates and affected focused checks. Repeat the complete constitutional review and debate checks for each subsequent round with a fresh candidate identity.
 12. The lead inspects the final diff, verifies the reviewed candidate identity, commits and compares the resulting commit with the reviewed base and fingerprint or tree hash. A mismatch requires renewed review before delivery. Push only to `pospay`.
@@ -1133,7 +1133,7 @@ For each local round, record separate Codex sol review and carbon debate results
 | IV. Migration Discipline | Schema and journal diff, applicable migration approvals, numbering, transaction compatibility and data-change disclosure |
 | V. Arabic-First, Responsive UI | Bilingual output, settings, responsive evidence, complete touched-component inventory, SDK equivalents and preserved contracts |
 | VI. Production and Secret Safety | Production read-only boundary, secret exclusion, authorized remote and safe delivery evidence |
-| VII. Spec-Driven Delivery | Approved scope, planning traceability, model assignments, independent Codex sol review and carbon debate, interim K3 deviation, round limits, candidate identity, findings disposition and delivery responsibilities |
+| VII. Spec-Driven Delivery | Approved scope, planning traceability, model assignments, independent Codex sol review and carbon debate, K3 routing (ratified in constitution 1.1.0), round limits, candidate identity, findings disposition and delivery responsibilities |
 | Documented deviations | Each applicable Complexity Tracking entry, its authority, reason, permitted scope and continued validity. Identify any undocumented deviation as a finding. |
 
 Record the following fields for every review and debate stage:
@@ -1150,7 +1150,7 @@ Record the following fields for every review and debate stage:
 | Documented deviations | Entries examined, scope verification, decision authority and individual result |
 | Findings | Finding identifiers, severity, evidence and applicable principle |
 | Disposition | Accepted, rejected with evidence, fixed or pending decision |
-| Overall result | `PASS` or `FAIL` for the stage under the documented interim routing, including unresolved blockers |
+| Overall result | `PASS` or `FAIL` for the stage under the K3 routing of constitution 1.1.0, including unresolved blockers |
 | Follow-up | Fixes, repeated gate results and subsequent review round where applicable |
 | Final commit verification | Final commit SHA, parent SHA, corresponding committed fingerprint or tree hash, comparison result and renewed review reference on mismatch |
 
