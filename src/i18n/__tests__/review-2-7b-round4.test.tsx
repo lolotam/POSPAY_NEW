@@ -183,3 +183,9 @@ describe('2.7b review round 4: the documented limits of the display rule', () =>
     expect(displayMoney(-BOUNDARY_AMOUNT, 'KWD')).toBe('-1.235')
   })
 })
+
+describe('2.7b review round 5: a wide integer keeps its shortest text', () => {
+  it('shows 1000000000000000100 KWD as written, not its binary value', () => {
+    expect(displayMoney(1000000000000000100, 'KWD')).toBe('1,000,000,000,000,000,100.000')
+  })
+})

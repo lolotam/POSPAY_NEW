@@ -708,3 +708,12 @@ run pass.
 
 
 
+
+
+## Station 2.7b — review round 5 (owner card 2026-12-12)
+
+- Head after round 5 fix: 887234b3; follow-up fix: displayAmount keeps the shortest text of an integer (Codex round 5 P2: 1000000000000000100 displayed ...128), and the K3 status wording in spec.md and tasks.md.
+- Gates on 887234b3: tsc PASS; eslint on changed files PASS; validate:migrations PASS (160 files); full jest 646 suites passed, 4 skipped, 0 failed (1211 s).
+- Debate: Fable 5.2 (owner card 2026-12-12, carbon unavailable).
+- Accepted display-rule limits (owner card): 1 fils at large float products; 1.2344999999999997 shows 1.235.
+- Screen money math moved to 2.7d/2.7e/2.7f; sales/[id] client total mismatch is pre-existing on main and belongs to 2.7d.

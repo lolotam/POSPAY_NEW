@@ -104,6 +104,9 @@ export function displayAmount(value: MoneyInput): MoneyInput {
   // The runtime writes a wide or a small number in exponent form; it is
   // expanded exactly, because nothing of it may be lost.
   if (EXPONENT_FORM.test(text)) return expandExponentForm(text)
+  // An integer carries no fraction noise; its shortest text is the amount
+  // (toFixed would write the binary value: 1000000000000000100 -> ...128).
+  if (Number.isInteger(value)) return text
 
   return stripTrailingZeros(value.toFixed(NOISE_DECIMALS))
 }

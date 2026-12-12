@@ -3,7 +3,7 @@
 **Feature branch**: `feat/i18n-2-7-formatting`  
 **Created**: 2026-12-11  
 **Updated**: 2026-12-12  
-**Status**: Station design complete under the interim PM4 routing decision, pending owner amendment K3.  
+**Status**: Station design complete under the PM4 routing decision (K3 ratified in constitution 1.1.0).  
 **Plan**: [plan.md](./plan.md)  
 **Tasks**: [tasks.md](./tasks.md)
 
@@ -39,13 +39,13 @@ The owner selected option 1 on all six decision cards.
 | PM1 | Pre-constitution specification location | Station 2.7 was specified on 2026-12-11. Retain `docs/pospay/specs/i18n-2-7-formatting/` as its approved pre-constitution exception. Keep `.specify/feature.json` pointing to this directory. The normal `specs/NNN-<station>/` convention continues to apply to new stations. | PM (owner-delegated) 2026-12-12 |
 | PM2 | Currency behavior and three-decimal storage | Apply owner item K1. Store monetary amounts at scale 3 and preserve existing half-up rounding to the currency's minor unit. KWD, BHD and OMR use three minor digits. SAR, AED and QAR use two. Preserve the existing storage preparation, calculations, plain serialization and display behavior defined by `src/lib/money/currencies.ts`, `src/lib/money/money.ts` and the merged `money-3dp` decisions. Test current storage, calculation and display outputs independently for all six currencies, including non-zero third-decimal inputs. Station 2.7 asserts no financial behavior change. A separate payments ticket opens only if the owner rejects K1. | PM (owner-delegated), applying owner item K1, 2026-12-12 |
 | PM3 | Dealership import currencies | Non-GCC dealership import currencies are pre-existing code outside Station 2.7. This station neither approves nor changes them. Leave their implementation, callers, calculations, formatting, scales, serialization and existing data untouched. Operating currencies remain GCC-only. Record a backlog ticket for the PM requesting an explicit constitutional exception through the owner's decision process. No exception is granted by this station. | PM (owner-delegated) 2026-12-12 |
-| PM4 | Implementation and independent heavy review | Interim decision, pending owner amendment K3: Codex sol, then a debate by a model outside the implementer's family. MiniMax M3.1 Flash (`minimax/MiniMax-M3.1-Flash` through `mcode-delegate`, high effort) implements and performs implementation fixes under the pipeline default. Gemini hydrogen 4 writes independent tests. Heavy local review uses read-only Codex sol (`gpt-6.2-sol` through `codex-delegate`) followed by independent read-only Gemini carbon 4 debate (`gemini-4-carbon-high` through the agy debate route). Both reviewers are outside the MiniMax implementation family. The previous Codex implementation assignment is withdrawn. Record the substitution of carbon for the literal M4 debate requirement as a documented Principle VII deviation in `plan.md` — Complexity Tracking. Preserve review-round limits, GitHub Codex bot review and PM merge responsibilities. | PM (interim, pending owner amendment K3) 2026-12-12 |
+| PM4 | Implementation and independent heavy review | Interim decision (K3 ratified in constitution 1.1.0): Codex sol, then a debate by a model outside the implementer's family. MiniMax M3.1 Flash (`minimax/MiniMax-M3.1-Flash` through `mcode-delegate`, high effort) implements and performs implementation fixes under the pipeline default. Gemini hydrogen 4 writes independent tests. Heavy local review uses read-only Codex sol (`gpt-6.2-sol` through `codex-delegate`) followed by independent read-only Gemini carbon 4 debate (`gemini-4-carbon-high` through the agy debate route). Both reviewers are outside the MiniMax implementation family. The previous Codex implementation assignment is withdrawn. Record the substitution of carbon for the literal M4 debate requirement as a documented Principle VII deviation in `plan.md` — Complexity Tracking. Preserve review-round limits, GitHub Codex bot review and PM merge responsibilities. | PM (interim (K3 ratified in constitution 1.1.0)) 2026-12-12 |
 | PM5 | Timezone precedence | For ordinary timestamp presentation, use the first valid applicable zone in this order — document/event, authorized branch, tenant, `Asia/Kuwait`. Skip missing, empty or invalid zone values at each level. Multi-branch reports use the tenant timezone for the entire report, falling back directly to `Asia/Kuwait` when necessary. Civil dates and wall times are unaffected. | PM (owner-delegated) 2026-12-12 |
 | PM6 | Touch targets | Require interactive targets of at least 44 × 44 CSS px at viewport widths below 1280 CSS px. This includes the required 390, 820 and 1024 px checks. | PM (owner-delegated) 2026-12-12 |
 
 ### Decision scope
 
-D1–D6 and PM1–PM6 establish the Station 2.7 design. PM4 is the interim station routing decision pending owner amendment K3.
+D1–D6 and PM1–PM6 establish the Station 2.7 design. PM4 is the interim station routing decision (K3 ratified in constitution 1.1.0).
 
 PM1 documents the approved pre-constitution specification location. PM2 preserves the financial behavior established by the merged `money-3dp` decisions and applies owner item K1. PM3 excludes pre-existing non-GCC dealership import code from this station without approving it.
 
@@ -604,7 +604,7 @@ If a required assigned model is unavailable, report the affected stage to the PM
 
 Every Codex sol review round and every carbon debate round must independently check all seven constitutional principles and the documented deviations in `plan.md` — Complexity Tracking. Record the principle-by-principle result, deviations examined, findings, disposition and reviewed content identity for each stage of each round.
 
-Record Principle VII's interim routing as `DEVIATION — recorded, pending K3` while the owner amendment remains pending. Record any additional violation separately.
+Record Principle VII's interim routing as `PASS under K3 (constitution 1.1.0)` while the owner amendment remains pending. Record any additional violation separately.
 
 Before each review round, record the full base commit SHA and a SHA-256 fingerprint of the complete binary diff or the exact candidate tree hash. Include all intended tracked and new files. Both stages must review the same content. A base commit SHA alone cannot identify uncommitted changes.
 
@@ -637,7 +637,7 @@ Run persistence tests on PGlite only. Run Playwright separately because `jest.co
 | SC-008 | Recursive bilingual namespace and ICU parity pass with zero diff in both `common` and `nav` files. |
 | SC-009 | Every inventoried call has a disposition. No unexplained user-visible host-default or fixed-English formatting remains. PM3 exclusions remain untouched and the constitutional-exception backlog ticket is recorded. |
 | SC-010 | Every changed tenant-data path has passing two-tenant PGlite coverage, including the selected-branch timezone read. The four mandatory gates pass. No unapproved schema or migration change exists. |
-| SC-011 | Independent heavy review, debate, findings disposition, exact-head CI, PM merge and read-only post-merge verification are recorded for each applicable delivery. Every Codex sol review and carbon debate round has separate recorded results covering all seven principles and documented deviations, including the interim Principle VII deviation pending K3. Every round records the full base SHA and reviewed diff fingerprint or tree hash. The final commit is verified against that identity, with renewed review after any mismatch. |
+| SC-011 | Independent heavy review, debate, findings disposition, exact-head CI, PM merge and read-only post-merge verification are recorded for each applicable delivery. Every Codex sol review and carbon debate round has separate recorded results covering all seven principles and documented deviations, including the interim Principle VII deviation K3 ratified in constitution 1.1.0. Every round records the full base SHA and reviewed diff fingerprint or tree hash. The final commit is verified against that identity, with renewed review after any mismatch. |
 
 ## Risks
 
