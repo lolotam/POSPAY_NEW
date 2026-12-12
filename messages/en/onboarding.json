@@ -142,6 +142,7 @@
     },
     "heading": "{type} Setup",
     "subtitle": "Configure defaults for your {type}.",
+    "emptyHint": "No categories selected yet. You can continue now and add categories later.",
     "retail": {
       "title": "Product Categories",
       "subtitle": "Select the categories you want to start with. You can add more later.",

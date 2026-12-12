@@ -4,7 +4,7 @@ import { autoServiceGroups, autoServicePartCategories } from '@/lib/setup/seed-d
 import { moneyInputStep } from '@/lib/money'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { ChevronDown, ChevronUp, Plus, X, Check } from 'lucide-react'
 import { AISuggestionBanner, AISuggestionChip } from './AISuggestionChip'
@@ -34,7 +34,17 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
   const [customCategory, setCustomCategory] = useState('')
 
   // Initialize with defaults only if no data has been loaded (e.g. fresh setup)
+  // The defaults are offered once. A company may start with no category, so unticking everything
+  // afterwards must stay empty (QA-007).
+  const offeredDefaults = useRef(false)
   useEffect(() => {
+    // The company data remembers that the defaults were offered, so a category list the user
+    // emptied is not filled again, also when the step is left and opened again.
+    if (data.categoriesOffered) return
+    const firstRun = !offeredDefaults.current
+    offeredDefaults.current = true
+    if (data.selectedCategories.length === 0) onChange({ categoriesOffered: true })
+    if (!firstRun) return
     const hasServiceGroups = data.selectedServiceGroups && data.selectedServiceGroups.length > 0
     const hasCategories = data.selectedCategories && data.selectedCategories.length > 0
     if (!hasServiceGroups && !hasCategories) {
@@ -70,8 +80,8 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
     }
   }
 
-  // Don't render until service groups are initialized
-  if (!data.selectedServiceGroups || data.selectedServiceGroups.length === 0) {
+  // Don't render until the defaults were offered. Emptying the last group afterwards keeps the form.
+  if (!data.categoriesOffered && (!data.selectedServiceGroups || data.selectedServiceGroups.length === 0)) {
     return <div className="text-center py-8 text-pp-fg-muted">{t('categories.autoService.loading')}</div>
   }
 

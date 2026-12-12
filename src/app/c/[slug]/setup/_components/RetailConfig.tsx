@@ -2,7 +2,7 @@
 
 import { retailCategories } from '@/lib/setup/seed-data'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { Plus, X, Check } from 'lucide-react'
 import { AISuggestionBanner } from './AISuggestionChip'
@@ -62,7 +62,17 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
   }
 
   // Initialize with defaults if empty - using useEffect to avoid render-time state updates
+  // The defaults are offered once. A company may start with no category, so unticking everything
+  // afterwards must stay empty (QA-007).
+  const offeredDefaults = useRef(false)
   useEffect(() => {
+    // The company data remembers that the defaults were offered, so a category list the user
+    // emptied is not filled again, also when the step is left and opened again.
+    if (data.categoriesOffered) return
+    const firstRun = !offeredDefaults.current
+    offeredDefaults.current = true
+    if (data.selectedCategories.length === 0) onChange({ categoriesOffered: true })
+    if (!firstRun) return
     if (data.selectedCategories.length === 0) {
       const defaults = retailCategories.filter(c => c.selected).map(c => c.name)
       onChange({ selectedCategories: defaults })

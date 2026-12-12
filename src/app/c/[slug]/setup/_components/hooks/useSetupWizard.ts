@@ -50,6 +50,7 @@ interface WizardData {
 
   // Step 2: Business-type specific
   selectedCategories: string[]
+  categoriesOffered?: boolean
   // Restaurant specific
   numberOfTables?: number
   tableAreas?: string[]
