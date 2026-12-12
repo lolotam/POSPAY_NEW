@@ -17,7 +17,7 @@
   - After sync, every pending-verification card/KNET sale stays in a reconciliation queue until it is matched to the terminal report.
   - A sale still unmatched after the terminal report is flagged to a manager. It is never cancelled automatically.
   - The per-customer and per-device on-account caps are tenant settings with conservative defaults (proposed in the plan).
-- M1: How is cash from an offline sale handled when it syncs after its shift closed? → A (PM, 2026-12-12): the closed shift, its submitted closure and variance are never changed. A manager approves an append-only late-sale reconciliation entry linked to that shift, the sale and the amount. The general ledger posts it only when auto-post is on, through the shared auto-post rule in `src/lib/accounting/auto-post.ts` (the PM called it `postIfEnabled`; no function has that name today). The shift's variance report shows it as a separate "late sales" line, not inside the counted variance. The same rule applies to on-account sales and to card/KNET verified after the close.
+- M1: How is cash from an offline sale handled when it syncs after its shift closed? → A (PM, 2026-12-12): the closed shift, its submitted closure and variance are never changed. A manager approves an append-only late-sale reconciliation entry linked to that shift, the sale and the amount. The general ledger posts it only when auto-post is on, through the shared helper `postIfEnabled` (`src/lib/accounting/post-if-enabled.ts`, ratified 2026-12-12, created by whichever of layaway, 3.5 or 4.6 lands first; with auto-post on, a missing posting result raises `PostingRequiredError`). This station uses `postIfEnabled` once it has landed; the posting function itself lives in `src/lib/accounting/auto-post.ts`. No second posting rule. The shift's variance report shows it as a separate "late sales" line, not inside the counted variance. The same rule applies to on-account sales and to card/KNET verified after the close.
 - M2: Default offline on-account caps? → A (PM, 2026-12-12; the owner may change the numbers): KWD/BHD/OMR 10.000 per customer and 50.000 per device; SAR/AED/QAR 100.00 per customer and 500.00 per device. The per-customer cap never exceeds the customer's remaining credit limit at the last sync. One balance per device, shared by all cashiers on it, across branches.
 - M3: Who resolves the offline review queues and changes the settings? → A (PM, 2026-12-12): the card/KNET reconciliation queue, unmatched flags, quarantine and late-sale reviews need `manageSales`; the two caps need `manageCustomerCredit`; the idle-lock time needs `manageSettings`. Every decision is audited.
 - Q3: Maximum offline age? → A: Fixed at 24 hours. Not a tenant setting. (PM, 2026-12-12)
@@ -425,6 +425,8 @@ As a manager, I want to trace late transactions to their original cashiers, devi
 - The scripted sample sizes and timing targets are acceptance thresholds for these stations. Passing them contributes to G3. The full restaurant pilot rehearsal remains a separate gate.
 
 ### Dependencies / Out of scope
+
+- The shared accounting helper `postIfEnabled` (`src/lib/accounting/post-if-enabled.ts`) must have landed before 5.7a, which posts late-sale reconciliation entries through it.
 
 **Dependencies**
 
