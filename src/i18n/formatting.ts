@@ -202,6 +202,64 @@ export interface WallTimeOptions {
   seconds?: boolean
 }
 
+/** The unit of a relative time. */
+export type RelativeTimeUnit = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year'
+
+/** One step of the ladder of a relative time. */
+export interface RelativeTimeStep {
+  /** The unit of the step. */
+  readonly unit: RelativeTimeUnit
+  /** The upper bound of the step, in milliseconds. */
+  readonly limit: number
+}
+
+/**
+ * The ladder of a relative time.
+ *
+ * A surface keeps the ladder it always used: the header of the account and
+ * the activity of a document read in minutes, hours and days, and the log of
+ * the notifications reads in months and years as well.
+ */
+export interface RelativeTimePolicy {
+  /** The steps of the ladder, from the smallest to the largest. */
+  readonly steps: readonly RelativeTimeStep[]
+}
+
+/**
+ * The ladder of the header of the account and of the activity of a document:
+ * a minute, an hour, a day, and the absolute date after a week.
+ */
+export const DEFAULT_RELATIVE_TIME_POLICY: RelativeTimePolicy = {
+  steps: [
+    { unit: 'minute', limit: 3_600_000 },
+    { unit: 'hour', limit: 86_400_000 },
+    { unit: 'day', limit: 604_800_000 },
+  ],
+}
+
+/**
+ * The ladder of the log of the notifications: a minute, an hour, a day, a
+ * month, and the absolute date after a year.
+ */
+export const LONG_RELATIVE_TIME_POLICY: RelativeTimePolicy = {
+  steps: [
+    { unit: 'minute', limit: 3_600_000 },
+    { unit: 'hour', limit: 86_400_000 },
+    { unit: 'day', limit: 2_592_000_000 },
+    { unit: 'month', limit: 31_536_000_000 },
+  ],
+}
+
+/** The size of every unit of a relative time, in milliseconds. */
+const RELATIVE_UNIT_MS: Record<RelativeTimeUnit, number> = {
+  minute: 60_000,
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 604_800_000,
+  month: 2_592_000_000,
+  year: 31_536_000_000,
+}
+
 /** The presentation operations of one context. */
 export interface Formatting {
   /** The context these operations belong to. */
@@ -241,6 +299,7 @@ export interface Formatting {
   formatRelativeTime(
     value: string | Date | null | undefined,
     now?: Date,
+    policy?: RelativeTimePolicy,
   ): string
   /**
    * A monetary amount as the text a screen shows.
@@ -273,6 +332,16 @@ const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_ONLY = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/
 const INTEGER_ONLY = /^[+-]?\d+$/
 const NUMBER_ONLY = /^[+-]?\d+(?:\.\d+)?$/
+
+/**
+ * A stored business date and time: a calendar day and a wall time without a
+ * zone.
+ *
+ * The tenant stores the date and the time of its business in the zone of the
+ * business, so the value keeps its day and its hour wherever it is read
+ * (decision D3). It is not an instant: it carries no zone.
+ */
+const CIVIL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/
 
 /**
  * An instant carries a date, a time and a zone. The zone is required: a bare
@@ -614,6 +683,17 @@ export function createFormatting(context: FormattingContext): Formatting {
       if (dateOnly) {
         return civilFromNumbers(Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3]))
       }
+
+      // A stored business date and time keeps its own day: it carries no
+      // zone, so no zone of the reader may move it (decision D3).
+      const civilDateTime = CIVIL_DATE_TIME.exec(trimmed)
+      if (civilDateTime) {
+        return civilFromNumbers(
+          Number(civilDateTime[1]),
+          Number(civilDateTime[2]),
+          Number(civilDateTime[3]),
+        )
+      }
     }
 
     const instant = toInstant(value)
@@ -660,6 +740,16 @@ export function createFormatting(context: FormattingContext): Formatting {
         const hour = Number(timeOnly[1])
         const minute = Number(timeOnly[2])
         const second = Number(timeOnly[3] ?? 0)
+        if (hour > 23 || minute > 59 || second > 59) return null
+        return { hour, minute, second }
+      }
+
+      // A stored business date and time keeps its own hour (decision D3).
+      const civilDateTime = CIVIL_DATE_TIME.exec(trimmed)
+      if (civilDateTime) {
+        const hour = Number(civilDateTime[4])
+        const minute = Number(civilDateTime[5])
+        const second = Number(civilDateTime[6] ?? 0)
         if (hour > 23 || minute > 59 || second > 59) return null
         return { hour, minute, second }
       }
@@ -791,7 +881,8 @@ export function createFormatting(context: FormattingContext): Formatting {
 
     if (options?.style === 'long') {
       if (typeof value === 'string') {
-        const dateOnly = DATE_ONLY.exec(value.trim())
+        const trimmed = value.trim()
+        const dateOnly = DATE_ONLY.exec(trimmed) ?? CIVIL_DATE_TIME.exec(trimmed)
         if (dateOnly) {
           const parts = civilFromNumbers(
             Number(dateOnly[1]),
@@ -848,6 +939,16 @@ export function createFormatting(context: FormattingContext): Formatting {
       const trimmed = value.trim()
       if (DATE_ONLY.test(trimmed)) return formatCivilDate(trimmed)
       if (TIME_ONLY.test(trimmed)) return formatWallTime(trimmed, options)
+
+      // A stored business date and time keeps its day and its hour: it
+      // carries no zone, so no zone of the reader may move it (decision D3).
+      if (CIVIL_DATE_TIME.test(trimmed)) {
+        const parts = civilPartsOf(trimmed)
+        if (!parts) return placeholder
+        const wall = wallPartsOf(trimmed)
+        if (!wall) return placeholder
+        return `${renderCivilDate(parts)} ${renderWallTime(wall, options?.seconds === true)}`
+      }
     }
 
     const instant = toInstant(value)
@@ -873,6 +974,7 @@ export function createFormatting(context: FormattingContext): Formatting {
   const formatRelativeTime = (
     value: string | Date | null | undefined,
     now?: Date,
+    policy: RelativeTimePolicy = DEFAULT_RELATIVE_TIME_POLICY,
   ): string => {
     const moment = toMoment(value)
     if (!moment) return placeholder
@@ -884,17 +986,17 @@ export function createFormatting(context: FormattingContext): Formatting {
     const difference = moment.getTime() - reference.getTime()
     const distance = Math.abs(difference)
 
-    // The cutoffs of the account header: a minute, an hour, a day, a week.
+    // Under a minute the moment is the moment that is now.
     if (distance < 60_000) return relativeFormatter('auto').format(0, 'second')
-    if (distance < 3_600_000) {
-      return relativeFormatter('always').format(Math.trunc(difference / 60_000), 'minute')
+
+    // The ladder of the surface: the first step that holds the distance.
+    for (const step of policy.steps) {
+      if (distance < step.limit) {
+        const count = Math.trunc(difference / RELATIVE_UNIT_MS[step.unit])
+        return relativeFormatter('always').format(count, step.unit)
+      }
     }
-    if (distance < 86_400_000) {
-      return relativeFormatter('always').format(Math.trunc(difference / 3_600_000), 'hour')
-    }
-    if (distance < 604_800_000) {
-      return relativeFormatter('always').format(Math.trunc(difference / 86_400_000), 'day')
-    }
+
     return formatCivilDate(moment)
   }
 

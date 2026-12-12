@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import {
@@ -50,6 +51,10 @@ export function NotificationDropdown() {
   const router = useRouter()
   const t = useTranslations('account')
   const relativeTime = useRelativeTime()
+  // The moment the distances of the list are measured from (station 2.7).
+  // The clock of the screen is shared by every row of the list.
+  const formatting = useFormatting()
+  const now = formatting.context.referenceTime
   const [isOpen, setIsOpen] = useState(false)
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -140,10 +145,6 @@ export function NotificationDropdown() {
       // Silently fail
     }
   }
-
-  // The moment the distances are measured from. The list reads it again on
-  // every render, so the times stay in step with the wall clock.
-  const now = new Date()
 
   const handleNotificationClick = async (notification: Notification) => {
     if (!notification.isRead) {

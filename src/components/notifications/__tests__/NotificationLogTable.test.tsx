@@ -5,9 +5,10 @@
  * the screen show the sentence of the public outcome: the answer of a
  * provider never becomes a display path for its diagnostics.
  */
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithIntl } from '@/test-utils/intl'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
+import { FormattingClockProvider } from '@/components/i18n/FormattingClockProvider'
 
 const FAILED_LOG = {
   id: 'log-1',
@@ -101,5 +102,56 @@ describe('the table of the log of the notifications', () => {
 
     expect(csv).toContain('The message could not be sent')
     expect(csv).not.toContain('internal marker')
+  })
+})
+
+/**
+ * Station 2.7 (2.7c, T030) — the relative time of the log.
+ *
+ * The unit of the shared policy, the language of the screen and one clock
+ * for the whole list.
+ */
+describe('the relative time of the log of the notifications', () => {
+  const CLOCK = new Date('2026-01-02T09:00:00Z')
+
+  function renderWithClock(locale: 'ar' | 'en' = 'en') {
+    return render(
+      <IntlTestProvider locale={locale}>
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <NotificationLogTable />
+        </FormattingClockProvider>
+      </IntlTestProvider>,
+    )
+  }
+
+  it('writes the unit of the shared policy', () => {
+    renderWithClock()
+
+    expect(screen.getByText('1 day ago')).toBeInTheDocument()
+  })
+
+  it('writes the relative time in the language of the screen', () => {
+    renderWithClock('ar')
+
+    expect(screen.getByText(/قبل/)).toBeInTheDocument()
+    expect(screen.queryByText('1 day ago')).not.toBeInTheDocument()
+  })
+
+  it('reads one clock for the whole list', () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      renderWithClock()
+      expect(screen.getByText('1 day ago')).toBeInTheDocument()
+
+      // The wall clock moves; the list keeps the reference of its rendering.
+      jest.setSystemTime(new Date('2026-01-02T11:00:00Z'))
+      fireEvent.change(screen.getByLabelText('Filter by status'), 'sent')
+
+      expect(screen.getByText('1 day ago')).toBeInTheDocument()
+      expect(screen.queryByText('2 days ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
-import { renderWithIntl } from '@/test-utils/intl'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
+import { FormattingClockProvider } from '@/components/i18n/FormattingClockProvider'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next-auth/react', () => ({ useSession: jest.fn() }))
@@ -307,5 +308,70 @@ describe('DocumentCommentsAndActivity', () => {
     expect(commentsTab).toHaveFocus()
     await user.keyboard(' ')
     expect(await screen.findByText('First note')).toBeInTheDocument()
+  })
+})
+
+/**
+ * Station 2.7 (2.7c, T029) — the relative time of the comments.
+ *
+ * The wording of the language of the screen and one reference for the whole
+ * list: a list never shows two different "three minutes ago".
+ */
+describe('the relative time of the comments', () => {
+  const CLOCK = new Date('2026-01-02T09:00:00Z')
+
+  const recentComments = [
+    {
+      id: 'c1',
+      content: 'First note',
+      createdAt: '2026-01-02T08:57:00.000Z',
+      userId: 'u1',
+      user: { fullName: 'Ada Owner' },
+    },
+  ]
+
+  function renderCommentsWithClock(locale: 'ar' | 'en' = 'en') {
+    return render(
+      <IntlTestProvider locale={locale}>
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <DocumentCommentsAndActivity
+            documentType="work_order"
+            documentId="wo-1"
+            entityType="work-order"
+          />
+        </FormattingClockProvider>
+      </IntlTestProvider>,
+    )
+  }
+
+  it('writes the relative time in the language of the screen', async () => {
+    routes.comments = () => ok(recentComments)
+    renderCommentsWithClock('ar')
+
+    expect(await screen.findByText('قبل 3 دقائق')).toBeInTheDocument()
+    expect(screen.queryByText('3 minutes ago')).not.toBeInTheDocument()
+  })
+
+  it('reads one reference for the whole list', async () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      routes.comments = () => ok(recentComments)
+      renderCommentsWithClock()
+
+      expect(await screen.findByText('3 minutes ago')).toBeInTheDocument()
+
+      // The wall clock moves; the list keeps the reference of its rendering.
+      jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
+      const refresh = mockedRealtime.mock.calls[mockedRealtime.mock.calls.length - 1][0]
+      await act(async () => {
+        await refresh()
+      })
+
+      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+      expect(screen.queryByText('8 minutes ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

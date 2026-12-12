@@ -660,6 +660,139 @@ No schema, migration or journal file is touched by the round, and no call site o
 a screen changed.
 
 ## Phase 3 — the review round (2.7b, round 4)
+---
+
+## Phase 4 — US2: dates and activity (2.7c)
+
+**Base**: `74cdf63d53463eba41ec24575ec414b935a1d606` (the head of 2.7b after the K3 amendment)
+**Branch**: `feat/i18n-2-7-formatting`
+**Worktree**: `F:\Dev\Worktrees\POSPAY_NEW\i18n-2-7`
+**Date**: 2026-12-12
+**Story**: US2 (P1) — a user reads the Gregorian business dates, the appointment times and the relative activity in the language of the screen and in the zone of the business.
+
+The part builds on the foundation of 2.7a (`src/i18n/formatting.ts`, `src/hooks/useFormatting.ts`, `src/i18n/formatting-server.ts`) and on the currency work of 2.7b. It touches no money behaviour (K1 is unchanged), no migration and no schema.
+
+### The evidence before the fix
+
+The six suites of the story were written first and ran against the base without the implementation:
+
+```sh
+npx jest --ci --maxWorkers=4 --testTimeout=60000 --runTestsByPath \
+  src/lib/utils/__tests__/date-format.test.ts \
+  src/hooks/__tests__/useDateFormat.test.tsx \
+  src/components/account/__tests__/relative-time.test.tsx \
+  src/components/ui/__tests__/timeline.test.tsx \
+  src/components/ui/__tests__/document-comments.test.tsx \
+  src/components/notifications/__tests__/NotificationLogTable.test.tsx
+```
+
+```text
+Test Suites: 6 failed, 6 total
+Tests:       28 failed, 31 passed, 59 total
+```
+
+The failures are real assertion failures of the behaviour, not compile errors. The new exports of `src/lib/utils/date-format.ts` are read at runtime, so a missing one is an assertion failure and not a type error (the precedent of 2.7b, deviation 10).
+
+| Suite | Assertion | Expected | Received |
+|---|---|---|---|
+| `date-format.test.ts` | the shared exports of the module | `"function"` | `"undefined"` |
+| `date-format.test.ts` | `formatTenantDate('2023-02-29', 'DD/MM/YYYY')` (the day that never was) | `"-"` | `"01/03/2023"` |
+| `date-format.test.ts` | `formatTenantDate('2026-01-02', 'nonsense', { locale: 'en' })` (the fallback of the language) | `"01/02/2026"` | `"02/01/2026"` |
+| `date-format.test.ts` | `formatTenantDateTime('09:05', 'DD/MM/YYYY', '24h')` (the wall time) | `"09:05"` | `"-"` |
+| `date-format.test.ts` | `formatTenantInstant(...)` and `resolveEffectiveTimeZone(...)` | the functions | `TypeError: … is not a function` |
+| `relative-time.test.tsx` | the absolute fallback after seven days | `"01/02/2026"` | `"1/2/2026"` |
+| `relative-time.test.tsx` | the absolute fallback in Arabic | `"02/01/2026"` | `"2‏/1‏/2026"` |
+| `relative-time.test.tsx` | the list that states no moment (`expect(...).not.toThrow()`) | no throw | `TypeError: Cannot read properties of undefined (reading 'getTime')` |
+| `useDateFormat.test.tsx` | the day period in Arabic | `"ص"` | `"02/01/2026 12:05 AM"` |
+| `useDateFormat.test.tsx` | the instant in the zone of the tenant (`UTC`), not in the zone of the machine (Kuwait) | `"01/01/2026 21:05"` | `"02/01/2026 00:05"` |
+| `timeline.test.tsx` | the past, the future, the moment that is now, the value that cannot be read | `"3 minutes ago"`, `"in 3 minutes"`, `"now"`, `"-"` | no element with the text (the old path reads the wall clock and writes `"about 11 months ago"`) |
+| `timeline.test.tsx` | the relative time in Arabic | `"قبل 3 دقائق"` | no element with the text |
+| `timeline.test.tsx` | one reference for the whole list | the text does not move | the text moves with the wall clock |
+| `document-comments.test.tsx` | the relative time of the comments in Arabic | `"قبل 3 دقائق"` | no element with the text |
+| `NotificationLogTable.test.tsx` | the unit of the shared policy | `"1 day ago"` | no element with the text (`"about 1 day ago"`) |
+
+### The tasks of the part
+
+| Task | State | Evidence |
+|---|---|---|
+| T027 | done | `src/lib/utils/__tests__/date-format.test.ts` (new, 22 tests): the five patterns, the two clocks, the fallback of the language, the leap day, the invalid values, the civil date, the wall time, the stored business date and time, the instant, the four levels of the zone precedence of PM5, and the operational helpers (`isToday`, `isPast`, `isFuture`, `startOfDay`, `endOfDay`, `formatDuration`) with their meaning. |
+| T028 | done | `src/hooks/__tests__/useDateFormat.test.tsx` (new, 6 tests): `fDate`, `fDateTime`, the public fields `dateFormat` and `timeFormat`, the month and the day period in the language of the screen, a change of the tenant settings on the same route, the zone of the tenant against the zone of the machine, and the same values on the client and on the server (the server adapter `getServerFormatting` against the hook). |
+| T029 | done | `src/components/ui/__tests__/timeline.test.tsx` (5 tests added) and `src/components/ui/__tests__/document-comments.test.tsx` (2 tests added): three minutes past, three minutes future, the moment that is now, a value that cannot be read, the fixed reference of the list, the machine-readable timestamp of the item, the Arabic wording, and the path of the activity list. The existing assertions of both files are kept. |
+| T030 | done | `src/components/account/__tests__/relative-time.test.tsx` (new, 4 tests) and `src/components/notifications/__tests__/NotificationLogTable.test.tsx` (3 tests added): the units of the header, the exact seven-day fallback, the language of the screen and one clock for the list. |
+| T031 | done | `src/lib/utils/date-format.ts` presents the tenant pattern through the shared layer: `formatTenantDate`, `formatTenantDateTime` and the new `formatTenantInstant` build a context of `src/i18n/formatting.ts` (the pattern, the clock, the language, the effective zone of PM5 through `resolveEffectiveTimeZone`), and the operational helpers keep their meaning and their signatures. `src/hooks/useDateFormat.ts` reads the same context and keeps `fDate`, `fDateTime`, `dateFormat` and `timeFormat`. |
+| T032 | done | The three original `formatDistanceToNow` calls are gone: `src/components/ui/document-comments.tsx` and `src/components/ui/timeline.tsx` (the timeline and the activity list) read the shared relative time, one context and one moment per list. The machine-readable `datetime` of the item of the timeline is kept. |
+| T033 | done | `src/app/c/[slug]/activity-log/page.tsx` reads the shared context: the rows are measured from the reference of the page and the absolute moment of a row is read in the effective zone of the tenant. The `useFormatter` of next-intl is gone from the page. |
+| T034 | done | `src/components/account/relative-time.ts` keeps the words and the cutoffs of the account namespace and reads the absolute fallback through the shared layer; the moment of the list is now optional and falls back to the clock of the screen. `src/components/account/MessageDropdown.tsx`, `src/components/account/NotificationDropdown.tsx` and `src/components/notifications/NotificationLogTable.tsx` read the shared reference (the log table drops `date-fns` and its own calendar map). |
+| T035 | done | `src/` holds **zero** `formatDistanceToNow` and zero `formatDistance` calls. The six suites of the part pass, and the matrix of the invalid zone is checked candidate by candidate in `date-format.test.ts` and in `src/i18n/__tests__/formatting.test.ts`. |
+
+### The regression the full run found
+
+The full run of the suite found one screen that the six suites of the part did not cover: the dashboard of the tenant showed the expiry date of an item as the placeholder of the layer.
+
+```text
+FAIL src/app/c/[slug]/dashboard/__tests__/page.test.tsx
+  ● DashboardPage › fetches expiring items for supermarket and renders alerts, SKUs, formatted dates, count badge, and View all link
+    TestingLibraryElementError: Unable to find an element with the text: 03/12/2026.
+```
+
+The cause was the shape of the stored value, not the zone. The tenant stores the date and the time of its business without a zone (`expiryDate` is `2026-12-03T12:00:00`), and the shared layer accepted only three shapes: a civil date (`2026-12-03`), a wall time (`12:00`) and an instant (a value with `Z` or an offset). A stored business date and time was none of them, so it read as the placeholder.
+
+The shared layer now reads that shape as what it is — a calendar day and a wall time of the business, without a zone (decision D3: the stored business dates keep their day):
+
+| Value | Before | Now |
+|---|---|---|
+| `formatCivilDate('2026-12-03T12:00:00')` | `"-"` | `"03/12/2026"` (the pattern of the tenant) |
+| `formatDateTime('2026-12-03T12:00:00')` | `"-"` | `"03/12/2026 12:00"` (the clock of the tenant) |
+| `formatCivilDate('2026-12-03T12:00:00', { style: 'long' })` | `"-"` | `"3 ديسمبر 2026"` (the name of the month) |
+
+The value keeps its day and its hour whatever the zone of the reader is, and the instant path stays strict: a value without a zone is not an instant, and `formatInstant` still refuses it. The regression is covered by a new assertion in `src/lib/utils/__tests__/date-format.test.ts`.
+
+### The ui-sdk inventory of the part
+
+| Component | File | SDK equivalent or `none, reason` | Public contract kept |
+|---|---|---|---|
+| `Timeline` | `src/components/ui/timeline.tsx` | `@ui-sdk/react/timeline`, retained and verified | The named export, `TimelineProps`, the item data, the order, the maximum of items and the callbacks |
+| `ActivityFeed` | `src/components/ui/timeline.tsx` | `@ui-sdk/react/timeline` for the timeline presentation | The named export, `ActivityFeedProps`, the item data, the order and the callbacks |
+| `ActivityList` | `src/components/ui/timeline.tsx` | `@ui-sdk/react/timeline` for the chronological rows, and `@ui-sdk/react/button` for the action of the list | The named export, `ActivityListProps`, `items`, `className`, `maxItems` and the semantics of the list |
+| `DocumentCommentsAndActivity` | `src/components/ui/document-comments.tsx` | `@ui-sdk/react/input` and `@ui-sdk/react/button` through the local wrappers (already SDK-backed), `@ui-sdk/react/timeline` for the activity. The tabs keep two independent SDK buttons: the `Tabs` primitive of the SDK offers **one** tab stop with the arrow keys, and the plan asks for the keyboard behaviour to be preserved | The named export, `documentType`, `documentId`, `entityType`, the comment actions, the selection of the activity and the realtime updates |
+| `NotificationLogTable` | `src/components/notifications/NotificationLogTable.tsx` | none, the installed SDK has no semantic notification data table. The buttons and the input of the screen are the SDK-backed local wrappers | The named export, `channel`, the filtering, the paging, the export and the columns of the table |
+| `ActivityLogPage` | `src/app/c/[slug]/activity-log/page.tsx` | none, the route owns the log of the activity and the paging of the screen. The buttons and the inputs are the SDK-backed local wrappers | The default export, the filters, the paging, the export and the rows of the log |
+| `useRelativeTime` | `src/components/account/relative-time.ts` | none, a hook and not a visual primitive | The named export, the signature `(date, now?)` and the words of the account namespace |
+| `MessageDropdown`, `NotificationDropdown` | `src/components/account/` | none, the buttons of the header of the account are native elements of that header; the part touches only the clock of the list | The named exports, the props, the actions and the markup of the dropdowns |
+
+No new component is built by the part, so no new primitive is needed. The touch targets of the touched controls keep the `min-h-[44px] xl:min-h-0` rule, and the table of the log of the notifications keeps its `overflow-x-auto` box, so the columns scroll inside it.
+
+### The translations
+
+No key was added, removed or changed. The part reads the words that already exist (`account.common.time.*`, `ui.timeline.*`, `ui.comments.*`, `notificationSettings.logs.*`), and the two files of every namespace stay identical in their key sets. `messages/ar/common.json`, `messages/en/common.json`, `messages/ar/nav.json` and `messages/en/nav.json` carry no diff.
+
+### The gates of the part
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 16 changed files (one batch of 60) | PASS, 0 problems |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The suites of the part | the six suites of T027–T030 | PASS, 6 suites, 62 tests |
+| The suites of the part and the screens of the date hook | the six suites plus `work-orders/[id]/__tests__/background-refresh.test.tsx` | PASS, 7 suites, 76 tests |
+| The affected areas | `src/i18n src/hooks src/lib/utils src/components/ui src/components/account src/components/notifications` | PASS, 78 suites, 834 tests |
+| The screens of the date hook | the work orders, the sales, the layaways, the accounting, the customers, the dashboard, the modals and the activity log | PASS, 13 suites, 51 tests (1 todo) |
+| Full suite | `npx jest --ci --maxWorkers=2 --testTimeout=60000 src/app src/lib src/components src/hooks src/i18n` and `… scripts` | PASS, 616 suites (1 skipped), 7,519 tests (3 skipped, 2 todo) |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`, `db:seed*` and `drizzle-kit` were never run.
+
+### The deviations of the part from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 15 | The new exports of `src/lib/utils/date-format.ts` are read at runtime in the suite of T027. | The suites are written before the implementation, and the runtime lookup turns a missing export into a real assertion failure instead of a compile error (the precedent of 2.7b, deviation 10). |
+| 16 | The legacy exports of `src/lib/utils/date-format.ts` (`formatDate`, `formatTime`, `formatDateTime`, `formatRelativeTime`) keep their present behaviour: the zone of the machine and English. | Their callers are the remaining screens of the station (part 2.7g, US6). Changing them here would change the screens this part does not own, and the plan keeps the call-site reconciliation for the last part of the station. The presentation of the tenant (`formatTenantDate`, `formatTenantDateTime`, `formatTenantInstant`) and the hook read through the shared layer already. |
+| 17 | `useDateFormat` reads the language and the settings of the tenant from the shared company context instead of from `next-intl`. | The screens that call the hook do not all carry the translation provider, and their unit tests render them without it: the work-order screen failed with the next-intl path. This is the pattern of the money hook of 2.7b (deviation 11): the context of the tenant is the place the station put the language of the screen. The client and the server still read the same value (the layout reads it with `getLocale()`). |
+| 18 | The relative time of the log of the notifications uses a second ladder (a minute, an hour, a day, a month, a year). | The log read the ladder of `date-fns`, which reaches the months and the years. The shared layer keeps one implementation of the relative time and takes the ladder of the surface, so the cutoffs of the log stay the ones it had. |
+| 19 | The absolute fallback of the header of the account writes the pattern of the shared layer (`01/02/2026`), and not the short form of `toLocaleDateString` (`1/2/2026`). | The fallback is now read through the shared layer, so it carries the pattern of the language and the zone of the presentation. The wording of the header and its cutoffs are unchanged. |
+| 20 | The tabs of `DocumentCommentsAndActivity` keep two independent buttons and two tab stops. | The `Tabs` primitive of the installed SDK offers one tab stop and the arrow keys between the tabs. The plan asks for the keyboard behaviour and the accessible names to be preserved, and the existing suite asserts the two tab stops, the click, `Enter` and `Space`. |
+| 21 | The rows of the activity list of the activity of a document and the rows of the log of the notifications read their own relative time; the machine-readable timestamp of the timeline is kept. | FR-007 and FR-014: the machine values stay machine values, and only the presentation moves to the shared layer. |
+| 22 | The shared factory of `src/i18n/formatting.ts` reads a stored business date and time (a value without a zone) as a calendar day and a wall time. | The full run of the suite found the dashboard reading the expiry date of an item as the placeholder. The tenant stores that value without a zone, and decision D3 asks the stored business dates to keep their day. The file belongs to the foundation, and the currency part of the station (2.7b) changed it in the same way for the money operation. |
 
 The candidate of the round is `2d3ef38c` (parent `74cdf63d`). The read-only Codex
 review of that candidate returned **NOT READY**; its findings are the input of

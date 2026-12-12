@@ -1,11 +1,12 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useFormatter, useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import { Activity, ChevronLeft, ChevronRight, User, FileText, Wrench, Car, Package, Calendar, ShoppingCart, Download, X, Settings, CreditCard, Truck, Warehouse, ClipboardList, Users, Tag, Gift, BarChart3 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Button } from '@/components/ui/button'
@@ -93,7 +94,10 @@ const entityIcons: Record<string, React.ReactNode> = {
 
 export default function ActivityLogPage() {
   const t = useTranslations('staff')
-  const format = useFormatter()
+  // One context and one moment for the whole page (station 2.7): the rows
+  // are measured from the same instant, and the absolute moment of a row is
+  // read in the effective zone of the tenant.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
   const [logs, setLogs] = useState<ActivityLog[]>([])
   const [page, setPage] = useState(1)
@@ -419,8 +423,8 @@ export default function ActivityLogPage() {
                           {log.user.fullName}
                         </span>
                       )}
-                      <span title={format.dateTime(new Date(log.createdAt), { dateStyle: 'medium', timeStyle: 'short' })}>
-                        {format.relativeTime(new Date(log.createdAt), new Date())}
+                      <span title={formatting.formatDateTime(log.createdAt)}>
+                        {formatting.formatRelativeTime(log.createdAt)}
                       </span>
                     </div>
                   </div>

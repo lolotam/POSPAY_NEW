@@ -7,8 +7,8 @@ import { MessageSquare, Send, Trash2, History, Loader2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import type { EntityType } from '@/lib/websocket/events'
-import { formatDistanceToNow } from 'date-fns'
 import { Button } from './button'
 import { Input } from './input'
 
@@ -54,6 +54,10 @@ export function DocumentCommentsAndActivity({
 }: DocumentCommentsAndActivityProps) {
   const t = useTranslations('ui')
   const { data: session } = useSession()
+  // One context and one moment for the whole panel (station 2.7): the
+  // comments of a document are measured from the same instant, in the
+  // language of the screen.
+  const formatting = useFormatting()
   const [activeTab, setActiveTab] = useState<'comments' | 'activity'>('comments')
   const [comments, setComments] = useState<Comment[]>([])
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([])
@@ -252,7 +256,7 @@ export function DocumentCommentsAndActivity({
                           {comment.user?.fullName || t('comments.unknownUser')}
                         </span>
                         <span className="text-[10px] text-pp-fg-muted">
-                          {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
+                          {formatting.formatRelativeTime(comment.createdAt)}
                         </span>
                         {comment.userId === session?.user?.id && (
                           <Button
