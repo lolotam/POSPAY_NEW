@@ -331,6 +331,8 @@ An authorized replay of a recorded completion precedes stale comparison.
 
 For a legacy linked-only request without version metadata, re-read the locked state and verify the exact sale association. Accept only completion against that sale. Refuse financial or operational overrides.
 
+A request is legacy only when it has `status: "completed"`, `skipSaleCreation: true` and `saleId`, and has neither `expectedUpdatedAt` nor an `Idempotency-Key`. It may carry `tipAmount` (sent by POS pages loaded before PR 1): an equal value to the accepted sale tip is ignored; a different value is refused with no state change and the cashier finishes from Orders. Any other field refuses the request. A request with `expectedUpdatedAt` but no `Idempotency-Key`, or with a key but no version, is a malformed new command and is refused with a validation error. From PR 1 the POS sends the new shape (T081).
+
 **Permission.** Existing authorized restaurant completion access. Require current tenant, branch and sale visibility.
 
 **Validation.** Verify the order and sale relationship under lock.

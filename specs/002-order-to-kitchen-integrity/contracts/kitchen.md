@@ -48,6 +48,8 @@ Schedule at most one creation notification through deferred `logAndBroadcast` fo
 
 The notification carries `restaurantOrderId` and the batch identity. The existing event envelope carries the authorized resource identity and event action.
 
+A branch-scoped connection receives exactly the B19 identity-only keys (`type`, `action`, `tenantId`, `userId`, `id`, `timestamp`) plus `restaurantOrderId`; `id` is the batch identity. No other key is added and no line content is sent. A company-level connection keeps today's payload. The existing branch check runs before delivery, so a scoped connection never receives an event for an order outside its branches (PM A2).
+
 The ordinary successful path publishes one creation. A rollback, empty operation or replay publishes none.
 
 Interruption after commit and before publication can produce zero publications.
@@ -220,7 +222,9 @@ When the ten-page limit is reached, show refreshing, reload all authorized activ
 
 Use the same full reload when the server cannot supply the required boundary.
 
-Discard the unfinished continuation after the full reload. Preserve the set of already observed identities for the current authorized screen.
+Discard the unfinished continuation after the full reload. A full cursor reset starts a new screen session (PM A1): batches already active are shown from the full read without replaying the new-order alert, and cards are keyed by batch identity.
+
+Every full reload also reads batches that departed since the previous cursor, within the same scope, so a batch that departed before its first display is still observed once (PM I4). The departed-since read pages until exhausted, using the same ordered tuples and page size, and is not cut by the ten-page limit of the incremental read; a fallback, cursor reset or backlog truncation therefore never drops an unseen departed identity.
 
 When the full read lacks a server time, keep the refresh warning and retry the full read. Never guess a client-side boundary.
 
@@ -236,7 +240,7 @@ Do not retain an unbounded incremental scan.
 
 - Capture live creation identities before ordinary refresh debounce.
 - Read persisted batch details for newly observed submissions.
-- Keep one observation per tenant and batch identity for the active screen session.
+- Keep one observation per tenant and batch identity for the active screen session. The session is in memory and ends on reload, new sign-in, branch-scope change or full cursor reset (PM A1).
 - Ignore duplicate creation notifications.
 - Apply later confirmed changes to the same identity.
 - Remove departed and fully withdrawn work.
