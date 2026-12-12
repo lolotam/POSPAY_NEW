@@ -224,7 +224,7 @@ Use the same full reload when the server cannot supply the required boundary.
 
 Discard the unfinished continuation after the full reload. A full cursor reset starts a new screen session (PM A1): batches already active are shown from the full read without replaying the new-order alert, and cards are keyed by batch identity.
 
-Every full reload also reads batches that departed since the previous cursor, within the same scope, so a batch that departed before its first display is still observed once (PM I4). The departed-since read pages until exhausted, using the same ordered tuples and page size, and is not cut by the ten-page limit of the incremental read; a fallback, cursor reset or backlog truncation therefore never drops an unseen departed identity.
+Every full reload also reads, within the same scope, batches that departed since the previous cursor and every batch whose departure or update falls in the last 10 minutes, so a batch that departed before its first display is still observed once (PM I4). The departed-since read pages until exhausted, using the same ordered tuples and page size, and is not cut by the ten-page limit of the incremental read; a fallback, cursor reset or backlog truncation therefore never drops an unseen departed identity.
 
 When the full read lacks a server time, keep the refresh warning and retry the full read. Never guess a client-side boundary.
 
@@ -270,7 +270,7 @@ Use up to 50 concurrent batches on the same local network.
 | Settlement or cancellation | Correct paid state and departure within 2 seconds normally or 20 seconds after lost notification. |
 | Completion or cancellation | Associated table status visible within 2 seconds normally or 20 seconds after lost notification. |
 | Departed before first display | Recovery read identifies the batch once. No active card is recreated. |
-| Delayed transaction older than overlap | The next full active reload discovers surviving active work within 60 seconds of commit. |
+| Delayed transaction older than overlap | The next full active reload discovers surviving active work within 60 seconds of commit. A late-committing batch that has already departed is returned by the 10-minute departed window and observed once. Request transactions are short; a transaction held open longer than 10 minutes is outside this guarantee. |
 | Excessive backlog or missing boundary | Show refreshing, reload all active tickets and reset the cursor. |
 
 **Delayed-commit example.** A batch receives `updated_at` at 18:00:02. Concurrent activity advances the cursor to 18:00:45. The first transaction commits at 18:00:50. The next incremental read may exclude it. The next complete active reload must show it by 18:01:50 if it remains active.

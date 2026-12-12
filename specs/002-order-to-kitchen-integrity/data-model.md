@@ -380,7 +380,7 @@ Each new allocation supplies `submitted_quantity` and leaves `legacy_baseline_qu
 
 Legacy allocations retain null `submitted_quantity`. A frozen baseline must be nonnegative and cannot coexist with a verified submitted quantity.
 
-Use a unique `(tenant_id, kitchen_order_id, restaurant_order_item_id)` constraint after validating structural associations.
+Use a partial unique `(tenant_id, kitchen_order_id, restaurant_order_item_id)` index `WHERE submitted_quantity IS NOT NULL`, after validating structural associations. New allocations are unique per batch and line; legacy allocations (null `submitted_quantity`) may repeat, including within one header, and [Legacy baseline selection](#legacy-baseline-selection) resolves them.
 
 Index `(tenant_id, restaurant_order_item_id)`.
 
@@ -632,7 +632,7 @@ This section settles analyze finding A2 (PM, 2026-12-12). It gives one determini
 1. Find the legacy allocations of `r`. The migration has already validated their ancestry (step 8 of [Migration boundaries](#migration-boundaries)), so every one belongs to the same tenant and order.
 2. **None:** `sent(r) = 0`. The whole line is unsent and goes out with the next send.
 3. **One:** freeze `legacy_baseline_quantity = quantity(r)` on it, whatever its preparation status (cancelled and served still count as sent).
-4. **More than one:** the carrier is the allocation whose header has the earliest `kitchen_orders.created_at`, then the lowest allocation `id`. Freeze `legacy_baseline_quantity = quantity(r)` on the carrier and `0` on every other one. The duplicates stay for history and never add quantity.
+4. **More than one** (in different headers or in the same header): the carrier is the allocation whose header has the earliest `kitchen_orders.created_at`, then the lowest allocation `id`. Freeze `legacy_baseline_quantity = quantity(r)` on the carrier and `0` on every other one. The duplicates stay for history and never add quantity.
 5. Freeze once. A frozen baseline never changes. Later reductions, increases and voids use the 5.0 formulas with `submitted(k) = legacy_baseline_quantity`.
 6. Completed and cancelled legacy orders are never frozen by these rules. [Legacy visibility](#legacy-visibility) handles them.
 
@@ -646,6 +646,7 @@ This section settles analyze finding A2 (PM, 2026-12-12). It gives one determini
 | Line qty 2 (edited from 4 before 5.0), one allocation | carrier 2 | 2 | 0 |
 | Line qty 2, two allocations (headers created 18:00 and 18:05) | 18:00 carrier 2, 18:05 duplicate 0 | 2 | 0 |
 | Line qty 2, two allocations with equal header time | lower allocation `id` carries 2, the other 0 | 2 | 0 |
+| Line qty 2, two allocations in the same header | lower allocation `id` carries 2, the other 0 | 2 | 0 |
 
 After freezing, a cashier reducing the line from 2 to 1 withdraws 1 from the carrier with an audited retraction, exactly as for a new allocation.
 
@@ -813,7 +814,7 @@ Use no embedded `BEGIN` or `COMMIT`. Add the corresponding journal entry with a 
 5. Treat a valid legacy association as an operational baseline. Freeze it lazily.
 6. Fill a missing `current_order_id` only for an occupied table with one provable non-empty matching running order.
 7. Exclude historical empty and terminal work through read predicates.
-8. Fail safely on conflicting ownership, unsafe assigned empty orders, mismatched ancestry or contradictory financial links. Duplicate legacy allocations for one line do not fail the migration; [Legacy baseline selection](#legacy-baseline-selection) resolves them at first use.
+8. Fail safely on conflicting ownership, unsafe assigned empty orders, mismatched ancestry or contradictory financial links. Duplicate legacy allocations for one line do not fail the migration; [Legacy baseline selection](#legacy-baseline-selection) resolves them at first use. The migration counts, per tenant, the legacy allocations that rule 4 will set to 0 (every legacy allocation of a line beyond its carrier) and reports each non-zero count with `RAISE NOTICE` as tenant id and count only, with no names, items or other personal data. Ops reads these notices in the post-deploy check (PM, 2026-12-12).
 9. Install validated ownership, lifecycle and financial constraints.
 
 Never append additions to historical headers.
