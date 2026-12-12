@@ -34,6 +34,10 @@ type SimpleReferenceKind =
   | 'insuranceEstimate'
   | 'sale'
 
+// The union is closed. Relationships outside it are validated by the named domain
+// helpers only: verifyVehicleImportReferences (vehicle imports), the warehouse hierarchy
+// agreement utility, and the document-scope utility (comments, files). Adding a kind
+// requires updating this contract, data-model.md section 3 and task T015 together.
 type TenantReference =
   | { kind: SimpleReferenceKind; id: string }
   | {

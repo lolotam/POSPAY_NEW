@@ -477,3 +477,7 @@ No historical row repair or production cleanup is included.
 ## Complexity Tracking
 
 No Constitution deviations are proposed. No exception is required.
+
+## Storage side effects (analyze round 3, U01)
+
+Uploads of inspection photos and estimate attachments validate every reference before any object is written. When the database transaction fails after a new object was stored, a compensating step deletes that new object. A pre-existing deduplicated object that another row still references is never deleted. T049 and T054 carry the forced-failure tests.
