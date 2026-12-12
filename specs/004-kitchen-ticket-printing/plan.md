@@ -288,7 +288,7 @@ Proposed operational boundary:
 - An explicit manual request requires an authorized cashier's current open shift in the same branch, an eligible cash register and an accepted warning.
 - Every manual request is separately attributable and expires under the same dispatch bound.
 
-The repository has no dedicated drawer permission. The lead's mapping in [bridge.md](contracts/bridge.md) (`createSales` plus the user's open shift in the sale branch) stands unless the PM changes it.
+The repository has no dedicated drawer permission. The PM accepted the mapping in [bridge.md](contracts/bridge.md): `createSales` plus the user's open shift in the sale branch (PM, 2026-12-12). Conditions: every manual open is audited with user, sale and time, and manual opens are rate-limited per sale, so the action cannot serve as a free open-drawer button. Both conditions ship with the blocked transport work.
 
 ### D3 — Eligible sale writers
 

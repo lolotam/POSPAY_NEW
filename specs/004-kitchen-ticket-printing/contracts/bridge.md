@@ -703,7 +703,7 @@ Require:
 
 Use `findOpenShiftOfBranch` and existing register and branch checks. Verify the applicable opening again under lock.
 
-The current role catalogue has no dedicated drawer-open permission. The PM must confirm this effective mapping before implementation.
+The current role catalogue has no dedicated drawer-open permission. The PM accepted this mapping on 2026-12-12 with two conditions: audit every manual open with user, sale and time, and rate-limit manual opens per sale.
 
 **Request.**
 
