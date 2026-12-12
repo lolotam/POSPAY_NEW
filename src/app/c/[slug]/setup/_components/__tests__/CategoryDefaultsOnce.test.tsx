@@ -77,7 +77,8 @@ describe('default categories are offered once (QA-007)', () => {
 
   it('auto service: keeps the form after the last service group is unticked', () => {
     const onChange = jest.fn()
-    render(<AutoServiceConfig {...(props([], onChange, true) as never as ConfigProps)} />)
+    const AutoService = AutoServiceConfig as unknown as ComponentType<ConfigProps>
+    render(<AutoService {...props([], onChange, true)} />)
     expect(screen.queryByText(/loading/i)).not.toBeInTheDocument()
     expect(screen.getByText(/service groups/i)).toBeInTheDocument()
   })
