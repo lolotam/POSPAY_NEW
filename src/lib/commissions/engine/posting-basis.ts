@@ -231,6 +231,15 @@ function resolveLineTax(gross: string, facts: BasisTaxFacts, currency: string): 
   };
 }
 
+/** True when a component a client sent is the component the server resolved. */
+function sameComponent(server: BasisTaxComponent, client: ClientTaxComponent): boolean {
+  return (
+    server.taxName === client.taxName
+    && server.includedInPrice === client.includedInPrice
+    && server.rate === client.rate
+  );
+}
+
 /**
  * Checks the tax evidence of a client against the facts the server resolved.
  *
@@ -269,21 +278,29 @@ function verifyClientTax(
   }
 
   const breakdown = evidence.breakdown ?? null;
+  // The components are matched by what they are, never by where the client put
+  // them: the facts keep the order of the template, while a screen computes its
+  // breakdown with the inclusive components first. Every server component is
+  // used once, so the lengths being equal makes the match a bijection.
+  let matched: readonly number[] | null = null;
   if (breakdown !== null) {
     if (breakdown.length !== components.length) {
       contradiction('the components of the line are not the resolved ones');
     }
-    for (const [index, clientComponent] of breakdown.entries()) {
-      const serverComponent = components[index];
-      if (
-        serverComponent === undefined
-        || serverComponent.taxName !== clientComponent.taxName
-        || serverComponent.includedInPrice !== clientComponent.includedInPrice
-        || serverComponent.rate !== clientComponent.rate
-      ) {
+    const unmatched = components.map((_, index) => index);
+    const positions: number[] = [];
+    for (const clientComponent of breakdown) {
+      const position = unmatched.findIndex((index) => {
+        const serverComponent = components[index];
+        return serverComponent !== undefined && sameComponent(serverComponent, clientComponent);
+      });
+      if (position === -1) {
         contradiction('a component of the line is not the resolved one');
       }
+      positions.push(unmatched[position]);
+      unmatched.splice(position, 1);
     }
+    matched = positions;
   }
 
   // One minor unit of the currency per component, plus one unit for the residual of
@@ -297,9 +314,9 @@ function verifyClientTax(
     if (difference > tolerance) contradiction('the tax of the line is not the resolved one');
   }
 
-  if (breakdown !== null) {
+  if (breakdown !== null && matched !== null) {
     breakdown.forEach((clientComponent, index) => {
-      const serverAmount = postTax.componentAmounts[index];
+      const serverAmount = postTax.componentAmounts[matched[index]];
       if (serverAmount === undefined) return;
       const difference = magnitudeOf(
         toMills(roundMoney(clientComponent.amount, currency), currency) - toMills(serverAmount, currency),

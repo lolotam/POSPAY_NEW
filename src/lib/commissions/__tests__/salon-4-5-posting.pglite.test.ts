@@ -1174,4 +1174,44 @@ describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
     expect(balances[0]?.sessions).toBe('1')
     expect(balances[0]?.last_seq).toBe('1')
   })
+
+  it('never prices a product line through a service override that outlived the kind change', async () => {
+    // Codex P2: an override written while the item was a service survives the
+    // change of its kind to product. The scope of the plan (products or both)
+    // decides the merchandise, and an override is never selectable for a
+    // product line: the line follows the plan.
+    await seedVersion({
+      id: 'ffff3333-3333-4333-8333-111111114603',
+      planId: PLAN_1,
+      userId: USER_1,
+      version: 1,
+      effectiveFrom: '2026-12-01',
+      body: planBody(1000, 'both'),
+      createdAt: '2026-12-01T00:00:00Z',
+    })
+    await seedOverride({
+      id: 'eeee1111-1111-4111-8111-111111114601',
+      userId: USER_1,
+      serviceId: PRODUCT_1,
+      ruleKind: 'PCT',
+      rulePctBps: 2000,
+      effectiveFrom: '2026-12-01',
+      createdAt: '2026-12-01T00:00:00Z',
+    })
+
+    const sale = await seedSale(BRANCH_KW, [
+      { itemId: PRODUCT_1, quantity: '1.000', total: '40.000', performers: [{ userId: USER_1, shareBps: 10000 }] },
+    ])
+    const result = await postSale(sale)
+    expect(result.kind).toBe('posted')
+
+    const rows = await ledger()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.user_id).toBe(USER_1)
+    expect(rows[0]?.rule_kind).toBe('FOLLOW_PLAN')
+    expect(rows[0]?.override_id).toBeNull()
+    expect(rows[0]?.version_id).toBe('ffff3333-3333-4333-8333-111111114603')
+    // 40.000 at the 10% of the plan, never at the 20% of the override.
+    expect(rows[0]?.commission_amount).toBe('4.000')
+  })
 })

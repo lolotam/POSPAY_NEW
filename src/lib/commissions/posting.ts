@@ -472,22 +472,28 @@ export async function postSalonCommission(
         performer.userId,
         dates.businessDate,
       )
-      const override = await selectOverride(
-        tx,
-        overrides,
-        tenantId,
-        performer.userId,
-        saleLine.itemId,
-        dates.businessDate,
-      )
+      // The override of station 4.4 prices a SERVICE. An item whose kind
+      // turned from service into product after the override was written must
+      // not earn through it (section 1.1, item 3): an override is never
+      // selectable for a product line, whatever the scope of the plan of the
+      // employee, so a product line always follows the plan.
+      const override =
+        saleLine.kind === 'service'
+          ? await selectOverride(
+              tx,
+              overrides,
+              tenantId,
+              performer.userId,
+              saleLine.itemId,
+              dates.businessDate,
+            )
+          : null
 
       // The scope of the selected version decides the merchandise. A pricing
       // override cannot widen it (section 1.1, item 2).
       if (version !== null && !scopePays(version.scope, saleLine.kind)) continue
 
-      // The standalone override of station 4.4 prices a SERVICE. An item whose
-      // kind turned from service into product after the override was written
-      // must not earn through it (section 1.1, item 3).
+      // The standalone override survives the absence of an assignment.
       const standalone =
         saleLine.kind === 'service' && override !== null && override.rule.kind !== 'FOLLOW_PLAN'
       if (version === null && !standalone) {

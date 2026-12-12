@@ -81,6 +81,7 @@ import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { POST as createSale } from '@/app/api/sales/route'
 import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
 import { __setOperationClockSourceForTests } from '@/lib/commissions/posting-rules'
+import { calculateItemTaxForCurrency } from '@/lib/utils/tax-template'
 
 const PRODUCT_ITEM_ID = 'ffff2222-2222-4222-8222-111111114702'
 const OVERRIDE_ID = '9999dddd-1111-4111-8111-111111114704'
@@ -773,6 +774,131 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
       await withoutTenant(async (tx) => {
         await tx.delete(schema.commissionServiceOverrides).where(eq(schema.commissionServiceOverrides.id, OVERRIDE_ID))
         await tx.delete(schema.items).where(eq(schema.items.id, PRODUCT_ITEM_ID))
+      })
+    }
+  })
+
+  it('posts a line whose template lists an exclusive tax before an inclusive one, and still refuses a contradicting breakdown', async () => {
+    // Codex P1: the facts keep the order of the template, while the screen
+    // computes its breakdown with the inclusive components first. A valid sale
+    // must not fail because of the position of a component.
+    const TEMPLATE_ID = '9999eeee-1111-4111-8111-111111114705'
+    const template = {
+      id: TEMPLATE_ID,
+      name: 'Mixed order',
+      items: [
+        { taxName: 'Municipal', rate: 5, accountId: null, includedInPrice: false },
+        { taxName: 'VAT', rate: 10, accountId: null, includedInPrice: true },
+      ],
+    }
+
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.taxTemplates).values({
+        id: TEMPLATE_ID,
+        tenantId: TENANT_ID,
+        name: template.name,
+        isActive: true,
+      })
+      await tx.insert(schema.taxTemplateItems).values([
+        { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'Municipal', rate: '5.00', accountId: null, includedInPrice: false },
+        { tenantId: TENANT_ID, taxTemplateId: TEMPLATE_ID, taxName: 'VAT', rate: '10.00', accountId: null, includedInPrice: true },
+      ])
+      await tx.update(schema.items).set({ taxTemplateId: TEMPLATE_ID }).where(eq(schema.items.id, SERVICE_ITEM_ID))
+    })
+
+    try {
+      // What the screen computes: the inclusive component first.
+      const client = calculateItemTaxForCurrency('110.000', 'KWD', template, false)
+      expect(client.breakdown.map((component) => component.taxName)).toEqual(['VAT', 'Municipal'])
+
+      const res = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          salePayload({
+            cartItems: [
+              {
+                itemId: SERVICE_ITEM_ID,
+                name: 'Blowout',
+                quantity: 1,
+                unitPrice: 110,
+                discount: 0,
+                taxTemplateId: TEMPLATE_ID,
+                taxAmount: client.totalTax,
+                taxBreakdown: client.breakdown,
+                performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+              },
+            ],
+            subtotal: 110,
+            tax: client.totalTax,
+            taxBreakdown: client.breakdown,
+            total: 115,
+            amountPaid: 115,
+          }),
+          { 'Idempotency-Key': '11111111-1111-4111-8111-111111114813' },
+        ),
+      )
+      expect(res.status).toBe(200)
+      const created = (await res.json()) as { id: string }
+
+      const posted = await withoutTenant(async (tx) => ({
+        entries: await tx
+          .select()
+          .from(schema.salonCommissionEntries)
+          .where(eq(schema.salonCommissionEntries.sourceSaleId, created.id)),
+      }))
+      expect(posted.entries).toHaveLength(1)
+      expect(posted.entries[0].baseDelta).toBe('100.000')
+      expect(posted.entries[0].commissionAmount).toBe('10.000')
+
+      // The same two components, with the amounts of the two swapped: the
+      // identities match and the amounts do not, so the checkout is refused
+      // and nothing of it is written.
+      const forged = [
+        { ...client.breakdown[0], amount: client.breakdown[1].amount },
+        { ...client.breakdown[1], amount: client.breakdown[0].amount },
+      ]
+      const bad = await createSale(
+        makeRequest(
+          'http://localhost/api/sales',
+          salePayload({
+            cartItems: [
+              {
+                itemId: SERVICE_ITEM_ID,
+                name: 'Blowout',
+                quantity: 1,
+                unitPrice: 110,
+                discount: 0,
+                taxTemplateId: TEMPLATE_ID,
+                taxAmount: client.totalTax,
+                taxBreakdown: forged,
+                performers: [{ userId: USER_STYLIST_A, shareBps: 10000 }],
+              },
+            ],
+            subtotal: 110,
+            tax: client.totalTax,
+            taxBreakdown: forged,
+            // The exclusive component now carries 10.000, so the payable total is 120.000.
+            total: 120,
+            amountPaid: 120,
+          }),
+          { 'Idempotency-Key': '11111111-1111-4111-8111-111111114814' },
+        ),
+      )
+
+      expect(bad.status).toBe(409)
+      expect(await bad.json()).toMatchObject({ code: 'COMMISSION_BASIS_TAX_CONTRADICTION' })
+
+      const state = await withoutTenant(async (tx) => ({
+        sales: await tx.select().from(schema.sales),
+        entries: await tx.select().from(schema.salonCommissionEntries),
+      }))
+      expect(state.sales).toHaveLength(1)
+      expect(state.entries).toHaveLength(1)
+    } finally {
+      await withoutTenant(async (tx) => {
+        await tx.update(schema.items).set({ taxTemplateId: null }).where(eq(schema.items.id, SERVICE_ITEM_ID))
+        await tx.delete(schema.taxTemplateItems).where(eq(schema.taxTemplateItems.taxTemplateId, TEMPLATE_ID))
+        await tx.delete(schema.taxTemplates).where(eq(schema.taxTemplates.id, TEMPLATE_ID))
       })
     }
   })

@@ -314,6 +314,77 @@ describe('the tax evidence of the client', () => {
   });
 });
 
+describe('the order of the components a client sends', () => {
+  // The template of the company lists an exclusive component BEFORE an
+  // inclusive one, while the screen computes its breakdown with the inclusive
+  // components first (calculateItemTaxForCurrency). A component is matched by
+  // what it is, never by where the client put it.
+  const TEMPLATE_ORDER: readonly BasisTaxComponent[] = [
+    { taxName: 'Municipal', rate: 5, accountId: null, includedInPrice: false },
+    INCLUSIVE_10,
+  ];
+
+  const CLIENT_ORDER = [
+    { taxName: 'VAT', rate: 10, amount: '10.000', accountId: null, includedInPrice: true },
+    { taxName: 'Municipal', rate: 5, amount: '5.000', accountId: null, includedInPrice: false },
+  ];
+
+  it('matches a component by its identity and compares its amount through that match', () => {
+    const result = computeCommissionBasis({
+      currency: 'KWD',
+      invoiceDiscount: '0.000',
+      lines: [
+        {
+          lineId: 'a',
+          ordinal: 0,
+          gross: '110.000',
+          taxFacts: resolved(TEMPLATE_ORDER),
+          clientTax: {
+            taxTemplateId: 'tpl-1',
+            taxExempt: false,
+            taxAmount: '15.000',
+            breakdown: CLIENT_ORDER,
+          },
+        },
+      ],
+    });
+
+    expect(result.lines[0].netMinor).toBe(BigInt(100000));
+    expect(result.lines[0].baseMinor).toBe(BigInt(100000));
+
+    // The same two components in the same client order, with the amounts of
+    // the two swapped: the identities still match and the amounts contradict
+    // the facts, so the basis is still refused.
+    try {
+      computeCommissionBasis({
+        currency: 'KWD',
+        invoiceDiscount: '0.000',
+        lines: [
+          {
+            lineId: 'a',
+            ordinal: 0,
+            gross: '110.000',
+            taxFacts: resolved(TEMPLATE_ORDER),
+            clientTax: {
+              taxTemplateId: 'tpl-1',
+              taxExempt: false,
+              taxAmount: '15.000',
+              breakdown: [
+                { ...CLIENT_ORDER[0], amount: '5.000' },
+                { ...CLIENT_ORDER[1], amount: '10.000' },
+              ],
+            },
+          },
+        ],
+      });
+      throw new Error('expected the basis to refuse the contradicting amounts');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CommissionBasisError);
+      expect((error as CommissionBasisError).code).toBe('COMMISSION_BASIS_TAX_CONTRADICTION');
+    }
+  });
+});
+
 describe('the currency and the ties of the allocation', () => {
   it('runs at the decimals of a two-decimal currency', () => {
     const result = basis([line('a', 0, '110.00', resolved([INCLUSIVE_10]))], '11.00', 'SAR');
