@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { commissionPayouts, commissions, users, sales, workOrders } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postCommissionPayoutToGL } from '@/lib/accounting/auto-post'
@@ -59,7 +59,9 @@ export async function GET(
         })
         .from(commissionPayouts)
         .leftJoin(users, eq(commissionPayouts.userId, users.id))
-        .where(eq(commissionPayouts.id, id))
+        // Station 4.6: a salon statement is answered like a payout that does
+        // not exist (tasks.md T012).
+        .where(and(eq(commissionPayouts.id, id), eq(commissionPayouts.origin, 'legacy')))
 
       if (!payout) {
         return NextResponse.json({ error: 'Commission payout not found' }, { status: 404 })
@@ -128,8 +130,10 @@ export async function PUT(
       const { status, paymentMethod, paymentReference, notes } = parsed.data
 
       // Get current payout
+      // Station 4.6: a salon statement is never approved, paid or cancelled
+      // through the legacy lifecycle (tasks.md T012).
       const existingPayout = await db.query.commissionPayouts.findFirst({
-        where: eq(commissionPayouts.id, id),
+        where: and(eq(commissionPayouts.id, id), eq(commissionPayouts.origin, 'legacy')),
       })
 
       if (!existingPayout) {

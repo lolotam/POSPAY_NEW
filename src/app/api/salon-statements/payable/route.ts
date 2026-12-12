@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { authWithCompany } from '@/lib/auth'
+import { withTenant } from '@/lib/db/tenant-context'
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { validateSearchParams } from '@/lib/validation/helpers'
+import { salonStatementsPayableSchema } from '@/lib/validation/schemas/salon-statements'
+import { authorizeSalonStatementOperation } from '@/lib/commissions/statements/access'
+import { listPayableSalonStatements } from '@/lib/commissions/statements/read'
+import { logError } from '@/lib/ai/error-logger'
+
+// Station 4.6 (contracts/api.md section 8): the settlement queue of the
+// accounting payer. The answer carries the minimum a settlement needs, and the
+// permission is the one of the settlement itself: Manage Accounting.
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+
+// GET the approved salon statements that are payable
+export async function GET(request: NextRequest) {
+  try {
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    return await withTenant(session, async (db) => {
+      requireCompanyScreen(scopeOf(session))
+
+      const access = await authorizeSalonStatementOperation(
+        session,
+        db,
+        'settlement',
+        session.user.id,
+      )
+      if (access.refusal) return access.refusal
+
+      const parsed = validateSearchParams(request, salonStatementsPayableSchema)
+      if (!parsed.success) return parsed.response
+
+      const payable = await listPayableSalonStatements(db, session.user.tenantId, parsed.data)
+      return NextResponse.json(payable, { headers: NO_STORE })
+    })
+  } catch (error) {
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
+
+    logError('api/salon-statements/payable', error)
+    return NextResponse.json({ error: 'Failed to fetch the payable salon statements' }, { status: 500 })
+  }
+}

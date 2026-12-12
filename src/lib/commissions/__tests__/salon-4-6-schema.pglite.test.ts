@@ -616,12 +616,23 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
       await insertLine({ tenantId: ids.tenantA, payoutId: statementA, eventId: eventA })
       await insertLine({ tenantId: ids.tenantB, payoutId: statementB, eventId: eventB })
 
+      // The table carries the lines of both companies. The session of company A
+      // sees exactly its own lines and never a line of company B, and the count
+      // is relative to what this suite already wrote, so the assertion holds
+      // whatever the earlier tests of the same database inserted.
+      const everyone = await fixture.query<{ tenant_id: string; rows: number }>(
+        'SELECT tenant_id, count(*)::int AS rows FROM public.salon_statement_lines GROUP BY tenant_id',
+      )
+      expect(everyone.some((row) => row.tenant_id === ids.tenantB)).toBe(true)
+      const rowsOfA = everyone.find((row) => row.tenant_id === ids.tenantA)?.rows ?? 0
+      expect(rowsOfA).toBeGreaterThan(0)
+
       const visible = await fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
         run<{ tenant_id: string; rows: number }>(
           'SELECT tenant_id, count(*)::int AS rows FROM public.salon_statement_lines GROUP BY tenant_id',
         ),
       )
-      expect(visible).toEqual([{ tenant_id: ids.tenantA, rows: 1 }])
+      expect(visible).toEqual([{ tenant_id: ids.tenantA, rows: rowsOfA }])
 
       // A session of company A cannot write a line of company B.
       await expectRefused(() =>
@@ -643,10 +654,22 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
         periodStart: '2025-10-01',
         periodEnd: '2025-10-31',
       })
+      // The event this test claims is its own: an earlier test of the same suite
+      // already claimed eventA, and a second claim of one event is refused.
+      const ownSale = await fixture.postEarn({
+        tenantId: ids.tenantA,
+        branchId: ids.branchKuwait,
+        performers: [{ userId: ids.stylistA, shareBps: 10000 }],
+        amount: '40.000',
+      })
+      const [ownEntry] = await fixture.query<{ id: string }>(
+        'SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1 AND source_sale_id = $2',
+        [ids.tenantA, ownSale.saleId],
+      )
       await insertLine({
         tenantId: ids.tenantA,
         payoutId: statementId,
-        eventId: eventA,
+        eventId: ownEntry.id,
         claimed: true,
       })
 
