@@ -480,7 +480,6 @@ describe('a return of a stored line (PGlite)', () => {
       },
     ])
 
-
     await testDb.insert(schema.users).values([
       {
         id: USER_ID,

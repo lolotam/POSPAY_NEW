@@ -348,7 +348,6 @@ describe('the money inside a JSONB column (PGlite)', () => {
       isActive: true,
     })
 
-
     await testDb.insert(schema.users).values({
       id: USER_ID,
       tenantId: KWD_TENANT_ID,

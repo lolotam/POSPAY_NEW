@@ -164,6 +164,7 @@ async function replayMigrations(): Promise<void> {
       await pglite.exec(piece)
     }
   }
+
 }
 
 /** The blob of the credentials of a mode of a row. */

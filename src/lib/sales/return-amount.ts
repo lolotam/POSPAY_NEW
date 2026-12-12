@@ -16,7 +16,13 @@
  */
 
 import { absMoney, addMoney, allocate, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
-import { moneyNumber, moneyText, proratedRefund } from '@/lib/utils/money-values'
+import { moneyNumber, moneyText, proratedRefundMills } from '@/lib/utils/money-values'
+import {
+  parseQuantityMills,
+  quantityMillsToNumber,
+  quantityMillsToText,
+  QuantityError,
+} from '@/lib/utils/quantity-values'
 import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { normalizePerformers, performersSignature, type PerformerShare } from '@/lib/sales/performers'
 
@@ -85,7 +91,13 @@ export interface ReturnCartLine {
   itemId?: string | null
   name?: string | null
   unitPrice: string | number
-  quantity: number
+  /**
+   * The quantity the cashier picked.
+   *
+   * Station 4.5: it is read as an integer number of thousandths, so a request
+   * may carry it as a number or as the decimal text of the column.
+   */
+  quantity: number | string
   serialNumberIds?: string[]
   /**
    * Station 4.3: the line of the original sale this return line comes from.
@@ -156,6 +168,8 @@ export function computeReturnAmount(input: {
   originalDiscount: string
   /** The lines of the original sale. */
   originalLines: readonly ReturnSourceLine[]
+  /** Covered salon invoices require exact source links on current and prior returns. */
+  exactSourceLinks?: boolean
   /** The returns that were already posted against the original sale. */
   existingReturns: readonly { total: string; discountAmount: string | null }[]
   /** The lines of the returns that were already posted. */
@@ -207,20 +221,43 @@ export function computeReturnAmount(input: {
 
   interface SaleLineRefundState {
     item: ReturnSourceLine
+    /** The quantity that was sold, in thousandths. */
     origQty: number
     storedLineTotal: string
     storedLineDiscount: string
     storedLineTax: string
     storedBreakdown: TaxBreakdownItem[]
+    /** The quantity that earlier returns took, in thousandths. */
     returnedQty: number
     refundedLineTotal: string
     refundedLineDiscount: string
     refundedLineTax: string
   }
 
+  // Station 4.5 (section 1.6): every quantity below is an integer number of
+  // thousandths, read from the decimal text of the column and never from a float.
+  // A quantity the column cannot hold is refused here, before anything is prorated:
+  // a non-zero fourth fractional digit is a different quantity, not a rounding.
+  try {
+    for (const line of input.originalLines) parseQuantityMills(line.quantity)
+    for (const line of input.existingReturnLines) parseQuantityMills(line.quantity)
+    for (const cartLine of input.cartLines) parseQuantityMills(cartLine.quantity)
+  } catch (error) {
+    if (error instanceof QuantityError) {
+      return {
+        ok: false,
+        error: {
+          code: 'RETURN_QUANTITY_NOT_REPRESENTABLE',
+          message: error.message,
+        },
+      }
+    }
+    throw error
+  }
+
   const lineStates: SaleLineRefundState[] = input.originalLines.map((line) => ({
     item: line,
-    origQty: Math.abs(parseFloat(line.quantity)),
+    origQty: Math.abs(parseQuantityMills(line.quantity)),
     storedLineTotal: absMoney(moneyText(line.total, currency), currency),
     storedLineDiscount: absMoney(moneyText(line.discount || '0', currency), currency),
     storedLineTax: absMoney(moneyText(line.taxAmount || '0', currency), currency),
@@ -235,7 +272,7 @@ export function computeReturnAmount(input: {
     existingLine: ReturnSourceLine,
     candidates: SaleLineRefundState[],
   ) => {
-    let remainingQty = Math.abs(parseFloat(existingLine.quantity))
+    let remainingQty = Math.abs(parseQuantityMills(existingLine.quantity))
     if (remainingQty <= 0 || candidates.length === 0) return
 
     const existingTotal = absMoney(moneyText(existingLine.total, currency), currency)
@@ -277,8 +314,10 @@ export function computeReturnAmount(input: {
 
   for (const existingLine of input.existingReturnLines) {
     const matchesItem = (state: SaleLineRefundState) =>
-      (existingLine.itemId && state.item.itemId === existingLine.itemId) ||
-      state.item.itemName === existingLine.itemName
+      input.exactSourceLinks
+        ? (state.item.itemId || null) === (existingLine.itemId || null)
+        : ((existingLine.itemId && state.item.itemId === existingLine.itemId) ||
+          state.item.itemName === existingLine.itemName)
     const exactPrice = lineStates.filter(
       (state) =>
         matchesItem(state) &&
@@ -297,7 +336,7 @@ export function computeReturnAmount(input: {
           (state) => state.item.id === existingLine.originalSaleItemId && matchesItem(state),
         )
       : []
-    const candidates = byOriginalLine.length > 0
+    const candidates = input.exactSourceLinks || byOriginalLine.length > 0
       ? byOriginalLine
       : (exactPrice.length > 0 ? exactPrice : fallback)
     attributeExistingReturnItem(existingLine, candidates)
@@ -314,10 +353,12 @@ export function computeReturnAmount(input: {
   const resolvedLines: ReturnLineResult[] = []
 
   for (const [cartIndex, cartItem] of input.cartLines.entries()) {
-    const returnQty = Math.abs(cartItem.quantity)
+    const returnQty = Math.abs(parseQuantityMills(cartItem.quantity))
     const matchesItem = (state: SaleLineRefundState) =>
-      (cartItem.itemId && state.item.itemId === cartItem.itemId) ||
-      state.item.itemName === cartItem.name
+      input.exactSourceLinks
+        ? (state.item.itemId || null) === (cartItem.itemId || null)
+        : ((cartItem.itemId && state.item.itemId === cartItem.itemId) ||
+          state.item.itemName === cartItem.name)
 
     // Station 4.3: the request names the line of the original sale this
     // return line comes from. That exact line is the one the performers are
@@ -329,7 +370,7 @@ export function computeReturnAmount(input: {
         )
       : undefined
 
-    if (cartItem.originalSaleItemId && !candidateById) {
+    if ((input.exactSourceLinks || cartItem.originalSaleItemId) && !candidateById) {
       return {
         ok: false,
         error: {
@@ -423,12 +464,12 @@ export function computeReturnAmount(input: {
         ok: false,
         error: {
           code: 'RETURN_ITEM_OVER_QUANTITY',
-          message: `Cannot return ${returnQty} of "${cartItem.name}". Only ${maxReturnable} remaining (${matchedState.returnedQty} already returned)`,
+          message: `Cannot return ${quantityMillsToText(returnQty)} of "${cartItem.name}". Only ${quantityMillsToText(maxReturnable)} remaining (${quantityMillsToText(matchedState.returnedQty)} already returned)`,
         },
       }
     }
 
-    const lineTotalRefund = proratedRefund(
+    const lineTotalRefund = proratedRefundMills(
       matchedState.storedLineTotal,
       matchedState.origQty,
       returnQty,
@@ -436,7 +477,7 @@ export function computeReturnAmount(input: {
       matchedState.returnedQty,
       currency,
     )
-    const lineDiscountRefund = proratedRefund(
+    const lineDiscountRefund = proratedRefundMills(
       matchedState.storedLineDiscount,
       matchedState.origQty,
       returnQty,
@@ -444,7 +485,7 @@ export function computeReturnAmount(input: {
       matchedState.returnedQty,
       currency,
     )
-    const lineTaxRefund = proratedRefund(
+    const lineTaxRefund = proratedRefundMills(
       matchedState.storedLineTax,
       matchedState.origQty,
       returnQty,
@@ -494,7 +535,7 @@ export function computeReturnAmount(input: {
         cartIndex,
         itemId,
         name: matchedState.item.itemName || cartItem.name || '',
-        quantity: -returnQty,
+        quantity: -quantityMillsToNumber(returnQty),
         unitPrice: moneyNumber(matchedState.item.unitPrice, currency),
         discount: moneyNumber(lineDiscountRefund, currency),
         total: moneyNumber(subMoney('0', lineTotalRefund, currency), currency),

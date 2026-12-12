@@ -12,6 +12,8 @@ import type { CommissionPlanWire } from '@/lib/commissions/engine'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isUniqueViolation } from '@/lib/branches/errors'
+import { acquireSalonRuleLock } from '@/lib/commissions/posting-rules'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import {
   commissionErrorResponse,
   planInvalidResponse,
@@ -121,6 +123,10 @@ export async function PUT(
         body = checked.plan
       }
 
+      // Station 4.5 (section 1.2, item 1): an edit of the head takes the
+      // exclusive side of the tenant rule lock before it reads the head.
+      await acquireSalonRuleLock(db as unknown as TenantDb, session.user.tenantId, 'exclusive')
+
       const current = await db.query.commissionPlans.findFirst({
         where: and(
           eq(commissionPlans.tenantId, session.user.tenantId),
@@ -212,6 +218,10 @@ export async function DELETE(
 
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
+
+      // Station 4.5 (section 1.2, item 1): the deletion of the head takes the
+      // exclusive side of the tenant rule lock before it locks the row.
+      await acquireSalonRuleLock(db as unknown as TenantDb, session.user.tenantId, 'exclusive')
 
       // The row of the plan is locked before the versions are counted. An
       // assignment that runs at the same time waits for this lock, so the

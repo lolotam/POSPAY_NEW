@@ -2,6 +2,11 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import {
+  isRepresentableQuantity,
+  parseQuantityMills,
+  quantityMillsToNumber,
+} from '@/lib/utils/quantity-values'
 import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
@@ -9,6 +14,7 @@ import {
   computeWeightedLinePrice,
   normalizeCartPrice,
 } from '@/lib/pos/cart-money'
+import { addCartQuantity, normalizeCartQuantity, sumCartQuantities } from '@/lib/pos/cart-quantity'
 import { useRouter, useParams } from 'next/navigation'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
@@ -743,13 +749,16 @@ export default function POSPage() {
     if (ttRes?.ok) {
       try {
         const data = await ttRes.json()
-        const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
+        const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
         for (const t of list) {
           if (t.isActive) {
             map.set(t.id, {
               id: t.id,
               name: t.name,
               items: t.items.map(i => ({
+                // The stable id of the component: the breakdown the screen
+                // sends carries it, so the server keys every amount by it.
+                taxComponentId: i.id ?? null,
                 taxName: i.taxName,
                 rate: Number(i.rate),
                 accountId: i.accountId,
@@ -1356,13 +1365,18 @@ export default function POSPage() {
           cartPricesEqual(c.unitPrice, price, currencyCode) &&
           !c.originalSaleItemId,
         )
+        const mergedQuantity = existing ? addCartQuantity(existing.quantity, -1) : null
+        if (existing && mergedQuantity === null) {
+          toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
+          return prev
+        }
         if (existing) {
           return prev.map(c =>
             c.cartLineId === existing.cartLineId
               ? {
                   ...c,
-                  quantity: c.quantity - 1,
-                  total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(c.quantity - 1), currencyCode), currencyCode),
+                  quantity: mergedQuantity as number,
+                  total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
                 }
               : c
           )
@@ -1397,10 +1411,16 @@ export default function POSPage() {
         cartPricesEqual(c.unitPrice, price, currencyCode) &&
         performersSignature(c.performers) === performersSignature(newPerformers),
       )
-      const totalInCart = prev.filter(c => c.itemId === item.id).reduce((sum, c) => sum + c.quantity, 0)
+      const totalInCart = sumCartQuantities(prev.filter(c => c.itemId === item.id).map(c => c.quantity)) ?? 0
 
       if (item.trackStock && totalInCart >= stock) {
         toast.warning(t('posPage.notEnoughStock'))
+        return prev
+      }
+
+      const mergedQuantity = existing ? addCartQuantity(existing.quantity, 1) : null
+      if (existing && mergedQuantity === null) {
+        toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
         return prev
       }
 
@@ -1409,8 +1429,8 @@ export default function POSPage() {
           c.cartLineId === existing.cartLineId
             ? {
                 ...c,
-                quantity: c.quantity + 1,
-                total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(c.quantity + 1), currencyCode), currencyCode),
+                quantity: mergedQuantity as number,
+                total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
               }
             : c
         )
@@ -1445,7 +1465,16 @@ export default function POSPage() {
     const item = items.find(i => i.id === cartItem.itemId)
     if (!item && !isReturnMode) return
 
-    const newQty = cartItem.quantity + delta
+    // Station 4.5 (section 1.6): the quantity is adjusted in integer thousandths,
+    // the scale of the column. A float sum carries a digit beyond the third
+    // decimal (-1.100 + 1 is -0.10000000000000009), which the checkout refuses
+    // as not storable, so the return of the cashier is blocked.
+    const newQty = addCartQuantity(cartItem.quantity, delta)
+    if (newQty === null) {
+      toast.error(t('posPage.quantityNotStorable', { name: cartItem.name }))
+      return
+    }
+
     if (isReturnMode) {
       if (newQty === 0) { removeFromCart(cartLineId); return }
     } else {
@@ -1453,10 +1482,21 @@ export default function POSPage() {
     }
 
     if (!isReturnMode && item && item.trackStock) {
-      const totalInCart = cart.filter(c => c.itemId === cartItem.itemId).reduce((sum, c) => sum + c.quantity, 0)
+      const totalInCart = sumCartQuantities(
+        cart.filter(c => c.itemId === cartItem.itemId).map(c => c.quantity),
+      )
+      if (totalInCart === null) {
+        toast.error(t('posPage.quantityNotStorable', { name: cartItem.name }))
+        return
+      }
       // F8: the quantity of the recalled hold is free again while the hold is in the cart.
       const availableStock = availableStockFor(item)
-      if (totalInCart + delta > availableStock) {
+      const totalAfterStep = addCartQuantity(totalInCart, delta)
+      if (totalAfterStep === null) {
+        toast.error(t('posPage.quantityNotStorable', { name: cartItem.name }))
+        return
+      }
+      if (totalAfterStep > availableStock) {
         toast.warning(t('posPage.notEnoughStock'))
         return
       }
@@ -1506,13 +1546,24 @@ export default function POSPage() {
   }
 
   function setQuantityDirectly(cartLineId: string, newQty: number) {
-    if (newQty === 0) { removeFromCart(cartLineId); return }
+    const cartItem = cart.find(c => c.cartLineId === cartLineId)
+    if (!cartItem) return
+
+    // Station 4.5 (section 1.6): the quantity the cashier typed is read as the
+    // decimal the column stores. A quantity that carries more than three
+    // decimals is refused here, not at the checkout.
+    const quantity = normalizeCartQuantity(newQty)
+    if (quantity === null) {
+      toast.error(t('posPage.quantityNotStorable', { name: cartItem.name }))
+      return
+    }
+    if (quantity === 0) { removeFromCart(cartLineId); return }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
         ? {
             ...c,
-            quantity: newQty,
-            total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(newQty), currencyCode), currencyCode),
+            quantity,
+            total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(quantity), currencyCode), currencyCode),
           }
         : c
     ))
@@ -1968,6 +2019,20 @@ export default function POSPage() {
       }))
     }
 
+    // Station 4.5 (section 1.6): the quantity of a line of the sale is read from
+    // the decimal text of the column and never through a float, because the
+    // return has to know exactly how much of the line is left. A quantity the
+    // column cannot hold is a broken row: the sale is not loaded for return.
+    const unreadableQuantity = returnableItems.find(
+      (item) => !isRepresentableQuantity(item.quantity),
+    )
+    if (unreadableQuantity) {
+      toast.error(t('posPage.quantityNotStorable', { name: unreadableQuantity.itemName }))
+      setIsReturnMode(false)
+      setReturnAgainstSale(null)
+      return
+    }
+
     const returnItems: CartItem[] = []
     for (const item of returnableItems) {
       const serialIds = item.serialNumberIds as string[] | undefined
@@ -2005,7 +2070,7 @@ export default function POSPage() {
           cartLineId: `return-${item.id}-${Date.now()}-0`,
           itemId: item.itemId ?? '',
           name: item.itemName,
-          quantity: -Math.abs(parseFloat(item.quantity)),
+          quantity: -quantityMillsToNumber(Math.abs(parseQuantityMills(item.quantity))),
           unitPrice: parseFloat(item.unitPrice),
           total: -Math.abs(parseFloat(item.total)),
           // Station 4.3: the line of the original sale this return line comes
@@ -2086,7 +2151,7 @@ export default function POSPage() {
   // ─── Computed Values ──────────────────────────────────────────
 
   const subtotal = moneyNumber(sumMoney(cart.map(item => toAmountText(item.total)), currencyCode), currencyCode)
-  const itemCount = cart.reduce((sum, item) => sum + Math.abs(item.quantity), 0)
+  const itemCount = Math.abs(sumCartQuantities(cart.map(item => Math.abs(item.quantity))) ?? 0)
 
   const discountAmount = saleDiscount.value > 0
     ? moneyNumber(saleDiscount.type === 'percentage'
@@ -2553,6 +2618,16 @@ export default function POSPage() {
     // Validate cost center
     if (hasCostCenters && !posProfile?.costCenterId) {
       toast.error(t('posPage.costCenterRequired'))
+      return
+    }
+
+    // Station 4.5 (section 1.6): the quantity of a line is stored in a
+    // numeric(12,3) column and is carried as integer thousandths from here to the
+    // exhaustion of the line. A quantity the column cannot store is refused on
+    // the register, so the screen never sends a request the server has to refuse.
+    const unstoredQuantity = cart.find((item) => !isRepresentableQuantity(item.quantity))
+    if (unstoredQuantity) {
+      toast.error(t('posPage.quantityNotStorable', { name: unstoredQuantity.name }))
       return
     }
 

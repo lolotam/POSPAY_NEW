@@ -559,7 +559,6 @@ describe('POS shift expected cash scenario (PGlite)', () => {
       isActive: true,
     })
 
-
     await testDb.insert(schema.users).values({
       id: USER_ID,
       tenantId: TENANT_ID,

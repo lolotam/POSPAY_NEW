@@ -178,7 +178,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     expect(map.get('ST2026')).toBe(11)
   })
 
-  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 13 total with 0148)', async () => {
+  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 14 total with 0148 and 0158)', async () => {
     const res = await pglite.query<{
       tablename: string
       policyname: string
@@ -195,7 +195,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     )
 
     const allPolicyTables = res.rows.map((r) => r.tablename).sort()
-    const expectedAll = [...MONEY_RLS_TABLES, ...OPERATIONAL_RLS_TABLES].sort()
+    const expectedAll = [...MONEY_RLS_TABLES, ...OPERATIONAL_RLS_TABLES, 'salon_commission_entries'].sort()
     expect(allPolicyTables).toEqual(expectedAll)
     expect(allPolicyTables).toEqual(RLS_BRANCH_TABLES.map(toSnakeCase).sort())
 

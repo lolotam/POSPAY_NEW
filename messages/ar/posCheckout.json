@@ -278,6 +278,7 @@
     "earlierAttemptExistsConfirm": "تجاهل المحاولة السابقة",
     "earlierAttemptExistsCancel": "إبقاء",
     "performerSharesIncomplete": "يجب أن مجموع حصص السطر 100% قبل دفع الفاتورة.",
+    "quantityNotStorable": "لا يمكن تخزين كمية «{name}»: الكمية تقبل ثلاث خانات عشرية كحد أقصى.",
     "recallPerformersInvalid": "أُزيل مُنفِّذو هذه الأسطر لعدم صلاحيتهم: {lines}",
     "recallPerformersNotVerified": "لم يتم التحقق من مُنفِّذي هذه الأسطر مقابل طاقم الفرع، لذلك أُبقوا. تتحقق الفاتورة منهم مرة أخرى عند الدفع: {lines}"
   },

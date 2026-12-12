@@ -2853,7 +2853,6 @@ describe('the card checkout of the platform (PGlite)', () => {
       })
     })
 
-
   describe('the third review round', () => {
     /** The row of a payment that was started by hand. */
     async function insertOrder(

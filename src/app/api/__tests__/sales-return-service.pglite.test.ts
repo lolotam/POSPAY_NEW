@@ -200,6 +200,18 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         taxInclusive: false,
       })
 
+      // Station 4.5: the company of this fixture is on the live side of the
+      // fence, so it carries the activation record of its pool calendar. Its
+      // sales are salon invoices that earn nothing, because no line of them
+      // names a performer.
+      await tx.insert(schema.salonCommissionActivations).values({
+        tenantId: TENANT_ID,
+        epoch: 1,
+        activatedAt: new Date('2026-01-01T00:00:00.000Z'),
+        writerVersion: 'salon-4-5/1',
+        poolZone: 'UTC',
+      })
+
       await tx.insert(schema.users).values({
         id: USER_ID,
         tenantId: TENANT_ID,
@@ -327,6 +339,8 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
     )
     expect(saleRes.status).toBe(200)
     const originalSale = await saleRes.json()
+    const [originalLine] = await withoutTenant((tx) => tx.select({ id: schema.saleItems.id })
+      .from(schema.saleItems).where(eq(schema.saleItems.saleId, originalSale.id)))
 
     const returnRes = await createSale(
       makeSaleRequest({
@@ -338,6 +352,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
             name: 'Haircut',
             quantity: -1,
             unitPrice: 20,
+            originalSaleItemId: originalLine.id,
           },
         ],
         subtotal: 20,
@@ -379,11 +394,16 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
           status: 'completed',
           isReturn: false,
           createdBy: USER_ID,
+          // Station 4.5: the company is on the live side, so the invoice carries
+          // the writer that wrote it and the salon ownership of its commission.
+          salonPostingEpoch: 1,
+          salonPostingWriter: 'pos',
+          salonCommissionOwner: 'salon_v1',
         })
         .returning()
     )
 
-    await withoutTenant((tx) =>
+    const [originalLine] = await withoutTenant((tx) =>
       tx.insert(schema.saleItems).values({
         tenantId: TENANT_ID,
         saleId: originalSale.id,
@@ -395,7 +415,11 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         taxAmount: '0.000',
         taxRate: '0',
         total: '10.000',
-      })
+        // Station 4.5: a line nobody was assigned earns nothing and carries a
+        // checked expected count of zero.
+        salonCommissionExpectedCount: 0,
+        salonCommissionExpectedStaff: [],
+      }).returning({ id: schema.saleItems.id })
     )
 
     const returnRes = await createSale(
@@ -408,6 +432,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
             name: 'Shampoo',
             quantity: -1,
             unitPrice: 10,
+            originalSaleItemId: originalLine.id,
           },
         ],
         subtotal: 10,

@@ -4,6 +4,7 @@ import {
   cartItemSchema, recordablePaymentMethodSchema, salePaymentReferenceSchema, discountTypeSchema,
   salesOrderStatusSchema, optimisticLockSchema, positiveCurrencySchema,
   currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
+  saleQuantitySchema,
 } from './common'
 
 // ==================== SALES ====================
@@ -16,6 +17,9 @@ export const salesListSchema = paginatedSearchSchema.extend({
 
 // Tax breakdown item schema (per-component tax detail)
 const taxBreakdownItemSchema = z.object({
+  // The stable id of the component (tax_template_items.id); a legacy screen
+  // sends none and is matched by name, rate, inclusion and order.
+  taxComponentId: z.string().uuid().nullable().optional(),
   taxName: z.string().max(100),
   rate: z.coerce.number().min(0),
   amount: z.coerce.number(),
@@ -50,7 +54,9 @@ const saleCartItemSchema = cartItemSchema.extend({
   itemId: z.string().uuid().optional(), // Optional for returns of deleted items
   name: z.string().max(255),
   sku: z.string().max(100).optional(),
-  quantity: z.coerce.number().refine(v => v !== 0, 'Quantity cannot be zero'),
+  // Station 4.5: the quantity is read as integer thousandths and has to fit the
+  // numeric(12,3) column; a non-zero fourth fractional digit is refused here.
+  quantity: saleQuantitySchema,
   unitPrice: z.coerce.number(),
   discount: z.coerce.number().min(0).default(0),
   discountType: discountTypeSchema.optional(),

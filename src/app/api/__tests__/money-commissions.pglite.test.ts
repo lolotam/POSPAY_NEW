@@ -306,7 +306,6 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
       isActive: true,
     })
 
-
     await testDb.insert(schema.users).values([
       {
         id: KWD_USER_ID,

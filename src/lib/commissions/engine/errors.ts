@@ -9,7 +9,8 @@ export type CommissionValidationError =
   | 'INVALID_THRESHOLD'
   | 'MIXED_THRESHOLDS'
   | 'STEPS_NOT_ASCENDING'
-  | 'NO_STEPS';
+  | 'NO_STEPS'
+  | 'INVALID_COMMISSIONABLE_LINES';
 
 /** A pure validation result that carries no display text and no HTTP exception. */
 export type CommissionValidationResult =

@@ -11,8 +11,17 @@ const { PGlite } = (
   }
 )._load(require.resolve('@electric-sql/pglite'), null, false)
 
-/** A fresh in-process database with every journaled migration applied, as the superuser. */
-export async function createMigratedPglite(): Promise<PGliteType> {
+/**
+ * A fresh in-process database with every journaled migration applied, as the
+ * superuser.
+ *
+ * A suite that has to seed data that existed BEFORE a migration stops the
+ * replay at the migration before it with `until`, and applies the rest itself
+ * with `applyJournaledMigration`.
+ */
+export async function createMigratedPglite(
+  options: { until?: string } = {},
+): Promise<PGliteType> {
   const pglite = new PGlite()
   const drizzleDir = path.join(process.cwd(), 'drizzle')
   const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
@@ -20,21 +29,44 @@ export async function createMigratedPglite(): Promise<PGliteType> {
   }
 
   for (const { tag } of journal.entries) {
-    const statements = fs
-      .readFileSync(path.join(drizzleDir, `${tag}.sql`), 'utf8')
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    for (const statement of statements) {
-      try {
-        await pglite.exec(statement)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        throw new Error(`Migration replay failed at [${tag}]: ${message}\n  SQL: ${statement.slice(0, 160)}`)
-      }
+    await applyJournaledMigration(pglite, tag)
+    if (options.until !== undefined && tag === options.until) break
+  }
+
+  return pglite
+}
+
+/**
+ * The part of a PGlite session a migration needs: a suite may hand over its
+ * own instance, whatever the type it declared it with.
+ */
+export interface MigrationTarget {
+  exec: (sql: string) => Promise<unknown>
+}
+
+/**
+ * Applies one journaled migration statement by statement, in the order of its
+ * breakpoints.
+ */
+export async function applyJournaledMigration(
+  target: MigrationTarget,
+  tag: string,
+): Promise<void> {
+  const file = path.join(process.cwd(), 'drizzle', `${tag}.sql`)
+  const statements = fs
+    .readFileSync(file, 'utf8')
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  for (const statement of statements) {
+    try {
+      await target.exec(statement)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`Migration replay failed at [${tag}]: ${message}\n  SQL: ${statement.slice(0, 160)}`)
     }
   }
-  return pglite
 }
 
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }

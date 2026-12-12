@@ -4,7 +4,18 @@ import { NextRequest } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { COMPANY_SCOPE, setRequestScope } from '@/lib/branches/scope'
-import { sales, customers, customerCreditTransactions, warehouses, branches, activities, posOpeningEntries, posProfiles, posProfileUsers } from '@/lib/db/schema'
+import {
+  sales,
+  customers,
+  customerCreditTransactions,
+  warehouses,
+  branches,
+  activities,
+  posOpeningEntries,
+  posProfiles,
+  posProfileUsers,
+  salonCommissionActivations,
+} from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -490,17 +501,34 @@ describe('Sales and payment store-credit guards', () => {
               },
             },
             select: jest.fn(() => ({
-              from: jest.fn((table: unknown) => ({
-                where: jest.fn(() => {
-                  if (table === customers) {
-                    return {
-                      // Locked read inside transaction sees concurrent spend (10.00 < 50)
-                      for: jest.fn().mockResolvedValue([{ id: customerId, balance: '10.00' }]),
-                    }
-                  }
-                  return Promise.resolve([{ maxNo: null }])
-                }),
-              })),
+              from: jest.fn((table: unknown) => {
+                // Station 4.5: the route reads the activation record of the
+                // company and the business type of the branch of the sale inside
+                // the transaction, so the chain answers joins and limits too.
+                const chain: Record<string, unknown> = {}
+                chain.innerJoin = jest.fn(() => chain)
+                chain.where = jest.fn(() => chain)
+                chain.limit = jest.fn(() => chain)
+                chain.orderBy = jest.fn(() => chain)
+                chain.for = jest.fn(() =>
+                  table === customers
+                    ? // Locked read inside transaction sees concurrent spend (10.00 < 50)
+                      Promise.resolve([{ id: customerId, balance: '10.00' }])
+                    : Promise.resolve([]),
+                )
+                chain.then = (resolve: (value: unknown[]) => void) => {
+                  if (table === salonCommissionActivations) resolve([])
+                  // Station 4.5: the branch of the sale joined to its activity
+                  // answers the business type the route classifies the invoice
+                  // with. This fixture is a retail branch, so the sale takes
+                  // the non-salon path on purpose and not because the read
+                  // answered a bogus row.
+                  else if (table === branches) resolve([{ businessType: 'retail' }])
+                  else resolve([{ maxNo: null }])
+                  return chain
+                }
+                return chain
+              }),
             })),
             insert: txInsertSpy,
           }

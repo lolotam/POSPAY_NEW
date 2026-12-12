@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
+import { invoiceMarksFor } from '@/lib/commissions/ownership'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
@@ -292,6 +294,12 @@ export async function POST(
       costCenterId: costCenterId || null,
       notes: notes || `Created from SO ${order.orderNo}`,
       createdBy: session.user.id,
+      // Station 4.5 (section 1.8): the marks of the invoice.
+      ...(await invoiceMarksFor(tx as unknown as TenantDb, {
+        tenantId: session.user.tenantId,
+        writer: 'sales_order_invoice',
+        owner: 'legacy',
+      })),
     })).returning()
 
     // Create sale items

@@ -389,10 +389,18 @@ export function CartPanel({
                     <FormInput
                       type="number"
                       inputSize="sm"
+                      step="0.001"
                       key={`qty-${item.cartLineId}-${item.quantity}`}
                       defaultValue={item.quantity}
                       onBlur={(e) => {
-                        const newQty = parseInt(e.currentTarget.value) || 0
+                        // Station 4.5 (section 1.6): the quantity of a line has
+                        // three decimals. parseInt would turn -1.100 into -1 and
+                        // the return would lose 0.100 of what was sold. The
+                        // screen reads the field as it is and refuses a value
+                        // the column cannot store.
+                        const text = e.currentTarget.value.trim()
+                        const newQty = text === '' ? 0 : Number(text)
+                        if (!Number.isFinite(newQty)) return
                         if (newQty !== item.quantity) onSetQuantityDirectly(item.cartLineId, newQty)
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}

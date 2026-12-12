@@ -14,6 +14,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { calculateCommissionSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { assertLegacyCommissionOwnership, SalonOwnershipError } from '@/lib/commissions/ownership'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 interface CommissionCalculation {
@@ -148,6 +150,16 @@ export async function POST(request: NextRequest) {
       if (!user) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 })
       }
+
+      // Station 4.5 (section 1.8): the ownership of the invoice is verified
+      // before anything is computed, so an invoice the salon commission owns
+      // is refused even when it earns nothing. The work order is locked here,
+      // so a salon checkout of the same work order waits for this decision.
+      await assertLegacyCommissionOwnership(db as unknown as TenantDb, {
+        tenantId: session!.user.tenantId,
+        saleId: saleId ?? null,
+        workOrderId: workOrderId ?? null,
+      })
 
       const calculations: CommissionCalculation[] = []
 
@@ -344,6 +356,15 @@ export async function POST(request: NextRequest) {
 
       // Create commission records in transaction with duplicate re-check (FOR UPDATE)
       const createdCommissions = await db.transaction(async (tx) => {
+        // Station 4.5: the ownership is verified again in the write itself, on
+        // the same connection and under the same locks, so the invoice that is
+        // written is the invoice that was checked.
+        await assertLegacyCommissionOwnership(tx as unknown as TenantDb, {
+          tenantId: session!.user.tenantId,
+          saleId: saleId ?? null,
+          workOrderId: workOrderId ?? null,
+        })
+
         // Re-check for duplicates inside transaction with lock to prevent race conditions
         const duplicateCheck = saleId
           ? await tx.select({ id: commissions.id }).from(commissions)
@@ -407,6 +428,23 @@ export async function POST(request: NextRequest) {
 
     if (error instanceof Error && error.message === 'COMMISSION_ALREADY_EXISTS') {
       return NextResponse.json({ error: 'Commission already calculated for this user' }, { status: 409 })
+    }
+
+    // Station 4.5: an invoice the salon commission owns is a conflict, not a
+    // server fault; a sale that does not belong to the work order of the
+    // request is refused the same way. Nothing was written in either case.
+    if (error instanceof SalonOwnershipError) {
+      // Station 4.5: the ownership check now runs before the lookups of the
+      // route, so it is the one that answers for a document that does not
+      // exist. The answer keeps the contract the clients already read: the same
+      // 404 and the same message, and no new code in the body.
+      if (error.code === 'COMMISSION_SALE_NOT_FOUND') {
+        return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
+      }
+      if (error.code === 'COMMISSION_WORK_ORDER_NOT_FOUND') {
+        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+      }
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
     logError('api/commissions/calculate', error)
     return NextResponse.json({ error: 'Failed to calculate commission' }, { status: 500 })

@@ -42,6 +42,18 @@ export type {
   CommissionValidationResult,
 } from './errors';
 export { allocateInvoiceDiscount, type InvoiceDiscountLine } from './invoice-discount';
+export {
+  CommissionBasisError,
+  computeCommissionBasis,
+  type BasisLineInput,
+  type BasisLineResult,
+  type BasisTaxComponent,
+  type BasisTaxFacts,
+  type ClientTaxComponent,
+  type ClientTaxEvidence,
+  type CommissionBasis,
+  type CommissionBasisErrorCode,
+} from './posting-basis';
 export { computeFollowPlanLine, computeLineCommission } from './line-commission';
 export { orderCommissionLines } from './line-order';
 export { allocateLineShares } from './line-shares';
@@ -74,8 +86,13 @@ export type {
 } from './plan-types';
 export { validateCommissionPlan } from './plan-validation';
 export { selectCommissionPlanVersion } from './plan-version';
-export { validateWireCommissionPlan } from './plan-wire';
-export type { CommissionPlanWire } from './plan-wire';
+export {
+  COMMISSIONABLE_LINES_VALUES,
+  isCommissionableLines,
+  resolveCommissionableLines,
+  validateWireCommissionPlan,
+} from './plan-wire';
+export type { CommissionableLines, CommissionPlanWire } from './plan-wire';
 export {
   parseSalaryMultiple,
   resolveCommissionPlan,

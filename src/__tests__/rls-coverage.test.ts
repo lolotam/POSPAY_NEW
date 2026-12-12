@@ -59,8 +59,12 @@ function extractRlsCoverageFromJournaledMigrations(sqlDir: string): {
   const arrayLiteralRegex = /ARRAY\s*\[([\s\S]*?)\]/gi
   const quotedIdentRegex = /'([a-zA-Z0-9_]+)'/g
 
-  for (const file of migrationFiles) {
-    const sql = fs.readFileSync(path.join(sqlDir, file), 'utf8')
+  const filesToScan = [
+    ...migrationFiles.map((file) => path.join(sqlDir, file)),
+  ]
+
+  for (const filePath of filesToScan) {
+    const sql = fs.readFileSync(filePath, 'utf8')
 
     let m: RegExpExecArray | null
     while ((m = enableRlsRegex.exec(sql)) !== null) {

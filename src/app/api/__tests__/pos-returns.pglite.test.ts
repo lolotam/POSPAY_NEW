@@ -457,7 +457,6 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       isActive: true,
     })
 
-
     await testDb.insert(schema.users).values({
       id: USER_ID,
       tenantId: TENANT_ID,

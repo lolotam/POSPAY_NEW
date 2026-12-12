@@ -49,10 +49,33 @@ export interface WireTiers {
   steps?: WireStep[]
 }
 
+/** The lines a plan pays a commission on (station 4.5, decision A). */
+export type CommissionableLines = 'services' | 'products' | 'both'
+
+const COMMISSIONABLE_LINES: readonly CommissionableLines[] = ['services', 'products', 'both']
+
+/**
+ * The scope of a stored body.
+ *
+ * A body of 4.4 carries no scope at all and means services. A value that is
+ * not one of the three scopes is read as services as well: the API refuses
+ * such a body, so the editor never has to show one.
+ *
+ * @param value The scope the stored body carries, when it carries one
+ * @returns The scope of the editor
+ */
+function linesOf(value: unknown): CommissionableLines {
+  return COMMISSIONABLE_LINES.includes(value as CommissionableLines)
+    ? (value as CommissionableLines)
+    : 'services'
+}
+
 export interface WirePlanBody {
   base: WireComponent
   tiers: WireTiers
   package_sale: WireComponent
+  /** The lines the plan pays a commission on; a body of 4.4 carries none and means services. */
+  commissionableLines?: CommissionableLines
 }
 
 /** One band of the draft, as the person typed it. */
@@ -90,6 +113,8 @@ export interface PlanBodyDraft {
   accumulator: TierAccumulator
   /** The bands of a tiered rule. */
   bands: BandDraft[]
+  /** The lines the plan pays a commission on. */
+  commissionableLines: CommissionableLines
   /**
    * A base rule kept as it was, for a stored body that carries a base rule and
    * bands together: the builder keeps it, so an edit never drops it.
@@ -170,6 +195,7 @@ export function emptyDraft(): PlanBodyDraft {
     amount: '0',
     accumulator: 'AMOUNT',
     bands: [{ from: '0', calcKind: 'PCT', value: '0' }],
+    commissionableLines: 'services',
   }
 }
 
@@ -186,6 +212,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
   const wire = (body ?? {}) as Partial<WirePlanBody>
   const base = wire.base ?? { enabled: false }
   const tiers = wire.tiers ?? { enabled: false }
+  const commissionableLines = linesOf(wire.commissionableLines)
 
   if (tiers.enabled) {
     const steps = tiers.steps ?? []
@@ -198,6 +225,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
         accumulator: 'AMOUNT',
         bands: [],
         keptBase: keptBaseOf(base, 'REVENUE_PCT'),
+        commissionableLines,
       }
     }
     return {
@@ -217,6 +245,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
             : bpsToPercent(step.calc?.bps ?? 0),
       })),
       keptBase: keptBaseOf(base, 'TIERED'),
+      commissionableLines,
     }
   }
 
@@ -227,6 +256,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
       amount: base.calc.amount ?? '0',
       accumulator: 'AMOUNT',
       bands: [],
+      commissionableLines,
     }
   }
 
@@ -236,6 +266,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
     amount: '0',
     accumulator: 'AMOUNT',
     bands: [],
+    commissionableLines,
   }
 }
 
@@ -311,6 +342,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
           ],
         },
         package_sale: packageSale,
+        commissionableLines: draft.commissionableLines,
       }
     case 'FIXED':
       return {
@@ -320,6 +352,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
         },
         tiers: { enabled: false },
         package_sale: packageSale,
+        commissionableLines: draft.commissionableLines,
       }
     case 'TIERED':
       return {
@@ -331,6 +364,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
           steps: buildBands(draft),
         },
         package_sale: packageSale,
+        commissionableLines: draft.commissionableLines,
       }
     case 'PER_ITEM_PCT':
     default:
@@ -341,6 +375,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
         },
         tiers: { enabled: false },
         package_sale: packageSale,
+        commissionableLines: draft.commissionableLines,
       }
   }
 }
@@ -362,6 +397,7 @@ export function planDraftEquals(left: PlanBodyDraft, right: PlanBodyDraft): bool
   if (left.percent !== right.percent) return false
   if (left.amount !== right.amount) return false
   if (left.accumulator !== right.accumulator) return false
+  if (left.commissionableLines !== right.commissionableLines) return false
   if (left.bands.length !== right.bands.length) return false
 
   for (let index = 0; index < left.bands.length; index += 1) {

@@ -15,6 +15,7 @@ function toResolved(raw: {
   id: string
   name: string
   items: Array<{
+    id: string
     taxName: string
     rate: string
     accountId: string | null
@@ -25,6 +26,9 @@ function toResolved(raw: {
     id: raw.id,
     name: raw.name,
     items: raw.items.map(i => ({
+      // The id of the row in tax_template_items: the stable identity of the
+      // component, whatever its name.
+      taxComponentId: i.id,
       taxName: i.taxName,
       rate: Number(i.rate),
       accountId: i.accountId,

@@ -141,36 +141,40 @@ export async function resolveMembership(
 export async function reserveOrReplay(
   tx: IdempotencyDb,
   input: IdempotencyReservation,
-  scope: BranchScope
+  scope: BranchScope,
+  authorizeReplay?: AuthorizeReplay
 ): Promise<ReservationOutcome> {
-  const inserted = await tx
-    .insert(idempotencyKeys)
-    .values({
-      tenantId: input.tenantId,
-      scope: input.scope,
-      key: input.key,
-      membershipId: input.membershipId,
-      userId: input.userId,
-      routeResources: input.routeResources,
-      requestHash: input.requestHash,
-      status: 'in_progress',
-    })
-    .onConflictDoNothing({
-      target: [idempotencyKeys.tenantId, idempotencyKeys.scope, idempotencyKeys.key],
-    })
-    .returning({ key: idempotencyKeys.key })
+  // The key is read before anything is written: a replay of a finished key must
+  // not attempt an insert at all, so it can never take the key of the request
+  // that owns it.
+  const [found] = await readKeyRow(tx, input)
+  let existing = found
 
-  if (inserted.length > 0) return { kind: 'reserved' }
+  if (!existing) {
+    const inserted = await tx
+      .insert(idempotencyKeys)
+      .values({
+        tenantId: input.tenantId,
+        scope: input.scope,
+        key: input.key,
+        membershipId: input.membershipId,
+        userId: input.userId,
+        routeResources: input.routeResources,
+        requestHash: input.requestHash,
+        status: 'in_progress',
+      })
+      .onConflictDoNothing({
+        target: [idempotencyKeys.tenantId, idempotencyKeys.scope, idempotencyKeys.key],
+      })
+      .returning({ key: idempotencyKeys.key })
 
-  const [existing] = await tx
-    .select()
-    .from(idempotencyKeys)
-    .where(and(
-      eq(idempotencyKeys.tenantId, input.tenantId),
-      eq(idempotencyKeys.scope, input.scope),
-      eq(idempotencyKeys.key, input.key),
-    ))
-    .limit(1)
+    if (inserted.length > 0) return { kind: 'reserved' }
+
+    // Another attempt took the key between the read and the insert: it is read
+    // again, and it is answered as the row it is now.
+    const [reread] = await readKeyRow(tx, input)
+    existing = reread
+  }
 
   if (!existing) {
     console.error('[idempotency] key row vanished after the conflict', {
@@ -219,7 +223,7 @@ export async function reserveOrReplay(
     //
     // The check runs on the replay itself, so it never turns a retryable
     // answer (a request that is still running) into a permanent conflict.
-    if (scope.mode !== 'company') {
+    if (!authorizeReplay && scope.mode !== 'company') {
       if (!existing.branchId) {
         return {
           kind: 'reject',
@@ -233,6 +237,18 @@ export async function reserveOrReplay(
         }
       }
       requireBranchAccess(scope, existing.branchId)
+    }
+
+    // Station 4.5, finding 6: the stored answer is released only after the write
+    // it repeats was authorized again for the person who asks for it now. A
+    // refusal answers without a single byte of the cached body.
+    if (authorizeReplay) {
+      const refusal = await authorizeReplay({
+        resourceId: existing.resourceId ?? null,
+        routeResources: (existing.routeResources ?? null) as Record<string, unknown> | null,
+        branchId: existing.branchId ?? null,
+      })
+      if (refusal) return { kind: 'reject', response: refusal }
     }
 
     return {
@@ -249,6 +265,39 @@ export async function reserveOrReplay(
     key: input.key,
   })
   return { kind: 'reject', response: inProgressResponse() }
+}
+
+/** What the stored key row carries about the write a replay would repeat. */
+export interface ReplayKeyEvidence {
+  /** The id of the resource the key wrote, when one was stored. */
+  resourceId: string | null
+  /** The resources the request was bound to when the key was reserved. */
+  routeResources: Record<string, unknown> | null
+  /** The branch of the operation, when one was stored. */
+  branchId: string | null
+}
+
+/**
+ * Re-authorizes a replay of a finished key.
+ *
+ * A response refuses the replay; null releases the stored answer.
+ */
+export type AuthorizeReplay = (key: ReplayKeyEvidence) => Promise<NextResponse | null>
+
+/** The row of a key, read through the tenant handle. */
+async function readKeyRow(
+  tx: IdempotencyDb,
+  input: IdempotencyReservation
+): Promise<Array<typeof idempotencyKeys.$inferSelect>> {
+  return tx
+    .select()
+    .from(idempotencyKeys)
+    .where(and(
+      eq(idempotencyKeys.tenantId, input.tenantId),
+      eq(idempotencyKeys.scope, input.scope),
+      eq(idempotencyKeys.key, input.key),
+    ))
+    .limit(1)
 }
 
 /** The answer for a request whose key is owned by a request that is still running. */
@@ -348,6 +397,13 @@ export interface IdempotentWriteOptions {
    * branch as the write it replays.
    */
   operationBranch?: () => string | null | undefined
+  /**
+   * Runs on every replay of a finished key, before the stored answer is released.
+   *
+   * Station 4.5, finding 6: a return re-authorizes the branches of both documents
+   * and the register of the origin branch, from persisted evidence only.
+   */
+  authorizeReplay?: AuthorizeReplay
 }
 
 /**
@@ -365,7 +421,7 @@ export async function runIdempotentWrite(
   options: IdempotentWriteOptions
 ): Promise<NextResponse> {
   if (reservation) {
-    const outcome = await reserveOrReplay(tx, reservation, options.scope)
+    const outcome = await reserveOrReplay(tx, reservation, options.scope, options.authorizeReplay)
     if (outcome.kind !== 'reserved') return outcome.response
   }
 

@@ -277,6 +277,7 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
         await pglite.exec(piece)
       }
     }
+
   }, 240_000)
 
   afterAll(async () => {

@@ -556,7 +556,6 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       isActive: true,
     })
 
-
     await testDb.insert(schema.users).values({
       id: USER_ID,
       tenantId: KWD_TENANT_ID,

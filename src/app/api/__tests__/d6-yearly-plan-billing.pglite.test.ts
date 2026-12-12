@@ -933,7 +933,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     expect(saved.amount).toBe('99999999.999')
   })
 
-
   describe('GET /api/sys-control/payments expected amount (admin payments screen)', () => {
     it('reports the current yearly plan price as the expected amount, exactly at 3 decimals', async () => {
       await testDb.insert(schema.paymentDeposits).values({

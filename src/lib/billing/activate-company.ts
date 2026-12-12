@@ -14,6 +14,8 @@ import { getCurrencyByCountry } from '@/lib/utils/countries'
 import { getCurrentPlan, getCurrentPlanPrice, getNextPeriodDates, getPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { createCompanyHierarchy } from '@/lib/branches'
+import { initializeSalonActivation } from '@/lib/commissions/activation'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { businessTypeValues } from '@/lib/validation/schemas/common'
 
 export interface PendingCompanyData {
@@ -165,6 +167,12 @@ export async function activateCompanyFromPending(
       tenantName: tenant.name,
       businessType: tenant.businessType,
     })
+
+    // Station 4.5 (section 2.4, item 4): the activation record of the salon
+    // commission is provisioned in the same transaction as the company, in
+    // the transaction of the caller when it owns one. A failure rolls the
+    // company and the enclosing payment activation back together.
+    await initializeSalonActivation(tx as unknown as TenantDb, tenant.id)
 
     // Create subscription with proper period dates + yearly plan snapshot
     await tx.insert(subscriptions).values({

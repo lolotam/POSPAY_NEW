@@ -1107,6 +1107,13 @@
       "when": 1797021298753,
       "tag": "0157_payment_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1797030930189,
+      "tag": "0158_salon_automatic_commission",
+      "breakpoints": true
     }
   ]
 }

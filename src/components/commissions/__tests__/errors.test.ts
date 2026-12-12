@@ -62,6 +62,21 @@ describe('commissions errors mapping and translations', () => {
     }
   })
 
+  it('maps the commissionable lines reason to EN and AR messages without raw codes', () => {
+    const key = commissionErrorKey(400, {
+      code: 'COMMISSION_PLAN_INVALID',
+      reason: 'INVALID_COMMISSIONABLE_LINES',
+    })
+    expect(key).toBe('errors.reason.INVALID_COMMISSIONABLE_LINES')
+
+    const enText = lookupMessage(enMessages, key)
+    const arText = lookupMessage(arMessages, key)
+    expect(enText.trim().length).toBeGreaterThan(0)
+    expect(arText.trim().length).toBeGreaterThan(0)
+    expect(enText).not.toContain('INVALID_COMMISSIONABLE_LINES')
+    expect(arText).not.toContain('INVALID_COMMISSIONABLE_LINES')
+  })
+
   it('falls back to errors.planInvalid when COMMISSION_PLAN_INVALID has an unknown reason', () => {
     const key = commissionErrorKey(400, {
       code: 'COMMISSION_PLAN_INVALID',

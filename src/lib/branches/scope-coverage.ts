@@ -44,6 +44,7 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'refunds',
   'restaurantOrders',
   'sales',
+  'salonCommissionEntries',
   'stockMovements',
   'stockTransfers',
   'warehouses',
@@ -52,7 +53,8 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
 
 /**
  * Branch-stamped tables guarded by a RESTRICTIVE `branch_scope_policy`
- * (0148 five money tables + 0150 eight operational tables; B29).
+ * (0148 five money tables + 0150 eight operational tables + 0158 the salon
+ * commission ledger; B29).
  */
 export const RLS_BRANCH_TABLES: readonly string[] = [
   'appointments',
@@ -66,6 +68,7 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'refunds',
   'restaurantOrders',
   'sales',
+  'salonCommissionEntries',
   'stockTransfers',
   'workOrders',
 ]
@@ -606,10 +609,10 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/sales/[id]/payments/route.ts#GET': { d: 'P' },
   'src/app/api/sales/[id]/payments/route.ts#POST': { d: 'B' },
   'src/app/api/sales/[id]/route.ts#GET': { d: 'D' },
-  'src/app/api/sales/[id]/route.ts#PUT': { d: 'B' },
+  'src/app/api/sales/[id]/route.ts#PUT': { d: 'B', reason: 'Under the authorized original invoice lock, the shared void guard checks active returns across branches within the tenant. Reversal history is bounded to the original and its verified earns and scope is restored before mutations.' },
   'src/app/api/sales/dashboard-stats/route.ts#GET': { d: 'F' },
   'src/app/api/sales/route.ts#GET': { d: 'F' },
-  'src/app/api/sales/route.ts#POST': { d: 'B' },
+  'src/app/api/sales/route.ts#POST': { d: 'B', reason: 'Returns authorize both branches and prove origin-register assignment. Under the original invoice lock, read tenant- and original-bounded history for verified earns, then restore scope before writes. Completed replay resolves only the stored invoice identities and branch stamps and rechecks current authority.' },
   'src/app/api/search/route.ts#GET': { d: 'F' },
   'src/app/api/serial-numbers/[id]/movements/route.ts#GET': { d: 'W' },
   'src/app/api/serial-numbers/[id]/route.ts#GET': { d: 'W' },
@@ -728,7 +731,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/work-orders/[id]/parts/route.ts#PUT': { d: 'B' },
   'src/app/api/work-orders/[id]/route.ts#DELETE': { d: 'B' },
   'src/app/api/work-orders/[id]/route.ts#GET': { d: 'D' },
-  'src/app/api/work-orders/[id]/route.ts#PUT': { d: 'B' },
+  'src/app/api/work-orders/[id]/route.ts#PUT': { d: 'B', reason: 'Cancellation locks and authorizes the work order, then locks its linked original under caller scope. A null historical link permits a tenant- and work-order-bounded uniqueness read. The shared void guard and reversal history run under the authorized original lock and restore scope before writes.' },
   'src/app/api/work-orders/[id]/services/route.ts#DELETE': { d: 'B' },
   'src/app/api/work-orders/[id]/services/route.ts#POST': { d: 'B' },
   'src/app/api/work-orders/[id]/services/route.ts#PUT': { d: 'B' },

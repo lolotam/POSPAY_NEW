@@ -369,6 +369,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrderItems', count: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrders', count: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/serial-numbers/[id]/route.ts', table: 'itemSerialNumbers', count: 1 },
   { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'warehouseStock', count: 1 },
@@ -836,7 +837,7 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     expect(missing).toEqual([])
   })
 
-  it('lifts the branch scope in one helper and the three sale paths only', () => {
+  it('lifts branch scope only for the inventoried sale, return replay and cancellation reads', () => {
     const callers: string[] = []
     for (const root of SCAN_ROOTS) {
       const rootDir = path.join(REPO_ROOT, root)
@@ -868,14 +869,20 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // and the drawer of a shift lifts it for the payment rows that name the
     // shift while their invoice lives in another branch (owner decision B).
     // No other path may lift the scope.
+    //
+    // Station 4.5 adds the shared active-return guard, bounded ledger history,
+    // historical work-order fallback and return replay evidence.
     expect(callers.sort()).toEqual([
       'src/app/api/sales/[id]/payment-link/route.ts',
       'src/app/api/sales/[id]/payments/route.ts',
       'src/app/api/sales/[id]/route.ts',
       'src/app/api/sales/route.ts',
       'src/lib/branches/scope.ts',
+      'src/lib/commissions/cancellation.ts',
+      'src/lib/commissions/reversals.ts',
       'src/lib/payments/gateways/tenant-sale-payment.ts',
       'src/lib/pos/shift-drawer-cash.ts',
+      'src/lib/sales/return-replay.ts',
     ])
   })
 
@@ -906,19 +913,27 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // answers EVERY row of the visible page, a company person included, and
     // it is restricted to the ids of the sales of the page.
     //
-    // The count is four in the merged code: the named read of the list
+    // The count is five in the merged code: the named read of the list
     // (B12), the read of the origin of the return (station 1.9, K7), the
-    // read of the plan of the return (station 3.4, D4) and the all-rows read
-    // of the money of the sales (station 1.9c.ii, payments lead). The
-    // callers of the elevation are the files of the list above.
-    expect(calls).toBe(4)
-    // The fourth lift is pinned by its call site: it wraps exactly the
-    // all-rows money read of the list, and only the balance it yields is kept.
+    // read of the plan of the return (station 3.4, D4), the all-rows read
+    // of the money of the sales (station 1.9c.ii, payments lead) and the
+    // posted return headers that station 4.5 reads separately, after the
+    // origin and the destination are authorized, under the lock of the
+    // original invoice. The callers of the elevation are the files of the
+    // list above.
+    expect(calls).toBe(5)
+    // The all-rows money lift is pinned by its call site: it wraps exactly
+    // the all-rows money read of the list, and only the balance it yields
+    // is kept.
     expect(content).toMatch(
       /const allocationsBySaleId = await withScopeElevated\([\s\S]{0,300}?readSalePaymentAllocationsBatch\([\s\S]{0,200}?COMPANY_SCOPE,/,
     )
     expect(content.split('allocationsBySaleId').length - 1).toBe(2)
     expect(content).toMatch(/balanceDueBySaleId\.set\(\s*sale\.id,\s*saleOutstanding\([\s\S]{0,120}?allocations, currency\)\.outstanding,/)
+    // Station 4.5: the posted return headers are read separately, after the
+    // origin and the destination are authorized, using a fresh snapshot under
+    // the original invoice lock.
+    expect(content).toContain('const existingReturns = await withScopeElevated(tx, () => tx')
     expect(content).toContain('if (isReturn && returnAgainst) {')
     expect(content).toContain('async function pageReturns(')
   })
@@ -958,7 +973,7 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     expect(content).toContain('eq(payments.posOpeningEntryId, openingEntryId)')
   })
 
-  it('lifts the branch scope in the reads of the sale and in the void path only', () => {
+  it('uses the shared active-return guard for both void routes', () => {
     const content = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/sales/[id]/route.ts'), 'utf8')
     const calls = content.split('withScopeElevated(').length - 1
 
@@ -966,10 +981,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // the scope for the reads that may live in another branch (the payments
     // that were allocated to the sale, the refunds that were already made
     // against it and the overpayment that was credited to the customer) in
-    // one block, and the void path lifts it for the returns that were posted
-    // against the invoice that is voided.
-    expect(calls).toBe(2)
-    expect(content).toContain('existingReturns')
+    // one block. Both void routes delegate the active-return check.
+    expect(calls).toBe(1)
+    expect(content).toContain('await assertNoActiveReturn(')
+    const workOrders = fs.readFileSync(path.join(REPO_ROOT, 'src/app/api/work-orders/[id]/route.ts'), 'utf8')
+    expect(workOrders).toContain('await assertNoActiveReturn(')
+    expect(workOrders).not.toContain('withScopeElevated(')
+    const reversals = fs.readFileSync(path.join(REPO_ROOT, 'src/lib/commissions/reversals.ts'), 'utf8')
+    expect(reversals.split('withScopeElevated(')).toHaveLength(3)
   })
 
 describe('branch child-table ratchet (station 1.9b, backlog 8)', () => {

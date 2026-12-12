@@ -12,6 +12,7 @@ import {
   activityLogs, estimateTemplates,
   commissions, commissionRates, commissionPayouts,
   commissionServiceOverrides, commissionPlanVersions, commissionPlans,
+  salonCommissionEntries, salonCommissionPeriods, salonCommissionActivations,
   loyaltyTransactions, loyaltyTiers, giftCardTransactions, giftCards,
   layawayPayments, layawayItems, layaways,
   reservations, kitchenOrderItems, kitchenOrders, restaurantOrderItems, restaurantOrders,
@@ -94,6 +95,19 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     await tx.delete(commissions).where(eq(commissions.tenantId, tenantId))
     await tx.delete(commissionRates).where(eq(commissionRates.tenantId, tenantId))
     await tx.delete(commissionPayouts).where(eq(commissionPayouts.tenantId, tenantId))
+
+    // The automatic commission of the salon (station 4.5): the entries name
+    // the periods, the versions, the overrides, the performers and the sales
+    // of the company, so they go first; the periods name the people and the
+    // activation record names the company. They are deleted in that order,
+    // and before the rules, the services, the sales and the staff members
+    // they point at.
+    //
+    // The three tables are always there: migration 0158 creates them, so a
+    // database that has the schema of the product has them too.
+    await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
+    await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
+    await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
 
     // The commission rules of the salon (station 4.4): the overrides name
     // the services and the staff members, the versions name the plans and

@@ -2,7 +2,14 @@
 // plan body in the contract shape passes through validateWireCommissionPlan in both
 // of them (D-17, CM-06).
 export { validateCommissionPlan } from './plan-validation';
-export { validateWireCommissionPlan, type CommissionPlanWire } from './plan-wire';
+export {
+  COMMISSIONABLE_LINES_VALUES,
+  isCommissionableLines,
+  resolveCommissionableLines,
+  validateWireCommissionPlan,
+  type CommissionableLines,
+  type CommissionPlanWire,
+} from './plan-wire';
 export type { CommissionValidationError, CommissionValidationResult } from './errors';
 export type {
   CommissionComponent,

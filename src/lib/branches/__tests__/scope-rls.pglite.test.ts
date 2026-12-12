@@ -308,6 +308,8 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
+    // The policy catalog of this suite is the one of the journaled migrations
+    // (0148, 0150 and 0158), which the replay applies like any other migration.
     pglite = await createMigratedPglite()
     const basePool = pgliteAsPool(pglite)
     testPool = {
@@ -571,7 +573,7 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
   // ==================== 2. POLICY CATALOG ====================
 
   describe('2. Policy catalog (pg_policies & pg_class)', () => {
-    it('has branch_scope_policy as RESTRICTIVE FOR ALL TO app_user on exactly the 13 branch-RLS tables (0148 + 0150)', async () => {
+    it('has branch_scope_policy as RESTRICTIVE FOR ALL TO app_user on exactly the 14 branch-RLS tables (0148 + 0150 + 0158)', async () => {
       const res = await pglite.query<{
         tablename: string
         policyname: string
@@ -598,6 +600,7 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
         'refunds',
         'restaurant_orders',
         'sales',
+        'salon_commission_entries',
         'stock_transfers',
         'work_orders',
       ])

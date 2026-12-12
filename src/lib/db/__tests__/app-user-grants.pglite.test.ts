@@ -113,9 +113,10 @@ describe('app_user write grants (WSR-005)', () => {
     ])
   })
 
-  it('lets only the privileged login call SECURITY DEFINER functions, each with a pinned search_path', async () => {
-    const res = await pglite.query<{ sig: string; app_exec: boolean; public_exec: boolean; config: string[] | null }>(`
-      SELECT p.oid::regprocedure::text AS sig,
+  it('lets app_user execute only the posted-rule SECURITY DEFINER check, with a pinned search_path', async () => {
+    const res = await pglite.query<{ name: string; sig: string; app_exec: boolean; public_exec: boolean; config: string[] | null }>(`
+      SELECT p.proname AS name,
+             p.oid::regprocedure::text AS sig,
              has_function_privilege('app_user', p.oid, 'EXECUTE') AS app_exec,
              EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                      WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public_exec,
@@ -125,10 +126,39 @@ describe('app_user write grants (WSR-005)', () => {
       ORDER BY 1`)
 
     expect(res.rows.length).toBeGreaterThan(0)
+
+    // The guard needs to find posted references across the tenant's branches.
+    expect(res.rows.filter((fn) => fn.app_exec).map((fn) => fn.name)).toEqual([
+      'pospay_salon_rule_posted',
+    ])
+
     for (const fn of res.rows) {
-      expect({ sig: fn.sig, app_exec: fn.app_exec, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, app_exec: false, public_exec: false })
+      expect({ sig: fn.sig, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, public_exec: false })
       expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config: ['search_path=public, pg_temp'] })
     }
+  })
+
+  it.each(['pospay_salon_rule_guard_instant', 'pospay_salon_rule_in_effect'])(
+    'grants app_user EXECUTE on the SECURITY INVOKER helper %s', async (name) => {
+    // The instant is SECURITY INVOKER: it reads the rehearsal clock only for a
+    // session that is a member of the rehearsal role, which is granted to nobody.
+    const res = await pglite.query<{ app_exec: boolean; public_exec: boolean; config: string[] | null; security_definer: boolean }>(`
+      SELECT has_function_privilege('app_user', p.oid, 'EXECUTE') AS app_exec,
+             EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                     WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public_exec,
+             p.proconfig AS config,
+             p.prosecdef AS security_definer
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = $1`, [name])
+
+    expect(res.rows).toEqual([
+      {
+        app_exec: true,
+        public_exec: false,
+        config: ['search_path=public, pg_temp'],
+        security_definer: false,
+      },
+    ])
   })
 
   it('refuses to continue when PUBLIC still has CREATE on schema public', async () => {

@@ -367,7 +367,6 @@ describe('the ledger and the reports (PGlite)', () => {
       isActive: true,
     })
 
-
     await testDb.insert(schema.users).values([
       {
         id: USER_ID,

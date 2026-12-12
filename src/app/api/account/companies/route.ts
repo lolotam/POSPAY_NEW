@@ -21,6 +21,8 @@ import { isFreeSubscription } from '@/lib/billing/pricing'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { getCurrentPlan } from '@/lib/billing/plan'
 import { createCompanyHierarchy } from '@/lib/branches'
+import { initializeSalonActivation } from '@/lib/commissions/activation'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import {
   UNSETTLED_ONLINE_PAYMENT_SQL,
   countUnsettledOnlinePayments,
@@ -450,6 +452,13 @@ export async function POST(request: NextRequest) {
         tenantName: tenant.name,
         businessType: tenant.businessType,
       })
+
+      // Station 4.5 (section 2.4, item 4): the activation record of the salon
+      // commission is provisioned inside the transaction that creates the
+      // company, once the tenant and its default branch exist. A failure of
+      // the initializer rolls the whole creation back: a company never exists
+      // without the calendar of its pooled month.
+      await initializeSalonActivation(tx as unknown as TenantDb, tenant.id)
 
       // Create subscription
       const currentPlan = await getCurrentPlan(tx)

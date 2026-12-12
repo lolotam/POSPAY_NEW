@@ -115,3 +115,56 @@ export function proratedRefund(
   }
   return prorated
 }
+
+/**
+ * The refund of a stored money line for a partial quantity, with the quantity in
+ * integer thousandths (station 4.5, section 1.6).
+ *
+ * The same rule as {@link proratedRefund}, over quantities that are integers: the
+ * stored line is prorated by the returned quantity, and the return that brings the
+ * returned quantity to the sold quantity takes what is left of the stored line. The
+ * comparison that decides which of the two applies is the only thing that changes,
+ * and it changes because a float cannot carry it: 0.200 + 0.100 is not 0.300 in
+ * binary, so the last return of a fractional line was prorated a second time
+ * instead of settling the balance.
+ *
+ * @param stored - The stored line amount
+ * @param soldQuantityMills - The quantity that was sold, in thousandths
+ * @param returnedQuantityMills - The quantity returned by this return, in thousandths
+ * @param alreadyRefunded - The part of the stored line that earlier returns took
+ * @param alreadyReturnedQuantityMills - The quantity earlier returns took, in thousandths
+ */
+export function proratedRefundMills(
+  stored: MoneyInput,
+  soldQuantityMills: number,
+  returnedQuantityMills: number,
+  alreadyRefunded: MoneyInput,
+  alreadyReturnedQuantityMills: number,
+  currency: string,
+): string {
+  const remaining = subMoney(stored, alreadyRefunded, currency)
+  const boundedRemaining =
+    compareMoney(stored, '0', currency) >= 0 && compareMoney(remaining, '0', currency) <= 0
+      ? roundMoney('0', currency)
+      : remaining
+
+  if (alreadyReturnedQuantityMills + returnedQuantityMills >= soldQuantityMills) {
+    // The last return takes the remainder of the stored line.
+    return boundedRemaining
+  }
+
+  const prorated = mulDivMoney(
+    stored,
+    String(returnedQuantityMills),
+    String(soldQuantityMills),
+    currency,
+  )
+  if (
+    compareMoney(stored, '0', currency) >= 0 &&
+    compareMoney(prorated, boundedRemaining, currency) > 0
+  ) {
+    // An intermediate return cannot take more than what remains of the stored line.
+    return boundedRemaining
+  }
+  return prorated
+}
