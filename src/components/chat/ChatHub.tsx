@@ -145,7 +145,8 @@ interface AiMessage {
  * and block the cashier: the register (Pay Bill) and the restaurant orders screen (the order
  * drawer closes and settles an order). Other restaurant screens carry no payment control.
  */
-const HUB_HIDDEN_ROUTE = /^\/c\/[^/]+\/(pos|restaurant\/orders)(\/|$)/
+// The `/c/<slug>` prefix is absent on a company subdomain, where the browser path is just `/pos`.
+const HUB_HIDDEN_ROUTE = /^(\/c\/[^/]+)?\/(pos|restaurant\/orders)(\/|$)/
 
 export function isChatHubHiddenRoute(pathname: string | null | undefined): boolean {
   return !!pathname && HUB_HIDDEN_ROUTE.test(pathname)

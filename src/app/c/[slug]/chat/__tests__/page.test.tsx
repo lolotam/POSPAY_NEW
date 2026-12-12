@@ -292,6 +292,10 @@ describe('ChatPage and ChatHub', () => {
     '/c/acme/pos/daily-summary',
     '/c/acme/restaurant/orders',
     '/c/acme/restaurant/orders/123',
+    '/pos',
+    '/pos/',
+    '/restaurant/orders',
+    '/restaurant/orders/123',
   ])('keeps the chat button off %s so it never covers Pay Bill', (path) => {
     currentPathname = path
     render(<ChatHub />)
@@ -304,6 +308,8 @@ describe('ChatPage and ChatHub', () => {
     '/c/acme/restaurant/floor-plan',
     '/c/acme/restaurant/tables',
     '/c/acme/posts',
+    '/posts',
+    '/restaurant/kitchen',
   ])(
     'still shows the chat button on %s',
     async (path) => {
