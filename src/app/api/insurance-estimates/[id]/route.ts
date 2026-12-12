@@ -14,6 +14,11 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // E12: Valid status transitions for estimates
 // Issue 10: Allow cancellation from more statuses
@@ -308,6 +313,27 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Spec 007 (WSR-012): every client-supplied relationship of this
+      // operation is checked against the authenticated tenant and the
+      // effective scope before any business read and before the first write.
+      // A refusal throws through the transaction boundary, so nothing of the
+      // operation is written.
+      const supplied: TenantReference[] = []
+      if (customerId) supplied.push({ kind: 'customer', id: customerId })
+      if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
+      if (insuranceCompanyId) supplied.push({ kind: 'insuranceCompany', id: insuranceCompanyId })
+      if (assessorId) {
+        // An assessor may only be stored next to the insurance company it
+        // belongs to, so both are checked as one relationship when the request
+        // supplies both.
+        supplied.push(
+          insuranceCompanyId
+            ? { kind: 'insuranceAssessorOfCompany', id: assessorId, insuranceCompanyId }
+            : { kind: 'insuranceAssessor', id: assessorId }
+        )
+      }
+      await assertReferencesAvailable(db, session, supplied)
+
       // Validate foreign keys belong to tenant (prevent cross-tenant reference)
       if (customerId) {
         const customer = await db.query.customers.findFirst({
@@ -373,6 +399,15 @@ export async function PUT(
           : []
         requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+        // Spec 007: the relationships this update consumes without the
+        // request supplying them — the stock location that decides the scope
+        // of the estimate and the customer the notification of the result
+        // carries — are checked before they are used.
+        const consumed: TenantReference[] = []
+        if (currentEstimate.warehouseId) consumed.push({ kind: 'warehouse', id: currentEstimate.warehouseId })
+        if (currentEstimate.customerId) consumed.push({ kind: 'customer', id: currentEstimate.customerId })
+        await assertReferencesAvailable(tx, session, consumed)
+
         // Optimistic locking - check if record was modified since client fetched it
         if (expectedUpdatedAt) {
           const clientUpdatedAt = new Date(expectedUpdatedAt).getTime()
@@ -431,6 +466,24 @@ export async function PUT(
 
           // When enabling holdStock, validate stock availability for all items
           if (holdStock && !currentEstimate.holdStock) {
+            // Spec 007: the inventory items of the lines this hold consumes are
+            // relationships of the operation, so they are checked before the
+            // lines are read for the availability answer.
+            const holdItems = await tx
+              .select({ itemId: insuranceEstimateItems.itemId })
+              .from(insuranceEstimateItems)
+              .where(and(
+                eq(insuranceEstimateItems.estimateId, id),
+                eq(insuranceEstimateItems.itemType, 'part')
+              ))
+            await assertReferencesAvailable(
+              tx,
+              session,
+              holdItems
+                .filter((row): row is { itemId: string } => row.itemId !== null)
+                .map((row) => ({ kind: 'item' as const, id: row.itemId }))
+            )
+
             // Get all part items in this estimate with their item details
             const estimateParts = await tx.query.insuranceEstimateItems.findMany({
               where: and(
@@ -646,6 +699,12 @@ export async function PUT(
       return NextResponse.json(result.updated)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler so it can never be
+    // answered as a hierarchy conflict, as a missing row or as a server fault.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -741,16 +800,27 @@ export async function DELETE(
         }
 
         // Delete attachments first
+        // Spec 007: every dependent write carries the tenant of the request
+        // next to the parent it belongs to.
         await tx.delete(insuranceEstimateAttachments)
-          .where(eq(insuranceEstimateAttachments.estimateId, id))
+          .where(and(
+            eq(insuranceEstimateAttachments.estimateId, id),
+            eq(insuranceEstimateAttachments.tenantId, session.user.tenantId)
+          ))
 
         // Delete items
         await tx.delete(insuranceEstimateItems)
-          .where(eq(insuranceEstimateItems.estimateId, id))
+          .where(and(
+            eq(insuranceEstimateItems.estimateId, id),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId)
+          ))
 
         // Delete the estimate
         await tx.delete(insuranceEstimates)
-          .where(eq(insuranceEstimates.id, id))
+          .where(and(
+            eq(insuranceEstimates.id, id),
+            eq(insuranceEstimates.tenantId, session.user.tenantId)
+          ))
       })
 
       // Clean up files after successful DB deletion
@@ -765,6 +835,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

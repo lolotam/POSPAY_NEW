@@ -15,6 +15,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, COMPANY_SCOPE, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { recalculateWorkOrderTotals } from '@/lib/work-orders/server-totals'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 
 // POST add service to work order
 export async function POST(
@@ -65,15 +66,13 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
-    // W-H5: Validate serviceTypeId belongs to tenant if provided
-    if (serviceTypeId) {
-      const serviceType = await db.query.serviceTypes.findFirst({
-        where: eq(serviceTypes.id, serviceTypeId),
-      })
-      if (!serviceType) {
-        return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
-      }
-    }
+    // Ticket A (T041): the supplied service type and technician. The tenant
+    // check of W-H5 is the availability check of the shared validator now, which
+    // answers the generic refusal of the contract instead of a route message.
+    const supplied: TenantReference[] = []
+    if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
+    if (technicianId) supplied.push({ kind: 'user', id: technicianId })
+    await assertReferencesAvailable(db, session, supplied)
 
     // The amount of the line is money: the hours times the rate, rounded once at the
     // currency's decimals.
@@ -143,6 +142,10 @@ export async function POST(
       }
     }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -239,6 +242,11 @@ export async function PUT(
       throw error
     }
 
+    // Ticket A (T041): the line and the technician this update supplies.
+    const supplied: TenantReference[] = [{ kind: 'workOrderService', id: serviceId, workOrderId }]
+    if (technicianId) supplied.push({ kind: 'user', id: technicianId })
+    await assertReferencesAvailable(db, session, supplied)
+
     const [updated] = await db.update(workOrderServices)
       .set({
         hours: String(parsedHours),
@@ -271,6 +279,10 @@ export async function PUT(
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -328,6 +340,11 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
+    // Ticket A (T041): the line this deletion consumes.
+    await assertReferencesAvailable(db, session, [
+      { kind: 'workOrderService', id: serviceId, workOrderId },
+    ])
+
     const [deleted] = await db.delete(workOrderServices)
       .where(and(
         eq(workOrderServices.id, serviceId),
@@ -354,6 +371,10 @@ export async function DELETE(
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)

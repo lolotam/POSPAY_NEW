@@ -17,6 +17,7 @@ import { documentBranches, documentInScope } from '@/lib/branches/document-scope
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -109,6 +110,12 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // Spec 007, T054: the object this request writes itself, if any, and the
+  // slug of the tenant whose bucket holds it. Both are declared here for the
+  // compensating step of the catch, which runs after the rollback.
+  let storedObjectUrl: string | null = null
+  let storedObjectTenantSlug = ''
+
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -207,6 +214,16 @@ export async function POST(
       // location), so it is stored under the `private/` prefix.
       const privateMode = attachmentsPrivateEnabled(session.user.tenantSlug)
 
+      // Spec 007, T054: every relationship this upload consumes is checked
+      // before an object is written: the stock location that decides the
+      // branch stamp of the row, and the row whose object is reused.
+      const consumed: TenantReference[] = []
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      if (canReuseStoredObject(existingFile, privateMode)) {
+        consumed.push({ kind: 'attachmentSource', id: existingFile.id, targetEstimateId: id })
+      }
+      await assertReferencesAvailable(db, session, consumed)
+
       // The object of another row with the same bytes is reused only when
       // that object is in the class this row needs (review round 1, finding
       // 5): a private row never points at an object the CDN serves, so the
@@ -237,6 +254,8 @@ export async function POST(
           isPrivate: privateMode,
         })
         fileUrl = stored.fileUrl
+        storedObjectUrl = stored.fileUrl
+        storedObjectTenantSlug = session.user.tenantSlug
       }
 
       const [newFile] = await db.insert(files).values({
@@ -290,6 +309,16 @@ export async function POST(
       return NextResponse.json(response)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+    // Spec 007, T054: the transaction failed after this request wrote its own
+    // object, so that object is removed again. An object another row still
+    // references is never touched.
+    if (storedObjectUrl) {
+      await deleteStoredFile(storedObjectUrl, storedObjectTenantSlug).catch(() => false)
+    }
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -345,6 +374,14 @@ export async function DELETE(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      // Spec 007, T054: the removed row is an attachment of THIS estimate, and
+      // the stock location of the estimate decides the branch of the event.
+      const consumed: TenantReference[] = [
+        { kind: 'estimateAttachment', id: attachmentId, estimateId },
+      ]
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      await assertReferencesAvailable(db, session, consumed)
+
       const attachment = await db.query.files.findFirst({
         where: and(
           eq(files.id, attachmentId),
@@ -381,6 +418,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

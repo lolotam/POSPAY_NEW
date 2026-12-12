@@ -27,6 +27,11 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // POST convert work order to invoice
 export async function POST(
@@ -131,6 +136,28 @@ export async function POST(
       if (workOrder.services.length === 0 && workOrder.parts.length === 0) {
         return NextResponse.json({ error: 'Work order must have at least one service or part' }, { status: 400 })
       }
+
+      // Spec 007 (T042): every relationship this invoice consumes — the stored
+      // customer, stock location and cost center of the work order, the service
+      // type and the inventory item of every line, and the linked appointments it
+      // marks — has to be available to this request before a stock query, a
+      // financial effect or a write.
+      const consumed: TenantReference[] = []
+      if (workOrder.customerId) consumed.push({ kind: 'customer', id: workOrder.customerId })
+      if (workOrder.warehouseId) consumed.push({ kind: 'warehouse', id: workOrder.warehouseId })
+      if (workOrder.costCenterId) consumed.push({ kind: 'costCenter', id: workOrder.costCenterId })
+      for (const service of workOrder.services) {
+        if (service.serviceTypeId) consumed.push({ kind: 'serviceType', id: service.serviceTypeId })
+      }
+      for (const part of workOrder.parts) {
+        if (part.itemId) consumed.push({ kind: 'item', id: part.itemId })
+      }
+      const linkedAppointmentRows = await db
+        .select({ id: appointments.id })
+        .from(appointments)
+        .where(and(eq(appointments.workOrderId, workOrderId), eq(appointments.tenantId, session.user.tenantId)))
+      for (const linked of linkedAppointmentRows) consumed.push({ kind: 'appointment', id: linked.id })
+      await assertReferencesAvailable(db as unknown as TenantDb, session, consumed)
 
       // Issue 8: Verify stock using available stock (currentStock - reservations from OTHER sources)
       // Calculate reserved stock from other work orders, held sales, and estimates (RLS scopes)
@@ -777,6 +804,11 @@ export async function POST(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Spec 007: an unavailable consumed reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500. The mapping is the first statement of the catch.
     const scopeRefusal = hierarchyErrorResponse(error)

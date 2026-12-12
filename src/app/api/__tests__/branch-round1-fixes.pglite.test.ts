@@ -617,7 +617,7 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       })
     })
 
-    it('refuses linking a work order of another tenant with 404/409 and writes no link', async () => {
+    it('refuses linking a work order of another tenant with the generic 400 and writes no link', async () => {
       const res = mustRespond(
         await updateAppointment(
           makeRequest(`http://localhost/api/appointments/${APPT_A}`, 'PUT', {
@@ -631,7 +631,11 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         tx.select().from(schema.appointments).where(eq(schema.appointments.id, APPT_A))
       )
       expect(apptAfter.workOrderId).toBeNull()
-      expect(res.status).toBe(404)
+      // Spec 007 (T036a): an unavailable supplied reference is the generic 400
+      // of the reference contract, so a work order of another tenant and a work
+      // order that does not exist are answered the same way.
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'Validation failed' })
     })
 
     it('refuses linking a work order of another branch (409) and refuses changing an existing link (409)', async () => {

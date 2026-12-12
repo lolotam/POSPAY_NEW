@@ -12,6 +12,11 @@ import { updateInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { serializeInspectionAnswer } from '@/lib/files/attachment-serialize'
 
@@ -171,6 +176,10 @@ export async function PUT(
         return NextResponse.json({ error: 'Inspection not found' }, { status: 404 })
       }
 
+      // Spec 007, T046: the pair above is the primary target and keeps its 404.
+      // The inspection is consumed as a child of this work order.
+      await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
+
       const updateData: Record<string, unknown> = {
         updatedAt: new Date(),
       }
@@ -227,6 +236,10 @@ export async function PUT(
       )
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -298,8 +311,17 @@ export async function DELETE(
       // Fetch photos before deletion (for file cleanup)
       const photosToDelete = await db.query.inspectionPhotos.findMany({
         where: eq(inspectionPhotos.inspectionId, inspectionId),
-        columns: { photoUrl: true },
+        columns: { id: true, photoUrl: true },
       })
+
+      // Spec 007, T046: the inspection and the photos it deletes are consumed
+      // relationships; their membership is validated before the dependent rows
+      // change and before any object is removed.
+      const consumed: TenantReference[] = [{ kind: 'inspection', id: inspectionId, workOrderId }]
+      for (const photo of photosToDelete) {
+        consumed.push({ kind: 'inspectionPhoto', id: photo.id, inspectionId })
+      }
+      await assertReferencesAvailable(db, session, consumed)
 
       // Delete will cascade to responses, damage marks, and photos
       await db.delete(vehicleInspections).where(eq(vehicleInspections.id, inspectionId))
@@ -318,6 +340,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

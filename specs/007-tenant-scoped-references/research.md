@@ -372,6 +372,33 @@ Composite foreign keys or new database policies could provide additional
 database-level guarantees, but would introduce independently governed schema
 and historical-data work. They are outside the present implementation.
 
+## R11. Row locks on shared catalogue rows
+
+**Decision**
+
+The shared catalogue tables `vehicle_types`, `inspection_templates`,
+`inspection_categories`, `inspection_checklist_items` and
+`vehicle_type_diagram_views` are read **without** a row lock. Every other
+participating table is locked `FOR SHARE`, ordered by `id`, inside the caller's
+transaction.
+
+**Rationale**
+
+`SELECT ... FOR SHARE` goes through the UPDATE path of the row, and the RLS
+UPDATE policy of those tables hides the rows whose `tenant_id IS NULL` — the
+system defaults every tenant is allowed to read. A locked read therefore returns
+no row for an authorized system default and would refuse a reference that is
+available to the request. Reading them without a lock keeps the ownership rule
+(own tenant or eligible system default) and gives up only the lock on rows that
+belong to no tenant and are changed by platform administration only.
+
+**Alternatives considered**
+
+- Locking the shared rows would refuse every authorized system default.
+- A separate lock statement under a bypass role would move the check outside the
+  tenant transaction and lose the transaction lifetime of R8.
+- Changing the RLS policy is schema work outside this feature.
+
 ## Research conclusion
 
 No product clarification remains open. The design can proceed to task

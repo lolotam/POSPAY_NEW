@@ -18,6 +18,11 @@ import { toAmountText } from '@/lib/utils/money-values'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // GET all insurance estimates for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -185,6 +190,32 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Spec 007 (WSR-012): every client-supplied relationship of this
+      // operation is checked against the authenticated tenant and the
+      // effective scope before the tax calculation, before the mismatch
+      // disclosure and before the first insert. A refusal throws through the
+      // transaction boundary, so nothing of the operation is written.
+      const supplied: TenantReference[] = []
+      if (customerId) supplied.push({ kind: 'customer', id: customerId })
+      if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
+      if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
+      if (insuranceCompanyId) supplied.push({ kind: 'insuranceCompany', id: insuranceCompanyId })
+      if (assessorId) {
+        // An assessor may only be stored next to the insurance company it
+        // belongs to, so both are checked as one relationship when the request
+        // supplies both.
+        supplied.push(
+          insuranceCompanyId
+            ? { kind: 'insuranceAssessorOfCompany', id: assessorId, insuranceCompanyId }
+            : { kind: 'insuranceAssessor', id: assessorId }
+        )
+      }
+      for (const item of items) {
+        if (item.serviceTypeId) supplied.push({ kind: 'serviceType', id: item.serviceTypeId })
+        if (item.itemId) supplied.push({ kind: 'item', id: item.itemId })
+      }
+      await assertReferencesAvailable(db, session, supplied)
+
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -229,6 +260,12 @@ export async function POST(request: NextRequest) {
 
         // Check if vehicle belongs to the specified customer
         if (customerId && vehicle.customerId && vehicle.customerId !== customerId && !confirmCustomerMismatch) {
+          // Spec 007: the stored owner of the vehicle is a relationship this
+          // operation consumes, and the mismatch answer names it. It is
+          // therefore checked before it is used, so the answer can never
+          // disclose a record of another tenant or of another branch.
+          await assertReferencesAvailable(db, session, [{ kind: 'customer', id: vehicle.customerId }])
+
           // Get vehicle owner's name for the warning
           const vehicleOwner = await db.query.customers.findFirst({
             where: eq(customers.id, vehicle.customerId),
@@ -389,6 +426,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler so it can never be
+    // answered as a hierarchy conflict, as a money error or as a server fault.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

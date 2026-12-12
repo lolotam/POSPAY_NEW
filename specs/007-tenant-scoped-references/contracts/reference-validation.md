@@ -80,6 +80,14 @@ type TenantReference =
       id: string
       saleId: string
     }
+  // Added with the slice 1 callers of the estimate routes: an assessor may only
+  // be stored next to the insurance company it belongs to, so the pair is one
+  // relationship (data-model.md section 3, insurance_assessors.insurance_company_id).
+  | {
+      kind: 'insuranceAssessorOfCompany'
+      id: string
+      insuranceCompanyId: string
+    }
 
 export declare function assertReferencesAvailable(
   tx: ReferenceDb,

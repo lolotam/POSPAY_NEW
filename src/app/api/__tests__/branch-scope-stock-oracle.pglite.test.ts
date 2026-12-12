@@ -457,9 +457,13 @@ describe('Station 1.9b review round 1: scoped stock oracle, counters and service
         )
       )
 
-      // The branch is refused, not the stock of that branch.
-      expect(res.status).toBe(403)
-      expect(res.body).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+      // Spec 007 (T034): the supplied stock location of another branch is an
+      // unavailable reference, so the answer is the generic 400 of the
+      // reference contract, which names neither the branch nor the record.
+      // The operation-level 403 stays where the operation itself is branch
+      // gated; this assertion covers the supplied relationship only.
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({ error: 'Validation failed' })
       // The stock of branch B never reaches the answer of the person of branch A.
       expect(JSON.stringify(res.body)).not.toContain('Insufficient stock')
       expect(JSON.stringify(res.body)).not.toContain('Available: 20')

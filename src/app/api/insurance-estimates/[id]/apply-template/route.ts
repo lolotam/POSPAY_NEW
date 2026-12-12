@@ -15,6 +15,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 
 interface TemplateItem {
   itemType: 'service' | 'part'
@@ -85,6 +86,13 @@ export async function POST(
         return NextResponse.json({ error: 'Can only apply templates to draft estimates' }, { status: 400 })
       }
 
+      // Spec 007, T053: the template is a supplied reference of this tenant,
+      // so an unavailable one is refused with the generic answer instead of the
+      // 404 the lookup of a row that does not exist would give.
+      await assertReferencesAvailable(db, session, [
+        { kind: 'estimateTemplate', id: templateId },
+      ])
+
       // Get the template (RLS scopes to tenant)
       const template = await db.query.estimateTemplates.findFirst({
         where: eq(estimateTemplates.id, templateId),
@@ -95,6 +103,19 @@ export async function POST(
       }
 
       const templateItems = template.itemsTemplate as TemplateItem[]
+
+      // Spec 007, T053: the complete expansion is validated before the first
+      // insertion, so a template that copies an unavailable catalogue row
+      // leaves the estimate exactly as it was.
+      const consumed: TenantReference[] = []
+      for (const templateItem of templateItems) {
+        if (templateItem.serviceTypeId) {
+          consumed.push({ kind: 'serviceType', id: templateItem.serviceTypeId })
+        }
+        if (templateItem.itemId) consumed.push({ kind: 'item', id: templateItem.itemId })
+      }
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      await assertReferencesAvailable(db, session, consumed)
 
       // Get current max sort order
       const existingItems = await db.query.insuranceEstimateItems.findMany({
@@ -168,6 +189,10 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

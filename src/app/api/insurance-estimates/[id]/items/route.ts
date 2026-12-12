@@ -15,6 +15,7 @@ import { addEstimateItemSchema, updateEstimateItemSchema } from '@/lib/validatio
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: string | null, excludeEstimateId: string | undefined, scope: BranchScope): Promise<number> {
@@ -350,6 +351,14 @@ export async function POST(
       }
     }
 
+    // Spec 007, T052: every relationship the new line establishes or consumes
+    // is checked before the inventory is read and before the line is written.
+    const supplied: TenantReference[] = []
+    if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
+    if (itemId) supplied.push({ kind: 'item', id: itemId })
+    if (estimate.warehouseId) supplied.push({ kind: 'warehouse', id: estimate.warehouseId })
+    await assertReferencesAvailable(db, session, supplied)
+
     const [maxSortResult] = await db
       .select({ maxSort: max(insuranceEstimateItems.sortOrder) })
       .from(insuranceEstimateItems)
@@ -421,6 +430,10 @@ export async function POST(
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -524,6 +537,11 @@ export async function PUT(
       }
     }
 
+    // Spec 007, T052: the supplied identifier is a line of THIS estimate.
+    await assertReferencesAvailable(db, session, [
+      { kind: 'estimateLine', id: estimateItemId, estimateId },
+    ])
+
     const currentItem = await db.query.insuranceEstimateItems.findFirst({
       where: and(
         eq(insuranceEstimateItems.id, estimateItemId),
@@ -534,6 +552,22 @@ export async function PUT(
     if (!currentItem) {
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
+
+    // Spec 007, T052: the relationships the edit consumes are checked before
+    // the status of the converted work order is read and before the totals are
+    // recalculated from the inventory of every line of the estimate.
+    const estimateLines = await db.query.insuranceEstimateItems.findMany({
+      where: eq(insuranceEstimateItems.estimateId, estimateId),
+    })
+    const consumed: TenantReference[] = []
+    if (currentItem.convertedToWorkOrderId) {
+      consumed.push({ kind: 'workOrder', id: currentItem.convertedToWorkOrderId })
+    }
+    for (const line of estimateLines) {
+      if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+    }
+    if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+    await assertReferencesAvailable(db, session, consumed)
 
     // Prevent editing converted items
     if (currentItem.convertedToWorkOrderId) {
@@ -680,6 +714,10 @@ export async function PUT(
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -735,6 +773,11 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Cannot modify estimate in current status' }, { status: 400 }) }
     }
 
+    // Spec 007, T052: the supplied identifier is a line of THIS estimate.
+    await assertReferencesAvailable(db, session, [
+      { kind: 'estimateLine', id: itemId, estimateId },
+    ])
+
     const itemToDelete = await db.query.insuranceEstimateItems.findFirst({
       where: and(
         eq(insuranceEstimateItems.id, itemId),
@@ -745,6 +788,22 @@ export async function DELETE(
     if (!itemToDelete) {
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
+
+    // Spec 007, T052: the relationships the removal consumes are checked before
+    // the status of the converted work order is read and before the totals are
+    // recalculated from the inventory of the lines that stay.
+    const estimateLines = await db.query.insuranceEstimateItems.findMany({
+      where: eq(insuranceEstimateItems.estimateId, estimateId),
+    })
+    const consumed: TenantReference[] = []
+    if (itemToDelete.convertedToWorkOrderId) {
+      consumed.push({ kind: 'workOrder', id: itemToDelete.convertedToWorkOrderId })
+    }
+    for (const line of estimateLines) {
+      if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+    }
+    if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+    await assertReferencesAvailable(db, session, consumed)
 
     // Issue #57: Ensure at least 1 item remains after deletion
     const [{ count: itemCount }] = await db
@@ -799,6 +858,10 @@ export async function DELETE(
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

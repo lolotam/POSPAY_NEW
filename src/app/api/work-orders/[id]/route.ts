@@ -32,6 +32,11 @@ import {
   SalonReversalError,
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -317,6 +322,34 @@ export async function PUT(
       // Station 1.9b, B27: fail when RLS hides the work order.
       assertRowFoundInScope(scopeOf(session), currentWorkOrder)
 
+      // Spec 007 (WSR-012): every relationship this update supplies, and the
+      // previous assignee the assignment history copies, has to be available
+      // to this request before anything is read from them or written.
+      const supplied: TenantReference[] = []
+      if (customerId) supplied.push({ kind: 'customer', id: customerId })
+      if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
+      if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
+      if (assignedTo) supplied.push({ kind: 'user', id: assignedTo })
+      if (costCenterId) supplied.push({ kind: 'costCenter', id: costCenterId })
+      if (assignedTo !== undefined && currentWorkOrder.assignedTo) {
+        supplied.push({ kind: 'user', id: currentWorkOrder.assignedTo })
+      }
+
+      // Spec 007 (T043): the relationships a transition or a cancellation
+      // consumes belong to the same set: the customer and the vehicle a
+      // completion or an invoicing notifies, and the stored invoice a
+      // cancellation voids.
+      if (status === 'completed' || status === 'invoiced') {
+        const notifiedCustomerId = customerId !== undefined ? customerId : currentWorkOrder.customerId
+        const notifiedVehicleId = vehicleId !== undefined ? vehicleId : currentWorkOrder.vehicleId
+        if (notifiedCustomerId) supplied.push({ kind: 'customer', id: notifiedCustomerId })
+        if (notifiedVehicleId) supplied.push({ kind: 'vehicle', id: notifiedVehicleId })
+      }
+      if (status === 'cancelled' && currentWorkOrder.status === 'invoiced' && currentWorkOrder.saleId) {
+        supplied.push({ kind: 'sale', id: currentWorkOrder.saleId })
+      }
+      await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
+
       // Optimistic locking - check if record was modified since client fetched it
       if (expectedUpdatedAt) {
         const clientUpdatedAt = new Date(expectedUpdatedAt).getTime()
@@ -408,6 +441,62 @@ export async function PUT(
       }
       const saleAlreadyVoided = sale?.status === 'void'
       const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
+
+      // Spec 007 (T043): the rows a cancellation consumes are validated against
+      // the resolved invoice before the first write: the invoice itself, its
+      // payments and its customer, the stock location and the part items of the
+      // restored stock, the linked appointments, the linked estimates and the
+      // converted estimate lines.
+      const cancellationConsumed: TenantReference[] = []
+      if (status === 'cancelled') {
+        if (sale) {
+          cancellationConsumed.push({ kind: 'sale', id: sale.id })
+          if (!saleAlreadyVoided) {
+            if (sale.customerId) cancellationConsumed.push({ kind: 'customer', id: sale.customerId })
+            const salePayments = await tx
+              .select({ id: payments.id })
+              .from(payments)
+              .where(eq(payments.saleId, sale.id))
+            for (const payment of salePayments) {
+              cancellationConsumed.push({ kind: 'payment', id: payment.id, saleId: sale.id })
+            }
+          }
+        }
+        if (currentWorkOrder.status === 'invoiced' && !saleAlreadyVoided) {
+          if (currentWorkOrder.warehouseId) {
+            cancellationConsumed.push({ kind: 'warehouse', id: currentWorkOrder.warehouseId })
+          }
+          const restoredParts = await tx
+            .select({ itemId: workOrderParts.itemId })
+            .from(workOrderParts)
+            .where(eq(workOrderParts.workOrderId, id))
+          for (const part of restoredParts) {
+            if (part.itemId) cancellationConsumed.push({ kind: 'item', id: part.itemId })
+          }
+        }
+        const linkedAppointmentRows = await tx
+          .select({ id: appointments.id })
+          .from(appointments)
+          .where(eq(appointments.workOrderId, id))
+        for (const linked of linkedAppointmentRows) {
+          cancellationConsumed.push({ kind: 'appointment', id: linked.id })
+        }
+        const linkedEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(eq(insuranceEstimates.workOrderId, id))
+        for (const estimate of linkedEstimateRows) {
+          cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimate.id })
+        }
+        const convertedLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+        for (const line of convertedLineRows) {
+          cancellationConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId })
+        }
+      }
+      await assertReferencesAvailable(tx as unknown as TenantDb, session, cancellationConsumed)
 
       // Build update data
       const updateData: Record<string, unknown> = {
@@ -895,6 +984,11 @@ export async function PUT(
       return NextResponse.json(result.workOrder)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.8: a branch conflict is a rule conflict, not a server fault.
     const conflict = hierarchyErrorResponse(error)
     if (conflict) return conflict
@@ -996,6 +1090,37 @@ export async function DELETE(
           throw new Error('NOT_DRAFT')
         }
 
+        // Spec 007 (T044): the cleanup of a deletion is constrained to the
+        // authorized work order: every inspection, appointment, estimate and
+        // converted estimate line it consumes has to be available to this
+        // request before the first dependent change.
+        const cleanupConsumed: TenantReference[] = []
+        for (const inspection of inspectionsToCleanup) {
+          cleanupConsumed.push({ kind: 'inspection', id: inspection.id, workOrderId: id })
+        }
+        const linkedAppointmentRows = await tx
+          .select({ id: appointments.id })
+          .from(appointments)
+          .where(eq(appointments.workOrderId, id))
+        for (const linked of linkedAppointmentRows) {
+          cleanupConsumed.push({ kind: 'appointment', id: linked.id })
+        }
+        const linkedEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(eq(insuranceEstimates.workOrderId, id))
+        for (const estimate of linkedEstimateRows) {
+          cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimate.id })
+        }
+        const convertedLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+        for (const line of convertedLineRows) {
+          cleanupConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId })
+        }
+        await assertReferencesAvailable(tx as unknown as TenantDb, session, cleanupConsumed)
+
         // Issue 5: Clear workOrderId from linked appointments before deletion
         const clearedAppointments = await tx.update(appointments)
           .set({ workOrderId: null, updatedAt: new Date() })
@@ -1042,6 +1167,11 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable consumed reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

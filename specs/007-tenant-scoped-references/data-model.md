@@ -75,6 +75,16 @@ its warehouse stock.
 `insurance_assessors.insurance_company_id` identifies an optional related
 company. Preserve existing assessor eligibility and association rules.
 
+When a request supplies both an assessor and an insurance company, the pair is
+one relationship. The kind `insuranceAssessorOfCompany`
+(`{ id, insuranceCompanyId }`) requires the assessor to belong to the
+authenticated tenant **and** to that company, so an assessor of another company
+is refused exactly like an assessor of another tenant. The simple kind
+`insuranceAssessor` stays for a request that supplies an assessor alone. The
+kind was added with the slice 1 estimate callers (`insurance-estimates` POST and
+`insurance-estimates/[id]` PUT) and is declared in
+`contracts/reference-validation.md` §1.
+
 `estimate_templates.items_template` is JSON containing line references.
 Validate every copied inventory item and service type when applying a
 template, including historical template content.

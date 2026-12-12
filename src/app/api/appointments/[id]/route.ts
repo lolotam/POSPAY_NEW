@@ -16,6 +16,11 @@ import { branchOfWarehouse, branchOfDefault, assertStampsAgree } from '@/lib/bra
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -144,6 +149,27 @@ export async function PUT(
         return { error: NextResponse.json({ error: 'Work order already exists for this appointment' }, { status: 400 }) }
       }
 
+      // Spec 007 (WSR-012): the relationships this conversion consumes — the
+      // customer, the vehicle and the service type stored on the locked
+      // appointment, and a stock location the request supplies — are checked
+      // against the authenticated tenant and the effective scope before any
+      // business read and before the first write. A refusal throws through
+      // the transaction boundary, so the appointment keeps its source state.
+      const consumed: TenantReference[] = []
+      if (lockedAppointment.customerId) consumed.push({ kind: 'customer', id: lockedAppointment.customerId })
+      if (lockedAppointment.vehicleId) consumed.push({ kind: 'vehicle', id: lockedAppointment.vehicleId })
+      if (lockedAppointment.serviceTypeId) consumed.push({ kind: 'serviceType', id: lockedAppointment.serviceTypeId })
+      if (warehouseId) consumed.push({ kind: 'warehouse', id: warehouseId })
+      // The request may also carry the relationships of the appointment itself.
+      // The conversion copies the stored ones, but a supplied relationship is
+      // still a relationship of this request, so it is checked like every other
+      // one instead of being ignored.
+      if (customerId) consumed.push({ kind: 'customer', id: customerId })
+      if (vehicleId) consumed.push({ kind: 'vehicle', id: vehicleId })
+      if (serviceTypeId) consumed.push({ kind: 'serviceType', id: serviceTypeId })
+      if (workOrderId) consumed.push({ kind: 'workOrder', id: workOrderId })
+      await assertReferencesAvailable(tx, session, consumed)
+
       // Station 1.8 (K5): the work order of this appointment belongs to the
       // branch of the appointment itself, and the stock location it uses has
       // to sit on that branch too. The appointment keeps the site it was
@@ -244,6 +270,15 @@ export async function PUT(
       // appointment, so that branch has to be inside the scope of the person.
       requireBranchAccess(scopeOf(session), appointmentBranchId)
 
+      // Spec 007: the stock location this conversion resolves is a
+      // relationship it consumes. A supplied one is checked above; a derived
+      // one is checked here, after the branch of the conversion is known to
+      // be inside the scope of the person, so the branch refusal keeps its
+      // own answer.
+      if (!warehouseId && effectiveWarehouseId) {
+        await assertReferencesAvailable(tx, session, [{ kind: 'warehouse', id: effectiveWarehouseId }])
+      }
+
       // Create work order (AEW-1: now includes warehouseId)
       const [newWorkOrder] = await tx.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,
@@ -329,6 +364,23 @@ export async function PUT(
         }, { status: 409 }) }
       }
     }
+
+    // Spec 007 (WSR-012): every relationship this update supplies, and the
+    // linked work order it consults, is checked against the authenticated
+    // tenant and the effective scope before any business comparison and
+    // before the first write. A refusal throws through the transaction
+    // boundary, so the appointment keeps its stored relationships.
+    const supplied: TenantReference[] = []
+    if (customerId) supplied.push({ kind: 'customer', id: customerId })
+    if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
+    if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
+    if (workOrderId) supplied.push({ kind: 'workOrder', id: workOrderId })
+    // The schema of this update accepts a stock location. The ordinary update
+    // does not write it, but the request still supplies it, so it is checked
+    // like every other supplied relationship instead of being ignored.
+    if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
+    if (currentAppointment.workOrderId) supplied.push({ kind: 'workOrder', id: currentAppointment.workOrderId })
+    await assertReferencesAvailable(db, session, supplied)
 
     // Check if linked work order prevents editing
     if (currentAppointment.workOrderId) {
@@ -552,6 +604,12 @@ export async function PUT(
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler so it can never be
+    // answered as a hierarchy conflict or as a server fault.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -598,9 +656,18 @@ export async function DELETE(
       }, { status: 400 }) }
     }
 
+    // Spec 007: the linked work order of this appointment is a relationship
+    // this delete consumes; it is checked before it is read.
+    const consumed: TenantReference[] = []
+    if (existingAppointment.workOrderId) consumed.push({ kind: 'workOrder', id: existingAppointment.workOrderId })
+    await assertReferencesAvailable(tx, session, consumed)
+
     if (existingAppointment.workOrderId) {
       const linkedWorkOrder = await tx.query.workOrders.findFirst({
-        where: eq(workOrders.id, existingAppointment.workOrderId),
+        where: and(
+          eq(workOrders.id, existingAppointment.workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId)
+        ),
       })
 
       if (linkedWorkOrder && linkedWorkOrder.status !== 'cancelled') {
@@ -613,8 +680,22 @@ export async function DELETE(
 
     // Check for child appointments
     const childAppointments = await tx.query.appointments.findMany({
-      where: eq(appointments.parentAppointmentId, id),
+      where: and(
+        eq(appointments.parentAppointmentId, id),
+        eq(appointments.tenantId, session.user.tenantId)
+      ),
     })
+
+    // Spec 007: the recurring children and the work orders they are linked to
+    // are relationships this delete consumes. The children are reached only
+    // through `parent_appointment_id` of this appointment and of this tenant;
+    // their work orders are checked before they are read.
+    const childConsumed: TenantReference[] = []
+    for (const child of childAppointments) {
+      childConsumed.push({ kind: 'appointment', id: child.id })
+      if (child.workOrderId) childConsumed.push({ kind: 'workOrder', id: child.workOrderId })
+    }
+    await assertReferencesAvailable(tx, session, childConsumed)
 
     // Check if any child has arrived/completed status or active work orders
     for (const child of childAppointments) {
@@ -632,7 +713,10 @@ export async function DELETE(
       }
       if (child.workOrderId) {
         const childWorkOrder = await tx.query.workOrders.findFirst({
-          where: eq(workOrders.id, child.workOrderId),
+          where: and(
+            eq(workOrders.id, child.workOrderId),
+            eq(workOrders.tenantId, session.user.tenantId)
+          ),
         })
         if (childWorkOrder && childWorkOrder.status !== 'cancelled') {
           return { error: NextResponse.json({
@@ -646,12 +730,18 @@ export async function DELETE(
     // Delete all child appointments first
     if (childAppointments.length > 0) {
       await tx.delete(appointments)
-        .where(eq(appointments.parentAppointmentId, id))
+        .where(and(
+          eq(appointments.parentAppointmentId, id),
+          eq(appointments.tenantId, session.user.tenantId)
+        ))
     }
 
     // Delete the parent appointment
     const [deleted] = await tx.delete(appointments)
-      .where(eq(appointments.id, id))
+      .where(and(
+        eq(appointments.id, id),
+        eq(appointments.tenantId, session.user.tenantId)
+      ))
       .returning()
 
     if (!deleted) {
@@ -676,6 +766,12 @@ export async function DELETE(
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler so it can never be
+    // answered as a hierarchy conflict or as a server fault.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

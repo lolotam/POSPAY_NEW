@@ -12,6 +12,11 @@ import { createDamageMarkSchema, updateDamageMarkSchema } from '@/lib/validation
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { serializeInspectionList } from '@/lib/files/attachment-serialize'
 
@@ -123,15 +128,41 @@ export async function POST(
       // before the damage mark is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      // Spec 007, T048: the path inspection is a relationship under the primary
+      // work order; an unavailable one is the generic refusal and not a 404.
+      await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
+        with: {
+          vehicle: {
+            with: {
+              vehicleType: true,
+            },
+          },
+        },
       })
 
       if (!inspection) {
         return NextResponse.json({ error: 'Inspection not found' }, { status: 404 })
+      }
+
+      // Spec 007, T048: the diagram view of a new mark has to belong to the
+      // vehicle type of the inspected vehicle. A vehicle without a type has no
+      // applicable view, so the reference is unavailable.
+      if (diagramViewId) {
+        const vehicle = Array.isArray(inspection.vehicle) ? inspection.vehicle[0] : inspection.vehicle
+        const vehicleType = vehicle
+          ? Array.isArray(vehicle.vehicleType)
+            ? vehicle.vehicleType[0]
+            : vehicle.vehicleType
+          : null
+        await assertReferencesAvailable(db, session, [
+          { kind: 'diagramView', id: diagramViewId, vehicleTypeId: vehicleType?.id ?? '' },
+        ])
       }
 
       if (inspection.status === 'completed') {
@@ -158,6 +189,10 @@ export async function POST(
       return NextResponse.json(newMark)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -203,6 +238,14 @@ export async function PUT(
       // before the damage mark is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      // Spec 007, T048: the path inspection and the body markId are relationships
+      // under the primary work order; an unavailable one is the generic refusal.
+      const supplied: TenantReference[] = [
+        { kind: 'inspection', id: inspectionId, workOrderId },
+        { kind: 'damageMark', id: markId, inspectionId },
+      ]
+      await assertReferencesAvailable(db, session, supplied)
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
           eq(vehicleInspections.id, inspectionId),
@@ -245,6 +288,10 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -292,6 +339,14 @@ export async function DELETE(
       // before the damage mark is deleted.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      // Spec 007, T048: the path inspection and the query markId are relationships
+      // under the primary work order; an unavailable one is the generic refusal.
+      const supplied: TenantReference[] = [
+        { kind: 'inspection', id: inspectionId, workOrderId },
+        { kind: 'damageMark', id: markId, inspectionId },
+      ]
+      await assertReferencesAvailable(db, session, supplied)
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
           eq(vehicleInspections.id, inspectionId),
@@ -328,6 +383,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

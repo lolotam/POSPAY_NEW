@@ -16,6 +16,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 
 // PUT record insurance review response
 export async function PUT(
@@ -81,6 +82,24 @@ export async function PUT(
       const estimateItems = await db.query.insuranceEstimateItems.findMany({
         where: eq(insuranceEstimateItems.estimateId, estimateId),
       })
+
+      // Spec 007, T057: every supplied line and every relationship the review
+      // consumes is checked before an edit and before the aggregates are
+      // recalculated.
+      const consumed: TenantReference[] = []
+      if (lockedEstimate.warehouseId) {
+        consumed.push({ kind: 'warehouse', id: lockedEstimate.warehouseId })
+      }
+      for (const line of estimateItems) {
+        if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+        if (line.serviceTypeId) consumed.push({ kind: 'serviceType', id: line.serviceTypeId })
+      }
+      if (items && Array.isArray(items)) {
+        for (const itemUpdate of items) {
+          consumed.push({ kind: 'estimateLine', id: itemUpdate.id, estimateId })
+        }
+      }
+      await assertReferencesAvailable(db, session, consumed)
 
       // Check if this is an unreviewed items update (after review is complete)
       const hasUnreviewedItems = estimateItems.some(i => i.status === 'requires_reinspection' || i.status === 'pending')
@@ -230,6 +249,10 @@ export async function PUT(
       return NextResponse.json(updatedEstimate)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

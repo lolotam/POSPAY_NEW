@@ -14,6 +14,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, branchFilter, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { recalculateWorkOrderTotals } from '@/lib/work-orders/server-totals'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId: string | undefined, scope: BranchScope) {
   const item = await db.query.items.findFirst({
@@ -229,6 +230,11 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
+    // Ticket A (T040): the supplied item and the stock location this line consumes.
+    const supplied: TenantReference[] = [{ kind: 'item', id: itemId }]
+    if (workOrder.warehouseId) supplied.push({ kind: 'warehouse', id: workOrder.warehouseId })
+    await assertReferencesAvailable(db, session, supplied)
+
     // Get item details
     const item = await db.query.items.findFirst({
       where: eq(items.id, itemId),
@@ -272,6 +278,11 @@ export async function POST(
 
     let resultPart
     if (matchingPart) {
+      // Ticket A (T040): the line this request merges into belongs to this work order.
+      await assertReferencesAvailable(db, session, [
+        { kind: 'workOrderPart', id: matchingPart.id, workOrderId },
+      ])
+
       // Combine quantities (preserve existing discount)
       const newQty = parseFloat(matchingPart.quantity) + parsedQuantity
       const existingDiscount = moneyText(matchingPart.discount || '0', currency)
@@ -331,6 +342,10 @@ export async function POST(
 
     return { data: { ...resultPart, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -412,6 +427,11 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
+    // Ticket A (T040): the line and the stock location this update consumes.
+    const supplied: TenantReference[] = [{ kind: 'workOrderPart', id: partId, workOrderId }]
+    if (workOrder.warehouseId) supplied.push({ kind: 'warehouse', id: workOrder.warehouseId })
+    await assertReferencesAvailable(db, session, supplied)
+
     // Get the current part
     const currentPart = await db.query.workOrderParts.findFirst({
       where: and(
@@ -427,6 +447,8 @@ export async function PUT(
     // Check stock for increased quantity
     const currentQty = parseFloat(currentPart.quantity)
     if (parsedQuantity > currentQty && currentPart.itemId) {
+      // Ticket A (T040): an increase consumes the stored item of the line.
+      await assertReferencesAvailable(db, session, [{ kind: 'item', id: currentPart.itemId }])
       const additionalNeeded = parsedQuantity - currentQty
       const availableStock = await getAvailableStock(db, currentPart.itemId, session.user.tenantId, workOrder.warehouseId, workOrderId, scopeOf(session))
       if (additionalNeeded > availableStock) {
@@ -482,6 +504,10 @@ export async function PUT(
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -539,6 +565,11 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
+    // Ticket A (T040): the line and the stock location this deletion consumes.
+    const supplied: TenantReference[] = [{ kind: 'workOrderPart', id: partId, workOrderId }]
+    if (workOrder.warehouseId) supplied.push({ kind: 'warehouse', id: workOrder.warehouseId })
+    await assertReferencesAvailable(db, session, supplied)
+
     const [deleted] = await db.delete(workOrderParts)
       .where(and(
         eq(workOrderParts.id, partId),
@@ -577,6 +608,10 @@ export async function DELETE(
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)

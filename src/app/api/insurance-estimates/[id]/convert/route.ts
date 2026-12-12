@@ -21,6 +21,11 @@ import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 /**
  * A conflict of the hierarchy resolver that happened INSIDE the transaction
@@ -85,6 +90,18 @@ export async function POST(
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
+      // Spec 007: the conversion changes this estimate and its lines, so the
+      // estimate is locked before it is read and its lines stay authoritative
+      // for the whole operation.
+      await db
+        .select({ id: insuranceEstimates.id })
+        .from(insuranceEstimates)
+        .where(and(
+          eq(insuranceEstimates.id, estimateId),
+          eq(insuranceEstimates.tenantId, session.user.tenantId)
+        ))
+        .for('update')
+
       // Get estimate with items (RLS scopes to tenant)
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, estimateId),
@@ -119,6 +136,31 @@ export async function POST(
             .limit(1)
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
+
+      // Spec 007 (WSR-012): every relationship this conversion consumes — the
+      // carried customer, vehicle and stock location, the work orders the
+      // estimate is already linked to, the service types and the inventory
+      // items of the lines, and the lines the request adjusts — is checked
+      // against the authenticated tenant, the effective scope and the parent
+      // estimate before the stock disclosure and before the first write, for
+      // `checkOnly` as well as for the conversion itself. The insurance company
+      // and the assessor are not consumed here: they are validated on the
+      // estimate itself.
+      const consumed: TenantReference[] = []
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      if (estimate.customerId) consumed.push({ kind: 'customer', id: estimate.customerId })
+      if (estimate.vehicleId) consumed.push({ kind: 'vehicle', id: estimate.vehicleId })
+      if (estimate.workOrderId) consumed.push({ kind: 'workOrder', id: estimate.workOrderId })
+      for (const linkedId of estimate.workOrderIds || []) consumed.push({ kind: 'workOrder', id: linkedId })
+      for (const item of estimate.items) {
+        if (item.serviceTypeId) consumed.push({ kind: 'serviceType', id: item.serviceTypeId })
+        if (item.itemId) consumed.push({ kind: 'item', id: item.itemId })
+        if (item.convertedToWorkOrderId) consumed.push({ kind: 'workOrder', id: item.convertedToWorkOrderId })
+      }
+      for (const adjustment of itemAdjustments) {
+        consumed.push({ kind: 'estimateLine', id: adjustment.itemId, estimateId: estimate.id })
+      }
+      await assertReferencesAvailable(db, session, consumed)
 
       const isDirectEstimate = estimate.estimateType === 'direct'
 
@@ -744,6 +786,11 @@ export async function POST(
       return NextResponse.json(response)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other answer.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500. The mapping comes before every other answer.
     const scopeRefusal = hierarchyErrorResponse(error)

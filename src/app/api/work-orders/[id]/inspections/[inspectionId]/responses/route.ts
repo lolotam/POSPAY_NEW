@@ -12,6 +12,11 @@ import { upsertInspectionResponseSchema } from '@/lib/validation/schemas/work-or
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { serializeInspectionList } from '@/lib/files/attachment-serialize'
 
@@ -122,6 +127,10 @@ export async function POST(
       // before the response is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      // Spec 007, T047: the path inspection is a relationship under the primary
+      // work order, so an unavailable one is the generic refusal and not a 404.
+      await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
           eq(vehicleInspections.id, inspectionId),
@@ -136,6 +145,21 @@ export async function POST(
       if (inspection.status === 'completed') {
         return NextResponse.json({ error: 'Cannot modify completed inspection' }, { status: 400 })
       }
+
+      // Spec 007, T047: every checklist item of the request has to belong to the
+      // template of this inspection, through its category. The complete batch is
+      // validated before the first upsert. An inspection without a template has
+      // no applicable template, so its items are unavailable.
+      const applicableTemplateId = inspection.templateId ?? ''
+      const supplied: TenantReference[] = []
+      if ('checklistItemId' in body && !('responses' in body)) {
+        supplied.push({ kind: 'checklistItem', id: body.checklistItemId, templateId: applicableTemplateId })
+      } else if ('responses' in body && Array.isArray(body.responses)) {
+        for (const item of body.responses) {
+          supplied.push({ kind: 'checklistItem', id: item.checklistItemId, templateId: applicableTemplateId })
+        }
+      }
+      await assertReferencesAvailable(db, session, supplied)
 
       // Handle single response update
       if ('checklistItemId' in body && !('responses' in body)) {
@@ -230,6 +254,10 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

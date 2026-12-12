@@ -12,6 +12,11 @@ import { createInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import {
   serializeInspectionAnswer,
@@ -167,6 +172,41 @@ export async function POST(
         }
       }
 
+      // Spec 007, T045: the template and the checklist it copies are resolved
+      // before anything is written, so the whole expansion is validated first.
+      let selectedTemplate: { categories: unknown } | null = null
+      if (selectedTemplateId) {
+        selectedTemplate =
+          (await db.query.inspectionTemplates.findFirst({
+          where: eq(inspectionTemplates.id, selectedTemplateId),
+          with: {
+            categories: {
+              with: {
+                items: true,
+              },
+            },
+          },
+        })) ?? null
+      }
+
+      const templateCategories: Array<{ items: Array<{ id: string }> }> =
+        selectedTemplate && Array.isArray(selectedTemplate.categories)
+          ? (selectedTemplate.categories as Array<{ items: Array<{ id: string }> }>)
+          : []
+      const templateItems = templateCategories.flatMap((category) =>
+        Array.isArray(category.items) ? category.items : [],
+      )
+
+      const supplied: TenantReference[] = [{ kind: 'vehicle', id: workOrder.vehicleId }]
+      if (vehicleType?.id) supplied.push({ kind: 'vehicleType', id: vehicleType.id })
+      if (selectedTemplateId) {
+        supplied.push({ kind: 'inspectionTemplate', id: selectedTemplateId })
+        for (const item of templateItems) {
+          supplied.push({ kind: 'checklistItem', id: item.id, templateId: selectedTemplateId })
+        }
+      }
+      await assertReferencesAvailable(db, session, supplied)
+
       // Check if inspection of this type already exists
       const existingInspection = await db.query.vehicleInspections.findFirst({
         where: and(
@@ -197,39 +237,19 @@ export async function POST(
         notes: notes || null,
       }).returning()
 
-      // If we have a template, pre-populate responses with null values (batch insert)
-      if (selectedTemplateId) {
-        const template = await db.query.inspectionTemplates.findFirst({
-          where: eq(inspectionTemplates.id, selectedTemplateId),
-          with: {
-            categories: {
-              with: {
-                items: true,
-              },
-            },
-          },
-        })
-
-        if (template) {
-          const categories = Array.isArray(template.categories) ? template.categories : []
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const responsesToCreate = categories.flatMap((category: any) => {
-            const items = Array.isArray(category.items) ? category.items : []
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            return items.map((item: any) => ({
-              tenantId: session.user.tenantId,
-              inspectionId: newInspection.id,
-              checklistItemId: item.id,
-              response: null,
-              value: null,
-              notes: null,
-            }))
-          })
-
-          if (responsesToCreate.length > 0) {
-            await db.insert(inspectionResponses).values(responsesToCreate)
-          }
-        }
+      // Pre-populate responses with null values (batch insert) from the
+      // checklist that was validated above.
+      if (templateItems.length > 0) {
+        await db.insert(inspectionResponses).values(
+          templateItems.map((item) => ({
+            tenantId: session.user.tenantId,
+            inspectionId: newInspection.id,
+            checklistItemId: item.id,
+            response: null,
+            value: null,
+            notes: null,
+          })),
+        )
       }
 
       // Fetch and return the complete inspection
@@ -267,6 +287,10 @@ export async function POST(
       )
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

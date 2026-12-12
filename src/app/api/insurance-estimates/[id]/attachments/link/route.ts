@@ -13,6 +13,12 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  ReferenceUnavailableError,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // POST link existing attachments to this estimate
 export async function POST(
@@ -60,6 +66,17 @@ export async function POST(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      // Spec 007, T055: every supplied source is checked in one batch, before
+      // anything is copied. The stock location of the target decides the branch
+      // the copies would be readable from.
+      const supplied: TenantReference[] = attachmentIds.map((attachmentId) => ({
+        kind: 'attachmentSource' as const,
+        id: attachmentId,
+        targetEstimateId: estimateId,
+      }))
+      if (estimate.warehouseId) supplied.push({ kind: 'warehouse', id: estimate.warehouseId })
+      await assertReferencesAvailable(db, session, supplied)
+
       // Fetch source files
       const sourceFiles = await db.query.files.findMany({
         where: inArray(files.id, attachmentIds),
@@ -87,23 +104,25 @@ export async function POST(
         sourceBranchId: string | null
       }> = []
       for (const source of sourceFiles) {
-        if (!source.attachedToId) continue
+        // Spec 007, T055: a source that cannot be resolved for this target is
+        // unavailable, exactly like one that does not exist.
+        if (!source.attachedToId) throw new ReferenceUnavailableError()
         const resolution = await resolveAttachmentBranch(db, source)
         if (resolution.kind === 'branch') {
-          if (!visibleRow(scope, { branchId: resolution.branchId })) continue
+          if (!visibleRow(scope, { branchId: resolution.branchId })) throw new ReferenceUnavailableError()
           // Station 1.9c.iv, review round 1 (finding 4): the copy may not
           // widen the scope of the source. A file of branch A linked to an
           // estimate of branch B would be readable by the people of B alone,
           // who may not read the source. The link is refused like an
           // identifier that does not exist.
-          if (resolution.branchId !== targetBranchId) continue
+          if (resolution.branchId !== targetBranchId) throw new ReferenceUnavailableError()
         } else if (resolution.kind === 'company-only') {
           // A company-only family, or a parent whose branch cannot be
           // resolved: only a company-wide person may copy it.
-          if (scope.mode !== 'company') continue
+          if (scope.mode !== 'company') throw new ReferenceUnavailableError()
           // And only onto an estimate that belongs to no branch: a copy on an
           // estimate of a branch would be readable by that branch alone.
-          if (targetBranchId) continue
+          if (targetBranchId) throw new ReferenceUnavailableError()
         }
         // A tenant-wide row is master data every branch may already read: the
         // copy widens nothing.
@@ -119,7 +138,8 @@ export async function POST(
 
       const requestedIds = new Set(attachmentIds)
       if (linkableFiles.length !== requestedIds.size) {
-        return NextResponse.json({ error: 'No valid attachments found' }, { status: 404 })
+        // Spec 007, T055: a source that was not resolved is unavailable.
+        throw new ReferenceUnavailableError()
       }
 
       // Get existing content hashes in this estimate to avoid duplicates
@@ -206,6 +226,10 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

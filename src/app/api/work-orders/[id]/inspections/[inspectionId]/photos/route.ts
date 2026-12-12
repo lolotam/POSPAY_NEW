@@ -13,6 +13,11 @@ import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import {
@@ -93,6 +98,12 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; inspectionId: string }> }
 ) {
+  // Spec 007, T049: the object this request stores, so a rejected transaction
+  // can remove it in a compensating step. An object another row already
+  // references is never recorded here and is never removed.
+  let storedObjectUrl: string | null = null
+  let storedObjectTenantSlug: string | null = null
+
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -101,6 +112,8 @@ export async function POST(
 
     const permError = requirePermission(session, 'manageWorkOrders')
     if (permError) return permError
+
+    storedObjectTenantSlug = session.user.tenantSlug
 
     const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), inspectionId: z.string().uuid() }))
     if (!paramsParsed.success) return paramsParsed.response
@@ -149,6 +162,14 @@ export async function POST(
       // of that work order has to be inside the scope of the person before the
       // photo is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
+
+      // Spec 007, T049: the path inspection, the multipart damage mark and the
+      // multipart response are relationships under the primary work order. They
+      // are validated before any object is written.
+      const supplied: TenantReference[] = [{ kind: 'inspection', id: inspectionId, workOrderId }]
+      if (damageMarkId) supplied.push({ kind: 'damageMark', id: damageMarkId, inspectionId })
+      if (responseId) supplied.push({ kind: 'inspectionResponse', id: responseId, inspectionId })
+      await assertReferencesAvailable(db, session, supplied)
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
@@ -203,6 +224,7 @@ export async function POST(
           isPrivate: privateMode,
         })
         fileUrl = stored.fileUrl
+        storedObjectUrl = stored.fileUrl
       }
 
       // Insert into unified files table
@@ -248,6 +270,20 @@ export async function POST(
       )
     })
   } catch (error) {
+    // Spec 007, T049: the transaction was rejected after this request stored an
+    // object, so the object is removed again. A reused object is never removed.
+    if (storedObjectUrl && storedObjectTenantSlug) {
+      try {
+        await deleteStoredFile(storedObjectUrl, storedObjectTenantSlug)
+      } catch {
+        // The object may already be gone; the answer of the request does not change.
+      }
+    }
+
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -292,6 +328,14 @@ export async function DELETE(
       // of that work order has to be inside the scope of the person before the
       // photo is deleted.
       assertRowFoundInScope(scopeOf(session), workOrder)
+
+      // Spec 007, T049: the path inspection and the query photoId are relationships
+      // under the primary work order; they are validated before any deletion.
+      const supplied: TenantReference[] = [
+        { kind: 'inspection', id: inspectionId, workOrderId },
+        { kind: 'inspectionPhoto', id: photoId, inspectionId },
+      ]
+      await assertReferencesAvailable(db, session, supplied)
 
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
@@ -360,6 +404,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
