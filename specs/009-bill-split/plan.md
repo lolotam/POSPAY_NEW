@@ -58,14 +58,14 @@ The following recommendations govern this draft. Each decision has one policy bo
 
 | Decision | Status | Recommended rule | Change boundary |
 |---|---|---|---|
-| Q1. Pilot modes | recommended, awaiting PM/owner | Item and equal. | Supported pilot modes. Seat support requires a scope change and separate persistence review because no source seat identity exists today. |
-| Q4. Changes after settlement | recommended, awaiting PM/owner | `manageSales` may merge all unpaid parts and redistribute them. A single remaining unpaid part can be redistributed directly. | The post-settlement redistribution rule. A freeze removes the complete Q4 implementation described below. |
-| Q5. Tenders and reductions | recommended, awaiting PM/owner | Permit existing eligible methods through one shared rule for POS, Orders and later collections. | One operation-aware eligibility rule. Unsupported financial paths remain unavailable. |
+| Q1. Pilot modes | pending owner, working default A | Item and equal. | Supported pilot modes. Seat support requires a scope change and separate persistence review because no source seat identity exists today. |
+| Q4. Changes after settlement | pending owner, working default A | `manageSales` may merge all unpaid parts and redistribute them. A single remaining unpaid part can be redistributed directly. | The post-settlement redistribution rule. A freeze removes the complete Q4 implementation described below. |
+| Q5. Tenders and reductions | pending owner, working default A | Permit existing eligible methods through one shared rule for POS, Orders and later collections. | One operation-aware eligibility rule. Unsupported financial paths remain unavailable. |
 | D1. On-account settlement | pending owner (with Q5), working default A | Require a positive configured credit limit and sufficient tenant-wide remaining capacity under an exclusive customer lock. | Customer debt admission rule. |
 | D2. Loyalty | decided (PM, 2026-12-12) | Preserve minimum redemption and the pre-tip ceiling. Reject excess. Earn using exact scaled integers and reverse cumulatively. | Loyalty eligibility and calculation rule. |
-| Standalone terminal recovery | recommended, awaiting PM/owner | Protect the complete financial intent before terminal use. Require verified reconciliation after uncertainty. | Terminal outcome and resolution rule. |
-| Later noncash attribution | recommended, awaiting PM/owner | Stamp an applicable collecting opening. Explicitly mark genuinely unassigned collections. | Split-invoice collection attribution rule. |
-| GL | recommended, awaiting PM/owner | Use the shared `postIfEnabled` rule. Post at most once and exactly once when applicable auto-post is enabled. | Shared accounting decision only. No local alternative. |
+| Standalone terminal recovery | technical design (lead, 2026-12-12) | Protect the complete financial intent before terminal use. Require verified reconciliation after uncertainty. | Terminal outcome and resolution rule. |
+| Later noncash attribution | decided (PM, 2026-12-12): split paths only; general fix is a payments ticket | Stamp an applicable collecting opening. Explicitly mark genuinely unassigned collections. | Split-invoice collection attribution rule. |
+| GL | decided: shared `postIfEnabled` (ratified 2026-12-12); 1.1.1 wording pending owner | Use the shared `postIfEnabled` rule. Post at most once and exactly once when applicable auto-post is enabled. | Shared accounting decision only. No local alternative. |
 
 
 Q2 and Q3 were decided by the PM on 2026-12-12. Preserve proportional item adjustments and ascending equal-split remainder assignment.
