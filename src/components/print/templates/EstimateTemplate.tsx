@@ -1,9 +1,8 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { usePrintDocument } from './document-labels'
+import { quantityText, usePrintDocument } from './document-labels'
 
 interface EstimateItem {
   id: string
@@ -74,27 +73,38 @@ export function EstimateTemplate({
   businessAddress,
   businessPhone,
   businessEmail,
-  currencyCode = DEFAULT_CURRENCY_CODE
+  currencyCode
 }: EstimateTemplateProps) {
-  const { t, locale, dir, statusLabel } = usePrintDocument()
+  // The document reads the captured context of the print (station 2.7h).
+  const { t, locale, dir, statusLabel, formatting } = usePrintDocument()
+
+  // The currency of the document is the currency of the tenant, unless the
+  // document names one of its own.
+  const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
   const isInsurance = estimate.estimateType === 'insurance'
   const showApproved = ['approved', 'partially_approved', 'work_order_created'].includes(estimate.status)
   const services = estimate.items.filter(i => i.itemType === 'service')
   const parts = estimate.items.filter(i => i.itemType === 'part')
 
-  const formatAmount = (value: string | null) => {
-    if (!value) return '-'
-    return displayMoney(value, currencyCode, { symbol: true })
-  }
+  /**
+   * The amount of the estimate.
+   *
+   * The value is the exact text of the document; the presentation rounds it
+   * once, at the minor unit of the currency, and the amount itself is never
+   * changed by it.
+   */
+  const formatAmount = (value: string | null) =>
+    formatting.formatMoney(value, { currency, symbol: true })
 
-  const formatDate = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    })
-  }
+  /** The day of the document, in the pattern of the tenant. */
+  const formatDate = (date: string | null) =>
+    date ? formatting.formatCivilDate(date) : '-'
+
+  /** The quantity of a line, with the grouping of the language. */
+  const formatQuantity = (value: number | string | null) =>
+    value === null || value === undefined || value === ''
+      ? '-'
+      : formatting.formatQuantity(quantityText(value))
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -163,13 +173,13 @@ export function EstimateTemplate({
             {estimate.policyNumber && (
               <div>
                 <span className="text-gray-600">{t('labels.policyNo')}:</span>{' '}
-                <span className="font-medium">{estimate.policyNumber}</span>
+                <bdi className="font-medium">{estimate.policyNumber}</bdi>
               </div>
             )}
             {estimate.claimNumber && (
               <div>
                 <span className="text-gray-600">{t('labels.claimNo')}:</span>{' '}
-                <span className="font-medium">{estimate.claimNumber}</span>
+                <bdi className="font-medium">{estimate.claimNumber}</bdi>
               </div>
             )}
             {estimate.assessorName && (
@@ -220,7 +230,7 @@ export function EstimateTemplate({
               {services.map((item) => (
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{item.description || '-'}</td>
-                  <td className="text-end py-2 px-2">{item.hours || '-'}</td>
+                  <td className="text-end py-2 px-2">{formatQuantity(item.hours)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.rate)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.originalAmount)}</td>
                   {showApproved && (
@@ -261,7 +271,7 @@ export function EstimateTemplate({
               {parts.map((item) => (
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{item.partName || '-'}</td>
-                  <td className="text-end py-2 px-2">{item.quantity || '-'}</td>
+                  <td className="text-end py-2 px-2">{formatQuantity(item.quantity)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.unitPrice)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.originalAmount)}</td>
                   {showApproved && (

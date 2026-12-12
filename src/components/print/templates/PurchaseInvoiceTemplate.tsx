@@ -1,9 +1,9 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney, subMoney } from '@/lib/money'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { usePrintDocument } from './document-labels'
+import { quantityText, usePrintDocument } from './document-labels'
 
 interface PurchaseItem {
   id: string
@@ -67,34 +67,45 @@ export function PurchaseInvoiceTemplate({
   businessEmail,
   currencyCode
 }: PurchaseInvoiceTemplateProps) {
-  const { t, locale, dir, statusLabel, paymentMethodLabel } = usePrintDocument()
-  const currency = currencyCode || DEFAULT_CURRENCY_CODE
-  const formatAmount = (value: string | null) => {
-    if (!value) return '-'
-    return displayMoney(value, currency, { symbol: 'code' })
-  }
+  // The document reads the captured context of the print (station 2.7h).
+  const { t, locale, dir, statusLabel, paymentMethodLabel, formatting } = usePrintDocument()
 
-  const formatDate = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    })
-  }
+  // The currency of the document is the currency of the tenant, unless the
+  // document names one of its own.
+  const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
 
-  const formatDateTime = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
+  /**
+   * The amount of the invoice.
+   *
+   * The value is the exact text of the document; the presentation rounds it
+   * once, at the minor unit of the currency, and the amount itself is never
+   * changed by it.
+   */
+  const formatAmount = (value: string | null) =>
+    formatting.formatMoney(value, { currency })
 
-  const balanceDue = parseFloat(purchase.total) - parseFloat(purchase.paidAmount)
+  /** The day of the document, in the pattern of the tenant. */
+  const formatDate = (date: string | null) =>
+    date ? formatting.formatCivilDate(date) : '-'
+
+  /** The instant of the document, in the zone and in the clock of the tenant. */
+  const formatDateTime = (date: string | null) =>
+    date ? formatting.formatDateTime(date) : '-'
+
+  /** The quantity of a line, with the grouping of the language. */
+  const formatQuantity = (value: string) =>
+    formatting.formatQuantity(quantityText(value))
+
+  /**
+   * The balance of the invoice.
+   *
+   * The balance is the exact difference of the two stored amounts, at the
+   * minor unit of the currency (the money module, not a float), and the
+   * display is applied to that result afterwards. The rounded text of the
+   * total never becomes an input of the calculation.
+   */
+  const balanceDue = subMoney(purchase.total, purchase.paidAmount, currency)
+  const hasBalance = compareMoney(balanceDue, '0', currency) > 0
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -195,8 +206,8 @@ export function PurchaseInvoiceTemplate({
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{index + 1}</td>
                   <td className="py-2 px-2">{item.itemName}</td>
-                  <td className="py-2 px-2">{item.itemSku || '-'}</td>
-                  <td className="text-end py-2 px-2">{parseFloat(item.quantity).toLocaleString()}</td>
+                  <td className="py-2 px-2"><bdi>{item.itemSku || '-'}</bdi></td>
+                  <td className="text-end py-2 px-2">{formatQuantity(item.quantity)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.unitPrice)}</td>
                   <td className="text-end py-2 px-2">{item.tax ? formatAmount(item.tax) : '-'}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.total)}</td>
@@ -227,10 +238,10 @@ export function PurchaseInvoiceTemplate({
               <span>{t('labels.paid')}:</span>
               <span>{formatAmount(purchase.paidAmount)}</span>
             </div>
-            {balanceDue > 0 && (
+            {hasBalance && (
               <div className="flex justify-between text-sm font-medium text-red-600">
                 <span>{t('labels.balanceDue')}:</span>
-                <span>{formatAmount(balanceDue.toString())}</span>
+                <span>{formatAmount(balanceDue)}</span>
               </div>
             )}
           </div>
@@ -256,7 +267,7 @@ export function PurchaseInvoiceTemplate({
                 <tr key={payment.id} className="border-b">
                   <td className="py-2 px-2">{formatDateTime(payment.paidAt)}</td>
                   <td className="py-2 px-2">{paymentMethodLabel(payment.paymentMethod)}</td>
-                  <td className="py-2 px-2">{payment.paymentReference || '-'}</td>
+                  <td className="py-2 px-2"><bdi>{payment.paymentReference || '-'}</bdi></td>
                   <td className="text-end py-2 px-2">{formatAmount(payment.amount)}</td>
                   <td className="py-2 px-2">{payment.createdByName || '-'}</td>
                 </tr>

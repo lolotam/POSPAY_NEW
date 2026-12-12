@@ -2,8 +2,7 @@
 
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { displayMoney } from '@/lib/utils/money-values'
-import { usePrintDocument } from './document-labels'
+import { quantityText, usePrintDocument } from './document-labels'
 
 interface WorkOrderService {
   id: string
@@ -80,33 +79,42 @@ export function WorkOrderTemplate({
   businessAddress,
   businessPhone,
   businessEmail,
-  currencyCode = DEFAULT_CURRENCY_CODE
+  currencyCode
 }: WorkOrderTemplateProps) {
-  const { t, locale, dir, statusLabel, priorityLabel } = usePrintDocument()
-  const formatAmount = (value: string | null) => {
-    if (!value) return '-'
-    return displayMoney(value, currencyCode, { symbol: true })
-  }
+  // The document reads the captured context of the print (station 2.7h).
+  const { t, locale, dir, statusLabel, priorityLabel, formatting } = usePrintDocument()
 
-  const formatDate = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    })
-  }
+  // The currency of the document is the currency of the tenant, unless the
+  // document names one of its own.
+  const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
 
-  const formatDateTime = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
+  /**
+   * The amount of the work order.
+   *
+   * The value is the exact text of the document; the presentation rounds it
+   * once, at the minor unit of the currency, and the amount itself is never
+   * changed by it.
+   */
+  const formatAmount = (value: string | null) =>
+    formatting.formatMoney(value, { currency, symbol: true })
+
+  /** The day of the document, in the pattern of the tenant. */
+  const formatDate = (date: string | null) =>
+    date ? formatting.formatCivilDate(date) : '-'
+
+  /** The instant of the document, in the zone and in the clock of the tenant. */
+  const formatDateTime = (date: string | null) =>
+    date ? formatting.formatDateTime(date) : '-'
+
+  /** The quantity of a line, with the grouping of the language. */
+  const formatQuantity = (value: number | string | null) =>
+    value === null || value === undefined || value === ''
+      ? '-'
+      : formatting.formatQuantity(quantityText(value))
+
+  /** The count of the mileage of the vehicle. */
+  const formatCount = (value: number | null) =>
+    value === null || value === undefined ? '-' : formatting.formatCount(value)
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -183,7 +191,7 @@ export function WorkOrderTemplate({
               {workOrder.vehicle.vin && <p className="text-sm">{t('labels.vin')}: {workOrder.vehicle.vin}</p>}
               {workOrder.vehicle.currentMileage && (
                 <p className="text-sm">
-                  {t('labels.mileage')}: {workOrder.vehicle.currentMileage.toLocaleString()} {t('labels.kilometers')}
+                  {t('labels.mileage')}: {formatCount(workOrder.vehicle.currentMileage)} {t('labels.kilometers')}
                 </p>
               )}
             </>
@@ -217,7 +225,7 @@ export function WorkOrderTemplate({
                     )}
                   </td>
                   <td className="py-2 px-2">{service.technician?.name || '-'}</td>
-                  <td className="text-end py-2 px-2">{service.hours || '-'}</td>
+                  <td className="text-end py-2 px-2">{formatQuantity(service.hours)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(service.rate)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(service.amount)}</td>
                 </tr>
@@ -246,7 +254,7 @@ export function WorkOrderTemplate({
                 <tr key={part.id} className="border-b">
                   <td className="py-2 px-2">{part.item?.name || part.partName || '-'}</td>
                   <td className="py-2 px-2">{part.item?.sku || '-'}</td>
-                  <td className="text-end py-2 px-2">{part.quantity}</td>
+                  <td className="text-end py-2 px-2">{formatQuantity(part.quantity)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(part.unitPrice)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(part.totalPrice)}</td>
                 </tr>

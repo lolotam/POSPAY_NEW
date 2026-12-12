@@ -1561,3 +1561,165 @@ No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/
 | 35 | The answer of the route of the chart data takes the language of the screen from the cookie `pp_locale` and then from the parameter `locale`, and falls back to `en` (the legacy English words) when neither is there. | The route carries no layout of its own, so it has no language of the screen; the cookie is the language the browser carries, the client of the screen sends its own language in the query, and the legacy answer stays the legacy answer. The route holds no cache of its own: the settings of the tenant are read once per answer, the formatters are built once per answer, and the answer of the route is never kept between two requests. |
 | 36 | The suite `src/app/c/[slug]/dealership/imports/__tests__/legacy-lkr-display.test.tsx` was changed: it renders the screens with `renderWithIntl` and its mock of the company now carries `useCompanyOptional`. | The screens of the imports read the shared layer, and the shared layer reads the language of the screen (the provider of the tenant) and the settings of the company. The suite rendered the screens without the provider and without the optional company, so it fell over after the migration. The behaviour of the screens is unchanged, and the assertions of the suite (the badge of the legacy LKR, the formula of the import and the figures that are not calculated) still hold. |
 | 37 | The journeys of the browser of the part are not run. | There is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |
+
+---
+
+## Phase 9 — US7: Shared print documents (2.7h)
+
+> The part covers the tasks T077–T086. The review, the commit and the pull request are the orchestrator's steps and are not run here.
+
+**Branch**: `feat/i18n-2-7ghi`
+**Base of the part**: `0a96792cd804f0709b93ebc8c535dea44580375e` (the head of the branch before the part)
+
+### The evidence before the fix
+
+The part is written tests first. One suite is new, three suites that were already there are extended, and one suite (the executor) is extended with the coverage of the two execution paths.
+
+| Suite | What it proves | Before the implementation | After |
+|---|---|---|---|
+| `src/components/print/__tests__/templates.test.tsx` (extended, 13 tests added, 33 in the suite) | the date of the receipt in the pattern, the clock and the zone of the captured context, the same document in Arabic with the Latin digits of the product, the dates of the other six documents, the grouping of the amounts, the identifiers of the documents, the balance of the purchase invoice for the six currencies (the authoritative balance of the money module and the display policy of the currency, separately), and the exact comparison of a discrepancy of a stock transfer | 4 of 33 failed with a real assertion failure | PASS, 33 tests |
+| `src/components/print/__tests__/PrintPreview.test.tsx` (extended, 3 tests added, 12 in the suite) | the capture of the pattern, the clock and the zone when the preview opens, the capture kept while the page changes its language and its settings, and a new capture when the preview is opened again | 3 of 12 failed with a real assertion failure | PASS, 12 tests |
+| `src/components/print/__tests__/receipt-widths.test.tsx` **(new, 10 tests)** | the grouped amounts at 58 mm, 80 mm and A4 (the maximum of the sale column and the larger synthetic maximum), the sign of a refund, the trailing zeros of an amount, and the direction of a mixed code in an Arabic receipt | 1 of 10 failed with a real assertion failure | PASS, 10 tests |
+| `src/lib/print/__tests__/print-executor.test.ts` (extended, 2 tests added, 13 in the suite) | the frame and the popup carry the same composed document, the same captured language and the same direction, and the identifier of the document is escaped in both | a characterization suite: 13 passed before and after | PASS, 13 tests |
+| `src/hooks/__tests__/usePrint.test.tsx` (extended, 2 tests added, 5 in the suite) | the context of the tenant captured when the preview opens, and the capture of the language, the title and the content before the first wait of the direct print | 1 of 5 failed with a real assertion failure | PASS, 5 tests |
+| `src/lib/print/__tests__/print-context.test.ts` **(new, 4 tests)** | the zone of the capture (the document, the branch, the tenant, then Kuwait, and an invalid zone skipped on its own), the convention of the language for the pattern and for the clock, and the formatters of a captured context | a characterization suite of the module that the part adds: the module *is* the capture, so it cannot fail before it exists | PASS, 4 tests |
+
+The evidence of the failure was taken **without touching the working tree**, the same way the phase 8 took it. The print modules of the delivery head were extracted with `git archive` into the ignored folder `jest-cache/failbefore9b/` (the seven templates, `document-labels.ts`, `PrintPreview.tsx`, `usePrint.ts`, `print-executor.ts`, the types of the printer and the four message files they read), and a jest configuration (`jest-cache/failbefore9b/jest.failbefore9.config.js`) maps those modules to the copies of the head through `moduleNameMapper`. The two modules that the part adds (`src/lib/print/print-context.ts` and `src/components/print/print-formatting.tsx`) stay as they are: they are the capture itself, and the failure that is measured is the failure of the *consumers* of the capture.
+
+The run of the five suites against the implementation of the base: **4 suites failed, 1 passed; 9 tests failed, 64 passed, 72 in total**. The sixth suite (`print-context.test.ts`, the characterization of the module that the part adds) brings the run of the six suites to **4 suites failed, 2 passed; 9 tests failed, 68 passed, 77 in total**.
+
+The run was repeated in the session that continued the part (2026-12-13), against the same harness and the same copies of the head: the same nine failures, the same 68 passes, and the same 77 tests. The copies of the harness were compared with `git show HEAD:<file>` one by one: they are the implementation of the base.
+
+The failures before the implementation:
+
+```text
+FAIL src/components/print/__tests__/templates.test.tsx
+  ● the captured context of the seven printed documents (station 2.7h) › writes the date of the receipt in the pattern and in the clock of the tenant
+    TestingLibraryElementError: Unable to find an element with the text: /01\.12\.2026 12:30/.
+
+  ● the captured context of the seven printed documents (station 2.7h) › writes the date of the receipt in Arabic with the Latin digits of the product
+    TestingLibraryElementError: Unable to find an element with the text: /01\.12\.2026 12:30/.
+
+  ● the captured context of the seven printed documents (station 2.7h) › writes the dates of the other six documents in the pattern and in the clock of the tenant
+    TestingLibraryElementError: Unable to find an element with the text: /02\.12\.2026 11:00/.
+
+  ● the captured context of the seven printed documents (station 2.7h) › marks a real discrepancy of a stock transfer and not a difference of a hundredth
+    expect(received).not.toContain(expected) // indexOf
+    Expected substring: not "bg-yellow-50"
+    Received string:        "border-b bg-yellow-50"
+
+FAIL src/components/print/__tests__/PrintPreview.test.tsx
+  ● the captured context of the print preview (station 2.7h) › captures the pattern, the clock and the zone of the tenant when the preview opens
+    TestingLibraryElementError: Unable to find an element with the text: /01\.12\.2026 12:30/.
+
+  ● the captured context of the print preview (station 2.7h) › keeps the captured context while the page changes its language and its settings
+    TestingLibraryElementError: Unable to find an element with the text: /01\.12\.2026 12:30/.
+
+  ● the captured context of the print preview (station 2.7h) › captures a new context when the preview is opened again
+    TestingLibraryElementError: Unable to find an element with the text: /01\.12\.2026 12:30/.
+
+FAIL src/hooks/__tests__/usePrint.test.tsx
+  ● the captured context of a printed document › captures the settings of the tenant when the preview opens
+    expect(received).toBe(expected) // Object.is equality
+    Expected: "ar|DD.MM.YYYY|24h|Asia/Kuwait|KWD"
+    Received: "none"
+
+FAIL src/components/print/__tests__/receipt-widths.test.tsx
+  ● the widths of the printed receipt (station 2.7h) › keeps the direction of a mixed code in an Arabic receipt
+    expect(received).not.toBeNull()
+    Received: null
+```
+
+The dates of the documents of the base are written with `toLocaleDateString('en-US', …)` and `toLocaleString('en-US', …)`: they carry the month of the runtime in English, the digits of the runtime in an Arabic document, and the zone of the machine. The failure of the receipt in Arabic is the failure of the digits: the base wrote "١ ديسمبر ٢٠٢٦، ٩:٣٠ ص" where the product writes Latin digits in the pattern of the tenant.
+
+The assertions of the money of the balance of the purchase invoice **passed before and after**: the display of the base and the display of the part agree on the text, because the presentation of the base dropped the noise of the float before it rounded. They are the characterization of the K1 result and not a signal of the migration; the guarantee that the part adds is the *path* of the balance (the exact difference of the money module, and not a float of a browser), and the assertion "does not feed a rounded display value back into the balance" pins it.
+
+### The tasks of the part
+
+| Task | State | Evidence |
+|---|---|---|
+| T077 | done | `src/components/print/__tests__/templates.test.tsx` (12 tests added): the date of the receipt in the pattern, the clock and the zone of the captured context in English and in Arabic (with the Latin digits of the product), the dates of the other six documents, the grouping of the amounts, the identifiers of the documents left as they are, and the balance of the purchase invoice for the six currencies — the authoritative balance (`subMoney`) and the display policy asserted separately, and the guarantee that the rounded display of the total never becomes an input of the balance. |
+| T078 | done | `src/components/print/__tests__/PrintPreview.test.tsx` (3 tests added): the capture of the pattern, the clock and the zone when the preview opens, the capture kept while the page changes its language and the settings of the tenant, and a new capture when the preview is opened again. The language and the title of the existing suite keep their assertions. |
+| T079 | done | `src/lib/print/__tests__/print-executor.test.ts` (2 tests added): the frame carries the composed content, the captured language, the direction and the escaped title, and the popup carries the same document. `src/hooks/__tests__/usePrint.test.tsx` (2 tests added): the context of the tenant captured when the preview opens, and the capture of the language, the title and the content before the first wait of the direct print. The existing assertions of both suites are kept. |
+| T080 | done | `src/components/print/__tests__/receipt-widths.test.tsx` (new, 10 tests): the three widths (58 mm, 80 mm and A4), the grouped maximum of the sale column (99,999,999,999.999) and the larger synthetic maximum (9,999,999,999,999.999), the sign of a refund (-1,234.500), the trailing zeros of an amount (0.500), and the direction of a mixed code inside an Arabic receipt. |
+| T081 | done | The print snapshot of `src/components/print/PrintPreview.tsx`, `src/hooks/usePrint.ts` and `src/components/print/templates/document-labels.ts` carries the context of the document: the language, the date pattern, the clock, the effective zone, the currency and the reference time. The capture happens before the loading of the settings, it is kept while the preview stays open, and reopening captures a new one. The public props, the exports and the shape of the return of `usePrint` are kept (`previewLocale` stays; `previewContext` is added). |
+| T082 | done | `src/lib/print/print-executor.ts` consumes the content that was composed for the print and the captured language in the two execution paths: the frame and the popup are built by the same document builder (`buildStandaloneDocument`), and the popup adds only the script that prints the window (`buildPopupDocument`, extracted so the parity is testable). The escaping of the title and the behaviour of the execution are unchanged. |
+| T083 | done | `src/components/print/templates/ReceiptTemplate.tsx` reads the captured context: the amounts through `formatMoney`, the instant through `formatDateTime` in the zone and in the clock of the document, the quantities through `formatQuantity`, and the comparisons of the discounts and of the change through the comparison of the money module (`isPositiveAmount`), not through `parseFloat`. The grouping, the sign and every fractional digit of the KWD amounts are kept. |
+| T084 | done | `src/components/print/templates/PurchaseInvoiceTemplate.tsx` and `PurchaseOrderTemplate.tsx` read the captured context. The balance of the invoice is no longer a float: it is `subMoney(total, paidAmount, currency)`, the exact difference of the two stored amounts at the minor unit of the currency, and the display is applied to that result afterwards. `subMoney` was checked for its suitability: it rounds at the minor unit of the currency, which is the K1 rule, so KWD, BHD and OMR keep the third decimal and SAR, AED and QAR keep the second one. |
+| T085 | done | `src/components/print/templates/EstimateTemplate.tsx`, `SalesOrderTemplate.tsx`, `StockTransferTemplate.tsx` and `WorkOrderTemplate.tsx` read the captured context: the dates, the amounts, the quantities and the counts. The document numbers, the source values and the semantic markup are kept; the codes of a mixed direction are isolated with `<bdi>` where the value stands on its own. The sums and the comparison of the stock transfer are the exact decimals of the money module, never a float of a browser (the regression of the difference of a hundredth is proved by the new test of the suite of the templates). |
+| T086 | done | The contract reaches `src/app/c/[slug]/work-orders/[id]/page.tsx` and `src/app/c/[slug]/insurance-estimates/[id]/page.tsx` through the shared preview: the pages keep the capture of the title and of the language of the document, and the preview captures the pattern, the clock, the zone and the currency and hands them to the templates. The two pages carry no functional change (the contract is reached through the shared preview, and the currency of the tenant was already handed to the templates); their comment states the contract. The suites of T077–T080 and the suite of `usePrint` pass. The journeys of the browser are not run (see the deviation 39). |
+| review, commit, pull request | orchestrator | Not run here, by the decision of the owner. |
+
+### The shared layer of the part
+
+The part needed two additions to the layer of 2.7a, and they are additive:
+
+| Addition | File | Why |
+|---|---|---|
+| `capturePrintContext(input)` and `createPrintFormatting(context)` | `src/lib/print/print-context.ts` | The context of a printed document is a value that is captured once and kept: the language, the date pattern, the clock, the effective zone (PM5), the currency and the reference time. The module is framework free, so the preview, the hook and the tests capture the same context. |
+| `PrintFormattingProvider` and `usePrintFormatting()` | `src/components/print/print-formatting.tsx` | The preview hands the captured context to the templates. A template that is printed outside a preview (a test, a document that is not printed through the preview) reads the live context of the screen through the shared layer, so it never fails and never reads a setting of its own. |
+
+The templates read the context through `usePrintDocument()` (`document-labels.ts`), which keeps its public shape and adds the formatters of the document.
+
+### The money of the part
+
+The money of the part is computed with the money module, never with a float:
+
+| Place | Before | After |
+|---|---|---|
+| The balance of the purchase invoice | `parseFloat(total) - parseFloat(paidAmount)` | `subMoney(total, paidAmount, currency)` — the exact difference at the minor unit of the currency (K1), and the display is applied to that result |
+| The totals of the stock transfer | `items.reduce((sum, item) => sum + parseFloat(item.quantity), 0)` | `sumDecimals(items.map((item) => item.quantity))` — the exact sum of the stored quantities, rounded by nobody. A quantity that is not a number is left out of the sum instead of making it a `NaN` (`decimalQuantityText`) |
+| The amounts of the seven documents | `displayMoney(value, currency, { symbol })` (the locale of the runtime) | `formatting.formatMoney(value, { currency, symbol })` — the same rounding at the same minor unit, with the grouping and the digits of the language of the document |
+| The discounts, the change and the amounts above zero | `parseFloat(value) > 0` | `isPositiveAmount(value, currency)` — the comparison of the money module, at the minor unit of the currency |
+| The discrepancy of a stock transfer | `Math.abs(parseFloat(received) - parseFloat(requested)) > 0.01` | `compareMoneyExact(received, sumDecimals([requested, '0.01']))` and `compareMoneyExact(received, sumDecimals([requested, '-0.01']))` — the exact difference of the money module. A difference of exactly 0.01 is not a discrepancy; the float of the base read it as 0.010000000000000009 and marked the line |
+
+The display of the money is not changed by the part: the prefix (the symbol of the receipt, the code of the other documents), the sign, the fraction and the grouping are the ones of the base. The K1 matrix is unchanged: no currency, no scale and no rounding of the money module was touched, and `src/lib/money` carries no diff.
+
+### The ui-sdk inventory of the part
+
+| Component | File | SDK equivalent | Public contract kept |
+|---|---|---|---|
+| `PrintPreview` | `src/components/print/PrintPreview.tsx` | the `Button` and the `Input` it uses are the SDK-backed components of `src/components/ui` (`@ui-sdk/react/button`, `@ui-sdk/react/input`) | the props (`isOpen`, `onClose`, `documentType`, `title`, `children`, `onPrint`, `locale`) and the export are unchanged |
+| The seven templates | `src/components/print/templates/*.tsx` | none, reason: the printed documents are the markup of a sheet of paper, not the controls of a screen; they carry no interactive primitive | the props and the exports of the seven templates are unchanged |
+
+No new component is built by the part, so no new primitive is needed. The touch targets of the touched controls keep the `min-h-[44px] xl:min-h-0` rule, and the tables of the printed documents are the tables of a sheet of paper: they keep every column and scroll inside their own box.
+
+### The translations
+
+The part adds no key and touches no message file: the words of the seven documents were already in the namespace `print`, in the two languages. The files `messages/en/common.json`, `messages/ar/common.json`, `messages/en/nav.json` and `messages/ar/nav.json` carry no diff, and the key sets of the two files of the namespace `print` stay identical.
+
+### The gates of the part
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error (run again in the session that continued the part, after the last change) |
+| Lint | `npx eslint` on the 21 changed and added TypeScript files (one batch of 60) | PASS, 0 errors and 2 warnings (the two warnings of the page of the work order are of the base, at its lines 12 and 655) |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The new and the extended suites of the part | the six suites of T077–T080 and the suite of the capture | PASS, 6 suites, 77 tests (run in the session that continued the part, `--maxWorkers=2`) |
+| The affected areas | the work orders, the insurance estimates and the point of sale (the two pages of T086 and the receipt of the point of sale) | PASS, 8 suites, 62 tests: `background-refresh`, `payment-balance`, `assessor-form-refresh`, `receipt-i18n`, `shift-recovery`, `cart-quantity-return`, `performers-cart`, `company-only-reads` |
+| The whole suite | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | NOT RUN in the session that continued the part: another implementer runs the phases 6 and 7 in parallel on another worktree, and the owner forbade a full run in parallel. The orchestrator runs the whole suite once, on the merged candidate |
+| The whole lint | `npx eslint .` | NOT RUN in the session that continued the part, for the same reason; the lint of every changed and added file is green, and the orchestrator runs the whole lint on the merged candidate |
+| The journeys of the browser | the workflows of the print | SKIPPED: there is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway |
+
+### The continuation of the part (2026-12-13)
+
+A session that was stopped for a lack of memory left the part in the working tree without a commit. The session that continued it reviewed the whole diff of the part, kept it, finished it and checked it again.
+
+| What | Result |
+|---|---|
+| The review of the diff of the part | The migration of the seven templates, the capture of the preview, the hook and the executor were kept as they are: the public props, the exports, the language, the title and the captured settings are unchanged, and the money of the part is the money of the module. |
+| The one float that was left | The comparison of the discrepancy of a stock transfer was still `Math.abs(parseFloat(received) - parseFloat(requested)) > 0.01`. It is now the exact comparison of the money module, and a new test proves that a difference of exactly 0.01 is not a discrepancy. The test fails against the implementation of the base (the float of the base reads 0.29 - 0.3 as 0.010000000000000009 and marks the line) and passes against the implementation of the part. |
+| The evidence before the fix | The harness was checked file by file against `git show HEAD:<file>`: the copies are the implementation of the base. The run was repeated: the same nine failures and the same 68 passes. |
+| The gates | The type check, the lint of the changed files, the migrations and the suites of the part were run again after the last change. The whole suite and the whole lint are left to the orchestrator (another implementer runs the phases 6 and 7 in parallel). |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`, `db:seed*` and `drizzle-kit` were never run.
+
+### The deviations of the part from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 38 | The evidence of the failure of the part was taken with a harness (the print modules of `HEAD` extracted into `jest-cache/failbefore9b/` and mapped through `moduleNameMapper`) and not by putting the implementation back in the working tree. | The owner asked for the evidence of the failure to be a real assertion failure, and the commands that change the working tree are not allowed in this session. The harness reads the same files of the base, and the working tree keeps the migration of the part and nothing else. The two modules that the part adds stay as they are, because they are the capture itself and not a consumer of it: the failure that is measured is the failure of the consumers of the capture. |
+| 39 | The journeys of the browser of the part are not run. | There is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. The preview, the reopening and the direct print are covered by the suites of T077–T080 (the preview of the work order and of the estimate are the two entry points of T086). |
+| 40 | The two pages of T086 (`work-orders/[id]` and `insurance-estimates/[id]`) carry a comment and no functional change. | The contract of the capture reaches the two pages through the shared preview: the pages hand the document to the preview, and the preview captures the pattern, the clock, the zone and the currency and hands them to the template. The pages already handed the title, the language and the currency of the tenant to the preview, so there was nothing left to change; the comment states the contract for the next reader. |
+| 41 | The identifier of a mixed direction is isolated with `<bdi>` only where the value stands on its own (the number of the receipt, the code of a line, the reference of a payment, the code of a warehouse). | The label and the value of a line stay in one text node, because the assertions of the existing suite of the documents read them as one text ("Plate: 12345", "PO: PO-4001") and the markup of a printed document is part of its contract. |
+

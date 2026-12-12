@@ -2,8 +2,7 @@
 
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { displayMoney } from '@/lib/utils/money-values'
-import { usePrintDocument } from './document-labels'
+import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
 
 interface SaleItem {
   id: string
@@ -72,20 +71,32 @@ export function ReceiptTemplate({
   receiptHeader,
   receiptFooter,
 }: ReceiptTemplateProps) {
-  // The date of the sale is written in the language of the printed document,
-  // so a receipt printed in Arabic does not carry an English month.
-  const { t, locale, dir, paymentMethodLabel } = usePrintDocument()
-  const currency = currencyCode || DEFAULT_CURRENCY_CODE
+  // The document reads the captured context of the print (station 2.7h): the
+  // language, the date pattern, the clock, the zone and the currency of the
+  // document are the ones it was captured with.
+  const { t, locale, dir, paymentMethodLabel, formatting } = usePrintDocument()
+
+  // The currency of the document is the currency of the tenant, unless the
+  // document names one of its own.
+  const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
 
-  const formatAmount = (value: string | null) => {
-    if (!value) return '-'
-    return displayMoney(value, currency, { symbol: true })
-  }
+  /**
+   * The amount of the receipt.
+   *
+   * The value is the exact text of the document; the presentation rounds it
+   * once, at the minor unit of the currency, and the amount itself is never
+   * changed by it.
+   */
+  const formatAmount = (value: string | null) =>
+    formatting.formatMoney(value, { currency, symbol: true })
 
-  const formatDateTime = (date: string) => {
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date))
-  }
+  /** The instant of the receipt, in the zone and in the clock of the document. */
+  const formatDateTime = (date: string) => formatting.formatDateTime(date)
+
+  /** The quantity of a line, with the grouping of the language. */
+  const formatQuantity = (value: number | string) =>
+    formatting.formatQuantity(quantityText(value))
 
   // Thermal receipt layout (narrow)
   if (isThermal) {
@@ -107,7 +118,7 @@ export function ReceiptTemplate({
         <div className="text-xs mb-2">
           <div className="flex justify-between">
             <span>{t('labels.receiptNumber')}:</span>
-            <span className="font-medium">{sale.saleNo}</span>
+            <bdi className="font-medium">{sale.saleNo}</bdi>
           </div>
           <div className="flex justify-between">
             <span>{t('labels.date')}:</span>
@@ -135,10 +146,10 @@ export function ReceiptTemplate({
             <div key={item.id} className="mb-1">
               <div className="font-medium truncate">{item.item.name}</div>
               <div className="flex justify-between text-xs">
-                <span>{item.quantity} x {formatAmount(item.unitPrice)}</span>
+                <span>{formatQuantity(item.quantity)} x {formatAmount(item.unitPrice)}</span>
                 <span>{formatAmount(item.totalPrice)}</span>
               </div>
-              {parseFloat(item.discount) > 0 && (
+              {isPositiveAmount(item.discount, currency) && (
                 <div className="flex justify-between text-xs text-gray-600">
                   <span>{t('labels.discount')}</span>
                   <span>-{formatAmount(item.discount)}</span>
@@ -156,7 +167,7 @@ export function ReceiptTemplate({
             <span>{t('labels.subtotal')}:</span>
             <span>{formatAmount(sale.subtotal)}</span>
           </div>
-          {parseFloat(sale.discountAmount) > 0 && (
+          {isPositiveAmount(sale.discountAmount, currency) && (
             <div className="flex justify-between">
               <span>{t('labels.discount')}:</span>
               <span>-{formatAmount(sale.discountAmount)}</span>
@@ -183,7 +194,7 @@ export function ReceiptTemplate({
               <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
-          {parseFloat(sale.changeAmount) > 0 && (
+          {isPositiveAmount(sale.changeAmount, currency) && (
             <div className="flex justify-between font-medium mt-1">
               <span>{t('labels.change')}:</span>
               <span>{formatAmount(sale.changeAmount)}</span>
@@ -268,11 +279,13 @@ export function ReceiptTemplate({
           {sale.items.map((item) => (
             <tr key={item.id} className="border-b">
               <td className="py-2 px-3">{item.item.name}</td>
-              <td className="py-2 px-3">{item.item.sku || '-'}</td>
-              <td className="text-end py-2 px-3">{item.quantity}</td>
+              <td className="py-2 px-3"><bdi>{item.item.sku || '-'}</bdi></td>
+              <td className="text-end py-2 px-3">{formatQuantity(item.quantity)}</td>
               <td className="text-end py-2 px-3">{formatAmount(item.unitPrice)}</td>
               <td className="text-end py-2 px-3">
-                {parseFloat(item.discount) > 0 ? `-${formatAmount(item.discount)}` : '-'}
+                {isPositiveAmount(item.discount, currency)
+                  ? `-${formatAmount(item.discount)}`
+                  : '-'}
               </td>
               <td className="text-end py-2 px-3">{formatAmount(item.totalPrice)}</td>
             </tr>
@@ -287,7 +300,7 @@ export function ReceiptTemplate({
             <span className="text-gray-600">{t('labels.subtotal')}:</span>
             <span>{formatAmount(sale.subtotal)}</span>
           </div>
-          {parseFloat(sale.discountAmount) > 0 && (
+          {isPositiveAmount(sale.discountAmount, currency) && (
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">{t('labels.discount')}:</span>
               <span>-{formatAmount(sale.discountAmount)}</span>
@@ -314,7 +327,7 @@ export function ReceiptTemplate({
               <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
-          {parseFloat(sale.changeAmount) > 0 && (
+          {isPositiveAmount(sale.changeAmount, currency) && (
             <div className="flex justify-between font-medium pt-2 border-t mt-2">
               <span>{t('labels.changeGiven')}:</span>
               <span>{formatAmount(sale.changeAmount)}</span>

@@ -1,6 +1,9 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { render } from '@testing-library/react'
 import { PrintPreview } from '@/components/print/PrintPreview'
+import { ReceiptTemplate } from '@/components/print/templates/ReceiptTemplate'
+import { usePrintFormatting } from '@/components/print/print-formatting'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { toast } from '@/components/ui/toast'
@@ -617,3 +620,205 @@ describe('the language of the printed document', () => {
     expect(screen.getByText(/Work Order WO-1/)).toBeInTheDocument()
   })
 })
+
+/**
+ * The captured context of the preview (station 2.7, part 2.7h, task T078).
+ *
+ * The preview captures the language, the date pattern, the clock, the zone
+ * and the currency of the tenant when it opens. The document that is open
+ * keeps them, whatever the page does afterwards, and a reopened preview
+ * captures a new context.
+ */
+const COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'smart-pos',
+  tenantName: 'Smart POS',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD.MM.YYYY',
+  timeFormat: '24h',
+  timezone: 'Asia/Kuwait',
+}
+
+const COMPANY_CHANGED: CompanyContext = {
+  ...COMPANY,
+  dateFormat: 'YYYY-MM-DD',
+  timeFormat: '12h',
+  timezone: 'UTC',
+}
+
+const SALE = {
+  saleNo: 'SAL-9001',
+  status: 'completed',
+  createdAt: '2026-12-01T09:30:00.000Z',
+  subtotal: '10.000',
+  taxAmount: '1.000',
+  discountAmount: '0.000',
+  total: '10.000',
+  paidAmount: '10.000',
+  changeAmount: '0.000',
+  notes: null,
+  customer: null,
+  items: [
+    {
+      id: 'i1',
+      quantity: 1,
+      unitPrice: '10.000',
+      totalPrice: '10.000',
+      discount: '0.000',
+      item: { name: 'Engine oil 5W30', sku: 'OIL-5W30' },
+    },
+  ],
+  payments: [{ id: 'p1', method: 'cash', amount: '10.000', reference: null }],
+  cashier: { name: 'Nadia' },
+}
+
+/** A probe that writes the context of the document it is printed in. */
+function ContextProbe() {
+  const formatting = usePrintFormatting()
+
+  return (
+    <span data-testid="probe">
+      {formatting.context.referenceTime.toISOString()}|
+      {formatting.context.timeZone}|{formatting.context.dateFormat}|
+      {formatting.context.timeFormat ?? 'language'}|{formatting.context.currency ?? 'none'}
+    </span>
+  )
+}
+
+describe('the captured context of the print preview (station 2.7h)', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    global.fetch = jest.fn(async () =>
+      mockJsonResponse(DEFAULT_PRINT_SETTINGS, { status: 200 })
+    ) as unknown as typeof fetch
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('captures the pattern, the clock and the zone of the tenant when the preview opens', async () => {
+    render(
+      <IntlTestProvider locale="en">
+        <CompanyContextProvider value={COMPANY}>
+          <PrintPreview
+            isOpen={true}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    // 2026-12-01T09:30:00Z in Asia/Kuwait is 01.12.2026 12:30.
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+  })
+
+  it('keeps the captured context while the page changes its language and its settings', async () => {
+    const { rerender } = render(
+      <IntlTestProvider locale="en">
+        <CompanyContextProvider value={COMPANY}>
+          <PrintPreview
+            isOpen={true}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+            <ContextProbe />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+    const captured = screen.getByTestId('probe').textContent
+
+    // The page changes its language and the settings of the tenant.
+    rerender(
+      <IntlTestProvider locale="ar">
+        <CompanyContextProvider value={COMPANY_CHANGED}>
+          <PrintPreview
+            isOpen={true}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+            <ContextProbe />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    // The document of the open preview keeps the context it was opened with.
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+    expect(screen.getByTestId('probe').textContent).toBe(captured)
+    expect(captured).toContain('Asia/Kuwait')
+    expect(captured).toContain('DD.MM.YYYY')
+    expect(captured).toContain('24h')
+  })
+
+  it('captures a new context when the preview is opened again', async () => {
+    const preview = (open: boolean, company: CompanyContext) => (
+      <IntlTestProvider locale="en">
+        <CompanyContextProvider value={company}>
+          <PrintPreview
+            isOpen={open}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+
+    const { rerender } = render(preview(true, COMPANY))
+    await flushMicrotasks()
+
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+
+    // The preview closes, the settings of the tenant change, and it opens again.
+    rerender(preview(false, COMPANY_CHANGED))
+    await flushMicrotasks()
+
+    expect(screen.queryByText(/01\.12\.2026 12:30/)).not.toBeInTheDocument()
+
+    rerender(preview(true, COMPANY_CHANGED))
+    await flushMicrotasks()
+
+    // The new context: the pattern and the clock of the new settings, and the
+    // zone of the new settings (UTC moves the instant of the receipt).
+    expect(screen.getByText(/2026-12-01 9:30 AM/)).toBeInTheDocument()
+  })
+})
+

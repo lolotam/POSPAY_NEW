@@ -1,7 +1,8 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { usePrintDocument } from './document-labels'
+import { compareMoneyExact, sumDecimals } from '@/lib/money'
+import { decimalQuantityText, quantityText, usePrintDocument } from './document-labels'
 
 interface StockTransferItem {
   id: string
@@ -60,6 +61,20 @@ interface StockTransferTemplateProps {
   businessEmail?: string
 }
 
+/**
+ * The exact sum of a list of quantities.
+ *
+ * The sum is the one of the money module (a decimal sum, never a float), and a
+ * quantity that is not a number is left out of it instead of making it a NaN.
+ */
+function sumQuantities(values: readonly (string | null)[]): string {
+  return sumDecimals(
+    values
+      .map((value) => decimalQuantityText(value))
+      .filter((value): value is string => value !== null)
+  )
+}
+
 export function StockTransferTemplate({
   transfer,
   settings,
@@ -68,21 +83,27 @@ export function StockTransferTemplate({
   businessPhone,
   businessEmail
 }: StockTransferTemplateProps) {
-  const { t, locale, dir, statusLabel } = usePrintDocument()
+  // The document reads the captured context of the print (station 2.7h).
+  const { t, locale, dir, statusLabel, formatting } = usePrintDocument()
 
-  const formatDateTime = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
+  /** The instant of the document, in the zone and in the clock of the tenant. */
+  const formatDateTime = (date: string | null) =>
+    date ? formatting.formatDateTime(date) : '-'
 
-  const totalItems = transfer.items.reduce((sum, item) => sum + parseFloat(item.quantity), 0)
-  const totalReceived = transfer.items.reduce((sum, item) => sum + parseFloat(item.receivedQuantity || '0'), 0)
+  /** The quantity of a line, with the grouping of the language. */
+  const formatQuantity = (value: string) =>
+    formatting.formatQuantity(quantityText(value))
+
+  /**
+   * The totals of the transfer.
+   *
+   * The sum is the exact sum of the stored quantities (the money module, not
+   * a float of a browser), and the presentation groups it afterwards.
+   */
+  const totalItems = sumQuantities(transfer.items.map((item) => item.quantity))
+  const totalReceived = sumQuantities(
+    transfer.items.map((item) => item.receivedQuantity || '0')
+  )
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -176,19 +197,27 @@ export function StockTransferTemplate({
             </thead>
             <tbody>
               {transfer.items.map((item, index) => {
-                const requested = parseFloat(item.quantity)
-                const received = parseFloat(item.receivedQuantity || '0')
-                const hasDiscrepancy = transfer.status === 'completed' && Math.abs(received - requested) > 0.01
+                // The difference between the requested and the received
+                // quantity is exact: a decimal of the money module, never a
+                // float of a browser.
+                const requested = decimalQuantityText(item.quantity) ?? '0'
+                const received = decimalQuantityText(item.receivedQuantity || '0') ?? '0'
+                const above = sumDecimals([requested, '0.01'])
+                const below = sumDecimals([requested, '-0.01'])
+                const hasDiscrepancy =
+                  transfer.status === 'completed' &&
+                  (compareMoneyExact(received, above) > 0 ||
+                    compareMoneyExact(received, below) < 0)
 
                 return (
                   <tr key={item.id} className={`border-b ${hasDiscrepancy ? 'bg-yellow-50' : ''}`}>
                     <td className="py-2 px-2">{index + 1}</td>
                     <td className="py-2 px-2">{item.item.name}</td>
-                    <td className="py-2 px-2">{item.item.sku || '-'}</td>
-                    <td className="py-2 px-2">{item.item.barcode || '-'}</td>
-                    <td className="text-end py-2 px-2">{requested.toLocaleString()}</td>
+                    <td className="py-2 px-2"><bdi>{item.item.sku || '-'}</bdi></td>
+                    <td className="py-2 px-2"><bdi>{item.item.barcode || '-'}</bdi></td>
+                    <td className="text-end py-2 px-2">{formatQuantity(item.quantity)}</td>
                     <td className={`text-end py-2 px-2 ${hasDiscrepancy ? 'text-orange-600 font-medium' : ''}`}>
-                      {transfer.status === 'completed' ? received.toLocaleString() : '-'}
+                      {transfer.status === 'completed' ? formatQuantity(item.receivedQuantity || '0') : '-'}
                     </td>
                     <td className="py-2 px-2 text-gray-500">{item.notes || '-'}</td>
                   </tr>
@@ -198,9 +227,9 @@ export function StockTransferTemplate({
             <tfoot className="bg-gray-50">
               <tr>
                 <td colSpan={4} className="py-2 px-2 text-end font-medium">{t('labels.total')}:</td>
-                <td className="text-end py-2 px-2 font-medium">{totalItems.toLocaleString()}</td>
+                <td className="text-end py-2 px-2 font-medium">{formatQuantity(totalItems)}</td>
                 <td className="text-end py-2 px-2 font-medium">
-                  {transfer.status === 'completed' ? totalReceived.toLocaleString() : '-'}
+                  {transfer.status === 'completed' ? formatQuantity(totalReceived) : '-'}
                 </td>
                 <td></td>
               </tr>

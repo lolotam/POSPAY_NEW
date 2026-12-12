@@ -11,6 +11,10 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useFormattingClock } from '@/components/i18n/FormattingClockProvider'
+import { capturePrintContext, type PrintContext } from '@/lib/print/print-context'
+import { PrintFormattingProvider } from './print-formatting'
 import { type AppLocale } from '@/i18n/config'
 import enPrint from '../../../messages/en/print.json'
 import arPrint from '../../../messages/ar/print.json'
@@ -61,15 +65,50 @@ export function PrintPreview({
 }: PrintPreviewProps) {
   const activeLocale = useLocale()
   const pageMessages = useMessages()
+  const company = useCompanyOptional()
+  const clock = useFormattingClock()
 
-  // The language and the title of the document are captured when the preview
-  // opens, before the settings are loaded, and they do not change while it
-  // stays open.
+  /**
+   * The context of the printed document (station 2.7h).
+   *
+   * The language, the date pattern, the clock, the zone and the currency of
+   * the tenant are captured when the preview opens, before the settings are
+   * loaded, and they do not change while the preview stays open.
+   */
+  const captureContext = useCallback(
+    () =>
+      capturePrintContext({
+        locale: locale ?? activeLocale,
+        dateFormat: company?.dateFormat ?? null,
+        timeFormat: company?.timeFormat ?? null,
+        tenantTimeZone: company?.timezone ?? null,
+        currency: company?.currency ?? null,
+        referenceTime: clock ?? new Date(),
+      }),
+    [
+      locale,
+      activeLocale,
+      company?.dateFormat,
+      company?.timeFormat,
+      company?.timezone,
+      company?.currency,
+      clock,
+    ],
+  )
+
+  // The language, the title and the settings of the document are captured when
+  // the preview opens, before the settings are loaded, and they do not change
+  // while it stays open.
   const [wasOpen, setWasOpen] = useState(isOpen)
-  const [snapshot, setSnapshot] = useState<{ locale: AppLocale; title: string }>({
+  const [snapshot, setSnapshot] = useState<{
+    locale: AppLocale
+    title: string
+    context: PrintContext
+  }>(() => ({
     locale: resolvePrintLocale(locale ?? activeLocale),
     title,
-  })
+    context: captureContext(),
+  }))
 
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen)
@@ -77,6 +116,7 @@ export function PrintPreview({
       setSnapshot({
         locale: resolvePrintLocale(locale ?? activeLocale),
         title,
+        context: captureContext(),
       })
     }
   }
@@ -94,18 +134,20 @@ export function PrintPreview({
     <NextIntlClientProvider
       locale={snapshot.locale}
       messages={previewMessages}
-      timeZone="Asia/Kuwait"
+      timeZone={snapshot.context.timeZone}
     >
-      <PrintPreviewDialog
-        isOpen={isOpen}
-        onClose={onClose}
-        documentType={documentType}
-        title={snapshot.title}
-        locale={snapshot.locale}
-        onPrint={onPrint}
-      >
-        {children}
-      </PrintPreviewDialog>
+      <PrintFormattingProvider value={snapshot.context}>
+        <PrintPreviewDialog
+          isOpen={isOpen}
+          onClose={onClose}
+          documentType={documentType}
+          title={snapshot.title}
+          locale={snapshot.locale}
+          onPrint={onPrint}
+        >
+          {children}
+        </PrintPreviewDialog>
+      </PrintFormattingProvider>
     </NextIntlClientProvider>
   )
 }
