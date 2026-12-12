@@ -1,6 +1,6 @@
 # Data model — Station 5.0
 
-Existing order, kitchen, sale and opening tables remain authoritative. Proposed column names use SQL naming. Drizzle fields follow the existing camel-case convention.
+Existing restaurant, kitchen, sale and opening tables remain authoritative. Proposed column names use SQL naming. Drizzle fields follow the existing camel-case convention.
 
 ## Restaurant order
 
@@ -8,162 +8,313 @@ Existing table `restaurant_orders`.
 
 Keep `id`, `tenant_id`, `branch_id`, `order_no`, `order_type`, `table_id`, `customer_id`, `customer_count`, `server_id`, `created_by`, `status`, `sale_id`, `subtotal`, `tax_amount`, `tax_breakdown`, `tip_amount`, `total`, delivery fields, cancellation fields and timestamps.
 
-Add the inputs required to restore an accepted POS header discount.
+Add the inputs required to restore an accepted header discount.
 
 | Proposed column | Type | Rule |
-| --- | --- | --- |
+|---|---|---|
 | `discount_type` | Existing `discount_type` enum, nullable | Existing `percentage` or `fixed` selection. |
-| `discount_value` | numeric(14,3), nullable | Accepted input. Validate the percentage or fixed monetary range as applicable. |
-| `discount_amount` | numeric(14,3), default 0 | Accepted calculated discount amount. |
+| `discount_value` | numeric(14,3), nullable | Accepted discount input. Validate the applicable range. |
+| `discount_amount` | numeric(14,3), default 0 | Server-calculated header discount. |
 | `discount_reason` | text, nullable | Existing authorized reason. |
 
-Preserve applicable existing customer, tax, exemption, tip, loyalty and tender rules. Do not introduce another discount or tip-recovery mechanism.
+Preserve applicable customer, exemption, tip, loyalty and tender rules.
 
-`posOpeningEntryId` remains a validated input to the existing order branch resolver. No opening stamp is added to `restaurant_orders`. Q5 applies to the retraction at withdrawal time.
+`posOpeningEntryId` remains a validated input to the existing branch resolver. No opening stamp is added to restaurant orders.
 
-`delivery_fee` remains optional and retains its current storage and financial treatment under Q6.
+`restaurant_orders.delivery_fee` remains optional. Store it under the current rules. Preserve the existing exclusion from financial totals.
 
 ### Status and financial state
 
 | Current state | Action | Result |
-| --- | --- | --- |
-| No bill | Confirm first item | Open order with its initial billable lines. No kitchen header. |
-| Open, unpaid | Edit bill | Open order with new version and confirmed totals. |
-| Open, unpaid | Send | Submit all outstanding quantities in one batch when eligible. |
-| Open, unpaid | Close for settlement | Closed and unpaid. Dine-in requires a table. Kitchen work remains unchanged. |
-| Open or closed, unpaid | Cancel with reason | Cancelled. Retract outstanding sent units and release the owned table. |
-| Open, unpaid | Remove final billable unit | End the bill using the existing cancelled terminal state. Preserve actual withdrawal evidence. No sale. |
-| Open or closed, unpaid | Commit POS payment | Associated sale. Financially immutable while linked completion is pending. |
-| Closed, unpaid | Complete through Orders | Completed with the accepted sale and tenders. |
-| Open or closed, linked | Complete against that sale | Completed with no additional submission or invoice. |
-| Completed | Repeat the same linked completion | Original result without repeated effects. |
-| Paid delivery | Validated delivery progression | Financial state unchanged. Update only the permitted operational fields. |
-| Completed or cancelled | Change billable work or submit again | Refuse. |
+|---|---|---|
+| No bill | Confirm first item | Open order with initial billable lines. No kitchen header. |
+| Open, unpaid | Edit bill | Open order with confirmed totals and a new version. |
+| Open, unpaid | Send | One batch containing all outstanding quantities. |
+| Open, unpaid | Close for settlement | Closed and unpaid. A dine-in table is required. Kitchen work remains unchanged. |
+| Open or closed, unpaid | Cancel with reason | Cancelled. Withdraw remaining submitted units and release the owned table. |
+| Open, unpaid | Remove final billable unit | End in the existing cancelled terminal state. Preserve withdrawal history. No sale. |
+| Open or closed, unpaid | Commit POS payment | Linked sale. Financially immutable while restaurant completion remains pending. Retain table ownership. |
+| Closed, unpaid | Complete through Orders | Completed with the accepted sale and tenders. Release the owned table. |
+| Open or closed, linked | Complete against that sale | Completed without another invoice or submission. Release the owned table. |
+| Completed | Repeat linked completion | Original result without repeated effects. |
+| Paid delivery | Validated delivery progression | Financial state unchanged. Update permitted delivery fields only. |
+| Completed or cancelled | Edit bill or submit again | Refuse. |
 
-An unassigned dine-in order remains open and editable. Closing it is refused until assignment or a permitted pre-send type change.
+A dine-in bill without a table remains open and editable. Refuse close, send and settlement until assignment or a permitted type change.
 
-An unpaid closed bill can be resumed for settlement. Opening it in the POS does not change its persisted status.
+Opening a closed unpaid bill in the POS is a read. It does not change the stored status.
 
-Derive `paid` from the verified sale association. Check `restaurant_orders.sale_id` and the existing non-void `sales.restaurant_order_id` association under lock. A completed financial sale remains authoritative during linked completion recovery.
+Derive `paid` from the verified sale association. Check `restaurant_orders.sale_id` and the existing non-void `sales.restaurant_order_id` association under lock.
 
-Do not create a second payment flag. A subsequently voided sale does not permit another restaurant checkout through this station.
+An interrupted POS completion produces a paid bill awaiting completion. Its table remains occupied until the original sale is used to finish the order.
 
-The first-send boundary exists once an order has a non-empty submitted batch or an established legacy kitchen allocation. Later withdrawal or bump does not unlock the order type or table.
+A subsequently voided sale does not authorize another restaurant checkout through this station.
+
+The first-send boundary exists once an order has a non-empty submitted batch or established legacy allocation. Withdrawal and bump do not unlock the order type or table.
 
 ### Version
 
-Use `updated_at` as the confirmed bill version. Advance it once for each accepted bill mutation and successful submission. Guarantee a strictly increasing value at the precision returned to clients.
+Use `restaurant_orders.updated_at` as the confirmed bill version.
 
-Lock the order before comparing `expectedUpdatedAt`. Require equality. A future timestamp cannot bypass the check.
+Advance it once for each accepted bill mutation and non-empty submission. Guarantee a strictly increasing value at the millisecond precision returned to clients.
 
-Resolve an authorized stored replay before applying the version check. Pure kitchen preparation updates use the confirmed ticket and item state.
+Lock the order before comparing `expectedUpdatedAt`. Require equality. Reject future versions as well as older versions.
+
+Resolve authorized replay before applying the version check.
+
+Pure preparation changes use the confirmed kitchen item status and remaining quantity. They do not create a new customer charge.
 
 ## Restaurant table
 
 Existing table `restaurant_tables`.
 
 | Field | Rule |
-| --- | --- |
+|---|---|
 | `tenant_id`, `id` | Identify the table inside its company. |
 | `status` | Existing `available`, `occupied`, `reserved` and `unavailable` values. |
 | `current_order_id` | Running bill occupying the table. |
 | `occupied_at` | Set on claim and clear on release. |
-| `server_id` | Existing server assignment. Validate before recording the order server. |
-| `is_active` | An inactive table cannot receive a new claim. |
+| `server_id` | Existing server assignment. Validate before recording an order server. |
+| `is_active` | Inactive tables cannot receive new claims. |
 
-A table selection without a confirmed item changes no persisted state. Leaving a reserved table without ordering preserves its existing reservation.
+The company-level directory remains governed by `requireCompanyScreen`.
 
-Keep company-level access for the directory and new table assignment. Scoped users can reopen visible orders through the scoped order projection.
+Scoped users may recover visible running orders through their branch-qualified order projection.
 
-Claim the table inside the first-line transaction or attachment of an existing unassigned order. Lock the tenant table row and recheck active status, availability and ownership. Lock multiple affected tables in stable ID order.
+### Claim
 
-A pre-send type change away from dine-in releases the old ownership in the same transaction. After the first submission, table and order type are fixed.
+Selecting an available or reserved table without a confirmed item changes no stored state.
 
-Release with the tenant, table ID and matching `current_order_id`. A mismatch leaves the newer bill untouched.
+Claim an eligible table inside the first-line transaction or while attaching an existing non-empty unsent dine-in bill.
 
-Add a partial unique index on `(tenant_id, table_id)` for non-null dine-in assignments with `status IN ('open', 'closed')`. Validate existing ownership before installing it. Keep an order with pending linked completion protected until release.
+Lock the tenant-owned table row. Recheck activity, status and current ownership.
+
+Set `status = 'occupied'`, `current_order_id` and `occupied_at` together. Lock multiple affected tables in stable ID order.
+
+A permitted pre-send type change away from dine-in releases the current ownership in the same transaction.
+
+After first submission, table and order type are fixed.
+
+### Release
+
+Match `restaurant_tables.tenant_id`, `restaurant_tables.id` and `restaurant_tables.current_order_id` against the locked bill.
+
+A mismatch leaves the newer owner untouched.
+
+Clear the matching pointer and occupancy timestamp on completion, cancellation, final-item removal or a permitted pre-send detachment.
+
+Use the existing `reservations` table to determine the release status.
+
+| Reservation condition | Released table status |
+|---|---|
+| Same tenant and table, current business date, `pending` or `confirmed` | `reserved` |
+| No matching active reservation | `available` |
+
+Check `reservations.tenant_id`, `reservations.table_id`, `reservations.reservation_date` and `reservations.status`.
+
+Use the current business date in the tenant's configured time zone. Reservation release does not change the distinct Q9 daily-summary boundary.
+
+Keep reservation records unchanged.
+
+Add a partial unique index on `(tenant_id, table_id)` for non-null dine-in assignments with `status IN ('open', 'closed')`.
+
+Validate ownership before installing it. A paid order awaiting completion remains protected by its running status and table pointer.
 
 ## Restaurant order line
 
 Existing table `restaurant_order_items`.
 
 | Column | Meaning |
-| --- | --- |
+|---|---|
 | `id` | Stable accepted line identity. Used as `restaurantOrderItemId` in the POS. |
 | `tenant_id`, `order_id` | Tenant and owning restaurant order. |
 | `item_id`, `item_name` | Accepted catalogue identity and display name. |
-| `quantity` | Current billable integer quantity. Zero is retained history. |
-| `unit_price` | Accepted modifier-inclusive price, numeric(14,3). |
+| `quantity` | Current billable integer quantity. Zero represents retained history. |
+| `unit_price` | Accepted modifier-inclusive unit price, numeric(14,3). |
 | `modifiers` | Accepted modifier IDs, group IDs, names and decimal-text prices. |
 | `notes` | Accepted preparation instructions. Preserve the existing 500-character request limit. |
 | `status` | Existing legacy presentation field. It cannot represent several kitchen allocations. |
 | `performers` | New nullable JSONB field containing existing `{ userId, shareBps }` entries. |
 
-Require a nonnegative stored quantity. New and replacement billable lines require a positive quantity.
+Require nonnegative stored quantity. New and replacement billable lines require positive quantity.
 
-Use `validatePerformerShares` and `normalizePerformers`. An assigned line has distinct eligible tenant users and shares totaling `PERFORMER_SHARE_TOTAL_BPS`, currently 10000. An unassigned line retains the existing empty representation.
+An absolute PUT quantity of zero invokes the same removal operation as DELETE. Reject negative quantities and ambiguous combinations with instruction replacement.
 
-Validate `item_id`, modifier groups and selections through explicitly tenant-qualified `items`, `modifier_group_items`, `modifier_groups` and `modifiers` reads.
+Use `validatePerformerShares` and `normalizePerformers`. An assigned line has distinct eligible tenant users and shares totaling `PERFORMER_SHARE_TOTAL_BPS`, currently 10000.
 
-Save the accepted name, price and preparation instructions. Once quantities have been submitted, preserve the original preparation identity for their batch history.
+Validate the item, modifier group and selections through explicitly tenant-qualified `items`, `modifier_group_items`, `modifier_groups` and `modifiers` reads.
+
+The line's legacy `status` remains presentation data. Never propagate it across the line's kitchen allocations.
+
+Save the accepted name, price and preparation instructions. Preserve submitted instructions against their original line identity.
 
 ### Price acceptance
 
 | Operation | Price rule |
-| --- | --- |
-| Add item | Validate the current catalogue, applicable profile, authorized override and modifier selection. Store the accepted unit price. |
-| Change quantity | Use the accepted unit price. |
+|---|---|
+| Add item | Validate the current catalogue, applicable profile, authorized override and modifier selection. |
+| Increase or reduce quantity | Use the current stored accepted unit price. |
 | Change note | Preserve the accepted unit and modifier prices. |
-| Change modifier selection | Validate the replacement selection and price at edit time. Preserve unaffected portions at their previous accepted price. |
-| Authorized price edit | Validate the new manual price under the current applicable profile. Store the confirmed result. |
-| Reopen, send or settle | Use the saved prices and instructions. Do not re-price against current catalogue data. |
-| Reprint | Use the completed sale snapshots. |
+| Change modifier selection | Validate the replacement selection and price at edit time. Keep unaffected portions at their earlier accepted price. |
+| Authorized price edit | Validate the new price under the applicable profile. Store the confirmed price. Audit the change when the line has submission history. |
+| Reopen, send or settle | Use stored accepted prices and instructions. |
+| Withdraw submitted units | Snapshot the accepted modifier-inclusive price in force at withdrawal. |
+| Reprint | Use the original completed sale snapshots. |
 
-A changed instruction must never mutate an earlier ticket's preparation details. Preserve original price evidence on each withdrawal.
+A preparation edit cannot overwrite an earlier ticket's instructions.
+
+### Submitted-line price audit
+
+Reuse `activity_logs` through `logActivityTx`.
+
+| Existing field | Value |
+|---|---|
+| `tenant_id` | Tenant of the locked bill. |
+| `user_id` | Authenticated user making the authorized change. |
+| `action` | `update`. |
+| `entity_type` | Restaurant order item. |
+| `entity_id` | Stable restaurant line UUID. |
+| `metadata` | Restaurant order ID, old unit price and new unit price as exact decimal text. |
+| `created_at` | Server confirmation time. |
+
+The activity entry and price update commit together. Never suppress an audit failure.
+
+A replay produces the original accepted price and no second price-change entry.
+
+A later withdrawal retains the changed price even if a subsequent edit changes the surviving quantity's price again.
+
+## Exact restaurant financial projection
+
+Use this calculation after each confirmed financial mutation and under the settlement lock.
+
+All amounts use the tenant's supported GCC currency. KWD uses three decimal places. Keep decimal text at API and database boundaries and bigint minor units for arithmetic.
+
+### Line and header calculation
+
+For each positive accepted line:
+
+```text
+lineAmount = mulMoney(unitPrice, quantity, currency)
+subtotal   = sumMoney(lineAmounts, currency)
+```
+
+Derive the header discount from the authorized stored input.
+
+- Fixed discount uses the validated monetary amount.
+- Percentage discount uses `percentOf` on the eligible subtotal.
+- Reject negative discounts and discounts exceeding the eligible subtotal.
+- A zero subtotal permits only zero discount.
+
+Use one shared `allocateDiscount` function in `src/lib/money/money.ts`, exported from `@/lib/money`.
+
+Sort eligible lines by `restaurant_order_items.id` before allocation.
+
+Pass the exact discount and eligible line amounts to the existing `allocate` implementation.
+
+The largest remainder receives the next unallocated fils. Equal remainders follow the stable input order.
+
+Required invariants:
+
+```text
+sum(discountShares) = headerDiscount
+0 <= discountShare(line) <= lineAmount(line)
+discountedAmount(line) = lineAmount(line) - discountShare(line)
+```
+
+For example, a KWD 0.001 discount over three equal KWD 1.000 lines assigns KWD 0.001 to the first stable line and zero to the other two.
+
+The same accepted bill must produce the same shares regardless of client array ordering.
+
+### Tax and payable amount
+
+Resolve the applicable item and default tax templates inside tenant context. Validate all template children, accounts and exemption references.
+
+Calculate taxes on each discounted line using the existing exact inclusive and exclusive rules.
+
+- Exempt customers produce zero applicable tax.
+- Extract included taxes using `allocateInclusiveTaxes`.
+- Calculate exclusive components from the resulting net using `percentOf`.
+- Round half-up per discounted line under the existing template rules.
+- Preserve component identity, inclusion flags and exact decimal-text amounts.
+- Sum the rounded components. Do not calculate a new tax from an aggregate floating ratio.
+
+Use `computePosExclusiveTax` or the equivalent exact existing calculation for the exclusive portion.
+
+```text
+afterDiscount = subtotal - headerDiscount
+payable = afterDiscount + exclusiveTax + acceptedTip - applicableLoyaltyValue
+```
+
+Preserve the existing nonnegative payable rule and applicable payment policy. Keep the current delivery-fee treatment.
+
+Persist server-derived `restaurant_orders.subtotal`, `restaurant_orders.discount_amount`, `restaurant_orders.tax_amount`, `restaurant_orders.tax_breakdown`, `restaurant_orders.tip_amount` and `restaurant_orders.total`.
+
+A confirmed customer, tip, discount or delivery-detail edit returns the resulting order and version. Customer changes recalculate the applicable exemption.
+
+### Settlement comparison
+
+Match incoming accepted line IDs to the locked positive restaurant lines.
+
+Compare item identity, quantity, stored unit price, accepted modifiers, preparation notes, normalized performers, customer and applicable accepted adjustments.
+
+Reject duplicate, omitted or substituted lines, including substitutions that preserve the grand total.
+
+Calculate every sale line's amount, discount and tax on the server. Compare the submitted total exactly. Reject a one-fils difference.
+
+Never persist the submitted per-line discount or tax values. Never derive authoritative restaurant values from the generic sale schema's numeric coercion.
 
 ## Kitchen batch
 
 Existing table `kitchen_orders`.
 
-Change `restaurantOrdersRelations.kitchenOrder` to a plural `kitchenOrders: many(kitchenOrders)` relation. Update both restaurant order readers.
+Change `restaurantOrdersRelations.kitchenOrder` to plural `kitchenOrders: many(kitchenOrders)`.
 
 | Column | Type | Rule |
-| --- | --- | --- |
+|---|---|---|
 | `id` | Existing uuid | Submission and realtime identity. |
-| `tenant_id` | Existing uuid | Same tenant as the parent order. |
+| `tenant_id` | Existing uuid | Same tenant as the restaurant parent. |
 | `restaurant_order_id` | Existing uuid | Several headers may belong to one order. |
-| `batch_no` | New integer, nullable for legacy headers | Positive, strictly increasing sequence within an order for new submissions. |
+| `batch_no` | New integer, nullable | Positive, increasing sequence for new submissions. Legacy headers remain null. |
 | `status` | Existing `kitchen_order_status` | Confirmed aggregate preparation status. |
-| `left_screen_at` | New timestamp, nullable | Actual departure after bump, completed preparation, cancellation or qualifying settlement. |
-| `created_at`, `updated_at` | Existing timestamps | Submission and latest confirmed change. |
+| `left_screen_at` | New timestamp, nullable | Departure after bump, completed preparation, cancellation or qualifying settlement. |
+| `created_at` | Existing timestamp | Original submission time. |
+| `updated_at` | Existing timestamp | Latest confirmed change to the ticket, its allocations, paid projection, withdrawal or departure. |
 
-Enforce uniqueness of `(tenant_id, restaurant_order_id, batch_no)` for numbered batches. Allocate the next number inside the parent lock. The UUID remains the identity for all clients.
+Enforce uniqueness of `(tenant_id, restaurant_order_id, batch_no)` for numbered batches.
 
-Index tenant and parent relationships. Support recent-batch reconciliation through an index on `(tenant_id, created_at, id)`. Keep active reads bounded to visible orders and eligible tickets.
+Allocate the next batch number under the restaurant parent lock.
 
-A non-empty successful send is the only operation that creates a new batch. Saving, correcting, closing without payment and sending an empty bill create no header.
+The UUID remains the submission identity. Saving, correcting, closing without payment and sending an empty bill create no header.
+
+Update `kitchen_orders.updated_at` whenever the confirmed kitchen projection changes. Use a current database timestamp at the write, including on settlement and withdrawal.
+
+Index `(tenant_id, updated_at, id)` for reconciliation. Preserve the parent lookup index.
+
+Reconciliation uses pages of 100 ordered by `updated_at`, then `id`. Start each new scan 30 seconds before the last confirmed cursor.
 
 ## Kitchen line
 
 Existing table `kitchen_order_items`.
 
 | Column | Type | Rule |
-| --- | --- | --- |
+|---|---|---|
 | `id` | Existing uuid | Stable kitchen allocation identity. |
 | `tenant_id` | Existing uuid | Same tenant as both parents. |
 | `kitchen_order_id` | Existing uuid | Original kitchen batch. |
 | `restaurant_order_item_id` | Existing uuid | Original accepted restaurant instructions. |
-| `submitted_quantity` | New integer, nullable | Positive immutable submitted quantity for new allocations. Null identifies an unverified legacy allocation. |
-| `legacy_baseline_quantity` | New integer, nullable | Frozen operational quantity for a legacy allocation when a subsequent change requires it. Never a verified historical submission. |
+| `submitted_quantity` | New integer, nullable | Positive immutable submitted quantity for new allocations. |
+| `legacy_baseline_quantity` | New integer, nullable | Frozen operational quantity for an existing legacy allocation. |
 | `status` | Existing `kitchen_order_status` | Confirmed preparation status. |
 
-Every new submission supplies `submitted_quantity` and leaves `legacy_baseline_quantity` null.
+Every new allocation supplies `submitted_quantity` and leaves `legacy_baseline_quantity` null.
 
-A legacy allocation leaves `submitted_quantity` null. A frozen legacy baseline must be nonnegative and cannot coexist with a verified submitted quantity.
+Legacy allocations leave `submitted_quantity` null. A frozen legacy baseline must be nonnegative and cannot coexist with a verified submitted quantity.
 
-Use a unique `(tenant_id, kitchen_order_id, restaurant_order_item_id)` constraint after verifying structural associations. Index `(tenant_id, restaurant_order_item_id)` for allocation reads.
+Use a unique `(tenant_id, kitchen_order_id, restaurant_order_item_id)` constraint after validating structural associations.
 
-Require matching tenant and restaurant order ancestry. Validate both parents inside the locked transaction and add tenant-qualified foreign keys.
+Index `(tenant_id, restaurant_order_item_id)` for allocation reads.
+
+Require matching tenant and restaurant ancestry. Validate both parents in the locked transaction and add tenant-qualified foreign keys.
 
 ### Quantity equations
 
@@ -179,7 +330,7 @@ unsent(r)    = quantity(r) - sent(r)
 voided(r)    = sum of retracted(k) for r
 ```
 
-For an established legacy allocation, substitute its operational baseline for `submitted(k)`. Retain the distinction in all historical reads.
+For an established legacy allocation, substitute its operational baseline for `submitted(k)`. Preserve the distinction in historical reads.
 
 Required invariants:
 
@@ -189,14 +340,14 @@ Required invariants:
 0 <= unsent(r)
 ```
 
-Sent units include served and bumped billable units. Changing presentation state cannot make them outstanding again.
+Sent quantities include served and bumped billable units. Changing preparation or display state cannot make those units outstanding again.
 
 Preparation progress sums remaining quantities by status. Exclude cancelled and withdrawn quantities. Served units count toward completed preparation.
 
 ### Quantity correction example
 
 | Action | Billable | Sent | Unsent | Withdrawal |
-| --- | ---: | ---: | ---: | --- |
+|---|---:|---:|---:|---|
 | Add two teas | 2 | 0 | 2 | None |
 | Send batch 1 | 2 | 2 | 0 | None |
 | Increase to five | 5 | 2 | 3 | None |
@@ -204,7 +355,9 @@ Preparation progress sums remaining quantities by status. Exclude cancelled and 
 | Increase to six | 6 | 5 | 1 | None |
 | Reduce to one | 1 | 1 | 0 | Three from batch 2 and one from batch 1 |
 
-The reduction first consumes the held unit. The remaining unit in batch 1 keeps its preparation status. The two withdrawal allocations count as one correction of one order line.
+The reduction consumes the held unit first. The remaining unit in batch 1 retains its preparation status.
+
+The two withdrawal allocations count as one correction of one order line.
 
 ### Instruction replacement
 
@@ -217,143 +370,189 @@ affectedSentQuantity <= sent quantity
 affectedQuantity - affectedSentQuantity <= unsent quantity
 ```
 
-The client identifies the sent and held portions explicitly. Allocate the selected sent portion against the newest batches first.
+The client identifies the submitted and held portions explicitly. Allocate the submitted portion against the newest batches first.
 
-Reduce the original line by `affectedQuantity`. Record withdrawals for exactly `affectedSentQuantity`. The replacement has its own line ID, the corrected preparation instructions, inherited performer shares and an unsent quantity equal to `affectedQuantity`.
+Reduce the original line by `affectedQuantity`. Record withdrawals for exactly `affectedSentQuantity`.
 
-An entirely unsent line can be edited in place when the whole quantity is affected. A partial held-only change splits the line without a withdrawal. A submitted instruction is never overwritten.
+The replacement receives a distinct ID, corrected instructions, inherited performer shares and an unsent quantity equal to `affectedQuantity`.
 
-Example with two sent and three held burgers at KWD 3.000:
+A wholly held line edited in full can retain its original ID. A partial held-only change splits without a withdrawal.
+
+Build the mixed-line regression by adding two burgers, sending all two and adding three more to the same accepted line.
 
 | Line | Before | Change | After |
-| --- | --- | --- | --- |
-| Original Extra cheese | Two sent, three held | Replace one sent portion | One sent, three held |
+|---|---|---|---|
+| Original Extra cheese | Two sent, three held | Replace one submitted portion | One sent, three held |
 | New No onion | Absent | One corrected portion | Zero sent, one held |
-| Original kitchen allocation | Two units | Retract one | One unit retains its status |
+| Original kitchen allocation | Two units | Withdraw one | One unit retains its status |
 
-With a KWD 2.750 replacement, the original line totals KWD 12.000 and the replacement totals KWD 2.750. The new bill totals KWD 14.750 before other adjustments. The audited withdrawal is KWD 3.000.
+At KWD 3.000 for each original burger and KWD 2.750 for the replacement, the confirmed total becomes KWD 14.750.
+
+The withdrawal value is KWD 3.000. The next full send contains the four outstanding portions.
 
 ## Sent-item retraction
 
 New table `restaurant_order_item_voids`.
 
-A row represents one withdrawal from an original kitchen allocation. Several rows may belong to a single logical correction.
+Each row represents one withdrawal from an original kitchen allocation. Several rows may belong to one logical correction.
 
 | Column | Type | Rule |
-| --- | --- | --- |
-| `id` | uuid, primary key | Audit and kitchen notice identity. |
+|---|---|---|
+| `id` | uuid, primary key | Audit and notice identity. |
 | `tenant_id` | uuid, required | Tenant of the locked order. |
 | `branch_id` | uuid, required | Branch of the locked order. |
 | `correction_id` | uuid, required | One ID for the accepted correction or cancellation. |
-| `restaurant_order_id` | uuid, required | Original restaurant order. |
-| `restaurant_order_item_id` | uuid, required | Original bill line and instructions. |
+| `restaurant_order_id` | uuid, required | Original order. |
+| `restaurant_order_item_id` | uuid, required | Original line and instructions. |
 | `kitchen_order_item_id` | uuid, required | Original kitchen allocation. Its parent identifies the batch. |
 | `quantity` | integer, required | Positive submitted quantity withdrawn. |
-| `unit_price` | numeric(14,3), required | Original accepted modifier-inclusive unit price. |
+| `unit_price` | numeric(14,3), required | Modifier-inclusive accepted price at withdrawal. |
 | `value` | numeric(16,3), required | Exact withdrawn value before header discount and tax. |
-| `reason` | text, required | Validated listed cancellation reason. |
+| `reason` | text, required | Validated listed reason. |
 | `voided_by` | uuid, required | Actual tenant user performing the correction. |
-| `voided_at` | timestamptz, required | Server confirmation time shared by the correction's allocations. |
-| `pos_opening_entry_id` | uuid, nullable | The voiding user's applicable open shift at confirmation, if any. |
+| `voided_at` | timestamptz, required | Server confirmation time shared by all allocations in the correction. |
+| `pos_opening_entry_id` | uuid, nullable | Voiding user's applicable open shift at confirmation. |
 | `acknowledged_by` | uuid, nullable | Authorized kitchen user. |
 | `acknowledged_at` | timestamptz, nullable | Server acknowledgement time. |
 
-Require positive quantity, nonnegative value and paired acknowledgement fields. Enforce one allocation per `(tenant_id, correction_id, kitchen_order_item_id)`.
+Require positive quantity, nonnegative value and paired acknowledgement fields.
 
-Use tenant-qualified references to restaurant order, restaurant line, kitchen line, users and opening. Verify the associated opening belongs to the actor and is valid in the operation's scope. A caller cannot choose the opening.
+Enforce one withdrawal per `(tenant_id, correction_id, kitchen_order_item_id)`.
+
+Use tenant-qualified references to the order, restaurant line, kitchen allocation, users and opening.
+
+Verify that the opening belongs to the actual actor. A client cannot choose the opening.
 
 Add indexes for:
 
-- `(tenant_id, kitchen_order_item_id)` for effective submitted quantities.
+- `(tenant_id, kitchen_order_item_id)` for remaining quantities.
 - `(tenant_id, branch_id, voided_at, voided_by)` for daily reporting.
-- `(tenant_id, pos_opening_entry_id, voided_by)` for shift reporting.
+- `(tenant_id, pos_opening_entry_id, voided_by)` for opening reporting.
 - `(tenant_id, branch_id, voided_at)` where `acknowledged_at IS NULL` for outstanding notices.
 
-The financial evidence is immutable. Acknowledgement can set only its own fields and only once.
+Financial evidence is immutable. Acknowledgement sets only its own fields and only once.
 
 ### Count and valuation
 
-Group allocation rows by `(tenant_id, correction_id, restaurant_order_item_id, voided_by)`.
-
-For each group:
+Group by `(tenant_id, correction_id, restaurant_order_item_id, voided_by)`.
 
 ```text
 withdrawn quantity = sum of allocation quantities
 count              = 1
-value              = withdrawn quantity × accepted unit price
+value              = withdrawn quantity × accepted unit price at withdrawal
 ```
 
-Use `mulMoney` and the existing exact money helpers. Compute the line value before header discount and tax. Preserve three-decimal storage and half-up rounding. The allocation values must sum to that same line value.
+Use `mulMoney` and the shared exact money helpers. Apply three-decimal storage and half-up rounding per line.
 
-Count multiple affected lines separately within a cancellation. A single affected line spanning several batches counts once. Never include unsent removals.
+A line spanning several batches retains one logical count. Its allocation values must sum to its logical value.
+
+A cancellation affecting several restaurant lines counts each affected line separately.
+
+Exclude held removals.
+
+If an authorized change increases a sent burger from KWD 3.000 to KWD 3.250 before withdrawal, the withdrawal is KWD 3.250. Retain the separate old-price and new-price activity entry.
 
 ### Shift and daily membership
 
-Resolve the actor's applicable opening using the existing `findOpenShiftOfCashier` lock and branch checks before locking the bill. An absent applicable opening produces null and does not prevent the withdrawal.
+Resolve the actor's applicable opening using `findOpenShiftOfCashier` and existing tenant and branch checks before locking the order.
 
-Keep the opening identity immutable after confirmation. Do not stamp the restaurant order with an opening.
+An absent opening produces null. Never require an opening solely to perform an authorized withdrawal.
 
-The shift aggregate filters by tenant, visible opening, authorized branch and applicable closing cutoff. Group by the actual actor.
+Keep the recorded opening immutable.
 
-The daily aggregate filters every audit row by tenant, permitted branches and `voided_at` using the existing daily-summary `dayStart` and `dayEnd`. Use the same server-local date construction and inclusive bounds. Standardize the recorded timestamp to millisecond precision at the boundary.
+Shift detail and close filter by tenant, visible opening, authorized branch and applicable historical cutoff. Group by `voided_by`.
 
-Unassigned withdrawals appear in the daily result. A cancelled or repeated close does not multiply audit facts. Station 2.7 changes the reporting boundary together with the trade summary.
+The daily aggregate filters by tenant, authorized branches and `voided_at` using the existing inclusive server-local `dayStart` and `dayEnd` boundaries.
 
-Withdrawal evidence creates no independent sale, tender, refund, cash movement, stock deduction or voucher.
+Use millisecond precision for the stored confirmation time.
+
+A withdrawal without an opening appears only in the daily report. Cancelled and repeated closing entries cannot multiply audit facts.
+
+Two users performing withdrawals during separate personal openings produce separate shift results. Daily reporting includes both users and the authorized user without an opening.
+
+Withdrawal evidence creates no independent sale, tender, refund, cash movement, inventory deduction or voucher.
 
 ## Preparation transitions and visibility
 
 | Current status | Allowed next status |
-| --- | --- |
+|---|---|
 | `pending` | `preparing`, `cancelled` |
 | `preparing` | `ready`, `cancelled` |
 | `ready` | `served`, `cancelled` |
 | `served` | None |
 | `cancelled` | None |
 
-Use one transition function for the individual and bulk paths.
+Use one transition function for individual and bulk operations.
 
-- All Ready advances pending lines through preparing before ready.
-- Mark Served processes ready lines only.
-- A full withdrawal cancels remaining nonterminal work.
-- A partial withdrawal preserves the remaining preparation status.
-- A financial correction of served units preserves their served history.
-- Preparation cancellation does not silently remove a guest charge.
-- Bump sets `left_screen_at` without inventing a served status.
+Individual actions compare the displayed status and remaining quantity with the locked allocation. A discrepancy returns a conflict and fresh authorized state.
 
-A new ticket is active when it has no departure timestamp, its parent is not cancelled, and at least one remaining unit is pending, preparing or ready.
+- All Ready advances pending work through preparing to ready.
+- Mark Served processes ready work only.
+- A full withdrawal cancels remaining nonterminal preparation.
+- A partial withdrawal preserves the remaining status.
+- A withdrawal of served units preserves their served history.
+- Preparation cancellation does not change the customer charge.
+- Bump records `left_screen_at` without inventing service.
 
-An earlier dine-in batch leaves at payment. The automatic settlement batch remains active. Takeaway and delivery batches stay visible after payment until bumped or fully served.
+A ticket has active work when it has no departure timestamp and at least one remaining pending, preparing or ready unit.
 
-Legacy visibility also requires an `open` or `closed` restaurant parent. Legacy tickets of completed or cancelled orders are excluded by the query.
+A cancelled restaurant parent cannot have active preparation.
 
-Outstanding withdrawal notices use their own acknowledgement predicate. Ticket departure does not acknowledge them.
+### Paid visibility
+
+| Ticket | Result |
+|---|---|
+| Earlier dine-in batch | Leave at payment without changing preparation status. |
+| Automatic dine-in settlement batch | Stay active and paid until bumped or fully served. |
+| Takeaway or delivery batch | Stay active and paid until bumped or fully served. |
+| Fully withdrawn, served or empty batch | Exclude from active work. |
+| Outstanding withdrawal notice | Remain independently visible until acknowledged. |
+
+### Legacy visibility
+
+An unnumbered legacy header contains allocations with null `submitted_quantity`.
+
+An open or closed legacy order uses its linked operational baseline when the association is unambiguous.
+
+Freeze that baseline under the order lock before a subsequent quantity mutation, settlement or linked completion requires it.
+
+Previously completed or cancelled legacy work has no station settlement evidence. Exclude it through the active query. Do not rewrite it.
+
+For a legacy order that passes through post-migration settlement, preserve the frozen baseline and verified sale association. The new sale's restaurant snapshots identify a settlement performed by the new writer.
+
+Apply the same Q1 departure rule to these allocations as to new work. A subsequently completed takeaway or delivery parent cannot by itself hide its retained paid work.
+
+A legacy bill already paid but awaiting completion at migration must recover against its original sale. Apply the applicable departure and baseline rules during that recovery. Never create another sale.
 
 ## Paid delivery progression
 
-The existing delivery statuses remain unchanged.
+The canonical field is `restaurant_orders.delivery_status`.
 
 | Current delivery status | Accepted progression |
-| --- | --- |
-| `pending` | `dispatched` |
+|---|---|
+| Null or `pending` | `dispatched` |
 | `dispatched` | `in_transit` |
 | `in_transit` | `delivered` or `failed` |
-| `delivered` | No further progression |
-| `failed` | Preserve existing supported recovery behaviour without introducing a new financial transition. |
+| `delivered` | None |
+| `failed` | None |
 
-Permit the operational fields used by dispatch, including `driver_name`, `driver_phone` and `estimated_delivery_time`. Set `actual_delivery_time` on successful delivery using the server.
+The existing delivery page exposes no subsequent action after failure. Preserve that behaviour.
 
-Use a separate validated operation on the existing order PUT. After payment, reject a request that mixes delivery progression with price, quantity, fee, tip, discount, customer, table, order type, cancellation or other financial changes.
+Permit the existing operational dispatch fields `restaurant_orders.driver_name`, `restaurant_orders.driver_phone` and `restaurant_orders.estimated_delivery_time`.
 
-A cancelled restaurant bill cannot progress as a live delivery.
+Set `restaurant_orders.actual_delivery_time` on confirmed delivery using the server.
+
+Use a separate validated operation on order PUT.
+
+After payment, reject financial, item, customer, table, delivery-fee and cancellation changes. Preserve payment, order totals, sale identity and kitchen visibility during operational delivery progression.
 
 ## Settlement and receipt snapshots
 
 Existing `sales` and `sale_items` tables.
 
 | Table | Proposed column | Purpose |
-| --- | --- | --- |
-| `sales` | `restaurant_order_no` varchar(50), nullable | Original restaurant order number. |
+|---|---|---|
+| `sales` | `restaurant_order_no` varchar(50), nullable | Original accepted restaurant order number. |
 | `sales` | `restaurant_order_type` existing order type enum, nullable | Accepted service type. |
 | `sales` | `restaurant_table_name` varchar(50), nullable | Original table label. |
 | `sales` | `restaurant_server_name` text, nullable | Original assigned server display name. |
@@ -361,74 +560,96 @@ Existing `sales` and `sale_items` tables.
 | `sale_items` | `restaurant_modifiers` jsonb, nullable | Accepted modifier IDs, names and decimal-text prices. |
 | `sale_items` | `restaurant_notes` text, nullable | Accepted preparation notes. |
 
-Retain existing sale, payment, quantity, item, price, performer and financial columns.
+Write snapshots during sale creation in both settlement writers. Dedicated persistence tests belong to PR 1.
 
-Write snapshots during sale creation. Check the tenant-qualified restaurant line association. Match by stable line ID even when several lines have identical catalogue IDs and prices.
+Validate the tenant-qualified restaurant line association. Match by stable line ID when catalogue IDs and prices coincide.
 
-Preserve original sale metadata on repeated completion. Historical sales without these snapshots continue to print their original stored financial data. Never populate missing historical details using current table or staff assignments.
+Use the server-derived financial projection for existing `sale_items.quantity`, `sale_items.unit_price`, `sale_items.discount`, `sale_items.tax_amount`, `sale_items.tax_rate`, `sale_items.tax_template_id`, `sale_items.tax_breakdown` and `sale_items.total`.
 
-Use a partial unique index on `(tenant_id, restaurant_order_id)` for non-void, non-return restaurant sales with a non-null association, after verifying existing data. Preserve the existing order lock and duplicate-sale checks.
+Preserve existing sale-line amount semantics and represent the authorized header discount once. The line allocation supplies the exact discounted tax basis. Do not apply that allocation a second time to the sale total or receipt.
+
+Keep the existing sale header discount, tax, amount, payment, performer and accounting columns.
+
+Preserve original sale metadata on repeated completion. Historical sales without snapshots continue to print their stored financial records. Never reconstruct missing service labels from current assignments.
+
+Add a partial unique index on `(sales.tenant_id, sales.restaurant_order_id)` where `restaurant_order_id IS NOT NULL`, `status <> 'void'` and `is_return = false`.
+
+Validate legacy associations before installing the index. Keep the existing order lock and duplicate-sale checks.
 
 ## Tenant and branch enforcement
 
-Use `withTenant`, `withTenantTransaction` or their `withAuthTenant*` equivalents. Require the tenant predicate on every tenant-owned read and write.
+Use `withTenant`, `withTenantTransaction` or the existing `withAuthTenant*` equivalents for application operations.
 
-Use tenant-qualified foreign keys where needed. Give the new branch-stamped audit table the existing restrictive operational branch policy and tenant RLS. Register the table and handlers in the scope coverage checks.
+Filter every tenant-owned read and write explicitly by tenant. Validate each supplied reference against its tenant, company, business and branch scope.
 
-Kitchen allocations inherit branch scope through their restaurant parent. Join to the visible parent before loading child details. A concealed parent and a missing parent have the same response.
+Give the new branch-stamped withdrawal table tenant RLS and the existing restrictive operational branch policy.
 
-Pass tenant identity into the tax resolver and qualify all relevant item, template, template-item, modifier group, modifier association and opening queries. Validate child references independently of RLS.
+Register new tables and handlers in the branch coverage checks.
 
-Preserve company-screen access for unassigned table discovery and assignment. A scoped order read can expose only its authorized service details.
+Kitchen allocations inherit authorization through their restaurant parent. Load the scoped parent before child details.
+
+A concealed resource and a missing resource produce the same response.
+
+Pass tenant identity through tax resolution. Qualify relevant item, template, template-child, modifier group, association and opening queries.
+
+Preserve company-screen access for table discovery and assignment.
+
+The existing protected `cascadeDeleteTenant` operation is the only privileged lifecycle exception. Its reason and restrictions appear in [Complexity Tracking](plan.md#complexity-tracking).
 
 ## Transaction and lock order
 
-1. Authenticate the current tenant user, membership and required permission.
-2. Reserve or replay the command using station 1.10 inside tenant context.
-3. Preserve the existing financial writer's hierarchy and opening lock order. Resolve an applicable voiding-user opening before the order lock.
-4. Lock the scoped restaurant order. A new order claim locks its target table before committing the first line.
+1. Authenticate the current tenant user and verify membership and action permission.
+2. Resolve or reserve the station 1.10 command inside the applicable transaction.
+3. Preserve the financial writer's existing hierarchy and opening lock order. Resolve an applicable voiding-user opening before locking the bill.
+4. Lock the scoped restaurant order. For a new claim, lock the target table before confirming the first line.
 5. Lock applicable tables, order lines, kitchen headers and allocations in stable order.
-6. Check version, ancestry, ownership, state, affected quantities and monetary inputs.
-7. Write all accepted order, kitchen, audit and idempotency facts together. Use the enclosing financial transaction for settlement.
-8. Abort the outer operation on failure. Flush deferred effects only after commit.
+6. Check version, ancestry, ownership, state, affected quantities and exact monetary inputs.
+7. Write accepted order, kitchen, activity, withdrawal, sale and idempotency facts in the same transaction where applicable.
+8. Abort the outer operation on failure.
+9. Flush deferred effects only after commit.
 
-A linked-only recovery must not collect another payment or create a new shift requirement for a payment already recorded.
+Linked-only completion cannot require a second payment or a new collection opening.
 
 ## Migration boundaries
 
-Use one migration in `drizzle/`, **next free number, assigned by the PM**. The inspected baseline ends at `0157_payment_shift.sql`. Recheck the preceding journal entry after B9 and other merges.
+Use one migration in `drizzle/`, **next free number, assigned by the PM**.
 
-Use no embedded `BEGIN` or `COMMIT`. Keep the script compatible with the startup transaction. Add the corresponding journal entry with a later `when`.
+The inspected baseline ends at `0157_payment_shift.sql`. Recheck the preceding journal entry after B9 and intervening merges.
 
-**Data change.** Limit any backfill to provable restaurant ownership and linkage needed by current operations. Describe existing kitchen associations as a legacy baseline. Do not manufacture verified submission history.
+Use no embedded `BEGIN` or `COMMIT`. Add the corresponding journal entry with a strictly later `when`.
 
-1. Add the new nullable fields, audit table, tenant policies and applicable keys.
-2. Validate tenant ancestry, original restaurant-to-kitchen associations, order-to-sale links and active table assignments.
-3. Preserve null `submitted_quantity` and null `batch_no` for legacy kitchen rows. Keep their historic identities and preparation statuses.
-4. Treat a single valid positive linked legacy restaurant line as the current operational baseline for that allocation. The baseline is an estimate of existing work. It provides no evidence of the original submission quantity or instructions.
-5. Before the first subsequent bill mutation that would change the legacy quantity, freeze its pre-change value under the order lock. Continue to subtract only withdrawals recorded after migration. A new increase is outstanding and uses a new verified batch.
-6. Where an occupied table has one provable matching running order, fill a missing `current_order_id`. Preserve an existing valid pointer. Use a repeat-safe predicate.
-7. Exclude legacy empty tickets and completed or cancelled legacy work through active-read predicates. Perform no historical visibility updates.
-8. Fail safely on ambiguous parentage, duplicate running claims, contradictory sale links or allocations that cannot establish a safe baseline. Report the structural finding without deleting, cancelling or merging records.
-9. Install the remaining constraints and indexes after validation.
+**Data change.** Limit backfill to provable restaurant ownership and linkage needed by current operations. Describe existing kitchen associations as a legacy baseline.
 
-A new numbered batch must contain only verified positive submitted quantities. Legacy headers cannot receive new menu additions.
+1. Add new nullable fields, withdrawal records, tenant policies and applicable keys.
+2. Validate tenant ancestry, existing order-to-kitchen associations, sale links and active table assignments.
+3. Preserve null `submitted_quantity`, `legacy_baseline_quantity` and `batch_no` on historical rows during migration.
+4. Preserve existing kitchen identities, preparation statuses and departure history.
+5. Treat a single valid legacy association as the current operational baseline only. Freeze it lazily when a subsequent eligible operation requires it.
+6. Fill a missing `current_order_id` only where an occupied table has one provable matching running order. Preserve valid pointers.
+7. Exclude historical empty and terminal legacy work through read predicates. Perform no visibility backfill.
+8. Fail safely on conflicting ownership, duplicate allocations with no safe baseline, mismatched ancestry or contradictory sale links.
+9. Install remaining validated constraints and indexes.
 
-Historical cleanup of production orders, financial discrepancies and ambiguous orphaned work requires a separate owner decision. It is outside station 5.0.
+New numbered batches contain only verified positive submitted quantities. Never append menu additions to legacy headers.
+
+Historical production cleanup, financial repairs and ambiguous orphan resolution require separate owner authorization.
 
 ## Migration replay and tenant lifecycle
 
-Extend `src/lib/db/test-support/replay-migrations.ts` with a test-only journal cutoff. Preserve the default full migration behaviour.
+Extend `src/lib/db/test-support/replay-migrations.ts` with a test-only journal cutoff. Preserve default complete replay.
 
-Create the predecessor schema, seed both tenants and apply all pending station statements inside one outer transaction. Verify rollback covers schema, linkage updates, constraints and indexes. Repeat the eligible backfill predicates after a successful migration and prove that the baseline does not change.
+Create the predecessor schema. Seed both tenants. Apply pending journal statements inside one outer transaction.
 
-Update `cascadeDeleteTenant` in `src/lib/billing/delete-tenant.ts` within its existing protected deletion transaction.
+Verify rollback includes columns, linkage changes, constraints and indexes. Repeat successful backfill predicates and verify unchanged results.
 
-- Preserve existing subscription locks and unsettled-payment checks.
-- Clear tenant-owned `restaurant_tables.current_order_id` before deleting restaurant orders.
-- Break the tenant-owned `restaurant_orders.sale_id` and `sales.restaurant_order_id` cycle before deleting either target.
-- Clear or remove the new sale-item restaurant reference before removing restaurant lines.
-- Remove dependent retractions before kitchen allocations.
+Update `cascadeDeleteTenant` inside its existing privileged `db.transaction`.
+
+- Preserve subscription and tenant locks, gateway-payment locks and unsettled-payment checks.
+- Filter every tenant-owned statement by `tenant_id`. Never load tenant-owned rows by ID alone.
+- Clear tenant-owned `restaurant_tables.current_order_id` before deleting referenced orders.
+- Break the tenant-owned `restaurant_orders.sale_id` and `sales.restaurant_order_id` cycle.
+- Clear or remove restaurant-line references from sale items before deleting those restaurant lines.
+- Remove withdrawal records before kitchen allocations.
 - Remove remaining kitchen, reservation, restaurant, performer, opening and sale children in foreign-key-safe order.
-- Qualify every update and deletion by the tenant.
-- Test deletion with an occupied bill, linked sale, original submitted work and acknowledged and outstanding withdrawal history. Preserve the second tenant unchanged.
+
+Prove that deleting one disposable tenant with an occupied table, linked sale, submitted work and acknowledged and outstanding withdrawals leaves the second tenant unchanged.

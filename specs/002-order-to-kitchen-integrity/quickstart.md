@@ -1,52 +1,73 @@
 # Validation guide — Station 5.0
 
-Run after implementation on an isolated checkout. This guide defines expected outcomes. No implementation tests or browser checks have been run for this revision.
+Run after implementation in an isolated checkout.
+
+This guide defines expected outcomes. No implementation tests or browser checks have been run for this revision.
 
 Use the [restaurant order](contracts/restaurant-orders.md), [kitchen](contracts/kitchen.md) and [settlement and reporting](contracts/settlement-and-reporting.md) contracts.
 
 ## Setup
 
-1. Confirm the integration base contains the payments lead's actual B9 writer. Record the PM-assigned migration number and preceding journal entry.
-2. Before PR 2, confirm the payments-owned drawer product-stock and GL parity fix and its comparison test.
-3. Install repository dependencies with `npm ci` in the isolated implementation checkout if necessary.
-4. Use PGlite for automated persistence tests. Use `createMigratedPglite` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts`.
-5. For the manual rehearsal, prepare a separate disposable PostgreSQL 18 instance on the local machine. Verify the host, port and database name before starting the application. Never target a shared, staging or production database. Do not print connection strings or secrets.
-6. Use the repository's normal local two-role configuration. Ensure the restricted `app_user` role and tenant transaction settings exercise RLS. Use the approved local startup migration and fixture process. Do not hand-apply station SQL.
-7. Use the existing system defaults, registration, restaurant setup and menu configuration described in the [readiness walkthrough](../../docs/pospay/RESTAURANT_PILOT_READINESS.md).
-8. Start the custom development server with `npm run dev` only after verifying the disposable database target. Use the tenant subdomain and local sign-in flow. `npm run dev:next` alone does not provide the custom WebSocket server.
-9. Allow local WebSockets. Confirm an established connection in the browser network panel and a live kitchen display.
+1. Confirm the integration base contains the actual merged B9 writer. Record its revision and tender contract.
+2. Record the PM-assigned migration number and preceding journal entry.
+3. Before PR 2, confirm the payments-owned drawer product-stock and GL parity fix and its passing comparison test.
+4. Install repository dependencies with `npm ci` in the isolated implementation checkout if necessary.
+5. Use `createMigratedPglite` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts` for automated persistence tests.
+6. Prepare a disposable PostgreSQL 18 instance on the local machine for browser and concurrency rehearsal. Verify the host, port and database name without printing connection strings or secrets.
+7. Use the repository's normal two-role configuration. Ensure the restricted `app_user` and tenant transaction settings exercise RLS.
+8. Use the approved local startup migration and fixture process. Do not hand-apply station SQL.
+9. Follow the setup and menu configuration in the [readiness walkthrough](../../docs/pospay/RESTAURANT_PILOT_READINESS.md).
+10. Start the custom server with `npm run dev` after verifying the disposable target. `npm run dev:next` alone does not provide the custom WebSocket server.
+11. Allow local WebSockets. Confirm an established connection in the browser network panel.
+12. Open separate contexts for two cashiers, two kitchen displays and unauthorized users.
 
-Use separate browser contexts for two cashiers, the kitchen and unauthorized users.
+Never use a shared, staging or production database.
 
 ## Fixture
 
-Create independent tenants A and B. Give tenant A two operational branches, A1 and A2. Give tenant B its own restaurant and branch.
+Create independent tenants A and B.
+
+Tenant A has branches A1 and A2. Tenant B has its own restaurant and authorized branch.
 
 | User | Effective access |
-| --- | --- |
-| Cashier A | Tenant A, company-level scope, restaurant management and POS settlement. Active register in A1. |
-| Cashier B | Tenant A, company-level scope, same service branch and authorized actions, separate identity and device. |
+|---|---|
+| Cashier A | Tenant A, company-level scope, restaurant management and POS settlement. Active register and personal opening in A1. |
+| Cashier B | Tenant A, company-level scope, restaurant management and POS settlement. Separate identity, device, register and personal opening in A1. |
 | Scoped cashier | Tenant A, A1 only, authorized restaurant management and applicable payment actions. |
 | Cook | Tenant A, A1, `manageRestaurantOrders`. |
-| Waiter | Tenant A, A1, restaurant management with no personal open shift for the unassigned withdrawal case. |
+| Waiter | Tenant A, A1, restaurant management and no personal open shift. |
 | Sales-only user | `createSales` without restaurant management. |
 | Colleague | Tenant A, A1, permitted existing opening-detail read, no managerial close authority. |
-| Summary manager | Authorized manager with existing `manageSales`, `createSales` and `managePOS` permissions. |
+| Summary manager | Existing `manageSales`, `createSales` and `managePOS` authority. |
 | Other branch user | Tenant A, A2 only. |
 | Other tenant user | Tenant B only. |
 
-Use Cashier A and Cashier B for available-table discovery, assignment and the principal dine-in rehearsal. The scoped cashier uses authorized order data for running-bill recovery.
+Use Cashier A and B for directory discovery, table assignment and the main dine-in rehearsal.
 
-Set KWD and Kuwait display time. Include a fixture where company display time differs from server time for Q9.
+Use the scoped cashier for authorized order-based recovery.
 
-Open a shift with a known cash float. Enable cash, card and KNET. Configure the existing product stock, recipe ingredient, customer and GL fixtures. Record starting quantities and balances.
+Set KWD and Kuwait display time. Include a fixture where company display time differs from server time.
 
-Create eight tables in two areas. Include available T1 and T7, a reserved table, an unavailable table and a table assigned to an existing server.
+Open the two independent cashier shifts with known floats. Enable cash, card and KNET.
 
-Use a zero-tax menu for B3. Add separate inclusive, exclusive and exempt tax fixtures.
+Configure tracked product stock, a recipe ingredient, a customer and the existing GL configuration. Record initial balances and stock quantities.
+
+Create eight tables across two areas.
+
+Include:
+
+- Available T1 and T7.
+- A reserved table without a remaining active reservation at release.
+- A table with a pending reservation for the current business date.
+- A table with a confirmed reservation for the current business date.
+- An unavailable table.
+- An inactive table.
+- A table assigned to an existing eligible server.
+
+Use a zero-tax menu for B3. Add separate mixed-tax and exempt-customer fixtures.
 
 | Item | Accepted unit price |
-| --- | ---: |
+|---|---:|
 | Hummus | KWD 1.250 |
 | Karak Tea | KWD 0.250 |
 | Beef Burger | KWD 2.750 |
@@ -56,27 +77,59 @@ Use a zero-tax menu for B3. Add separate inclusive, exclusive and exempt tax fix
 | Kunafa | KWD 1.500 |
 | Orange Juice | KWD 0.750 |
 
-Link the burger modifiers through the existing modifier group and item association. Configure the existing restaurant cancellation reasons.
+Link the burger modifiers through the existing modifier group and item association.
 
-Include a restaurant service item with two eligible performers and an assigned server different from the settling cashier.
+Configure the current restaurant cancellation reasons.
+
+Include a service item with two eligible performers and an assigned server different from the settling cashier.
 
 The principal dinner bill contains Hummus, two Karak Teas and one burger with Extra cheese. Its total is KWD 4.750.
 
+## Delivery slice boundaries
+
+Run each scenario only when its implementing slice exists.
+
+| Slice | Executable checks |
+|---|---|
+| PR 1 | Setup, Fixture, Automated regression baseline, sections 1–7, 9–12, 14–15, 19 and applicable section 22 cases, migration and lifecycle rehearsal, and the PR 1 responsive surfaces. Apply the exclusions below. |
+| PR 2 | Repeat PR 1. Add all picker and handover steps in sections 3–4, 7–10 and 15. Run sections 8, 13, 14, 17 and applicable section 22 cases. Run B14 with working WebSockets. |
+| PR 3 | Run the complete guide, including sections 16, 18, 20 and 21, partial All Ready recovery and every SC-001–014 sample. |
+
+### PR 1 exclusions
+
+The following steps require later UI work.
+
+- Section 3 steps 4–6. Keep the original bill attached and assign T1 directly after the missing-table assertions.
+- Section 4 step 3 and the equivalent delivery reload. Settle the attached bills directly.
+- Section 7 step 5 and performer restoration on another device. Verify the stored financial state through authorized detail and settlement.
+- All of section 8.
+- Section 9 steps 4–6. Test Hold, shortcuts and detached checkout on the attached bill. Test the saved order through existing detail.
+- Section 10 step 3. Complete the existing closed order from Orders.
+- Section 14 step 5, which requires PR 3 bulk actions. Defer the two-bill picker exercise in step 7 to PR 2.
+- Section 15's cross-device picker recovery. Exercise recovery through the existing Orders drawer and confirmed sale link.
+- Final receipt instruction rendering and reprint presentation in section 18. Verify stored snapshots directly in PR 1.
+- The PR 2 reconciliation cursor and B14 browser assertions.
+- The PR 3 report displays. Verify the underlying withdrawal records and values in PR 1.
+
+These exclusions do not defer automatic submission, rollback, payment guards, legacy checkout replay, snapshot persistence, event authorization or Q1 visibility.
+
+PR 2 also excludes section 14 step 5 and the PR 3 kitchen bulk-action assertions.
+
 ## Automated regression baseline
 
-Write each regression before its corresponding fix. Record the original failing observation and the passing result.
+Write each regression before its corresponding fix. Record its original failing observation and subsequent passing result.
 
 | Finding | Pre-fix failure | Expected result |
-| --- | --- | --- |
-| B1 | Adding a table item immediately creates kitchen work. Send produces only a toast. | Zero kitchen allocations before send. One submitted batch afterwards. |
-| B2 | Pre-table, takeaway and delivery additions can remain outside the persisted restaurant order. | All three service types persist before submission. Later table assignment retains existing lines. |
-| B3 | Removing one tea leaves the saved order at KWD 4.750 and the original kitchen quantity unchanged. | Confirmed bill immediately becomes KWD 4.500. One tea is withdrawn. |
-| B4 | Abandoned table selection occupies the table. Completion or cancellation leaves stale preparation. | No empty occupancy. Q1 settlement visibility and cancellation notices behave correctly. |
-| B5 | Pending-to-ready returns 400 while All Ready reports success. | Server applies both valid transitions and reports partial failures. |
-| B6 | Kitchen and receipt omit preparation details and service information. | Both show accepted instructions. Reprints retain original sale details. |
-| B7 | An occupied table is disabled and another POS cannot restore its bill. | An authorized device resumes the same order with its accepted quantities, adjustments and instructions. |
+|---|---|---|
+| B1 | Adding an item immediately starts kitchen work. Send produces only a toast. | Zero kitchen allocations before send. One complete batch afterwards. |
+| B2 | Pre-table, takeaway and delivery additions can remain outside a restaurant order. | Every service type persists before submission. |
+| B3 | Removing a tea leaves the saved bill at KWD 4.750. | Confirmed bill becomes KWD 4.500. One tea is withdrawn. |
+| B4 | Selection occupies an empty table. Completion and cancellation can leave work active. | No empty occupancy. Q1 departure and cancellation are correct. |
+| B5 | Pending-to-ready returns 400 while All Ready reports success. | Server performs permitted steps and reports failures. |
+| B6 | Kitchen and receipt omit preparation and service details. | Accepted instructions and service snapshots survive reprint. |
+| B7 | Occupied tables are disabled and a second POS cannot restore the bill. | Authorized devices resume the same order. |
 
-Also capture the original detached Hold/Recall path, menu re-pricing at checkout and mixed-line instruction ambiguity before their fixes.
+Also capture the detached Hold/Recall path, catalogue repricing, mixed-line ambiguity, restaurant floating discount allocation and client tax persistence.
 
 Use the existing test patterns.
 
@@ -97,11 +150,13 @@ Use the existing test patterns.
 - `src/components/pos/__tests__/ShiftCloseModal.test.tsx`
 - `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx`
 
-Use the current restaurant sale-link fixtures for ledger, opening, stock and tenant setup. Mock authentication and external effects where necessary. Use real migrated tables and route handlers for persistence claims.
+Use real migrated tables and actual route handlers.
 
-Add focused `*.pglite.test.ts` suites for submission, correction, settlement, kitchen actions, migration replay, tenant deletion and void reporting. Each tenant-data change requires coverage with both tenants.
+Mock authentication and external effects only where necessary.
 
-Update old fixtures that intentionally create empty restaurant headers or a single legacy kitchen order. Preserve their original money, scope, stock and replay assertions. Keep legacy migration fixtures separate from current creation tests.
+Every tenant-data change requires both tenants and separate branch authorization tests.
+
+Update fixtures that currently create empty headers or assume one kitchen order. Preserve their original money, stock, scope and replay assertions.
 
 ## Dinner service walkthrough
 
@@ -110,8 +165,8 @@ Update old fixtures that intentionally create empty restaurant headers or a sing
 1. Open the POS and kitchen in separate contexts.
 2. Select T7 and leave without adding an item.
 3. Verify T7 remains available and no restaurant order exists.
-4. Repeat with a reserved table. Preserve its reservation.
-5. Select T7 again. Add Hummus, two Karak Teas and a Beef Burger with Extra cheese.
+4. Repeat with a reserved table. Preserve its existing status and reservation.
+5. Select T7 again. Add Hummus, two Karak Teas and one Beef Burger with Extra cheese.
 6. Add the note `Cut in half`.
 7. Inspect the POS and Orders drawer.
 
@@ -120,17 +175,27 @@ Expected results:
 - One persisted bill with four accepted units.
 - Total KWD 4.750.
 - Four unsent units and zero sent units.
-- T7 points to the current order and is occupied.
-- No active kitchen ticket or creation notification.
-- Hold is hidden while the bill is attached.
+- T7 points to its current order and is occupied.
+- No kitchen ticket or creation notification.
+- Hold is hidden.
 - A failed save is visible and does not add a confirmed line.
+
+Repeat the first-item claim on a reserved table.
+
+Verify the selection itself changes nothing. The first saved item claims the table.
+
+Complete or cancel the bill. Verify `available` when no active reservation remains.
+
+Repeat with a pending reservation for the current business date and then a confirmed reservation. Both releases restore `reserved`.
+
+A reservation for another date, another table or another tenant cannot determine this release.
 
 ### 2. First and second submissions
 
 1. Press Send to kitchen.
 2. Record the order ID, batch ID, batch number and version.
-3. Inspect the kitchen and both POS devices.
-4. Press Send again without entering another item.
+3. Inspect both authorized kitchen displays.
+4. Press Send again without adding another item.
 5. Add Kunafa and Orange Juice.
 6. Verify the first batch remains unchanged.
 7. Send the additional items.
@@ -139,206 +204,290 @@ Expected results:
 
 - Batch 1 contains the original four units.
 - The burger retains Extra cheese and `Cut in half`.
-- The empty send returns a null batch and zero quantity. Its intent is resolved.
-- No empty ticket, creation event or false-success message appears.
+- The empty send returns a null batch and zero quantity.
+- No empty header, creation publication or false-success message appears.
 - Batch 2 contains only Kunafa and Orange Juice.
-- The original order number is unchanged.
-- Each submission is visible within 2 seconds under normal online conditions.
+- The restaurant order number is unchanged.
+- Each confirmed submission meets the connected timing requirement.
 
-Repeat with a third batch after the kitchen has marked an earlier item ready.
+Repeat with a third batch after an earlier kitchen item is ready.
 
 ### 3. Pre-table dine-in and recovery
 
-1. Start an unassigned dine-in bill.
+1. Start a dine-in bill without a table.
 2. Add Kunafa and Orange Juice.
-3. Attempt Send, Close for settlement and Pay before choosing a table.
+3. Attempt Send, Close for settlement and Pay before assignment.
 4. Reload the POS.
 5. Open Running bills and select the unassigned bill.
 6. Open the same bill on the second company-authorized device.
-7. Assign available T1 and send.
+7. Assign T1 and send.
 
 Expected results:
 
-- The original saved order totals KWD 2.250.
-- All three premature actions explain the missing table.
+- The saved order totals KWD 2.250.
+- All three premature actions identify the missing table.
 - The order remains open and editable.
-- No sale, tender or kitchen ticket is created by the refused actions.
-- Both devices restore the same order and line IDs.
-- Assignment retains the original quantities, prices and instructions.
+- No premature sale, payment or kitchen submission occurs.
+- Both devices restore the same order and line identities.
+- Assignment retains prices, quantities and instructions.
 - The successful batch contains both items once.
 
-Repeat by changing the unassigned bill to takeaway before sending. Verify the same saved order survives.
+Repeat by changing an unassigned unsent order to takeaway.
 
 Switch an assigned unsent bill to delivery. Verify conditional release of its previous table.
 
-After the first submission, changes to order type or table are refused without losing the confirmed bill.
+After first submission, reject changes to order type or table.
 
 ### 4. Takeaway and paid delivery
 
 1. Select Takeaway and add Grilled Chicken.
-2. Verify a persisted takeaway bill worth KWD 3.500 without a table.
+2. Verify a saved KWD 3.500 order without a table.
 3. Reload and reopen it through Running bills.
 4. Send and pay at the counter.
-5. Leave its preparation pending.
+5. Leave preparation pending.
 6. Repeat with delivery without address, phone or fee.
 7. Repeat with optional delivery details and a nonzero stored fee.
 
-Expected results:
+Verify:
 
-- Both types persist and reopen without a table.
-- The kitchen identifies the correct type.
-- Payment leaves outstanding work visible and marked paid.
-- Missing service details produce no invented label.
-- The stored delivery fee retains its pre-station arithmetic treatment.
-- Bump removes the ticket without changing preparation history.
+- Both types persist without a table.
+- The kitchen identifies the correct service type.
+- Payment retains outstanding preparation with a paid marker.
+- Optional labels are absent when their values are missing.
+- The stored delivery fee retains its existing arithmetic treatment.
+- Bump removes the paid ticket without changing preparation history.
 
 On the paid delivery order:
 
-1. Dispatch with a driver name, phone and estimated delivery time.
+1. Dispatch with a driver name, phone and estimated time.
 2. Advance to `in_transit`.
 3. Advance to `delivered`.
-4. Repeat on another delivery through `failed`.
-5. Attempt a combined dispatch and fee edit, a table change, a cancellation and a quantity edit after payment.
+4. Repeat on a different delivery through `failed`.
+5. Verify the existing failed state exposes no subsequent transition.
+6. Attempt dispatch, transit and delivery after failure.
+7. Attempt a mixed dispatch and fee edit, a table change, cancellation and quantity edit after payment.
 
-Verify successful operational progression and unchanged sale, tender, kitchen and order financial values. Reject each prohibited mixed or financial mutation.
+Confirm permitted progression and unchanged sale, tender, order amounts and kitchen work.
+
+Reject progression from `failed` and every prohibited mixed or financial mutation.
 
 ### 5. Correct a sent bill — B3
 
 Use a fresh KWD 4.750 T7 dinner bill.
 
-1. Submit the four units.
-2. Remove one Karak Tea. Select Wrong order.
-3. Inspect the accepted cart, saved order, kitchen allocation and outstanding notice before payment.
-4. Acknowledge the notice on a second kitchen screen.
+1. Submit all four units.
+2. Remove one tea using a listed reason.
+3. Inspect the confirmed cart, saved order, original allocation and outstanding notice.
+4. Acknowledge the notice on the second kitchen display.
 5. Collect cash KWD 2.000 and card KWD 2.500.
 6. Complete and print the sale.
 7. Retry restaurant completion against that sale.
 
 Expected results:
 
-- The confirmed amount changes immediately from KWD 4.750 to KWD 4.500.
+- The confirmed amount immediately changes from KWD 4.750 to KWD 4.500.
 - One tea remains billable.
-- One tea is withdrawn from its original kitchen work.
-- The void count is one and its value is KWD 0.250.
-- The notice identifies the original batch, item and reason-bearing audit record.
-- Acknowledgement changes neither the order amount nor report totals.
-- One sale totals KWD 4.500 and has the two accepted tenders.
+- One tea is withdrawn from its original batch.
+- One logical withdrawal has value KWD 0.250.
+- Acknowledgement does not change the amount or report totals.
+- One sale has the two accepted tenders.
 - Cart, order, sale and receipt differ by KWD 0.000.
-- A repeated completion creates no additional stock, cash or GL effect.
+- Repeated completion creates no additional stock, cash or GL effect.
 
-The wrong pre-fix restaurant amount is the 5.0 money regression. B9's inflated cash regression belongs to payments.
+Record the incorrect pre-fix restaurant amount separately from B9's payments-owned inflated cash regression.
 
 ### 6. Mixed quantities and targeted preparation corrections
 
-Run each case on an unpaid order.
+Use unpaid bills.
 
 | Action | Expected result |
-| --- | --- |
+|---|---|
 | Add three held teas and reduce to one | One held unit. No withdrawal. |
-| Send two teas and increase to five | Two submitted, three held. |
-| Reduce five to three before another send | Two submitted, one held. No withdrawal. |
-| Send two, send three more, add one, reduce six to one | Consume one held unit. Withdraw three from the latest batch and one from the earlier batch. Count one affected line. |
-| Change Extra cheese to No onion on a submitted burger | Retract the original instructions. Keep the replacement unsent at its newly accepted price. |
-| Change a note on one submitted portion | Preserve original instructions and price. The corrected portion waits for submission. |
-| Withdraw part of a preparing or ready line | The remaining quantity retains its confirmed status. |
-| Withdraw a served unit before payment | Preserve served history and remove its contribution to the bill. |
-| Remove the last held quantity | End the empty bill and release its table. No sale or ticket. |
-| Remove the last submitted quantity | End the bill and release the table. Keep the notice until acknowledged. |
-| Send after a correction | Submit only new and corrected outstanding units. |
+| Add two teas, send all and increase to five | Two submitted, three held. |
+| Reduce five to three before another send | Two submitted, one held. |
+| Add two, send all, add three, send all, add one and reduce six to one | Consume one held unit. Withdraw three from the latest batch and one from the earlier batch. Count one affected line. |
+| Change Extra cheese to No onion on submitted work | Withdraw original instructions. Keep the replacement held. |
+| Change a note on one submitted portion | Retain the accepted price. The replacement waits for submission. |
+| Withdraw part of a preparing or ready allocation | Preserve the remaining status. |
+| Withdraw a served portion before payment | Preserve served history. Remove its contribution to billing. |
+| Remove the last held quantity | End the bill and release its table without a sale. |
+| Remove the last submitted quantity | End the bill. Preserve the notice until acknowledged. |
+| Send after a correction | Submit only outstanding new and corrected quantities. |
 
-For the targeted mixed-line regression:
+For the mixed-line regression:
 
-1. Start with five Extra cheese burgers at KWD 3.000.
-2. Submit two portions and leave three held.
-3. Replace one submitted portion with No onion using `affectedQuantity: 1` and `affectedSentQuantity: 1`.
-4. Select a valid withdrawal reason.
-5. Read the original and replacement lines.
+1. Add two Extra cheese burgers at KWD 3.000 each.
+2. Send all outstanding quantities.
+3. Add three more portions to the same accepted line.
+4. Verify two submitted and three held portions.
+5. Replace one submitted portion with No onion using `affectedQuantity: 1` and `affectedSentQuantity: 1`.
+6. Supply a valid withdrawal reason.
+7. Read the original and replacement lines.
 
 Expected results:
 
-- Original line keeps its ID and four units, one submitted and three held.
-- New line has a different ID and one held No onion burger.
-- Previous allocation retains one unit at its current status.
+- Original identity retains four units, one submitted and three held.
+- The replacement has a distinct identity and one held No onion burger.
+- The original kitchen allocation retains one unit at its current status.
 - Withdrawal count is one and value is KWD 3.000.
 - Confirmed total is KWD 14.750.
-- The subsequent send contains only the four unsent portions.
-- An identical correction retry creates no additional allocation or replacement.
+- The next full send contains four outstanding portions.
+- Replaying the correction creates no additional allocation or replacement.
 
-Repeat with `affectedSentQuantity: 0`. Only a held portion changes. No withdrawal is generated.
+Repeat with `affectedSentQuantity: 0`. Only a held portion changes.
 
-Repeat against several batches. Check newest-first selection and reject impossible affected quantities before any data change.
+Repeat across multiple complete batches. Verify newest-first withdrawal.
 
-### 7. Ring-time prices and performer shares
+Reject impossible affected quantities without changing the bill.
+
+### Removal equivalence
+
+Create equivalent held-only, sent-only and mixed bills.
+
+Use DELETE on one and PUT with absolute `quantity: 0` on the other.
+
+Compare:
+
+- Permission and listed-reason requirements.
+- Confirmed quantities and totals.
+- Original batch withdrawals.
+- Price, value, actor and opening attribution.
+- Notice visibility.
+- Final-bill termination.
+- Reservation-aware table release.
+- Idempotent replay.
+
+Require identical business results. Reject negative quantities.
+
+### 7. Ring-time prices, header edits and performers
 
 1. Add a burger at KWD 2.750 with Extra cheese at KWD 0.250.
 2. Save and send the accepted KWD 3.000 line.
-3. Change the catalogue item price and modifier price.
-4. Disable the original modifier after acceptance.
+3. Change the catalogue item and modifier prices.
+4. Disable the accepted modifier.
 5. Reopen the bill on a second authorized device.
 6. Settle through POS.
-7. Repeat with completion from Orders.
+7. Repeat through Orders completion.
 
-Both payments must use KWD 3.000. The accepted instructions remain intact. No current-menu re-pricing occurs on handover, send or settlement.
+Both settlements use KWD 3.000 and the accepted instructions.
 
-Add another burger after the catalogue change. Verify the new addition uses the currently permitted selection and price.
+Add a new burger after the catalogue change. Verify current authorized pricing applies to the new addition.
 
-Check an authorized manual price change, a rejected unauthorized override and a note-only correction. A note-only correction preserves the accepted price.
+#### Price audit
 
-Add a restaurant service line with performer shares of 6000 and 4000 basis points. Reopen the bill and verify the original performer IDs and shares. Settle and compare existing sale performer records.
+1. Submit a burger at KWD 3.000.
+2. Change its price through an authorized override to KWD 3.250.
+3. Inspect the transactional price-change activity.
+4. Withdraw the submitted burger.
+5. Repeat the accepted price-change and withdrawal requests.
 
-Reject foreign users, duplicate users, unauthorized staff and totals other than 10000 basis points. Preserve the existing unassigned-line behaviour.
+Verify the activity contains the actual actor, line, original price, new price and confirmation time.
+
+The withdrawal value is KWD 3.250.
+
+Replays create no duplicate activity or withdrawal.
+
+Reject an unauthorized price change. Inject an activity-log failure and verify the original price remains intact.
+
+#### Header edits
+
+On an open unpaid bill:
+
+1. Assign a customer.
+2. Replace that customer with an exempt customer.
+3. Save a tip.
+4. Apply an authorized fixed discount.
+5. Replace it with an authorized percentage discount.
+6. On delivery, edit the optional address, phone, notes and fee.
+7. Clear permitted optional fields.
+8. Reload the confirmed order.
+9. Attempt a stale edit and an unauthorized adjustment.
+
+Verify each successful response contains the new header, recalculated totals and advanced version.
+
+Verify a failure preserves the last confirmed header and totals. The POS must not display rejected amounts as accepted.
+
+#### Exact money
+
+Run both settlement writers against equivalent fixtures.
+
+| Case | Expected result |
+|---|---|
+| One-fils total mismatch | Reject. No sale or automatic submission. |
+| KWD 0.001 discount over three equal KWD 1.000 lines | One stable line receives KWD 0.001. Total allocation equals KWD 0.001. |
+| Reordered submitted lines | Stable allocation and identical tax. |
+| Mixed inclusive and exclusive taxes | Exact discounted line bases, half-up taxes and exclusive-only addition to payable. |
+| Exempt customer | Zero applicable tax. |
+| Changed item with equal grand total | Reject the substituted bill. |
+| Manipulated client tax or discount | Never store the manipulated value. |
+| Unauthorized discount or excessive discount | Reject without changing the accepted bill. |
+
+Inspect stored sale and tax breakdown values directly. Require exact equality in fils.
+
+#### Performers
+
+Add a service item with shares of 6000 and 4000 basis points.
+
+Restore the original performer IDs and shares. Settle and compare the existing sale performer records.
+
+Reject foreign users, duplicate users, unauthorized staff and totals other than 10000 basis points.
+
+Preserve existing unassigned-line behaviour.
 
 ### 8. Reopen and race two devices
 
-1. Cashier A opens T7, submits two items and adds a third without sending.
-2. Record its order number, server, customer, prices, instructions, adjustments and version.
+1. Cashier A opens T7, sends two items and adds a third without sending.
+2. Record the order number, server, customer, instructions, prices, adjustments and version.
 3. Cashier B selects occupied T7.
 4. Compare the restored bill.
-5. Let A change the bill while B holds the previous version.
-6. Submit a conflicting correction and a stale payment from B.
-7. Refresh B and review the latest bill.
-8. Submit the outstanding quantity from both devices at approximately the same time.
+5. Let A change the bill while B holds an earlier version.
+6. Submit a conflicting correction and stale payment from B.
+7. Refresh B and review the current bill.
+8. Submit outstanding work concurrently from both devices.
 9. Settle from B.
 10. Inspect A without reloading.
 
 Expected results:
 
 - Both devices use the same order and line IDs.
-- The assigned server is unchanged.
-- A stale edit never overwrites an accepted change.
-- Concurrent submission creates one allocation per outstanding quantity.
-- Both devices converge on the confirmed paid or completed state.
-- A second collection cannot create another invoice.
+- The assigned server remains unchanged.
+- No stale request overwrites an accepted change.
+- Concurrent sends create one allocation per outstanding quantity.
+- Both devices converge on the confirmed state.
+- A second payment cannot create another invoice.
 
-Repeat through the scoped A1 user's running-bills picker. That user must not gain access to the company table directory. The user must not see A2 bills.
+Repeat using the scoped A1 user's running-bills picker.
 
-Start a different cart before selecting an occupied table. Verify an explicit switch preserves the unrelated cart and pending attempt.
+The scoped user cannot browse the company table directory or discover A2 bills.
 
-Have both company-level users attempt the first addition against the same available table. Only one bill may occupy it. The losing device retains its entered item and offers only an authorized existing bill.
+Start a different cart before selecting an occupied table. Verify an explicit switch preserves unrelated input and unresolved attempts.
 
-Use separate connections to the disposable local PostgreSQL instance for blocking and serialization behaviour that a single PGlite session cannot reproduce. Retain corresponding persisted-state tests in PGlite.
+Have both company-level users attempt a first addition against the same available table. The losing device retains its input and offers only an authorized existing bill.
+
+Use separate disposable local PostgreSQL connections for actual blocking behaviour. Keep corresponding persisted-state tests in PGlite.
 
 ### 9. Hold, Recall and detached sale protection
 
-1. Open and save a dine-in bill.
-2. Check Hold is hidden.
-3. Exercise the existing Hold handler and shortcut without relying on button visibility.
+1. Save a dine-in bill.
+2. Verify Hold is hidden.
+3. Exercise its handler and keyboard shortcut.
 4. Navigate to another bill.
-5. Recover the original bill through Running bills.
-6. Repeat after a reload with an unassigned dine-in, takeaway and delivery bill.
-7. Attempt an applicable restaurant POS sale without `restaurantOrderId`.
-8. Repeat with a missing order type and with an unrelated generic held-sale reference.
+5. Recover the original through Running bills.
+6. Repeat after reload for unassigned dine-in, takeaway and delivery.
+7. Attempt a restaurant POS sale without `restaurantOrderId`.
+8. Repeat with omitted type and an unrelated generic held-sale identity.
 9. Complete a valid payment through the original bill.
 10. Attempt drawer completion afterwards.
 
-Expected results:
+Verify no generic hold detaches the restaurant bill.
 
-- No generic hold detaches the saved restaurant bill.
-- All service types remain discoverable through authorized order data.
-- A missing association cannot create a sale, tender, inventory deduction or kitchen submission.
-- Generic Recall cannot produce a second payable copy.
-- Drawer recovery uses the original sale.
-- Retail Hold, Recall and supported returns retain their existing behaviour.
+A missing association creates no invoice, payment, stock deduction or kitchen submission.
+
+Generic Recall cannot produce a second payable copy.
+
+Drawer recovery uses the original sale.
+
+Preserve supported retail Hold, Recall and returns.
 
 ### 10. Unpaid close, cancellation and table reuse
 
@@ -347,416 +496,529 @@ Expected results:
 3. Reload and reopen the closed unpaid bill through Running bills.
 4. Complete it through the merged B9 tender flow.
 5. Repeat on a fresh order with several batches and one earlier withdrawal.
-6. Cancel with Customer left.
+6. Cancel with a configured reason.
 7. Start a new order on the released table.
-8. Retry completion or cancellation of the old order.
+8. Retry completion or cancellation of the former bill.
 
 Expected results:
 
 - Unpaid close creates no payment or departure.
 - The closed bill remains available for settlement.
-- Completion removes earlier dine-in batches and releases the table.
-- Cancellation withdraws each remaining submitted quantity exactly once.
-- Earlier withdrawals are excluded from the later cancellation.
-- Unacknowledged notices survive the original ticket's departure.
+- Completion removes earlier dine-in work and releases ownership.
+- Cancellation withdraws each remaining submitted quantity once.
+- Earlier withdrawals are excluded from subsequent cancellation.
+- Outstanding notices survive ticket departure.
 - Cancellation creates no sale, tender or cash movement.
-- Late recovery cannot change the current table owner.
+- Late recovery cannot change the newer owner.
+
+Repeat the release assertions with current active reservations and without active reservations.
 
 ### 11. Settlement with outstanding quantities — Q1
 
-Run the applicable cases through both POS and the Orders drawer.
+Run through POS and the Orders drawer.
 
 | Order | Before settlement | Required kitchen result |
-| --- | --- | --- |
-| Dine-in | All items previously submitted | Earlier batches leave with original preparation statuses intact. |
-| Dine-in | All items held | One new paid batch remains until bumped. |
-| Dine-in | Earlier batch and held additions | Earlier batch leaves. Only the automatic batch remains. |
-| Takeaway | Earlier batch and held additions | Both active batches remain paid until bumped or fully served. |
-| Delivery | Held items only | One paid batch remains until bumped or fully served. |
-| Any | Previously served and no held work | No new submission or active preparation. |
+|---|---|---|
+| Dine-in | All items previously submitted | Earlier batches leave with preparation statuses intact. |
+| Dine-in | All items held | One automatic paid batch remains until bumped or fully served. |
+| Dine-in | Earlier batch plus held additions | Earlier work leaves. Only the automatic batch remains. |
+| Takeaway | Earlier batch plus held additions | Both outstanding batches remain marked paid. |
+| Delivery | Held work only | One automatic paid batch remains active. |
+| Any | Previously served, no held work | No new batch or active preparation. |
+| Legacy takeaway or delivery settled after migration | Existing active allocation | Existing work remains paid until bumped or fully served. |
+| Legacy dine-in settled after migration | Existing preparation and a held addition | Earlier work leaves. The automatic batch remains paid. |
 
-Check batch and sale identities before and after the same payment retry. Check that departure alone never records served work.
+Check the batch and sale IDs before and after identical settlement replay.
 
-This is required in PR 1.
+Verify departure does not record service.
+
+Verify a completed legacy order that was already terminal before migration remains excluded without a visibility write.
 
 ### 12. Failed automatic send — mandatory rollback test
 
-Use isolated PGlite fixtures with a test-only database failure at the kitchen insert. Exercise failure after header insertion and after at least one submitted line. A rejecting trigger in the isolated fixture is suitable. Do not add a production failure flag.
+Use isolated PGlite fixtures with test-only database failures.
 
-1. Save a non-empty order with unsent quantities.
-2. Capture the confirmed version, table pointer, original batches and relevant financial row counts.
+Exercise failure after inserting a kitchen header and after inserting at least one allocation. A rejecting trigger in the isolated fixture is suitable.
+
+Do not add a production failure flag.
+
+1. Save a non-empty unpaid order with outstanding quantities.
+2. Capture its version, table pointer, existing batches and financial row counts.
 3. Attempt settlement.
-4. Verify the visible failure.
-5. Read affected records through tenant context.
+4. Confirm a visible failure.
+5. Read affected records in tenant context.
 6. Remove the isolated failure condition.
-7. Retry the original confirmed intent.
-8. Repeat with a financial writer failure after automatic submission has succeeded internally.
+7. Recover the original confirmed intent.
+8. Repeat with a financial writer failure after internal submission.
 
-For every failed settlement, assert zero additional:
+For each failed attempt, assert zero additional:
 
-- Kitchen headers and allocations.
-- Sales and sale items.
-- Tender and cash records.
+- Kitchen headers or allocations.
+- Sales or sale items.
+- Tender or cash records.
 - Customer balance, loyalty or gift-card effects.
-- Product and ingredient stock deductions.
-- Ledger effects.
-- Successful idempotency records and creation broadcasts.
+- Product or recipe stock deductions.
+- GL effects.
+- Successful idempotency results.
+- Kitchen creation publications.
 
-The original unpaid state, confirmed bill version, outstanding quantities and table ownership remain unchanged. An already closed drawer order stays closed and unpaid.
+The original unpaid state, version, outstanding quantities and table ownership remain unchanged.
 
-Complete ten deliberately failed automatic-send attempts across both writers. Each valid recovery produces exactly one batch and one sale.
+A closed drawer order stays closed and unpaid.
 
-This test is mandatory in PR 1.
+Complete ten deliberately failed automatic submissions across both writers.
+
+Each subsequent accepted recovery produces exactly one batch and one sale.
+
+This is mandatory in PR 1.
 
 ### 13. Financial parity — PR 2 gate
 
-Use the payments lead's merged parity implementation. Create equivalent confirmed bills with tracked product stock, recipe ingredients, a customer, authorized openings and enabled accounting.
+Use the payments lead's merged parity implementation.
 
-Settle one through POS and the other through Orders using equivalent accepted tender inputs.
+Prepare equivalent confirmed bills with tracked product stock, recipe ingredients, a customer, authorized openings and enabled accounting.
+
+Settle one through POS and the other through Orders using equivalent accepted tenders.
 
 Compare:
 
-- Sale totals and accepted lines.
+- Sale totals, accepted quantities and exact line calculations.
 - Tender methods and amounts.
 - Expected cash and collection opening.
-- Product-stock deductions.
-- Recipe inventory deductions.
-- Applicable customer balance changes.
+- Tracked product deductions.
+- Recipe ingredient deductions.
+- Customer balance changes.
 - Applicable balanced GL effects.
 
-Normalize generated document IDs before comparing equivalent effects. Verify each effect occurs once.
+Normalize generated document IDs.
 
-Run the concurrent settlement race on a shared closed unpaid bill. Exercise POS winning and drawer completion winning. Recover the losing attempt against the original sale.
+Require each financial effect exactly once.
 
-Reject PR 2 delivery if the payments-owned parity fix or comparison evidence is absent.
+Race the two writers on the same closed unpaid bill. Exercise both possible winners.
 
-Exercise existing tip, inclusive-tax, loyalty, header discount and sale-schema regression coverage before and after integration. Record existing payments-owned failures separately. Station 5.0 must introduce no new discrepancy or weaken an assertion.
+Recover the losing attempt against the original sale.
+
+Reject PR 2 delivery if the payments-owned parity fix or passing comparison is absent.
+
+Run existing inclusive-tax, loyalty and linked-tip recovery regressions before and after integration. Preserve their existing assertions and record payments-owned findings separately.
+
+The restaurant exact-arithmetic regressions must pass in PR 1 independently of generic retail work.
 
 ### 14. Lost responses, serialization and old attempts
 
-1. Allow a send to commit and drop its HTTP response.
-2. Recover the original intent after reload.
-3. Repeat for a multi-batch withdrawal and an instruction replacement.
+1. Allow a send to commit and discard its HTTP response.
+2. Recover the exact original intent after reload.
+3. Repeat for a multi-batch withdrawal and instruction replacement.
 4. Resolve a successful empty send.
 5. Resolve a confirmed partial All Ready response.
 6. Trigger rapid consecutive additions to the same bill.
 7. Open two different bills with pending commands.
 8. Attempt payment while a conflicting edit remains unresolved.
 9. Load a persisted pre-deployment `sale` attempt without method metadata.
-10. Replay a previously confirmed legacy sale response and its linked completion.
+10. Replay a previously confirmed legacy sale and its linked completion.
 
 Expected results:
 
-- The recovered method, endpoint, body and idempotency key match the original request.
-- An empty send resolves without a top-level sale ID.
-- A partial kitchen result resolves the original command and permits a separate retry.
+- Recovered method, endpoint, body and key match the original request.
+- Empty send resolves without a top-level sale ID.
+- A partial kitchen result resolves its original intent and permits a separate retry.
 - Consecutive additions use successive confirmed versions.
-- One bill never overwrites another bill's pending attempt.
-- Payment cannot overtake an unknown change on the same bill.
+- One bill cannot overwrite another bill's attempt.
+- Payment cannot overtake an unknown change.
 - Existing sale and return records remain readable.
-- A recorded pre-deployment sale replays without being re-priced or resubmitted.
-- An uncommitted old attempt cannot bypass current restaurant association requirements.
+- The legacy request retains its original normalized fingerprint.
+- A recorded pre-deployment sale replays without repricing or resubmission.
+- An uncommitted old attempt cannot bypass current restaurant requirements.
 
-Test an altered request using the same key, a 503 in-progress result, expired authentication and unreadable 2xx responses.
+Test altered requests under the same key, 503 in-progress responses, expired authentication, removed membership and unreadable 2xx responses.
+
+Legacy sale compatibility is mandatory in PR 1. Partial All Ready recovery belongs to PR 3.
 
 ### 15. Paid completion recovery
 
-1. Commit a POS sale and make the subsequent `runPostSaleSteps` completion fail.
-2. Reload the POS and Orders drawer.
-3. Attempt to edit, cancel or pay the order again.
-4. Complete the order against the verified original sale.
-5. Retry after the table has been reused.
+1. Commit a POS sale.
+2. Make the subsequent `runPostSaleSteps` completion fail.
+3. Inspect the accepted sale, restaurant order and table.
+4. Attempt to edit, cancel or collect payment again.
+5. Recover the paid bill through Orders. In PR 2, repeat through the picker on another device.
+6. Complete against the verified original sale.
+7. Reuse the table.
+8. Retry the former completion.
 
 Expected results:
 
 - The original sale is visibly accepted.
-- The restaurant bill is financially immutable.
-- No further kitchen submission is made.
-- Completion reuses the accepted sale and its snapshots.
+- The bill is paid and awaiting completion.
+- The table remains occupied by that bill until completion.
+- Financial edits, cancellation and another payment are unavailable.
+- Q1 kitchen departure already reflects payment.
+- Recovery creates no new submission or payment.
+- Completion releases only the matching table.
 - Stock, recipe, drawer and accounting effects remain single.
 - A foreign or unrelated sale ID is refused.
 - The newer table owner remains untouched.
 
 ### 16. Kitchen transitions and partial failure
 
-Prepare a ticket with pending, preparing, ready, served and cancelled allocations.
+Prepare a ticket containing pending, preparing, ready, served and cancelled allocations.
 
-1. Advance an individual pending line through preparing, ready and served.
+1. Advance an individual pending allocation through preparing, ready and served.
 2. Attempt pending directly to ready.
-3. Attempt to advance served and cancelled lines.
-4. Run All Ready on a mixed ticket.
-5. Inject a recoverable failure on one eligible line.
-6. Inspect the partial result and reload the confirmed statuses.
-7. Retry remaining eligible work.
-8. Run Mark Served.
-9. Confirm the final served ticket leaves the display without settling its restaurant bill.
-10. Repeat from two kitchen screens and exercise bump.
+3. Attempt to advance served and cancelled work.
+4. Display two remaining portions on the second kitchen screen.
+5. Withdraw one portion through the restaurant order.
+6. Submit an individual transition from the stale screen with the earlier status and remaining quantity of two.
+7. Refresh and retry against the confirmed one remaining portion.
+8. Run All Ready on a mixed ticket.
+9. Inject a recoverable failure on one eligible line.
+10. Inspect the partial result and confirmed statuses.
+11. Retry remaining eligible work.
+12. Run Mark Served.
+13. Verify the last served allocation removes the ticket without settling an unpaid bill.
+14. Repeat from two kitchen screens and exercise bump.
 
 Expected results:
 
-- Individual preparation uses the existing transitions.
-- All Ready advances every eligible successful line.
-- Terminal states remain unchanged.
-- Partial failure never displays full success.
-- Only remaining eligible work is retried.
+- Individual preparation follows the established transitions.
+- A stale remaining quantity returns 409 with fresh authorized state.
+- The conflicting operation changes no additional preparation status.
+- All Ready performs both legal steps for a pending allocation.
+- Terminal and exhausted allocations remain unchanged.
+- A failed or partial operation never displays full success.
+- A retry processes only remaining eligible work.
 - Progress excludes cancelled and withdrawn quantities.
-- The second screen reflects accepted changes within 2 seconds under normal conditions.
+- An unrecoverable transaction failure leaves no partial committed command.
 
 ### 17. Realtime reconciliation
 
-Use connected browser contexts with a live WebSocket.
+Use connected browser contexts and an established WebSocket.
 
-1. Submit two batches rapidly enough for ordinary list refreshes to be coalesced.
+1. Submit two batches rapidly enough for ordinary refreshes to be coalesced.
 2. Deliver a repeated creation identity for one batch.
-3. Verify both distinct identities are processed exactly once.
-4. Suppress one broadcast in the local test harness while keeping the socket connected.
-5. Wait for the 15-second reconciliation.
+3. Verify both distinct identities are consumed exactly once.
+4. Suppress one live notification while keeping the socket connected.
+5. Observe the scheduled 15-second reconciliation.
 6. Submit and immediately settle a dine-in batch before the next active-list refresh.
-7. Disconnect one authorized browser, send and withdraw work elsewhere, then reconnect.
-8. Remove access to a branch and reauthenticate the affected connection.
+7. Disconnect one authorized browser. Send and withdraw work elsewhere.
+8. Reconnect the browser.
+9. Remove branch access or the kitchen action permission while the connection remains active.
+10. Repeat the authorization checks through SSE fallback.
 
 Expected results:
 
-- Rapid submissions remain distinct despite debounce.
-- A repeated transport message creates no duplicate kitchen notification.
-- A missed broadcast is recovered by the bounded persisted read without another submission request.
-- A rapidly departed batch remains identifiable and does not reappear as active work.
-- Active tickets, outstanding notices and current bills converge after reconnect.
-- A lost permission removes disallowed cached data and prevents further unauthorized delivery.
-- The reconciliation read generates no kitchen creation event.
+- One server-side creation publication per committed new batch.
+- One observed submission per batch on each authorized consumer, including duplicate delivery.
+- A missing live notification is recovered within 20 seconds.
+- A promptly departed batch remains identifiable without returning to preparation.
+- Active work, notices and selected bills converge on reconnect.
+- Permission or branch loss prevents further unauthorized delivery.
+- Reconciliation publishes no creation.
 
-Test the same authorization behaviour through SSE fallback.
+#### Pagination and delayed commits
+
+Use a disposable high-volume fixture independent of the dinner counts.
+
+1. Create more than 200 eligible batch changes.
+2. Include several updates with the same timestamp.
+3. Read pages of 100 ordered by `updated_at`, then `id`.
+4. Fail the second page.
+5. Restart from the previous completed cursor.
+6. Commit a delayed transaction during pagination.
+7. Repeat with a transaction held beyond the 30-second overlap.
+8. Update a previously submitted ticket through a withdrawal, paid marker and departure.
+9. Reconcile again.
+
+Verify the scan begins 30 seconds before the last confirmed cursor.
+
+Verify no cursor advancement after incomplete pagination.
+
+Verify every authorized committed identity is eventually recovered exactly once, including the delayed transaction. Verify changes to old tickets are discoverable through `updated_at`.
+
+Record the separate active-work and notice refreshes.
 
 ### 18. Original receipt and reprint
 
 1. Assign a named server to T7.
 2. Add two burgers with different modifiers and preparation notes.
-3. Include a note containing `<`, `>`, `&` and quotation marks.
+3. Include `<`, `>`, `&` and quotation marks in a note.
 4. Send, settle and print.
-5. Reassign the table and change the menu display name and price.
+5. Reassign the table, rename the server and change menu data.
 6. Reprint the original sale.
-7. Repeat without a table or server on a takeaway bill.
+7. Repeat for takeaway without optional service details.
 
-Verify the original receipt and kitchen card display the correct separate instructions.
+Verify the original receipt and kitchen card retain distinct instructions.
 
-Extra cheese is charged once. The accepted burger unit price remains KWD 3.000. Table and server snapshots retain the original service information after reassignment.
+Extra cheese is charged once. The accepted burger unit price remains KWD 3.000.
 
-Check escaping, browser print preview, supported paper sizes, direction, invoice number, tax, discount, tenders and change. Missing optional data produces no empty label.
+The receipt retains the original table and server after reassignment.
+
+Check escaping, browser preview, `58mm`, `80mm`, `A4`, direction, invoice number, tax, discount, tenders and change.
+
+Missing optional details produce no empty label.
+
+A failed sale-detail read must not print the current cart.
+
+Verify historical sales without snapshots retain their existing financial information.
 
 ### 19. Void counting and valuation
 
-Create these accepted withdrawals using the zero-tax menu.
+Create the following withdrawals using the zero-tax menu.
 
 | Correction | Submitted quantity withdrawn | Count | Value |
-| --- | ---: | ---: | ---: |
+|---|---:|---:|---:|
 | One tea | 1 | 1 | KWD 0.250 |
 | One burger with Extra cheese | 1 | 1 | KWD 3.000 |
-| Four teas from two batches on one original line | 4 | 1 | KWD 1.000 |
+| Four teas from two batches on the same line | 4 | 1 | KWD 1.000 |
 | Remove two held teas | 0 | 0 | KWD 0.000 |
 
-Verify three logical withdrawals and KWD 4.250 across these examples.
+Verify three logical withdrawals and KWD 4.250.
 
-Add a discount and tax to another burger bill before withdrawing its submitted burger. The withdrawal still uses KWD 3.000 before header discount and tax.
+Add header discount and tax to another burger bill before withdrawing the burger. Its withdrawal still uses the accepted KWD 3.000 price.
 
-Cancel an order with three affected submitted lines. Verify three counts under one correction ID. Exclude earlier withdrawals from the remaining quantities.
+Repeat with the authorized KWD 3.250 price change from section 7. Verify the later withdrawal is KWD 3.250.
 
-Repeat a correction and acknowledge its notices. Neither action changes the audit value.
+Cancel an order with three affected submitted lines. Verify three logical counts under one correction ID.
+
+Repeat the correction and acknowledge its notices. Neither operation changes the accepted audit value.
 
 ### 20. Shift-close and daily void reporting
 
-Use two authorized actors with independent opening fixtures and an additional waiter without an opening.
+Use the two cashier identities with separate personal openings and the authorized waiter without an opening.
 
-1. Have Cashier A withdraw one submitted tea.
-2. Have Cashier B correct an order originally created by A.
-3. Have the waiter withdraw a submitted item without an open shift.
-4. Inspect each applicable opening detail and Shift Close dialog.
-5. Inspect the grouped daily summary.
-6. Close the relevant openings with actual amounts matching the payment records.
-7. Compare the final close response, historical detail and daily report to the audit facts.
+Keep this SC-013 fixture independent of other withdrawal examples.
 
-Expected results:
+1. Cashier A withdraws one submitted tea worth KWD 0.250.
+2. Cashier B withdraws one submitted burger worth KWD 3.000 from a bill originally created by A.
+3. The waiter withdraws four submitted teas spanning two batches on one line, worth KWD 1.000.
+4. Inspect each opening detail and Shift Close dialog.
+5. Inspect the daily summary.
+6. Close the two independent openings using actual financial counts.
+7. Compare final close, historical detail and daily report against the audit facts.
 
-- Each withdrawal records the actual actor.
-- B's withdrawal belongs to B's applicable opening.
-- The waiter's withdrawal has a null opening and appears in the daily report only.
-- Each opening includes precisely its attributed audit records.
-- A shift fixture with two distinct audited actors attributed to the same opening verifies grouping by actor independently of ownership.
-- No submitted-item withdrawal requires a new opening merely to be permitted.
-- Every displayed group and total matches its audited value with KWD 0.000 difference.
-- Expected cash and trade reconciliation are unchanged by the audit section.
+| Report | Required user results | Total |
+|---|---|---:|
+| Cashier A's opening | A — 1 withdrawal, KWD 0.250 | KWD 0.250 |
+| Cashier B's opening | B — 1 withdrawal, KWD 3.000 | KWD 3.000 |
+| Daily summary | A, B and waiter — one logical withdrawal each | KWD 4.250 |
 
-Race withdrawal with close. Verify ordering under the opening lock. A completed close cannot receive a subsequent withdrawal.
+The waiter's opening stamp is null. The waiter's withdrawal appears only in the daily result.
 
-Cancel an authorized closing and reclose the opening. Verify retained audit records are grouped once and the applicable historical cutoff is respected.
+Never assign both cashiers' production withdrawals to the same opening.
+
+Require KWD 0.000 difference against the qualifying audit facts.
+
+Expected cash and existing trade reconciliation remain unchanged by the audit section.
+
+Race a withdrawal with shift close. Verify the opening lock establishes the correct ordering.
+
+Cancel an authorized closing and reclose the opening. Verify no duplicate withdrawal and the applicable historical cutoff.
 
 ### 21. Report audience and day boundary
 
-Check the existing access rules directly.
-
 | Actor | Expected access |
-| --- | --- |
-| Opening holder with `createSales` | View own available detail and close an eligible own opening. |
-| Same-branch colleague without `manageSales` | Opening list excludes colleagues. Existing authorized direct opening-detail access includes the same withdrawal section as cash figures. Cannot close another person's opening. |
-| User with `manageSales` only for colleague discovery | May list authorized colleague openings. Does not automatically receive close authority. |
-| Manager or owner with `createSales` | May close an authorized visible opening under current register and accounting constraints. |
+|---|---|
+| Opening holder with `createSales` | View and close an eligible own opening. |
+| Same-branch colleague without `manageSales` | Cannot list colleagues' openings. Existing authorized direct opening detail includes the withdrawal section. Cannot close a colleague's opening. |
+| User with `manageSales` only | May list authorized colleague openings. Does not automatically receive close authority. |
+| Manager or owner with `createSales` | May close an eligible visible opening under current register and accounting rules. |
 | User without `managePOS` | Daily summary remains forbidden. |
-| Other branch or tenant user | No hidden opening, actor or withdrawal totals. |
+| Other branch or tenant | No hidden opening, actor or value. |
 
-Create withdrawal facts immediately before, at and after the existing daily server-time boundaries. Include an overnight shift, an unassigned withdrawal and a tenant with a different display time zone.
+Create withdrawal facts immediately before, at and after the current server-local daily boundaries.
 
-Compare the daily audit interval to the existing `dayStart` and `dayEnd` construction. A void belongs to its server-time audit day. The existing trade report retains its original closing-time calculation.
+Include a midnight crossing, overnight opening, unassigned withdrawal and tenant display zone different from server time.
 
-Verify no duplication from cancelled or repeated closing entries. Do not introduce a separate tenant-time interval in 5.0.
+Compare membership with the existing `dayStart` and `dayEnd`.
+
+The trade report retains its closing-time population.
+
+Verify no multiplication from cancelled or repeated closing records.
 
 ### 22. Tenant, branch and permission isolation
 
-Repeat each operation using tenant B or branch A2 against tenant A1 references.
+Repeat each delivered operation using tenant B or branch A2 against A1 resources.
 
 | Surface | Required checks |
-| --- | --- |
-| Creation | Reject foreign table, customer, opening, staff, item and modifier references. |
-| Tax resolution | Reject or safely exclude foreign item templates, default templates, transaction templates, template items and account references. |
-| Modifier pricing | Verify all modifier, group and item-association joins are tenant-qualified. |
-| Opening detail | Verify the opening and its register, warehouse, balances, user, sales and reconciliation children cannot cross tenants. |
-| Running bills | No hidden order count, unassigned bill, table identity or customer disclosure. |
-| Line changes | Refuse another order's line, including mismatched children inside one tenant. |
-| Submission | No foreign ticket, allocation, replay result or creation notification. |
-| Kitchen | Refuse foreign ticket, item, bulk command and bump. |
+|---|---|
+| Creation | Reject foreign tables, customers, openings, staff, items and modifiers. |
+| Reservations | A foreign reservation cannot change release status. |
+| Tax resolution | Exclude foreign items, templates, template children, defaults and accounts. |
+| Modifier pricing | Qualify modifiers, groups and item associations. |
+| Opening detail | Qualify header, register, warehouse, balances, user, sales and reconciliation children. |
+| Running bills | No hidden count, unassigned bill, table identity or customer disclosure. |
+| Header edits | Reject foreign customers and unauthorized adjustments. |
+| Line changes | Refuse another bill's line and mismatched children. |
+| Price audit | No foreign activity entry or unauthorized price change. |
+| Submission | No foreign ticket, allocation, replay or creation publication. |
+| Kitchen | Refuse foreign ticket, item, bulk action and bump. |
 | Withdrawal | Refuse foreign notice reads and acknowledgement. |
-| Settlement | Refuse foreign order, opening, performer or sale link. |
-| Receipt | No foreign receipt or service snapshot. |
-| Reports | No foreign user, count, value or aggregate. |
-| Realtime | No unauthorized WebSocket, SSE or reconciliation result. |
-| Replay | Refuse a recorded action after its membership or applicable access is revoked. |
+| Settlement | Refuse foreign order, opening, performer and sale links. |
+| Receipt | No foreign receipt or accepted service snapshot. |
+| Reports | No foreign user, count, opening or value. |
+| Realtime | No unauthorized WebSocket, SSE or reconciliation delivery. |
+| Replay | Refuse recorded results after membership or applicable authority is revoked. |
 
-Run the database checks through the restricted PGlite role. Include deliberately foreign references in otherwise visible rows to prove parent and child validation.
+Use the restricted PGlite role for database checks.
 
-Verify the sales-only user cannot withdraw submitted work. Verify the restaurant-management user gains no ungranted financial permission. A valid Q2 withdrawal requires neither `voidSales` nor a new PIN.
+Include deliberately foreign references in otherwise visible rows to exercise parent and child validation.
+
+Verify sales-only authority cannot withdraw submitted work.
+
+Verify restaurant management alone cannot collect payment.
+
+A valid Q2 withdrawal requires no `voidSales`, new PIN or mandatory personal opening.
 
 ## B14 — table map with WebSockets enabled
 
-Use two signed-in company-authorized users and an established live WebSocket connection.
+Use two company-authorized users with established live WebSocket connections.
 
-1. Open the table map on both devices.
+1. Open both table maps.
 2. Claim T7 with the first saved item.
-3. Verify the second map shows T7 occupied and opens the authorized bill.
-4. Pay from the first device.
-5. Observe the database status, current-order pointer and both maps.
-6. Record elapsed time from committed release to the visible map update.
-7. Repeat for drawer completion, cancellation and removal of the final item.
-8. Disconnect one device, change the bill on the other and reconnect.
+3. Verify the second map shows occupancy and opens the authorized bill.
+4. Commit POS payment and interrupt linked completion.
+5. Verify T7 still belongs to the paid bill awaiting completion.
+6. Finish completion against the original sale.
+7. Observe the database status, current-order pointer and both maps.
+8. Record elapsed time from confirmed release to visible map update.
+9. Repeat for drawer completion, cancellation and final-item removal.
+10. Disconnect one device, change ownership elsewhere and reconnect.
 
-The connected maps must refresh without manual reload. A released table becomes available within 2 seconds under normal connected conditions.
+Connected maps must update without manual reload.
+
+A table without an active reservation becomes available within 2 seconds of completion or cancellation.
+
+Repeat with an active reservation. The released table returns to `reserved` within the same interval.
 
 The reconnecting device must read confirmed state before allowing a stale action.
 
-Record the connection state separately from the application result. A blocked socket invalidates this particular realtime check.
+Record transport state separately. A blocked WebSocket invalidates this specific B14 verification.
 
 ## Migration and lifecycle rehearsal
 
 ### Migration from the preceding version
 
-Extend `createMigratedPglite` with a test-only cutoff at the journal entry immediately before the PM-assigned migration. Preserve the default full replay for existing tests.
+Use the test-only `createMigratedPglite` journal cutoff immediately before the PM-assigned migration.
 
 1. Create the predecessor schema.
-2. Seed tenant A and tenant B.
-3. Populate consistent legacy restaurant and kitchen associations.
-4. Apply the pending migration statements inside one outer database transaction.
-5. Verify indexes, foreign keys, tenant policies and the bounded linkage changes.
-6. Run the repeat-safe backfill predicates again.
-7. Confirm unchanged financial records, audit counts and legacy associations.
+2. Seed tenants A and B.
+3. Populate valid legacy restaurant and kitchen associations.
+4. Apply pending journal statements inside one outer transaction.
+5. Verify indexes, foreign keys, RLS and bounded linkage updates.
+6. Repeat the eligible linkage predicates.
+7. Verify unchanged financial records and historical kitchen facts.
 
-Use a separate fresh fixture for each invalid case.
+Use separate fixtures for invalid cases.
 
 | Legacy fixture | Expected result |
-| --- | --- |
-| One valid linked kitchen allocation | Preserve its linkage and null verified submitted quantity. |
-| Restaurant quantity edited after the historic submission | Treat the linked current quantity as an operational baseline only. Do not claim the original submitted quantity. |
-| Instructions edited after historic submission | Preserve available stored information without inventing missing historical instructions. |
-| Later change to an active legacy line | Freeze the pre-change baseline when required. Only the new outstanding quantity becomes a verified submission. |
-| Pending legacy dine-in ticket on a completed paid order | Exclude through the active query. No visibility data write. |
-| Legacy cancelled bill | Exclude from active preparation. Preserve existing history. |
-| Empty legacy kitchen header | Exclude from active preparation and submission reconciliation. |
-| Valid occupied table with a missing pointer and one matching running bill | Establish the single provable ownership link. |
-| Ambiguous table ownership, duplicate allocation or inconsistent ancestry | Abort the migration safely without modifying existing business data. |
-| Contradictory order-to-sale links | Refuse the ambiguous migration fixture without selecting a surviving financial record. |
+|---|---|
+| One valid kitchen association | Preserve linkage. Verified submitted quantity remains null. |
+| Edited restaurant quantity | Use the linked quantity as an operational baseline only. |
+| Edited instructions | Preserve available data without inventing original instructions. |
+| Later change to a running legacy line | Freeze the pre-change baseline. Submit only genuinely new work. |
+| Pending legacy dine-in work on an already completed order | Exclude through the active query without a visibility write. |
+| Legacy cancelled order | Exclude from active work. Preserve history. |
+| Running legacy takeaway settled after migration | Remain paid and active until bump or completed preparation. |
+| Running legacy delivery settled after migration | Apply the same paid retention rule. |
+| Running legacy dine-in settled after migration | Depart earlier work. Keep any automatic settlement batch. |
+| Empty legacy header | Exclude from active work and new-submission observations. |
+| Occupied table with one provable running owner | Establish a missing pointer safely. |
+| Ambiguous ownership, duplicate allocation or mismatched ancestry | Abort migration without changing business data. |
+| Contradictory sale links | Abort without selecting a surviving financial record. |
 
-After a deliberately failed migration, verify that the predecessor schema and both tenants' fixture data are intact. No partial new columns, constraints, indexes or linkage updates may remain.
+After a deliberate failure, verify the predecessor schema and both tenants' data remain intact.
 
-Repeat the full journal from an empty database.
+No partial columns, constraints, indexes or ownership changes may survive.
+
+Repeat complete journal replay from an empty database.
 
 ### Tenant deletion
 
-Use a disposable PGlite fixture only.
+Use disposable PGlite fixtures only.
 
-1. Create an occupied table with its current order pointer.
-2. Create a separate completed restaurant order with a linked sale and sale items.
-3. Include submitted work, performers, attributed withdrawals and both outstanding and acknowledged notices.
-4. Create equivalent independent data for the second tenant.
-5. Exercise the existing protected `cascadeDeleteTenant` path for the first fixture tenant.
-6. Verify tenant-owned cyclic references are cleared before their targets are removed.
-7. Verify no foreign-key failure or orphaned station records remain.
-8. Verify the second tenant's orders, tables, kitchen history, sale and reports are unchanged.
+1. Create an occupied table and current order pointer.
+2. Create a separate completed order with linked sale and sale items.
+3. Include submitted work, performers, price-change activity, attributed withdrawals and both acknowledged and outstanding notices.
+4. Create equivalent independent records for the second tenant.
+5. Exercise the existing protected privileged `cascadeDeleteTenant` operation for the first tenant.
+6. Verify its established subscription, tenant and gateway-payment protection.
+7. Verify tenant-owned cycles are cleared before dependent targets are removed.
+8. Verify no orphaned station records or foreign-key failures remain.
+9. Verify the second tenant's orders, reservations, tables, kitchen history, sales and reports remain unchanged.
+
+Inspect every added privileged statement for explicit tenant predicates.
 
 Do not perform production deletion or historical cleanup.
 
 ## Responsive and language matrix
 
-Run the dinner flow in every combination.
+Run the complete dinner flow in every combination.
 
-| Width | Arabic RTL | English LTR |
-| --- | --- | --- |
-| 390 px | Required | Required |
-| 820 px | Required | Required |
-| 1024 px | Required | Required |
-| 1440 px | Required | Required |
+| Width | Arabic RTL | English LTR | Required table and target behaviour |
+|---|---|---|---|
+| 390 px | Required | Required | Every column retained. Smaller font than larger screens. Horizontal scrolling inside the table box only. No cards. Targets at least 44 × 44 px. |
+| 820 px | Required | Required | No page overflow. Preserve semantic tables and internally contain overflow. Targets at least 44 × 44 px. |
+| 1024 px | Required | Required | No page overflow. Check cart and payment controls at 1024 × 768. |
+| 1440 px | Required | Required | Complete desktop layout and readable tables. |
 
-Check products and cart, order type, table selection, Running bills, modifier and note editing, affected-quantity selection, cancellation reasons, send, payment recovery, Orders list and drawer, kitchen tickets, withdrawals, delivery progression, shift close, daily summary and receipt.
+Check products and cart, order type, table selection, Running bills, modifier and note changes, affected-quantity selection, cancellation reasons, header edits, send, payment recovery, orders and drawer, kitchen tickets, notices, delivery progression, table maps, shift close, daily summary and receipt.
 
-- No horizontal page overflow.
-- Every touch target below 1024 px measures at least 44 × 44 px.
-- The cart remains operable at 1024 × 768. Verify the UI lead's B10 integration.
-- Phone tables retain all columns with internal horizontal scrolling.
-- Long Arabic and English names, modifiers and notes wrap without hiding quantities or actions.
+- No horizontal page scrolling.
+- Every target below 1024 px measures at least 44 × 44 px.
+- Every phone table retains every column, uses smaller text and scrolls within its own container.
+- No HTML table becomes a card list on phones.
+- Compare computed phone and desktop table font sizes.
+- Long Arabic and English names and notes wrap without hiding quantities or actions.
 - Dialogs fit the viewport and restore focus.
 - Keyboard controls and accessible names work in both directions.
-- Latin digits and Gregorian dates use the tenant's display settings.
-- Daily membership retains the Q9 server-time rule.
-- New labels, errors and confirmations are translated.
-- Receipt and reprint retain accepted service information and direction.
+- Latin digits and Gregorian dates follow tenant display settings.
+- Daily membership retains Q9's server-time rule.
+- New labels, instructions, failures and confirmations are translated.
+- Receipt and reprint preserve accepted service details and direction.
 
 ## Acceptance record
 
-Capture the actual counts, timing evidence, failure outcomes and repeated object identities.
+Use a scripted dinner of 60 orders on the same local network. Keep the kitchen displays connected before starting each timing sample.
+
+Record order ID, batch ID, actor, service type, confirmed quantities, confirmation timestamp, first visible result, transport condition and recovery outcome.
+
+For SC-001 and SC-003, start timing when the POS receives the confirmed operation. Stop when the kitchen displays the batch or confirmed withdrawal and remaining quantity.
+
+Record lost-notification samples separately while keeping the live connection established.
+
+Count server publication and consumer observation independently.
 
 | Criterion | Minimum run | Required result |
-| --- | --- | --- |
-| SC-001 | 60 orders, 30 dine-in, 15 takeaway, 15 delivery | Every confirmed submission visible within 2 seconds under normal connected conditions. Zero held quantities visible. |
-| SC-002 | 100 successful sends including later batches | One batch and one observable creation identity per accepted submission. |
-| SC-003 | 30 corrections | Every affected submitted quantity withdrawn within 2 seconds. |
-| SC-004 | Every settled rehearsal order | Cart, order, sale and receipt differ by KWD 0.000. |
-| SC-005 | 20 completed or cancelled orders and 20 abandoned selections | All work required to leave under Q1 disappears within 2 seconds. Retained paid work leaves on bump. No abandoned ticket. |
-| SC-006 | 20 mixed All Ready actions | All eligible successes confirmed. Every induced failure reported. |
-| SC-007 | 20 cross-device handovers | Correct restored bill and one settlement per bill. |
+|---|---|---|
+| SC-001 | 60 orders, 30 dine-in, 15 takeaway and 15 delivery | Every confirmed submission visible within 2 seconds. Lost-notification cases recover within 20 seconds. Zero held quantities visible. |
+| SC-002 | At least 100 successful sends including subsequent batches | Exactly one persisted batch and server creation publication per successful send. Each kitchen screen observes each identity once under duplicate delivery. |
+| SC-003 | 30 corrections covering removals, reductions, increases, modifier replacements and note changes | Every affected submitted quantity withdrawn within 2 seconds, or 20 seconds with a deliberately lost notification. Zero removed active work remains. |
+| SC-004 | Every settled dinner bill | Cart, order, sale and receipt differ by KWD 0.000. No voided quantities are charged. |
+| SC-005 | 20 completed or cancelled multi-batch orders and 20 abandoned selections | Within 2 seconds, cancelled work and earlier dine-in work leave. Paid off-premises work and automatic settlement batches remain until bump or completed preparation. Tables release within 2 seconds of completion or cancellation. No abandoned ticket remains. |
+| SC-006 | 20 mixed All Ready actions | Every eligible success is confirmed. Every deliberate failure is reported. |
+| SC-007 | 20 cross-device handovers | Restore correct accepted bills and settle once without re-entry. |
 | SC-008 | 20 interrupted or repeated sends and 10 repeated settlements | Zero duplicate preparation, billable or financial effects. |
-| SC-009 | 20 conflicting actions | Zero silent overwrites. Devices converge after verified resolution. |
-| SC-010 | Original and reprinted receipts and kitchen cards | Correct accepted instructions, prices and service details. |
-| SC-011 | Two tenants and separate branches | Zero unauthorized reads, writes, calculation inputs, replays or live updates. |
-| SC-012 | Eight viewport and language combinations | Zero page overflow and full target-size compliance. |
-| SC-013 | Two-actor withdrawal reporting fixtures | Both summaries reproduce the qualifying audit rows by actor with KWD 0.000 difference. |
-| SC-014 | 10 failed automatic settlement submissions | Zero new sales, tenders, cash movements or kitchen batches. |
+| SC-009 | 20 conflicting actions | Zero silent overwrites. Devices converge after reviewed recovery. |
+| SC-010 | Every tested original receipt, reprint and kitchen card | Correct accepted instructions and optional service details. |
+| SC-011 | Two tenants and separate branch access | Zero unauthorized reads, changes, calculations, replays or live updates. |
+| SC-012 | Eight viewport and language combinations | No page overflow. Full target compliance. Complete smaller-font phone tables with internal scrolling. |
+| SC-013 | Two cashiers with independent personal openings and one authorized waiter without an opening | Each opening reproduces its own actor's records. Daily summary includes all three users. KWD 0.000 difference. |
+| SC-014 | Ten failed automatic settlement submissions | Zero new sales, tenders, cash movements or kitchen batches. |
 
-Additionally record the connected 15-second reconciliation, pre-deployment retry recovery, mandatory restaurant association, ring-time price test and both payment-writer parity results.
+For the SC-005 availability sample, use tables without active reservations. Record active-reservation release separately under FR-035a.
+
+Record connected reconciliation timing, pagination evidence, legacy checkout recovery, mandatory restaurant association, ring-time prices and both financial writer comparisons.
 
 ## Delivery gates
 
-Run the proposed focused suites after they exist.
+Run the focused suites after their implementation.
 
 ```bash
 npx jest --ci --runInBand order-to-kitchen restaurant-order-sale-link qa-shift-restaurant-order
+npx jest --ci --runInBand restaurant-bill restaurant-void-summary restaurant-command-intent
 npx jest --ci --runInBand sale-idempotency sale-idempotency-rollback checkout-intent split-payment
 npx jest --ci --runInBand branch-scope-child-writes branch-scope-round2-regressions branch-scope-strict-404
 npx jest --ci --runInBand money-jsonb money-sales qa-shift-close-serialize ShiftCloseModal CartPanel receipt-i18n
+npx jest --ci --runInBand branch-delivery company-only-delivery ws-scope delete-tenant-restaurant
 ```
 
 Run all four mandatory gates on each implementation PR.
@@ -768,8 +1030,12 @@ npm run validate:migrations
 npx jest --ci
 ```
 
-Record zero lint errors, migration validation, actual test counts and any isolated rerun required by the constitution. Preserve the full-suite result.
+Require zero lint errors.
 
-Include the migration's **Data change** scope, legacy baseline, B9 integration base, financial parity evidence, red-to-green regressions, two-tenant isolation, failed-send rollback and responsive matrix in the relevant PR descriptions.
+Record migration validation, actual test counts, full-suite results and any isolated rerun required by the constitution.
 
-Complete heavy review and findings resolution before merge. Keep the full restaurant pilot G3 rehearsal separate from station 5.0 acceptance.
+Include the migration's **Data change** scope, legacy baseline, B9 integration base, financial comparison, original failing regressions, two-tenant isolation, failed-send rollback and responsive evidence in the relevant PR descriptions.
+
+Complete heavy review and findings resolution before merge.
+
+Keep the complete restaurant pilot G3 rehearsal separate from station 5.0 acceptance.
