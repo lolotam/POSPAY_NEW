@@ -274,6 +274,9 @@ As a cashier, I want to find, print and refund one guest's invoice without chang
 
 ## Assumptions
 
+- Splitting and undoing a split before any payment need the existing checkout permission (`createSales`). Merging or re-splitting unpaid parts after a payment (if Q4 allows it) needs `manageSales`. Every split, undo, merge and re-split is audited. (Lead default, 2026-12-12; the PM may change it.)
+- Bill split is online only. An offline device (stations 5.6/5.7) cannot split a bill; a bill split before the outage keeps its parts, and paying a part offline is out of scope for the pilot. (Lead default, 2026-12-12.)
+
 - The pilot starts with item and equal splits. Guest or seat assignment remains an open product decision. Cashiers can group items for individual guests manually.
 - Each part becomes a separate sale with its own invoice number. Multiple tenders on a single invoice remain available for both ordinary checkout and part checkout.
 - Cashiers who can manage restaurant orders may create and undo unpaid splits. No additional manager approval is assumed. Existing financial permissions remain mandatory.
