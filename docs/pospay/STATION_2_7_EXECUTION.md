@@ -1017,3 +1017,152 @@ No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/
 | 25 | The zone of the branch of the daily summary travels as the metadata of the answer (`X-PosPay-Branch-Timezone`) and not as a field of the summary. | T116 asks for the metadata, and the body of the answer of the summary is a contract that the other parts and the clients read. |
 | 26 | The money of the screens of the part is written with `displayMoney` and the code of the currency next to it, and the receipt uses `formatMoney(x, { symbol: false })` with the code of the currency written separately. | K1: the behaviour of the currency does not change (the code of the currency, the three decimals of KWD and the sign of the amounts stay as they were). The grouping of the amount follows the language of the presentation, and the receipt keeps the grouping of the language that was captured for the sale. |
 | 27 | The journeys of Playwright of T045 are not run. | There is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |
+
+## Round 2.7e — the rebase fallout and the money rule of the PM (2026-12-12)
+
+**Branch**: `feat/i18n-2-7cd` (rebased on `main` at `f829342d`)
+**Base of the round**: `0c4bb33a` (2.7d, the last commit of the branch)
+**Implementation base**: `main` `f829342d` (`44105774` added the same-key and the stale-answer logic of the daily summary)
+
+### The rebase fallout of T116 (the daily summary)
+
+The rebase onto `main` reset `src/app/c/[slug]/pos/daily-summary/page.tsx` to the
+version of `main`, so the branch-timezone work of T116 (2.7d) was lost from the
+screen, while the route (`src/app/api/pos-daily-summary/route.ts`) kept it.
+
+The work of T116 was re-applied **on top of** the logic of `main`, and neither of
+the two was lost:
+
+| The logic of `main` (`44105774`) | The work of T116 (2.7d) | What the page does now |
+|---|---|---|
+| The answer of another day or another branch never reaches the screen (`latestKeyRef`) | The zone of the authorized branch travels with the summary it belongs to | The answer of another key is still dropped; the zone travels with the answer that is kept |
+| The totals of another day never stay under a new day (`loadedKey`/`currentKey`) | The instants of the shifts are read in the zone of the branch, never in the zone of the machine | The totals of another day never stay under a new day; the zone of the branch that is on the screen is the only candidate that is used |
+| The print waits for the summary of the day in the picker | The invalid zone falls back to the zone of the tenant | The print waits for the summary of the chosen day **and** the chosen branch; an unknown zone is no zone |
+| The failure belongs to the day and the branch | The zone of the previous branch never dresses the shifts that are still on the screen | The failure belongs to the day and the branch; the candidate of the branch carries the branch it belongs to, so the candidate of another branch is never used |
+
+The candidate of the zone is **derived** from the branch of the screen and not
+cleared inside an effect, because `react-hooks/set-state-in-effect` is an error
+of the lint gate. The behaviour is the same: the candidate of the branch before is
+never used for the shifts that are still on the screen.
+
+**The failure before the implementation** (`npx jest --ci --testPathPatterns "daily-summary"`):
+
+```text
+FAIL src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx
+  ● The shift instants of the daily summary (T038) › reads the opening and the closing instant in the zone of the authorized branch
+  ● The shift instants of the daily summary (T038) › writes the localized day period of the language of the screen under the 12h clock
+  ● The shift instants of the daily summary (T038) › falls back to the zone of the tenant when the selection is every branch
+  ● The shift instants of the daily summary (T038) › falls back to the zone of the tenant when the branch zone is invalid
+  ● The shift instants of the daily summary (T038) › reloads the summary and the zone of the branch together when the branch changes
+  ● The shift instants of the daily summary (T038) › keeps the candidate of the previous branch out of the screen while the new one is loading
+  ● The shift instants of the daily summary (T038) › ignores the answer of a superseded request
+Tests:       7 failed, 25 passed, 32 total
+Test Suites: 1 failed, 2 passed, 3 total
+```
+
+**After the implementation**: `Test Suites: 3 passed, 3 total` — `Tests: 32 passed, 32 total`
+(the suite of `main`, `page.test.tsx`, keeps its own assertions and passes).
+
+### The leftovers of the rebase in `POSPaymentModal`
+
+`src/components/pos/POSPaymentModal.tsx` imported `useLocale`, `intlLocaleOf` and
+`AppLocale` and used none of them (the leftovers of the rebase). The type check
+passed, but the lint gate reported three warnings. The imports are gone; the file
+has no warning.
+
+### The money rule of the PM (every screen of the scope computes money with the money module)
+
+Every screen of the 2.7d scope that computes money (multiplies, takes a share,
+adds up or compares) now computes it with the exports of `src/lib/money` — the
+same functions its server route uses — and shows the text that the module
+returns. The tests are per screen, and every one of them compares the result of
+the screen with the result of the route.
+
+| Screen | The route it answers | The test | The failure before | The result |
+|---|---|---|---|---|
+| `sales/[id]` (the invoice the cashier creates) | `src/app/api/sales/route.ts` (`calculatedSubtotal`) | `src/app/(dashboard)/sales/[id]/__tests__/create-mode-total.test.tsx` (new) | `Unable to find an element with the text: KWD 1.174` (the screen showed `1.173`) | PASS |
+| `pos` (the cart of the register) | `src/app/api/sales/route.ts` | `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` (1 test added, the cart of the mock shows the totals) | the totals already agreed (the lines of the cart were already read with `mulMoney`) | PASS (characterization) |
+| `restaurant/recipes/[id]` (the preview of the cost) | `src/app/api/recipes/[id]/route.ts` | `src/app/c/[slug]/restaurant/recipes/[id]/__tests__/cost-preview.test.tsx` (new) | `TypeError: Invalid money value: Infinity` at a waste of 100% (the screen fell over) | PASS |
+| `layaways/[id]` (the forfeiture) | `src/app/api/layaways/[id]/forfeit/route.ts` | `src/app/c/[slug]/layaways/[id]/__tests__/forfeit-refund.test.tsx` (new) | `Unable to find an element with the text: KWD 8.576` (the screen showed `8.577`: the share of the store was computed as a share of the paid amount instead of as what is left of it) | PASS |
+| `CreateLayawayModal` (the deposit of 10%) | `src/app/api/layaways/route.ts` | `src/components/modals/__tests__/CreateLayawayModal.money.test.tsx` (new) | the total and the deposit already agreed | PASS (characterization) |
+| `restaurant/OrderDetailDrawer` (the lines of the order) | `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts` | `src/components/restaurant/__tests__/OrderDetailDrawer.money.test.tsx` (new) | `Found multiple elements with the text: 0.02` (the screen showed `0.01`: the price of the line was multiplied before it was read at the decimals of the currency) | PASS |
+| `service-types` (the hours times the rate) | `src/app/api/work-orders/route.ts` | `src/app/c/[slug]/service-types/__tests__/money.test.tsx` (new) | the line already agreed | PASS (characterization) |
+| `pos/WeightInputModal` (the weight times the price) | `src/lib/pos/profile-rules.ts` (`computeWeightedLinePrice`) | `src/components/pos/__tests__/WeightInputModal.test.tsx` (new) | the line already agreed | PASS (characterization) |
+
+The four characterization tests are honest: the screen already showed the same
+number as the route, and the tests pin that agreement so the next change cannot
+break it silently. The four other screens showed a **different** number than the
+route, and the tests failed before the implementation.
+
+**The canonical cases of the round**
+
+| Case | The screen before | The route | After |
+|---|---|---|---|
+| 2 lines of 2.300 at 0.255 (KWD) | `1.173` | `1.174` | `1.174` |
+| 10.090 at 15% (the share of a forfeiture) | `1.514` | `1.514` | `1.514` (the rest of the paid amount: `8.576`, not `8.577`) |
+| 2.760 at 0.255 with a waste of 18.4% (KWD) | `0.863` | the route threw | `0.863` in both |
+| 2.760 at 0.255 with a waste of 100% (KWD) | the screen fell over (`Infinity`) | the route threw | `0.704` in both (the quantity that is needed) |
+| a unit price of 0.005 times 2 (SAR) | `0.01` | `0.02` | `0.02` |
+
+**The changes of the screens**
+
+- `src/app/(dashboard)/sales/[id]/page.tsx`: the lines of the invoice are rounded
+  the way the route rounds them (`mulMoney`), the lines are added up
+  (`sumMoney`), the discount is taken off the total and the tax is added to it
+  (`subMoney`, `addMoney`). The discount of a line is a discount of the
+  invoice: the route takes it off the total of the invoice, so the screen sends
+  it there and never takes it off a line as well.
+- `src/app/c/[slug]/pos/page.tsx`: the discount of the cart is `percentOf` and
+  the total after it is `subMoney`.
+- `src/components/modals/CreateLayawayModal.tsx`: the lines of the cart are
+  `mulMoney`, the total is `sumMoney`, the smallest deposit is `mulMoney`
+  with the same share of ten percent the route uses, the quick deposits of 25%
+  and 50% are `percentOf`, and the balance that is left is `subMoney`.
+- `src/app/c/[slug]/layaways/[id]/page.tsx`: the share the customer gets is
+  `percentOf` (the function of the route of the forfeiture) and the share the
+  store keeps is what is left of the paid amount (`subMoney`).
+- `src/components/restaurant/OrderDetailDrawer.tsx`: the line of the order is
+  `mulMoney(moneyText(unitPrice), quantity)`, the order of the rounding of the
+  route of the order items.
+- `src/app/c/[slug]/service-types/page.tsx`: the line of the service is
+  `mulMoney(hours, rate)`, the function of the route of the work orders (in
+  the grouped view and in the ungrouped view).
+- `src/components/pos/WeightInputModal.tsx`: the line of a weighed item is
+  `computeWeightedLinePrice`, the helper the route of the sale prices it with.
+- `src/lib/recipes/cost.ts` **(new)**: `recipeLineCost` and `recipeTotalCost`.
+  The route of the recipe and the screen of the recipe read the lines with this
+  module, so the cost of the screen and the cost of the answer are the same
+  number. The route no longer multiplies the price by a float quantity (it threw
+  `Money value has more than 15 significant digits` for every waste that did
+  not divide exactly), and a waste of 100% never breaks a screen.
+
+### The bug of the base: the total of the invoice (the "Cart total mismatch")
+
+The screen of the invoice added the lines as floats and sent `1.173` for two
+lines of 2.300 at 0.255; the route rounds every line at the decimals of the
+currency and adds the rounded lines, so it answered `1.174` and refused the
+invoice with `Cart total mismatch`. The screen computes the totals with the
+money module now, and the suite of the screen is the evidence.
+
+### The gates of the round
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 12 changed files and the 8 new ones | PASS, 0 errors; one warning that the diff of the round does not touch (`pos/page.tsx`, the dependency `t` of an effect) |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The suites of the round | the daily summary, the invoice, the recipes, the layaways, the drawer, the service types, the weight, the modal of the layaway and the receipt | PASS, 11 suites, 67 tests |
+| The whole suite | `npx jest --ci --maxWorkers=4 --testTimeout=60000` | PASS, exit code 0: 673 suites passed (4 skipped), 8089 tests passed (8 skipped, 2 todo), 1050.681 s |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and
+`drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`,
+`db:seed*` and `drizzle-kit` were never run.
+
+### The deviations of the round from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 28 | The scope of the money rule of the round is the list of the screens of the PM (the sale, the cart, the recipe, the layaway, the forfeiture, the drawer, the service types, the weight and the modal of the layaway). The other screens of the 2.7d scope that still compute money with a float (`insurance-estimates/[id]`: the markdown of the estimate; `(dashboard)/sales-orders/[id]`: the lines of the order; `(dashboard)/pos`: the copy of the register) were not touched. | The list of the PM is the scope of this round. The three places are recorded here as the inventory of the next round: `insurance-estimates/[id]/page.tsx` (two markdowns), `src/app/(dashboard)/sales-orders/[id]/page.tsx` (the lines of the order) and `src/app/(dashboard)/pos/page.tsx` (the legacy copy of the register). |
+| 29 | The zone of the branch of the daily summary is derived from the branch of the screen and is not cleared inside an effect. | `react-hooks/set-state-in-effect` is an error of the lint gate. The behaviour is the same: the candidate of the branch before is never used. |
+| 30 | The preview of the recipe and the route of the recipe share the module `src/lib/recipes/cost.ts`. | The screen and the route must read the line the same way; a module is the only place where both can meet. |
+| 31 | A waste of 100% prices the line of the recipe at the quantity the recipe needs. | The quantity that has to be bought is not finite when nothing is left of the ingredient. The line is priced at the lowest finite amount and no screen falls over. |

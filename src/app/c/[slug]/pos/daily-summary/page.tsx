@@ -7,6 +7,7 @@ import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTrian
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Input } from '@/components/ui/input'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -101,12 +102,39 @@ export default function DailySummaryPage() {
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [expandedShifts, setExpandedShifts] = useState<Set<string>>(new Set())
 
+  // Station 2.7d (T116): the zone of the authorized branch, with the branch
+  // it belongs to. It travels with the summary it belongs to, so the instants
+  // of the shifts are read in the zone of that branch and never in the zone
+  // of the machine. The candidate of another branch is never used, so the
+  // branch of the header is enough to tell the candidate of the branch on the
+  // screen from the candidate of the branch before it.
+  const [branchTimeZone, setBranchTimeZone] = useState<{
+    branch: string
+    zone: string | null
+  } | null>(null)
+
   // The day and the branch the screen shows right now.
   const currentKey = `${selectedDate}|${branchId ?? ''}`
   // The key the screen is waiting for. The answer of another key is dropped:
   // the answer of the key the screen waits for is kept, even when another read
   // of that same key is in the air.
   const latestKeyRef = useRef(currentKey)
+  // The day of the summary that is on the screen. The totals of another day
+  // never stay under a new day (main, 44105774).
+  const [loadedDate, setLoadedDate] = useState<string | null>(null)
+
+  // The formatters of the screen. The zone of the branch wins over the zone
+  // of the tenant, and an aggregate selection keeps the zone of the tenant
+  // for the whole summary (PM5). A zone the runtime does not know is no
+  // zone: the page falls back to the zone of the tenant.
+  // The zone of the branch of the screen: the candidate of the branch that is
+  // on the screen, and nothing else.
+  const effectiveBranchTimeZone =
+    branchTimeZone && branchTimeZone.branch === (branchId ?? '')
+      ? branchTimeZone.zone
+      : null
+
+  const formatting = useFormatting({ timeZone: effectiveBranchTimeZone })
 
   const fetchSummary = useCallback(() => {
     const requestDate = selectedDate
@@ -130,8 +158,12 @@ export default function DailySummaryPage() {
         }
         const json = await res.json()
         if (requestKey !== latestKeyRef.current) return
+        // The zone of the branch travels with the summary it belongs to.
+        const candidate = res.headers?.get?.('X-PosPay-Branch-Timezone') ?? null
+        setBranchTimeZone({ branch: branchId ?? '', zone: candidate })
         setData(json)
         setLoadedKey(requestKey)
+        setLoadedDate(requestDate)
         setFailedKey(null)
       })
       .catch((error) => {
@@ -166,8 +198,16 @@ export default function DailySummaryPage() {
     })
   }
 
+  /**
+   * The instant of a shift, read through the shared formatting layer.
+   *
+   * The text carries the calendar day and the time of the day of the instant
+   * in the effective zone: the zone of the authorized branch when the summary
+   * came with one, the zone of the tenant otherwise. The zone of the machine
+   * that renders the screen never decides it.
+   */
   function formatTime(dateStr: string) {
-    return new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return formatting.formatInstant(dateStr)
   }
 
   function handleDateChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -187,9 +227,11 @@ export default function DailySummaryPage() {
     void fetchSummary()
   }, [selectedDate, fetchSummary])
 
-  // The numbers on the screen belong to the day and the branch of the picker,
-  // or to nothing: the totals of another day never stay under a new day.
-  const visibleData = data && loadedKey === currentKey ? data : null
+  // The numbers on the screen belong to the day of the picker, or to nothing:
+  // the totals of another day never stay under a new day. The answer of
+  // another branch never reaches the screen (the key of the request carries
+  // the branch), and the zone of the branch travels with its own summary.
+  const visibleData = data && loadedDate === selectedDate ? data : null
   // The failure of the day of the picker: the screen says so instead of the
   // numbers of another day.
   const failed = failedKey === currentKey

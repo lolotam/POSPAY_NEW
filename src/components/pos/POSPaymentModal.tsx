@@ -12,8 +12,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { useLocale, useTranslations } from 'next-intl'
-import { intlLocaleOf, type AppLocale } from '@/i18n/config'
+import { useTranslations } from 'next-intl'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
 
 // The checkout surface keeps its own tender names ("Transfer", "Mobile"); the

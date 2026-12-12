@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { computeWeightedLinePrice } from '@/lib/pos/cart-money'
 import { Scale } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -43,7 +44,10 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
 
   const unitPrice = parseFloat(shownItem.sellingPrice)
   const weightNum = parseFloat(weight) || 0
-  const total = weightNum * unitPrice
+  // Station 2.7d: the line of a weighed item is priced by the shared
+  // `computeWeightedLinePrice`, the helper the route of the sale prices it
+  // with, so the screen and the route price the weight the same way.
+  const total = computeWeightedLinePrice(shownItem.sellingPrice, weightNum, currencyCode)
   const unit = t('common.kg')
 
   function handleSubmit(e: React.FormEvent) {

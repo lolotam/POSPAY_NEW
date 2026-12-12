@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, mulMoney } from '@/lib/money'
+import { recipeLineCost } from '@/lib/recipes/cost'
+import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -866,20 +867,47 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             </div>
           </div>
 
-          {/* Preview total */}
+          {/* Preview total.
+              The lines are priced by the shared cost of a recipe
+              (`src/lib/recipes/cost.ts`), the same module the route of the
+              recipe reads, so the preview and the answer of the route are the
+              same number. A waste of 100% never breaks the screen. */}
           {ingredientForm.quantity && ingredientForm.costPerUnit && (
             <div className="bg-pp-surface-2 rounded-md p-3 text-sm">
               <div className="flex justify-between text-pp-fg-soft">
                 <span>Base cost:</span>
-                <span className="tabular-nums"><bdi>{displayMoney(parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit), currency, { symbol: true })}</bdi></span>
+                <span className="tabular-nums">
+                  <bdi>
+                    {displayMoney(
+                      mulMoney(
+                        toAmountText(ingredientForm.costPerUnit),
+                        toAmountText(ingredientForm.quantity),
+                        currency,
+                      ),
+                      currency,
+                      { symbol: true },
+                    )}
+                  </bdi>
+                </span>
               </div>
               {parseFloat(ingredientForm.wastePercent) > 0 && (
                 <div className="flex justify-between text-pp-fg-soft mt-1">
                   <span>With waste ({ingredientForm.wastePercent}%):</span>
                   <span className="font-medium text-pp-fg tabular-nums">
-                    <bdi>{displayMoney((parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit)) /
-                      (1 - parseFloat(ingredientForm.wastePercent) / 100),
-                      currency, { symbol: true })}</bdi>
+                    <bdi>
+                      {displayMoney(
+                        recipeLineCost(
+                          {
+                            costPrice: toAmountText(ingredientForm.costPerUnit),
+                            quantity: toAmountText(ingredientForm.quantity),
+                            wastePercent: ingredientForm.wastePercent,
+                          },
+                          currency,
+                        ),
+                        currency,
+                        { symbol: true },
+                      )}
+                    </bdi>
                   </span>
                 </div>
               )}

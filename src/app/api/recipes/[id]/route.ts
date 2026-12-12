@@ -11,7 +11,7 @@ import { updateRecipeSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { mulMoney, sumMoney } from '@/lib/money'
+import { recipeTotalCost } from '@/lib/recipes/cost'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET single recipe with ingredients
@@ -49,18 +49,25 @@ export async function GET(
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
       }
 
-      // Calculate totalCost from ingredients
-      const lineCosts = recipe.ingredients.map(ingredient => {
-        const ingredientCost = ingredient.ingredientItem?.costPrice || '0'
-        const qty = parseFloat(ingredient.quantity)
-        const wastePercent = parseFloat(ingredient.wastePercentage || '0')
-        const effectiveQty = wastePercent > 0 ? qty / (1 - wastePercent / 100) : qty
-        return mulMoney(ingredientCost, effectiveQty, currency)
-      })
+      // Calculate totalCost from ingredients.
+      //
+      // Station 2.7d: the lines are priced by the shared cost of a recipe
+      // (`src/lib/recipes/cost.ts`), the same module the screen of the recipe
+      // reads, so the cost of the screen and the cost of this answer are the
+      // same number. The quantity that has to be bought is the quantity the
+      // recipe needs divided by the share that is left after the waste.
+      const totalCost = recipeTotalCost(
+        recipe.ingredients.map((ingredient) => ({
+          costPrice: ingredient.ingredientItem?.costPrice || '0',
+          quantity: ingredient.quantity,
+          wastePercent: ingredient.wastePercentage || '0',
+        })),
+        currency,
+      )
 
       return NextResponse.json({
         ...recipe,
-        totalCost: sumMoney(lineCosts, currency),
+        totalCost,
       })
     })
   } catch (error) {

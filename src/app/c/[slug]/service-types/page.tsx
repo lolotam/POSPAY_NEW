@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { compareMoney, mulMoney } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Plus, Pencil, Trash2, FolderPlus, ChevronDown, ChevronRight, Download, Upload } from 'lucide-react'
@@ -334,7 +335,15 @@ export default function ServiceTypesPage() {
                       {groupItems.map((st) => {
                         const hours = st.defaultHours ? parseFloat(st.defaultHours) : 0
                         const rate = st.defaultRate ? parseFloat(st.defaultRate) : 0
-                        const total = hours * rate
+                        // Station 2.7d: the line of the service is priced the
+                        // way the route of the work orders prices it: the
+                        // hours times the rate, rounded once at the decimals
+                        // of the currency.
+                        const total = mulMoney(
+                          st.defaultHours ?? '0',
+                          st.defaultRate ?? '0',
+                          currency,
+                        )
                         return (
                           <tr key={st.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                             <td className="px-4 py-3 font-medium text-pp-fg">{st.name}</td>
@@ -346,7 +355,7 @@ export default function ServiceTypesPage() {
                               {rate > 0 ? <bdi dir="ltr">{displayMoney(rate, currency)}</bdi> : '-'}
                             </td>
                             <td className="px-4 py-3 text-end font-medium tabular-nums">
-                              {total > 0 ? <bdi dir="ltr">{displayMoney(total, currency)}</bdi> : '-'}
+                              {compareMoney(total, '0', currency) > 0 ? <bdi dir="ltr">{displayMoney(total, currency)}</bdi> : '-'}
                             </td>
                             <td className="px-4 py-3 text-end">
                               <button
@@ -411,7 +420,15 @@ export default function ServiceTypesPage() {
                     {groupedServiceTypes['ungrouped'].map((st) => {
                       const hours = st.defaultHours ? parseFloat(st.defaultHours) : 0
                       const rate = st.defaultRate ? parseFloat(st.defaultRate) : 0
-                      const total = hours * rate
+                      // Station 2.7d: the line of the service is priced the
+                      // way the route of the work orders prices it: the
+                      // hours times the rate, rounded once at the decimals of
+                      // the currency.
+                      const total = mulMoney(
+                        st.defaultHours ?? '0',
+                        st.defaultRate ?? '0',
+                        currency,
+                      )
                       return (
                         <tr key={st.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                           <td className="px-4 py-3 font-medium text-pp-fg">{st.name}</td>
@@ -423,7 +440,7 @@ export default function ServiceTypesPage() {
                             {rate > 0 ? <bdi dir="ltr">{displayMoney(rate, currency)}</bdi> : '-'}
                           </td>
                           <td className="px-4 py-3 text-end font-medium tabular-nums">
-                            {total > 0 ? <bdi dir="ltr">{displayMoney(total, currency)}</bdi> : '-'}
+                            {compareMoney(total, '0', currency) > 0 ? <bdi dir="ltr">{displayMoney(total, currency)}</bdi> : '-'}
                           </td>
                           <td className="px-4 py-3 text-end">
                             <button

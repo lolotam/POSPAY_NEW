@@ -5,6 +5,8 @@ import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { quickPrint } from '@/hooks/usePrint'
 import { toast } from '@/components/ui/toast'
+import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import POSPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -154,10 +156,28 @@ jest.mock('@/components/pos', () => {
         add-item
       </button>
     ),
-    CartPanel: ({ onOpenPayment }: { onOpenPayment: () => void }) => (
-      <button type="button" onClick={onOpenPayment}>
-        open-payment
-      </button>
+    CartPanel: ({
+      onOpenPayment,
+      subtotal,
+      discountAmount,
+      tax,
+      total,
+    }: {
+      onOpenPayment: () => void
+      subtotal: number
+      discountAmount: number
+      tax: number
+      total: number
+    }) => (
+      <div>
+        <span data-testid="cart-subtotal">{displayMoney(subtotal, 'KWD')}</span>
+        <span data-testid="cart-discount">{displayMoney(discountAmount, 'KWD')}</span>
+        <span data-testid="cart-tax">{displayMoney(tax, 'KWD')}</span>
+        <span data-testid="cart-total">{displayMoney(total, 'KWD')}</span>
+        <button type="button" onClick={onOpenPayment}>
+          open-payment
+        </button>
+      </div>
     ),
     POSPaymentModal,
     SaleSuccessModal,
@@ -436,6 +456,40 @@ describe('POS receipt i18n', () => {
     const call = mock.mock.calls[mock.mock.calls.length - 1]
     return { documentType: call[0], title: call[1], html: call[2], options: call[3] }
   }
+
+  // Station 2.7d (PM money rule): the cart of the register adds up to the
+  // total the route of the sale accepts: the rounded total of every line,
+  // the discount of the invoice taken off it and the tax added to it.
+  it('adds the cart up to the total the route of the sale accepts', async () => {
+    mockApi(makeShift())
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+
+    // The route of the sale: the rounded total of every line of the cart.
+    const routeSubtotal = sumMoney([mulMoney('10.000', '1', 'KWD')], 'KWD')
+    const routeTotal = addMoney(
+      subMoney(routeSubtotal, '0.000', 'KWD'),
+      '0.000',
+      'KWD',
+    )
+    expect(routeSubtotal).toBe('10.000')
+    expect(routeTotal).toBe('10.000')
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-subtotal')).toHaveTextContent(routeSubtotal)
+    })
+    expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.000')
+    expect(screen.getByTestId('cart-tax')).toHaveTextContent('0.000')
+    expect(screen.getByTestId('cart-total')).toHaveTextContent(routeTotal)
+  })
 
   it('prints an English receipt with the translated labels, the raw values and the paper size', async () => {
     const user = await completeSale('en', makeShift())

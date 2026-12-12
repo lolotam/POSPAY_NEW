@@ -7,7 +7,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -2160,12 +2160,26 @@ export default function POSPage() {
   const subtotal = moneyNumber(sumMoney(cart.map(item => toAmountText(item.total)), currencyCode), currencyCode)
   const itemCount = Math.abs(sumCartQuantities(cart.map(item => Math.abs(item.quantity))) ?? 0)
 
+  // Station 2.7d: the discount of the cart is a share of the money of the
+  // cart, so the money module computes it (the same `percentOf` the money
+  // of the product uses) and the total after it is a difference of two
+  // amounts of the currency.
   const discountAmount = saleDiscount.value > 0
-    ? moneyNumber(saleDiscount.type === 'percentage'
-      ? (Math.abs(subtotal) * saleDiscount.value) / 100
-      : saleDiscount.value, currencyCode)
+    ? moneyNumber(
+      saleDiscount.type === 'percentage'
+        ? percentOf(toAmountText(Math.abs(subtotal)), String(saleDiscount.value), currencyCode)
+        : toAmountText(saleDiscount.value),
+      currencyCode,
+    )
     : 0
-  const afterDiscount = subtotal - (subtotal >= 0 ? discountAmount : -discountAmount)
+  const afterDiscount = moneyNumber(
+    subMoney(
+      toAmountText(subtotal),
+      subtotal >= 0 ? toAmountText(discountAmount) : toAmountText(-discountAmount),
+      currencyCode,
+    ),
+    currencyCode,
+  )
 
   const loyaltyRedeemPoints = parseInt(loyaltyPointsToRedeem) || 0
   const customerTier = loyaltyProgram?.tiers?.find(t => t.tier === (selectedCustomer?.loyaltyTier || 'bronze') && t.isActive)

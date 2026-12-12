@@ -3,8 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { compareMoney, moneyInputStep, subMoney } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, moneyInputStep, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -137,6 +137,45 @@ interface EditableItem {
 interface WarehouseData {
   id: string
   name: string
+}
+
+/** A line of the invoice the cashier creates. */
+interface EditableLine {
+  quantity: number
+  unitPrice: number
+  discount: number
+  taxAmount: number
+}
+
+/**
+ * The totals of the invoice the cashier creates.
+ *
+ * Station 2.7d: the route of the sale (`src/app/api/sales/route.ts`) rounds
+ * the total of every line at the decimals of the currency and adds the
+ * rounded lines, then it takes the discount of the invoice off the total and
+ * adds the tax. The screen computes the same numbers with the same money
+ * module, so the total it sends is the total the route accepts: two lines of
+ * 2.300 at 0.255 are 1.174 and not 1.173.
+ *
+ * The discount of a line is a discount of the invoice: the route takes it off
+ * the total of the invoice, so it is never taken off a line and off the
+ * invoice at the same time.
+ */
+function invoiceTotals(lines: readonly EditableLine[], currency: string) {
+  const lineTotals = lines.map((line) =>
+    mulMoney(toAmountText(line.unitPrice), String(line.quantity), currency),
+  )
+  const subtotal = sumMoney(lineTotals, currency)
+  const discount = sumMoney(
+    lines.map((line) => toAmountText(line.discount)),
+    currency,
+  )
+  const tax = sumMoney(
+    lines.map((line) => toAmountText(line.taxAmount)),
+    currency,
+  )
+  const total = addMoney(subMoney(subtotal, discount, currency), tax, currency)
+  return { lineTotals, subtotal, discount, tax, total }
 }
 
 export default function SalesInvoiceDetailPage() {
@@ -370,10 +409,9 @@ export default function SalesInvoiceDetailPage() {
       return
     }
 
-    const subtotal = editingItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const totalDiscount = editingItems.reduce((sum, item) => sum + item.discount, 0)
-    const totalTax = editingItems.reduce((sum, item) => sum + item.taxAmount, 0)
-    const total = subtotal - totalDiscount + totalTax
+    // The totals of the invoice, read the way the route of the sale reads
+    // them (see `invoiceTotals`).
+    const totals = invoiceTotals(editingItems, currency)
 
     setSaving(true)
     try {
@@ -390,12 +428,14 @@ export default function SalesInvoiceDetailPage() {
             name: item.itemName,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
-            discount: item.discount,
+            // The discount of a line is the discount of the invoice: the
+            // route takes it off the total of the invoice.
+            discount: 0,
           })),
-          subtotal: moneyText(subtotal, currency),
-          discount: moneyText(totalDiscount, currency),
-          tax: moneyText(totalTax, currency),
-          total: moneyText(total, currency),
+          subtotal: totals.subtotal,
+          discount: totals.discount,
+          tax: totals.tax,
+          total: totals.total,
           amountPaid: 0,
           paymentMethod: 'cash',
           notes: createFormData.notes || null,
@@ -562,12 +602,14 @@ export default function SalesInvoiceDetailPage() {
     setSectionsOpen({ ...sectionsOpen, [section]: !sectionsOpen[section] })
   }
 
-  // Computed totals for create mode
+  // Computed totals for create mode: the same numbers the route of the sale
+  // computes (see `invoiceTotals`).
   const totalQty = editingItems.reduce((sum, item) => sum + item.quantity, 0)
-  const subtotal = editingItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-  const totalDiscount = editingItems.reduce((sum, item) => sum + item.discount, 0)
-  const totalTax = editingItems.reduce((sum, item) => sum + item.taxAmount, 0)
-  const grandTotal = subtotal - totalDiscount + totalTax
+  const createTotals = invoiceTotals(editingItems, currency)
+  const subtotal = createTotals.subtotal
+  const totalDiscount = createTotals.discount
+  const totalTax = createTotals.tax
+  const grandTotal = createTotals.total
 
   if (loading) {
     return <PageLoading text={t('salesInvoice.loading')} />
@@ -728,7 +770,18 @@ export default function SalesInvoiceDetailPage() {
                         />
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
-                        {displayMoney(item.quantity * item.unitPrice - item.discount + item.taxAmount, currency)}
+                        {displayMoney(
+                          addMoney(
+                            mulMoney(
+                              toAmountText(item.unitPrice),
+                              String(item.quantity),
+                              currency,
+                            ),
+                            toAmountText(item.taxAmount),
+                            currency,
+                          ),
+                          currency,
+                        )}
                       </td>
                       <td className="px-4 py-2 text-center">
                         <button
@@ -765,13 +818,13 @@ export default function SalesInvoiceDetailPage() {
                       <span className="text-pp-fg-muted">{t('salesInvoice.subtotal')}</span>
                       <span>{displayMoney(subtotal, currency)}</span>
                     </div>
-                    {totalDiscount > 0 && (
+                    {compareMoney(totalDiscount, '0', currency) > 0 && (
                       <div className="flex justify-between text-sm text-pp-danger">
                         <span>{t('salesInvoice.discount')}</span>
                         <span>-{displayMoney(totalDiscount, currency)}</span>
                       </div>
                     )}
-                    {totalTax > 0 && (
+                    {compareMoney(totalTax, '0', currency) > 0 && (
                       <div className="flex justify-between text-sm">
                         <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
                         <span>{displayMoney(totalTax, currency)}</span>
