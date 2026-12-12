@@ -9,6 +9,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { forgotPasswordSchema } from '@/lib/validation/schemas/auth'
 import { PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
 import { createForgotPasswordAttempts } from '@/lib/auth/forgot-password-attempts'
+import { sanitizeRecoveryError } from '@/lib/auth/recovery-error'
 import { flowLocaleOf, recipientLocaleOf, resolveRecipientLocale } from '@/lib/notifications/recipient-locale'
 
 // Rate limiting: max 3 requests per email per hour (in-memory).
@@ -106,8 +107,10 @@ export async function POST(request: NextRequest) {
           await deliverAccountRecovery(normalizedEmail, locale)
         } catch (error) {
           // A failure of the recovery never changes the answer, and it never
-          // escapes the deferred work.
-          logError('api/auth/forgot-password', error)
+          // escapes the deferred work. The logged error keeps the kind of the
+          // failure and none of its data: the message of a failure of the
+          // query holds the address of the recipient.
+          logError('api/auth/forgot-password', sanitizeRecoveryError(error))
         }
       })
     } catch (error) {

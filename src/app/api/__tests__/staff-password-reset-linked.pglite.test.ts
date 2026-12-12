@@ -95,7 +95,7 @@ jest.mock('jose', () => {
   return { SignJWT: MockSignJWT, jwtVerify }
 })
 
-import { SignJWT } from 'jose'
+import { SignJWT, jwtVerify } from 'jose'
 import {
   EMAIL_VERIFICATION_AUDIENCE,
   PASSWORD_RESET_AUDIENCE,
@@ -222,6 +222,25 @@ function staffRecoveryRequest(email: string, tenantSlug: string): NextRequest {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email, tenantSlug }),
   })
+}
+
+/**
+ * The token the message of the recovery carries.
+ *
+ * @param message The text of the message.
+ * @returns The token of the reset link.
+ */
+function tokenOf(message: string): string {
+  const match = /forgot-password\?token=([^\s"'<>]+)/.exec(message)
+  if (!match) {
+    throw new Error('the message carries no reset token')
+  }
+  return match[1]
+}
+
+/** The key the tokens of the recovery are signed with. */
+function signingKey(): Uint8Array {
+  return new TextEncoder().encode(process.env.NEXTAUTH_SECRET!)
 }
 
 async function signStaffResetToken(userId: string, email: string): Promise<string> {
@@ -630,6 +649,37 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         `https://app.example.com/c/${TENANT_2_SLUG}/forgot-password?token=`
       )
       expect(secondPayload.text).not.toContain(`/c/${TENANT_SLUG}/`)
+
+      // The token of each link names the member and the company of that
+      // company, and it is only good for the recovery of a staff member.
+      const firstClaims = await jwtVerify(tokenOf(firstPayload.text), signingKey(), {
+        audience: STAFF_PASSWORD_RESET_AUDIENCE,
+      })
+      const secondClaims = await jwtVerify(tokenOf(secondPayload.text), signingKey(), {
+        audience: STAFF_PASSWORD_RESET_AUDIENCE,
+      })
+
+      expect(firstClaims.payload.tenantId).toBe(TENANT_1_ID)
+      expect(firstClaims.payload.userId).toBe(SHARED_USER_ID)
+      expect(firstClaims.payload.aud).toBe(STAFF_PASSWORD_RESET_AUDIENCE)
+      expect(firstClaims.payload.tenantId).not.toBe(TENANT_2_ID)
+      expect(firstClaims.payload.userId).not.toBe(TENANT_2_USER_ID)
+
+      expect(secondClaims.payload.tenantId).toBe(TENANT_2_ID)
+      expect(secondClaims.payload.userId).toBe(TENANT_2_USER_ID)
+      expect(secondClaims.payload.aud).toBe(STAFF_PASSWORD_RESET_AUDIENCE)
+      expect(secondClaims.payload.tenantId).not.toBe(TENANT_1_ID)
+      expect(secondClaims.payload.userId).not.toBe(SHARED_USER_ID)
+
+      // The token of a company lives about one hour.
+      expect(Number(firstClaims.payload.exp) - Number(firstClaims.payload.iat)).toBeCloseTo(
+        3600,
+        0,
+      )
+      expect(Number(secondClaims.payload.exp) - Number(secondClaims.payload.iat)).toBeCloseTo(
+        3600,
+        0,
+      )
     })
 
     test('a member that is not active receives nothing', async () => {

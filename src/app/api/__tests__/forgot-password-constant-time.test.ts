@@ -78,6 +78,30 @@ let mockLinkedAccount: AccountRow | null = null
 /** The failure of the signing, when the test asks for one. */
 let signError: Error | null = null
 
+/**
+ * The failure of a query, with the arguments of the query.
+ *
+ * The real failure of the driver carries the arguments of the query in its
+ * message, and those arguments are the address of the recipient and the slug
+ * of the company.
+ */
+class DrizzleQueryError extends Error {
+  cause: { code: string }
+
+  constructor(query: string, params: unknown[]) {
+    super(`Failed query: ${query}\nparams: ${params}`)
+    this.cause = { code: '42P01' }
+  }
+}
+
+/**
+ * The reservations of the allowance, counted while the route answers.
+ *
+ * The count proves that the allowance is reserved by the handler, before the
+ * answer is written, and not inside the deferred work.
+ */
+const mockReserveCalls: string[] = []
+
 jest.mock('@/lib/db', () => {
   // The queries of the routes filter in SQL, so the doubles apply the same
   // filters to the rows of the test: the company by its slug and its state,
@@ -188,6 +212,32 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+// The allowance is real, and every reservation is counted, so a test can see
+// when the route reserves it: inside the handler, or inside the deferred
+// work that runs after the answer.
+jest.mock('@/lib/auth/forgot-password-attempts', () => {
+  const actual = jest.requireActual<
+    typeof import('@/lib/auth/forgot-password-attempts')
+  >('@/lib/auth/forgot-password-attempts')
+
+  return {
+    ...actual,
+    createForgotPasswordAttempts: (
+      options?: Parameters<typeof actual.createForgotPasswordAttempts>[0],
+    ) => {
+      const instance = actual.createForgotPasswordAttempts(options)
+      return {
+        reserve: (key: string, now: number) => {
+          mockReserveCalls.push(key)
+          return instance.reserve(key, now)
+        },
+        cleanup: instance.cleanup,
+        size: instance.size,
+      }
+    },
+  }
+})
+
 jest.mock('@/lib/email/system-email', () => {
   const actual = jest.requireActual<typeof import('@/lib/email/system-email')>(
     '@/lib/email/system-email',
@@ -286,6 +336,7 @@ describe('the public recovery routes', () => {
     mockUserError = null
     mockLinkedAccount = null
     signError = null
+    mockReserveCalls.length = 0
     mockSendSystemEmail.mockReset()
     mockSendSystemEmail.mockImplementation(async () => {
       events.push('email')
@@ -398,6 +449,31 @@ describe('the public recovery routes', () => {
 
       expect(mockLogError).toHaveBeenCalledTimes(1)
       expect(mockSendSystemEmail).not.toHaveBeenCalled()
+    })
+
+    test('a failure of the lookup is logged without the address of the recipient', async () => {
+      const email = 'leaking@example.com'
+      mockAccountError = new DrizzleQueryError(
+        'select "id" from "accounts" where "accounts"."email" = $1',
+        [email],
+      )
+
+      const response = await accountForgotPasswordPost(post(ACCOUNT_URL, { email }))
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual(ACCOUNT_SUCCESS)
+
+      await expect(runDeferredWork()).resolves.toBeUndefined()
+
+      expect(mockLogError).toHaveBeenCalledTimes(1)
+      const logged = mockLogError.mock.calls[0][1] as Error & { code?: string }
+      expect(logged.message).toContain('recovery processing failed')
+      expect(logged.name).toBe('DrizzleQueryError')
+      expect(logged.code).toBe('42P01')
+      expect(logged.message).not.toContain(email)
+      expect(logged.stack ?? '').not.toContain(email)
+      expect(logged.stack ?? '').not.toContain('Failed query')
+      expect(logged.stack ?? '').not.toContain('params:')
     })
 
     test('a failure of the signing is reported inside the deferred work', async () => {
@@ -784,6 +860,54 @@ describe('the public recovery routes', () => {
       expect(mockSendSystemEmail).not.toHaveBeenCalled()
     })
 
+    test('a failure of the company lookup is logged without the slug of the company', async () => {
+      mockTenantError = new DrizzleQueryError(
+        'select "id" from "tenants" where "tenants"."slug" = $1',
+        [TENANT_SLUG],
+      )
+
+      const response = await staffForgotPasswordPost(
+        post(STAFF_URL, { email: 'leaking-staff@example.com', tenantSlug: TENANT_SLUG })
+      )
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual(STAFF_SUCCESS)
+
+      await expect(runDeferredWork()).resolves.toBeUndefined()
+
+      expect(mockLogError).toHaveBeenCalledTimes(1)
+      const logged = mockLogError.mock.calls[0][1] as Error & { code?: string }
+      expect(logged.message).toContain('recovery processing failed')
+      expect(logged.name).toBe('DrizzleQueryError')
+      expect(logged.code).toBe('42P01')
+      expect(logged.message).not.toContain(TENANT_SLUG)
+      expect(logged.stack ?? '').not.toContain(TENANT_SLUG)
+      expect(logged.stack ?? '').not.toContain('Failed query')
+      expect(logged.stack ?? '').not.toContain('params:')
+    })
+
+    test('a failure of the member lookup is logged without the address of the recipient', async () => {
+      mockTenant = { id: TENANT_ID, slug: TENANT_SLUG, name: 'Shop', status: 'active' }
+      mockUserError = new DrizzleQueryError(
+        'select "id" from "users" where "users"."email" = $1 and "users"."tenant_id" = $2',
+        ['leaking-staff@example.com', TENANT_ID],
+      )
+
+      const response = await staffForgotPasswordPost(
+        post(STAFF_URL, { email: 'leaking-staff@example.com', tenantSlug: TENANT_SLUG })
+      )
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual(STAFF_SUCCESS)
+
+      await expect(runDeferredWork()).resolves.toBeUndefined()
+
+      expect(mockLogError).toHaveBeenCalledTimes(1)
+      const logged = mockLogError.mock.calls[0][1] as Error & { code?: string }
+      expect(logged.message).not.toContain('leaking-staff@example.com')
+      expect(logged.stack ?? '').not.toContain('leaking-staff@example.com')
+    })
+
     test('a failure of the signing is reported inside the deferred work', async () => {
       mockTenant = { id: TENANT_ID, slug: TENANT_SLUG, name: 'Shop', status: 'active' }
       mockUser = {
@@ -904,28 +1028,75 @@ describe('the public recovery routes', () => {
       expect(mockSendSystemEmail).not.toHaveBeenCalled()
     })
 
-    test('ten requests at once for one address deliver exactly three messages', async () => {
+    test('ten requests for one address reserve the allowance before the answers and deliver exactly three messages', async () => {
       mockAccount = { id: 'acc-1', email: 'busy@example.com', fullName: 'Owner' }
 
-      const responses = await Promise.all(
-        Array.from({ length: 10 }, () =>
-          accountForgotPasswordPost(post(ACCOUNT_URL, { email: 'busy@example.com' }))
+      // The ten requests are answered first, and no deferred work runs yet.
+      for (let i = 0; i < 10; i++) {
+        const response = await accountForgotPasswordPost(
+          post(ACCOUNT_URL, { email: 'busy@example.com' })
         )
-      )
-
-      for (const response of responses) {
         expect(response.status).toBe(200)
         expect(await response.json()).toEqual(ACCOUNT_SUCCESS)
       }
+
       expect(afterState.tasks).toHaveLength(10)
       expect(mockSendSystemEmail).not.toHaveBeenCalled()
+
+      // The allowance was reserved by the handler, before the answers were
+      // written: the reservations are counted, and none of them belongs to the
+      // deferred work.
+      expect(mockReserveCalls).toHaveLength(10)
+      expect(mockReserveCalls.every((key) => key === 'busy@example.com')).toBe(true)
+
+      // The deferred work runs one task after the other: the first three
+      // deliver, the seven others deliver nothing.
+      const tasks = afterState.tasks.splice(0, afterState.tasks.length)
+      const deliveries: number[] = []
+      for (const task of tasks) {
+        await task()
+        deliveries.push(mockSendSystemEmail.mock.calls.length)
+      }
+
+      expect(deliveries).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3, 3])
+      expect(mockSendSystemEmail).toHaveBeenCalledTimes(3)
+      expect(mockReserveCalls).toHaveLength(10)
+    })
+
+    test('the addresses that differ only in their case share one allowance', async () => {
+      mockAccount = { id: 'acc-1', email: 'casevariant@example.com', fullName: 'Owner' }
+
+      for (let i = 0; i < 3; i++) {
+        const response = await accountForgotPasswordPost(
+          post(ACCOUNT_URL, { email: 'CaseVariant@Example.com' })
+        )
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual(ACCOUNT_SUCCESS)
+      }
+      for (let i = 0; i < 3; i++) {
+        const response = await accountForgotPasswordPost(
+          post(ACCOUNT_URL, { email: 'casevariant@example.com' })
+        )
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual(ACCOUNT_SUCCESS)
+      }
+
+      // One identity, one allowance: the two spellings share their key.
+      expect(mockReserveCalls).toEqual([
+        'casevariant@example.com',
+        'casevariant@example.com',
+        'casevariant@example.com',
+        'casevariant@example.com',
+        'casevariant@example.com',
+        'casevariant@example.com',
+      ])
 
       await runDeferredWork()
 
       expect(mockSendSystemEmail).toHaveBeenCalledTimes(3)
     })
 
-    test('ten requests at once for one member of a company deliver exactly three messages', async () => {
+    test('ten requests for one member of a company reserve the allowance before the answers and deliver exactly three messages', async () => {
       mockTenant = { id: TENANT_ID, slug: TENANT_SLUG, name: 'Shop', status: 'active' }
       mockUser = {
         id: 'user-1',
@@ -936,24 +1107,40 @@ describe('the public recovery routes', () => {
         isActive: true,
       }
 
-      const responses = await Promise.all(
-        Array.from({ length: 10 }, () =>
-          staffForgotPasswordPost(
-            post(STAFF_URL, { email: 'busy-staff@example.com', tenantSlug: TENANT_SLUG })
-          )
+      // The ten requests are answered first, and no deferred work runs yet.
+      for (let i = 0; i < 10; i++) {
+        const response = await staffForgotPasswordPost(
+          post(STAFF_URL, { email: 'busy-staff@example.com', tenantSlug: TENANT_SLUG })
         )
-      )
-
-      for (const response of responses) {
         expect(response.status).toBe(200)
         expect(await response.json()).toEqual(STAFF_SUCCESS)
       }
+
       expect(afterState.tasks).toHaveLength(10)
       expect(mockSendSystemEmail).not.toHaveBeenCalled()
 
-      await runDeferredWork()
+      // The allowance was reserved by the handler, before the answers were
+      // written: the reservations are counted, and none of them belongs to the
+      // deferred work.
+      expect(mockReserveCalls).toHaveLength(10)
+      expect(
+        mockReserveCalls.every(
+          (key) => key === `busy-staff@example.com:${TENANT_SLUG}`
+        )
+      ).toBe(true)
 
+      // The deferred work runs one task after the other: the first three
+      // deliver, the seven others deliver nothing.
+      const tasks = afterState.tasks.splice(0, afterState.tasks.length)
+      const deliveries: number[] = []
+      for (const task of tasks) {
+        await task()
+        deliveries.push(mockSendSystemEmail.mock.calls.length)
+      }
+
+      expect(deliveries).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3, 3])
       expect(mockSendSystemEmail).toHaveBeenCalledTimes(3)
+      expect(mockReserveCalls).toHaveLength(10)
     })
   })
 })

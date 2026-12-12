@@ -13,6 +13,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { staffForgotPasswordSchema } from '@/lib/validation/schemas/auth'
 import { STAFF_PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
 import { createForgotPasswordAttempts } from '@/lib/auth/forgot-password-attempts'
+import { sanitizeRecoveryError } from '@/lib/auth/recovery-error'
 import { systemTenant } from '@/lib/db/system-tenant'
 import {
   flowLocaleOf,
@@ -150,8 +151,11 @@ export async function POST(request: NextRequest) {
           await deliverStaffRecovery(normalizedEmail, tenantSlug, locale)
         } catch (error) {
           // A failure of the recovery never changes the answer, and it never
-          // escapes the deferred work.
-          logError('api/auth/staff-forgot-password', error)
+          // escapes the deferred work. The logged error keeps the kind of the
+          // failure and none of its data: the message of a failure of the
+          // query holds the address of the recipient and the slug of the
+          // company.
+          logError('api/auth/staff-forgot-password', sanitizeRecoveryError(error))
         }
       })
     } catch (error) {

@@ -171,18 +171,31 @@ describe('the public routes of the registration and the recovery', () => {
 
   describe('the recovery of a password', () => {
     test('the answer is the same for an existing account and a missing one', async () => {
+      // Each case runs with its own state: the account of the first case is
+      // still there when its deferred work runs.
       mockAccount = { id: 'acc-1', email: 'owner@example.com', fullName: 'Owner' }
       const existing = await forgotPasswordPost(post(RECOVERY_URL, { email: 'owner@example.com' }))
+
+      await runDeferredWork()
+
+      expect(existing.status).toBe(200)
+      expect(await existing.json()).toEqual(UNIFORM_RECOVERY_BODY)
+      // The account that owns the address receives the instructions.
+      expect(mockSendSystemEmail).toHaveBeenCalledTimes(1)
+      const [message] = mockSendSystemEmail.mock.calls[0] as [{ to: string }]
+      expect(message.to).toBe('owner@example.com')
+
+      mockSendSystemEmail.mockClear()
 
       mockAccount = null
       const missing = await forgotPasswordPost(post(RECOVERY_URL, { email: 'nobody@example.com' }))
 
       await runDeferredWork()
 
-      expect(existing.status).toBe(200)
       expect(missing.status).toBe(200)
-      expect(await existing.json()).toEqual(UNIFORM_RECOVERY_BODY)
       expect(await missing.json()).toEqual(UNIFORM_RECOVERY_BODY)
+      // The address that owns nothing receives the same answer and no message.
+      expect(mockSendSystemEmail).not.toHaveBeenCalled()
     })
 
     test('a missing account gets no mail', async () => {
