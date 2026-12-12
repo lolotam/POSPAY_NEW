@@ -4,9 +4,8 @@
  * Station 4.5, step 4: the selection of the live rules and the posting of the
  * earnings (docs/pospay/specs/salon-4-5-plan.md, sections 1.2, 1.3 and 1.5).
  *
- * The migration of the station stays an unnumbered draft
- * (docs/pospay/specs/salon-4-5-migration.draft.sql): it is applied by hand on
- * top of the journaled migrations, statement by statement.
+ * The migration of the station is drizzle/0158_salon_automatic_commission.sql,
+ * applied with the journaled migrations.
  *
  * The test speaks to the writer the way the sale route of step 5 will: it hands
  * over a caller-owned tenant transaction, the sale it just inserted and the
@@ -19,7 +18,7 @@ import type { PoolClient } from 'pg'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import * as schema from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { applySalon45Draft, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import { computePeriod, parseMoney } from '@/lib/commissions/engine'
 import type {
   CommissionPeriodInput,
@@ -496,7 +495,6 @@ async function engineInput(
 describe('station 4.5 step 4: rule selection and posting (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applySalon45Draft(pglite)
 
     await query(
       "INSERT INTO public.tenants (id, name, slug, email, business_type, currency, timezone) VALUES" +

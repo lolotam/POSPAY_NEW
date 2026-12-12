@@ -125,7 +125,6 @@ import { PUT as putSysPlan } from '@/app/api/sys-control/plan/route'
 import { POST as createPendingCompany } from '@/app/api/account/pending-companies/route'
 import { POST as createCompany } from '@/app/api/account/companies/route'
 import { MAX_YEARLY_AMOUNT } from '@/lib/validation/schemas/common'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 const mockAuth = auth as jest.Mock
 const mockValidateAdminSession = validateAdminSession as jest.Mock
@@ -194,11 +193,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       }
     }
     await pglite.exec('COMMIT')
-    // Station 4.5: the unnumbered draft of the station
-    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-    // journal, because schema.ts declares its columns and its tables.
-    await applySalon45Draft(pglite)
-
 
     testDb = drizzle(drizzleClient as never, { schema })
 
@@ -938,7 +932,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     const saved = (await depositRes.json()) as { amount: string }
     expect(saved.amount).toBe('99999999.999')
   })
-
 
   describe('GET /api/sys-control/payments expected amount (admin payments screen)', () => {
     it('reports the current yearly plan price as the expected amount, exactly at 3 decimals', async () => {

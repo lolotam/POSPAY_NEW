@@ -16,7 +16,7 @@ import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
-import { applySalon45Draft, createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
 let failNextLedgerInsert = false
@@ -310,7 +310,6 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
 
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applySalon45Draft(pglite)
     const basePool = pgliteAsPool(pglite)
 
     testPool = {

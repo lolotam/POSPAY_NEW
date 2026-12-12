@@ -14,7 +14,7 @@
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
-import { applySalon45Draft, createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
 const VOID_INSTANT = '2026-11-30T20:30:00.123456Z'
@@ -313,8 +313,7 @@ describe('station 4.5 step 6: the cancellation of an invoiced work order (PGlite
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
-    pglite = await createMigratedPglite({ salonDraft: false })
-    await applySalon45Draft(pglite)
+    pglite = await createMigratedPglite()
     const basePool = pgliteAsPool(pglite)
     testPool = {
       async connect() {

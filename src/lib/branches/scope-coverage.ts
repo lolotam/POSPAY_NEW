@@ -44,6 +44,7 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'refunds',
   'restaurantOrders',
   'sales',
+  'salonCommissionEntries',
   'stockMovements',
   'stockTransfers',
   'warehouses',
@@ -52,7 +53,8 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
 
 /**
  * Branch-stamped tables guarded by a RESTRICTIVE `branch_scope_policy`
- * (0148 five money tables + 0150 eight operational tables; B29).
+ * (0148 five money tables + 0150 eight operational tables + 0158 the salon
+ * commission ledger; B29).
  */
 export const RLS_BRANCH_TABLES: readonly string[] = [
   'appointments',
@@ -66,28 +68,10 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'refunds',
   'restaurantOrders',
   'sales',
+  'salonCommissionEntries',
   'stockTransfers',
   'workOrders',
 ]
-
-/**
- * Branch-stamped tables created by a migration draft that is not numbered yet
- * (review round 1, P2-11).
- *
- * `salon_commission_entries` carries the branch of the event and the branch
- * the work was earned in, and the draft gives it a RESTRICTIVE
- * `branch_scope_policy` (the database enforcement is complete). It stays out
- * of `BRANCH_STAMPED_TABLES` and `RLS_BRANCH_TABLES` while the draft is
- * unnumbered: the ratchet of B31 reads the journaled migrations of `drizzle/`
- * and the catalog of migration 0150, so a table that is not there yet would
- * turn `SCOPED_MODE_AVAILABLE` off. `branch-scope-draft-inventory.test.ts`
- * proves the policy of the draft and fails as soon as a numbered migration
- * creates it, so the entry is merged into the two lists when the PM assigns
- * the number.
- */
-export const DRAFT_BRANCH_SCOPE_TABLES: Readonly<Record<string, string>> = {
-  salonCommissionEntries: 'salon_commission_entries',
-}
 
 /**
  * Branch-stamped tables intentionally without branch RLS, guarded by

@@ -12,7 +12,7 @@
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
-import { applySalon45Draft, createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import {
   __setOperationClockSourceForTests,
   isSalonRuleInEffectAt,
@@ -88,7 +88,6 @@ describe('station 4.5 step 4: the delete of an override (PGlite)', () => {
 
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applySalon45Draft(pglite)
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
 

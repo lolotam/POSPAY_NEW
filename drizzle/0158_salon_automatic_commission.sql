@@ -1,11 +1,12 @@
 -- Station 4.5 (docs/pospay/specs/salon-4-5-plan.md, section 2): the automatic
 -- salon commission.
 --
--- The file is a DRAFT and stays unnumbered: it lives in docs/pospay/specs/ and
--- is applied by hand on top of the journaled migrations, statement by
--- statement. The number is assigned by the PM after the deployment window of
--- section 2.1 is accepted, and the numbered migration carries the journal
--- entry and the snapshot.
+-- The file is the numbered migration 0158: drizzle-kit migrate applies it with
+-- the journaled migrations, inside the ONE transaction it opens for the
+-- pending files (production migrates on start, and no SQL of this station is
+-- applied by hand). Everything below therefore runs inside that single
+-- transaction, so the file carries no BEGIN, no COMMIT, no SET LOCAL and no
+-- session-level lock_timeout of its own.
 --
 -- The file holds the slices of section 2 that steps 1 and 3 of the plan
 -- deliver:
@@ -18,20 +19,18 @@
 --     live classifier of an invoice, the immutability of the marks and the
 --     completeness check of the earnings against the mark of their line.
 --
--- The lock timeout comes first: a busy table must fail fast instead of
--- blocking the whole migration.
+-- The CHECK constraints on the existing tables are added NOT VALID and
+-- validated at the end of this file, inside that same transaction: ADD
+-- CONSTRAINT ... NOT VALID followed by VALIDATE CONSTRAINT in one transaction
+-- is accepted by PostgreSQL, and the file stays one atomic unit.
 --
--- The file is applied statement by statement, each statement in its own
--- implicit transaction, so `SET LOCAL` would expire before the statement that
--- needs it: the timeout is set for the session and reset before the cutover.
--- Every statement is rerun-safe.
+-- Every statement is rerun-safe: a second run creates nothing twice and fails
+-- on nothing.
 --
 -- The six CREATE UNIQUE INDEX statements below build on sales and sale_items,
--- the two hottest tables of the product, and are not CONCURRENT: each one
--- takes a SHARE lock for the length of its build. They belong to the measured
--- maintenance window of section 2.1, never to a busy hour.
-SET lock_timeout = '10s';
---> statement-breakpoint
+-- the two hottest tables of the product, and are not CONCURRENT: CREATE INDEX
+-- CONCURRENTLY cannot run inside a transaction, so each of them takes a SHARE
+-- lock for the length of its build, inside the transaction of the migration.
 -- The scope of the lines of the head of a plan.
 --
 -- A body of station 4.4 carries no scope at all and stays valid: the absent
@@ -40,9 +39,8 @@ SET lock_timeout = '10s';
 -- JSON null is not a value, and the ->> of a JSON null is SQL NULL, so the
 -- explicit IS NOT NULL keeps it out.
 --
--- The constraint is added NOT VALID and validated separately: the short DDL
--- commits first, and the existing rows are checked outside the transaction
--- that holds the lock (section 2.1).
+-- The constraint is added NOT VALID and validated at the end of this file,
+-- inside the transaction of the migration (section 2.1).
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -723,8 +721,8 @@ ALTER TABLE public.sale_items
 --> statement-breakpoint
 -- The epoch and the ownership of an invoice agree with each other.
 --
--- The constraint is added NOT VALID and validated separately, like the checks
--- of step 1 (section 2.1).
+-- The constraint is added NOT VALID and validated in the same transaction,
+-- like the checks of step 1 (section 2.1).
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -769,11 +767,11 @@ BEGIN
   END IF;
 END $$;
 --> statement-breakpoint
--- The constraints above were added NOT VALID, so the short DDL commits first
--- and the existing rows are checked outside the transaction that took the
--- lock (section 2.1). They are validated here: VALIDATE CONSTRAINT takes a
--- SHARE UPDATE EXCLUSIVE lock, which blocks neither the reads nor the writes
--- of the product. Each statement is its own implicit transaction.
+-- The constraints above were added NOT VALID and are validated here, inside
+-- the transaction of the migration: ADD CONSTRAINT ... NOT VALID followed by
+-- VALIDATE CONSTRAINT in one transaction is accepted by PostgreSQL (section
+-- 2.1). VALIDATE CONSTRAINT takes a SHARE UPDATE EXCLUSIVE lock, which
+-- blocks neither the reads nor the writes of the product.
 ALTER TABLE public.commission_plans VALIDATE CONSTRAINT sc_plan_lines_ck;
 --> statement-breakpoint
 ALTER TABLE public.commission_plan_versions VALIDATE CONSTRAINT sc_version_lines_ck;
@@ -1065,12 +1063,13 @@ REVOKE EXECUTE ON FUNCTION public.pospay_salon_line_expectation_check() FROM PUB
 --> statement-breakpoint
 -- The cutover of section 2.4, item 3.
 --
--- The deployment is switched on here, and nowhere else. Everything between
--- BEGIN and COMMIT is ONE transaction, and it is one statement of this file:
--- the barrier, the enumeration of the committed companies, the activation
--- record of every one of them with the pool zone fixed from its persisted
--- timezone, the check that there is exactly one record per company, and the
--- trigger that enables the live classifier of the invoice.
+-- The deployment is switched on here, and nowhere else. The statements below
+-- run inside the transaction of the migration itself, which is the single
+-- transaction drizzle-kit migrate opens: the barrier, the enumeration of the
+-- committed companies, the activation record of every one of them with the
+-- pool zone fixed from its persisted timezone, the check that there is
+-- exactly one record per company, and the trigger that enables the live
+-- classifier of the invoice.
 --
 -- Without this block every company that existed before the deployment carries
 -- no activation record, the checkout refuses its salon invoices with
@@ -1087,15 +1086,12 @@ REVOKE EXECUTE ON FUNCTION public.pospay_salon_line_expectation_check() FROM PUB
 -- record cannot insert an epoch-0 invoice.
 --
 -- A company whose persisted timezone is not an IANA zone aborts the whole
--- cutover: the pool calendar of that company cannot be fixed, and a silent skip
--- would leave it unable to sell. Fix the data and run the block again; every
--- statement of it is rerun-safe and a record that already exists is never
--- replaced.
-RESET lock_timeout;
---> statement-breakpoint
-BEGIN;
+-- cutover, and with it the transaction of the migration: the pool calendar of
+-- that company cannot be fixed, and a silent skip would leave it unable to
+-- sell. Fix the data and apply the migration again; every statement of it is
+-- rerun-safe and a record that already exists is never replaced.
 SELECT pg_advisory_xact_lock(46, 0);
-
+--> statement-breakpoint
 DO $$
 DECLARE
   unknown_zones text;
@@ -1111,13 +1107,13 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 END $$;
-
+--> statement-breakpoint
 INSERT INTO public.salon_commission_activations
   (tenant_id, epoch, activated_at, writer_version, pool_zone)
 SELECT t.id, 1, clock_timestamp(), 'salon-4-5/1', t.timezone
   FROM public.tenants t
 ON CONFLICT (tenant_id) DO NOTHING;
-
+--> statement-breakpoint
 DO $$
 DECLARE
   companies integer;
@@ -1131,7 +1127,7 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 END $$;
-
+--> statement-breakpoint
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -1144,5 +1140,3 @@ BEGIN
       FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_invoice_writer_check();
   END IF;
 END $$;
-COMMIT;
-

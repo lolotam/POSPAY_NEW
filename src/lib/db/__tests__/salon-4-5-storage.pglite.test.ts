@@ -4,10 +4,8 @@
  * Station 4.5, step 3: the storage of the automatic salon commission
  * (docs/pospay/specs/salon-4-5-plan.md, sections 2.2 to 2.4).
  *
- * The migration of the station stays an unnumbered draft
- * (docs/pospay/specs/salon-4-5-migration.draft.sql): it is applied by hand on
- * top of the journaled migrations, statement by statement, exactly like the
- * 4.4 draft was applied before it was numbered.
+ * The migration of the station is drizzle/0158_salon_automatic_commission.sql,
+ * applied with the journaled migrations.
  *
  * The test speaks SQL on purpose: the ledger is written by the posting writer
  * of step 4, not by an API yet, so the contract of this step is the catalog
@@ -15,8 +13,6 @@
  * and the privileges).
  */
 
-import fs from 'node:fs'
-import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 
@@ -70,19 +66,6 @@ const PLAN_BODY = JSON.stringify({
 async function rows<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const res = await pglite.query<T>(sql, params)
   return res.rows
-}
-
-async function applyDraft(): Promise<void> {
-  const draftPath = path.join(process.cwd(), 'docs', 'pospay', 'specs', 'salon-4-5-migration.draft.sql')
-  const statements = fs
-    .readFileSync(draftPath, 'utf8')
-    .split('--> statement-breakpoint')
-    .map((s) => s.trim())
-    .filter(Boolean)
-
-  for (const statement of statements) {
-    await pglite.exec(statement)
-  }
 }
 
 /** A row of the ledger; every column that is not named takes the value of the fixture. */
@@ -163,7 +146,6 @@ async function asTenantRole<T>(
 describe('station 4.5 step 3: the storage of the salon commission (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applyDraft()
 
     const seed = [
       "INSERT INTO public.tenants (id, name, slug, email, business_type, currency) VALUES" +

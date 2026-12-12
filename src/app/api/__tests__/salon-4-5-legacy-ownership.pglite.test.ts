@@ -13,7 +13,7 @@
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
-import { createMigratedPglite, pgliteAsPool, applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
 let testPool: ReturnType<typeof pgliteAsPool>
@@ -112,7 +112,6 @@ describe('station 4.5 step 5: the legacy calculator and the salon ownership (PGl
 
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applySalon45Draft(pglite)
     testPool = pgliteAsPool(pglite)
 
     process.env.DATABASE_APP_ROLE = 'app_user'

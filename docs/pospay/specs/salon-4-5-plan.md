@@ -159,15 +159,15 @@ Every original `salon_v1` line has an immutable expected count `0…10` and the 
 
 **4.6 handoff.** Supply signed commission by employee, currency and statement attribution month, actual event time, original earn reference and original date. An earn uses its branch business month. A clawback uses the reversal event month in the original earn’s branch zone. A later clawback cannot mutate an approved or paid earning. The original pool month governs tier progress independently.
 
-## 2. Unnumbered migration draft
+## 2. The migration
 
-Proposed artifact `docs/pospay/specs/salon-4-5-migration.draft.sql`. The SQL below specifies the additive storage. The numbered migration and rollout must also implement the transaction, completeness, privilege, activation and immutability contracts in this document.
+The numbered migration is `drizzle/0158_salon_automatic_commission.sql` (0157 belongs to another PR, so the journal carries the gap). The SQL below specifies the additive storage. The numbered migration and rollout must also implement the transaction, completeness, privilege, activation and immutability contracts in this document.
 
-### 2.1 Deployment path before numbering
+### 2.1 Deployment path
 
 Use the measured maintenance-window path. Before numbering, the deployment owner must accept a representative PostgreSQL rehearsal with explicit budgets for blocked invoice reads, blocked writes and total maintenance time. Record cardinalities, index sizes, longest waits, DDL duration, queue recovery and abort criteria. Stop numbering this design if no accepted window exists or measurements exceed budget.
 
-Build supporting indexes on existing tables before column-alter locks, and schedule the transaction as blocking work. Add suitable populated-table checks `NOT VALID`, commit the short DDL and validate separately before activation. Drizzle statement breakpoints do not establish transaction boundaries. `lock_timeout` bounds acquisition waits. Measure the index build itself separately. An online alternative requires a separately approved nontransactional runner, exact parent indexes built `CONCURRENTLY`, verification of their definitions and `indisvalid`/`indisready`, and recovery of interrupted invalid builds before dependent FKs. [PostgreSQL locking](https://www.postgresql.org/docs/15/explicit-locking.html) · [ALTER TABLE](https://www.postgresql.org/docs/15/sql-altertable.html) · [CREATE INDEX](https://www.postgresql.org/docs/15/sql-createindex.html) · [Timeout semantics](https://www.postgresql.org/docs/15/runtime-config-client.html)
+Build supporting indexes on existing tables before column-alter locks, and schedule the transaction as blocking work. Add suitable populated-table checks `NOT VALID` and validate them; in the numbered migration the `VALIDATE CONSTRAINT` statements run inside the transaction of the migration itself, which drizzle-kit migrate opens once for the pending files. Drizzle statement breakpoints do not establish transaction boundaries. `lock_timeout` bounds acquisition waits. Measure the index build itself separately. An online alternative requires a separately approved nontransactional runner, exact parent indexes built `CONCURRENTLY`, verification of their definitions and `indisvalid`/`indisready`, and recovery of interrupted invalid builds before dependent FKs. [PostgreSQL locking](https://www.postgresql.org/docs/15/explicit-locking.html) · [ALTER TABLE](https://www.postgresql.org/docs/15/sql-altertable.html) · [CREATE INDEX](https://www.postgresql.org/docs/15/sql-createindex.html) · [Timeout semantics](https://www.postgresql.org/docs/15/runtime-config-client.html)
 
 ### 2.2 Parent keys, activation records and source marks
 

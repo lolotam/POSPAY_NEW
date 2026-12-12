@@ -20,7 +20,6 @@ import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { is, isTable, SQL } from 'drizzle-orm'
 import { getTableConfig, PgDialect, type PgTable } from 'drizzle-orm/pg-core'
 import * as schema from '@/lib/db/schema'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 // Load PGlite via Node's native Module._load outside Jest's VM sandbox,
 // because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
@@ -279,10 +278,6 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
       }
     }
 
-    // Station 4.5 keeps its migration unnumbered: the draft of the spec is
-    // applied by hand on top of the journaled migrations, so the catalog the
-    // tests read has to carry it too.
-    await applySalon45Draft(pglite)
   }, 240_000)
 
   afterAll(async () => {

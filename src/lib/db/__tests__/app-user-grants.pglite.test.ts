@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { applySalon45Draft, createMigratedPglite } from '../test-support/replay-migrations'
+import { createMigratedPglite } from '../test-support/replay-migrations'
 
 // WSR-005. app_user (and the pospay_tenant login, which inherits it) may write only the
 // tables tenant code writes. Platform tables (no tenant_id) and the five tenant tables
@@ -30,8 +30,7 @@ const WRITES = ['INSERT', 'UPDATE', 'DELETE'] as const
 let pglite: PGliteType
 
 beforeAll(async () => {
-  pglite = await createMigratedPglite({ salonDraft: false })
-  await applySalon45Draft(pglite)
+  pglite = await createMigratedPglite()
 }, 120000)
 
 afterAll(async () => {

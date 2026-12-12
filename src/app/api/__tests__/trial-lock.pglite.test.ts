@@ -138,7 +138,6 @@ import { POST as createCompany } from '@/app/api/account/companies/route'
 import { POST as enforceSubscriptions } from '@/app/api/cron/enforce-subscriptions/route'
 import { PUT as updateSubscription } from '@/app/api/sys-control/subscriptions/[id]/route'
 import { GET as getPreferences } from '@/app/api/account/preferences/route'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -218,11 +217,6 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
         await pglite.exec(piece)
       }
     }
-    // Station 4.5: the unnumbered draft of the station
-    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-    // journal, because schema.ts declares its columns and its tables.
-    await applySalon45Draft(pglite)
-
 
     testDb = drizzle(drizzleClient as never, { schema })
   }, 240_000)

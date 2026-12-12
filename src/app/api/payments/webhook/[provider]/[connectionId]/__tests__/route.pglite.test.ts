@@ -198,7 +198,6 @@ import {
 import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import type { GatewayFetch } from '@/lib/payments/gateways/types'
 import { POST as tenantWebhook } from '@/app/api/payments/webhook/[provider]/[connectionId]/route'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '22222222-2222-4222-8222-222222222222'
@@ -341,11 +340,6 @@ beforeAll(async () => {
       await pglite.exec(piece)
     }
   }
-  // Station 4.5: the unnumbered draft of the station
-  // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-  // journal, because schema.ts declares its columns and its tables.
-  await applySalon45Draft(pglite)
-
 
   testDb = drizzle(fakeClient as never, { schema })
 

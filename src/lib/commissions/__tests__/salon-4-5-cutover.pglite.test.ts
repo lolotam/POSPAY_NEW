@@ -4,11 +4,11 @@
  * Station 4.5, heavy review round 1, finding P0-2: the cutover of section
  * 2.4, item 3 of docs/pospay/specs/salon-4-5-plan.md.
  *
- * The draft migration provisions one activation record with a fixed pool zone
- * for every committed company and enables the live classifier of the invoice
- * in the same transaction, so a company that existed before the deployment can
+ * Migration 0158 provisions one activation record with a fixed pool zone for
+ * every committed company and enables the live classifier of the invoice in
+ * the same transaction, so a company that existed before the deployment can
  * make a salon sale right after it. The test seeds two companies first, applies
- * the draft over them, and drives the real POST /api/sales afterwards.
+ * 0158 over them, and drives the real POST /api/sales afterwards.
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
@@ -16,7 +16,7 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import {
-  applySalon45Draft,
+  applyJournaledMigration,
   createMigratedPglite,
   pgliteAsPool,
 } from '@/lib/db/test-support/replay-migrations'
@@ -152,15 +152,15 @@ function salePayload() {
   }
 }
 
-describe('station 4.5 round 1: the cutover of the draft migration (PGlite)', () => {
+describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
-    // The companies exist BEFORE the draft is applied: they are the committed
-    // tenant set the cutover has to enumerate.
-    pglite = await createMigratedPglite({ salonDraft: false })
+    // The companies exist BEFORE migration 0158 is applied: they are the
+    // committed tenant set the cutover has to enumerate.
+    pglite = await createMigratedPglite({ until: '0156_accounts_phone_optional' })
     // The pool answers the seeding of the companies below, so it is built
-    // before the first statement of the fixture and not after the draft.
+    // before the first statement of the fixture and not after the migration.
     const basePool = pgliteAsPool(pglite)
     testPool = {
       connect: () => basePool.connect(),
@@ -260,7 +260,7 @@ describe('station 4.5 round 1: the cutover of the draft migration (PGlite)', () 
       })
     })
 
-    await applySalon45Draft(pglite)
+    await applyJournaledMigration(pglite, '0158_salon_automatic_commission')
 
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
@@ -282,7 +282,7 @@ describe('station 4.5 round 1: the cutover of the draft migration (PGlite)', () 
     ])
   })
 
-  it('validates the constraints the draft adds as NOT VALID', async () => {
+  it('validates the constraints 0158 adds as NOT VALID', async () => {
     const rows = await withoutTenant((tx) => tx.execute(`
       SELECT conname, convalidated FROM pg_constraint
       WHERE conname IN ('sc_plan_lines_ck', 'sc_version_lines_ck', 'sc_sale_epoch_ck', 'sc_line_expectation_ck')

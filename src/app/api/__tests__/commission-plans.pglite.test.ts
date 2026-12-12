@@ -1,7 +1,5 @@
 /** @jest-environment node */
 
-import fs from 'node:fs'
-import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
@@ -166,28 +164,6 @@ function scopedPlanBody(bps = 1500, lines: 'services' | 'products' | 'both' = 's
   return { ...validPlanBody(bps), commissionableLines: lines }
 }
 
-// Station 4.5 keeps its migration unnumbered: the draft of the spec is applied
-// by hand on top of the journaled migrations, statement by statement, exactly
-// like the 4.4 draft was applied before it was numbered.
-async function applyDraft45Migration(db: PGliteType) {
-  const draftPath = path.join(
-    process.cwd(),
-    'docs',
-    'pospay',
-    'specs',
-    'salon-4-5-migration.draft.sql',
-  )
-  const statements = fs
-    .readFileSync(draftPath, 'utf8')
-    .split('--> statement-breakpoint')
-    .map((s) => s.trim())
-    .filter(Boolean)
-
-  for (const statement of statements) {
-    await db.exec(statement)
-  }
-}
-
 async function seedCleanState() {
   queryIntercept = null
   serializePool = false
@@ -214,7 +190,6 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     // The tables of the station are created by migration 0153, which the
     // journaled migrations of the replay apply like any other migration.
     pglite = await createMigratedPglite()
-    await applyDraft45Migration(pglite)
 
     const basePool = pgliteAsPool(pglite)
     const wrapClient = (

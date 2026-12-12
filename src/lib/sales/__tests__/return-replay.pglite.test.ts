@@ -17,7 +17,7 @@ import type { PoolClient } from 'pg'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import * as schema from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { applySalon45Draft, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import { COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
 import { reserveOrReplay, type IdempotencyReservation } from '@/lib/idempotency'
 import { ReturnReplayRefusal, authorizeReturnReplay } from '@/lib/sales/return-replay'
@@ -119,8 +119,7 @@ function reservation(overrides: Partial<IdempotencyReservation> = {}): Idempoten
 
 describe('station 4.5 step 6: the authorization of a replayed return (PGlite)', () => {
   beforeAll(async () => {
-    pglite = await createMigratedPglite({ salonDraft: false })
-    await applySalon45Draft(pglite)
+    pglite = await createMigratedPglite()
 
     await query(
       "INSERT INTO public.tenants (id, name, slug, email, business_type, currency, timezone) VALUES" +

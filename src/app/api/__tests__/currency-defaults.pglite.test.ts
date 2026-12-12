@@ -131,7 +131,6 @@ import { POST as registerAccount } from '@/app/api/register/route'
 import { GET as getWallet } from '@/app/api/account/wallet/route'
 import { getFreeWalletAmount } from '@/lib/billing/wallet-reservations'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 
@@ -188,11 +187,6 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
-    // Station 4.5: the unnumbered draft of the station
-    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-    // journal, because schema.ts declares its columns and its tables.
-    await applySalon45Draft(pglite)
-
 
     testDb = drizzle(drizzleClient as never, { schema })
 

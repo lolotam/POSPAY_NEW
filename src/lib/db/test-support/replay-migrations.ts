@@ -13,19 +13,14 @@ const { PGlite } = (
 
 /**
  * A fresh in-process database with every journaled migration applied, as the
- * superuser, and the unnumbered draft of station 4.5 on top of them.
+ * superuser.
  *
- * The draft is applied here because schema.ts already declares its columns:
- * a database that stops at the journal cannot serve a Drizzle select on sales
- * or on sale_items. Every statement of the draft is rerun-safe, so a suite
- * that applies it again by hand (applySalon45Draft, or its own reader of the
- * file) keeps working.
- *
- * A suite that reads the catalog of the journaled migrations alone (the grants
- * and the policies the numbered files create) asks for `salonDraft: false`.
+ * A suite that has to seed data that existed BEFORE a migration stops the
+ * replay at the migration before it with `until`, and applies the rest itself
+ * with `applyJournaledMigration`.
  */
 export async function createMigratedPglite(
-  options: { salonDraft?: boolean } = {},
+  options: { until?: string } = {},
 ): Promise<PGliteType> {
   const pglite = new PGlite()
   const drizzleDir = path.join(process.cwd(), 'drizzle')
@@ -34,59 +29,43 @@ export async function createMigratedPglite(
   }
 
   for (const { tag } of journal.entries) {
-    const statements = fs
-      .readFileSync(path.join(drizzleDir, `${tag}.sql`), 'utf8')
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    for (const statement of statements) {
-      try {
-        await pglite.exec(statement)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        throw new Error(`Migration replay failed at [${tag}]: ${message}\n  SQL: ${statement.slice(0, 160)}`)
-      }
-    }
+    await applyJournaledMigration(pglite, tag)
+    if (options.until !== undefined && tag === options.until) break
   }
 
-  if (options.salonDraft !== false) {
-    await applySalon45Draft(pglite)
-  }
   return pglite
 }
 
 /**
- * The part of a PGlite session the draft needs: a suite may hand over its own
- * instance, whatever the type it declared it with.
+ * The part of a PGlite session a migration needs: a suite may hand over its
+ * own instance, whatever the type it declared it with.
  */
-export interface SalonDraftTarget {
+export interface MigrationTarget {
   exec: (sql: string) => Promise<unknown>
 }
 
 /**
- * Applies the unnumbered draft of station 4.5
- * (docs/pospay/specs/salon-4-5-migration.draft.sql) statement by statement, on
- * top of the journaled migrations.
- *
- * The draft is not in the journal: the PM assigns its number at PR time, after
- * the deployment window of section 2.1 of the plan is accepted.
+ * Applies one journaled migration statement by statement, in the order of its
+ * breakpoints.
  */
-export async function applySalon45Draft(pglite: SalonDraftTarget): Promise<void> {
-  const draftPath = path.join(
-    process.cwd(),
-    'docs',
-    'pospay',
-    'specs',
-    'salon-4-5-migration.draft.sql',
-  )
+export async function applyJournaledMigration(
+  target: MigrationTarget,
+  tag: string,
+): Promise<void> {
+  const file = path.join(process.cwd(), 'drizzle', `${tag}.sql`)
   const statements = fs
-    .readFileSync(draftPath, 'utf8')
+    .readFileSync(file, 'utf8')
     .split('--> statement-breakpoint')
     .map((s) => s.trim())
     .filter(Boolean)
 
   for (const statement of statements) {
-    await pglite.exec(statement)
+    try {
+      await target.exec(statement)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`Migration replay failed at [${tag}]: ${message}\n  SQL: ${statement.slice(0, 160)}`)
+    }
   }
 }
 

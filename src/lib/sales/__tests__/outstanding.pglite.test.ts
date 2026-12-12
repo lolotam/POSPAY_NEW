@@ -72,7 +72,6 @@ jest.mock('@/lib/db', () => {
 
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { COMPANY_SCOPE } from '@/lib/branches/scope'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 beforeAll(async () => {
   pglite = new PGlite()
@@ -112,11 +111,6 @@ beforeAll(async () => {
       await pglite.exec(piece)
     }
   }
-  // Station 4.5: the unnumbered draft of the station
-  // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-  // journal, because schema.ts declares its columns and its tables.
-  await applySalon45Draft(pglite)
-
 
   testDb = drizzle(fakeClient as never, { schema })
 

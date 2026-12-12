@@ -12,11 +12,9 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { applySalon45Draft, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
-
-
 
 const TENANT = '11111111-1111-4111-8111-111111114701'
 const OTHER_TENANT = '11111111-1111-4111-8111-111111114709'
@@ -43,7 +41,6 @@ async function query<T = Record<string, unknown>>(text: string, params: unknown[
 describe('station 4.5 step 4: the guard of a rule mutation (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applySalon45Draft(pglite)
     await query(
       "INSERT INTO public.tenants (id, name, slug, email, business_type, currency, timezone) VALUES" +
         " ($1, 'Salon 4.5 guard', 'salon-45-guard', 'guard@salon45.test', 'salon', 'KWD', 'Asia/Kuwait')" +

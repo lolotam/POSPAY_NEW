@@ -176,7 +176,6 @@ import { GET as getCreditHistory } from '@/app/api/customers/[id]/credit/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createSale } from '@/app/api/sales/route'
 import { GET as getSalePayments, POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const KWD_BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -498,11 +497,6 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
-    // Station 4.5: the unnumbered draft of the station
-    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-    // journal, because schema.ts declares its columns and its tables.
-    await applySalon45Draft(pglite)
-
 
     testDb = drizzle(fakeClient as never, { schema })
 
@@ -561,7 +555,6 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       isDefault: true,
       isActive: true,
     })
-
 
     await testDb.insert(schema.users).values({
       id: USER_ID,

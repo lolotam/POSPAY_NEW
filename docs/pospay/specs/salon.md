@@ -110,6 +110,8 @@ Every route reads its body with `validateBody()`, runs its tenant work inside `w
 ### 4.5 Automatic commission (≈1400 lines) — money, needs 1.10
 Computed inside the sale transaction from 4.3 served-by and 4.4 rules; split between several staff on one line; a return writes negative commission rows linked to the original. Fixed 3-decimal half-up rounding per line.
 
+**The migration.** `drizzle/0158_salon_automatic_commission.sql` (number 0158, applied with the journaled migrations inside the single transaction drizzle-kit migrate opens; 0157 belongs to another PR and is not part of this branch). It creates the parent keys, the activation records, the accumulators of the pooled month and the immutable ledger with its isolation and its privileges, the source marks of section 2.2 with their triggers, and it runs the cutover that provisions one epoch-1 activation record with a fixed pool zone for every committed company and enables the live classifier of the invoice.
+
 **Decisions and eligibility (recorded 2026-12-11, from `salon-4-5-plan.md` §1.1).** The ordered implementation plan of the station is `docs/pospay/specs/salon-4-5-plan.md`; the eleven decisions below are binding.
 
 | Decision | Implementation contract |

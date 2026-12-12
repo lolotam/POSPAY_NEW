@@ -121,7 +121,6 @@ import type {
   GatewayFetch,
   GatewayHttpResponse,
 } from '@/lib/payments/gateways/types'
-import { applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
 
 // The fixtures of this file are the payloads MyFatoorah publishes in its own
 // documentation, so a fixture can never drift into agreeing with our own mistakes.
@@ -598,11 +597,6 @@ describe('the card checkout of the platform (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
-    // Station 4.5: the unnumbered draft of the station
-    // (docs/pospay/specs/salon-4-5-migration.draft.sql) is applied on top of the
-    // journal, because schema.ts declares its columns and its tables.
-    await applySalon45Draft(pglite)
-
 
     testDb = drizzle(fakeClient as never, { schema })
 
@@ -2858,7 +2852,6 @@ describe('the card checkout of the platform (PGlite)', () => {
         expect(crossing?.orderRef).toBe(orderRef)
       })
     })
-
 
   describe('the third review round', () => {
     /** The row of a payment that was started by hand. */

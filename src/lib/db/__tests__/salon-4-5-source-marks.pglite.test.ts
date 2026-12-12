@@ -5,9 +5,8 @@
  * that make them authoritative (docs/pospay/specs/salon-4-5-plan.md, sections
  * 1.8, 2.2 and 2.4).
  *
- * The migration of the station stays an unnumbered draft
- * (docs/pospay/specs/salon-4-5-migration.draft.sql): it is applied by hand on
- * top of the journaled migrations, statement by statement.
+ * The migration of the station is drizzle/0158_salon_automatic_commission.sql,
+ * applied with the journaled migrations.
  *
  * The test speaks SQL on purpose: the marks are written by the invoice writers
  * and checked by the database, so the contract of this step is the catalog and
@@ -16,7 +15,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { createMigratedPglite, applySalon45Draft } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
 
@@ -127,7 +126,6 @@ async function insertLine(values: {
 describe('station 4.5 step 5: the source marks of an invoice (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
-    await applySalon45Draft(pglite)
 
     const seed = [
       "INSERT INTO public.tenants (id, name, slug, email, business_type, currency, timezone) VALUES" +

@@ -10,9 +10,8 @@
  * exactly A and C in scope, so the reversal of B is invisible to an ordinary
  * read of the ledger, and the return of C still has to post -0.004.
  *
- * The migration of the station stays an unnumbered draft
- * (docs/pospay/specs/salon-4-5-migration.draft.sql): it is applied by hand on
- * top of the journaled migrations, statement by statement.
+ * The migration of the station is drizzle/0158_salon_automatic_commission.sql,
+ * applied with the journaled migrations.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -22,7 +21,7 @@ import type { PoolClient } from 'pg'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import * as schema from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { applySalon45Draft, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
 import { postSalonCommission } from '@/lib/commissions/posting'
 import {
@@ -298,8 +297,7 @@ async function period(): Promise<{ qualifying_amount: string; sessions: string; 
 
 describe('station 4.5 step 6: the cumulative clawback across branches (PGlite)', () => {
   beforeAll(async () => {
-    pglite = await createMigratedPglite({ salonDraft: false })
-    await applySalon45Draft(pglite)
+    pglite = await createMigratedPglite()
 
     await query(
       "INSERT INTO public.tenants (id, name, slug, email, business_type, currency, timezone) VALUES" +

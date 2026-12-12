@@ -5,7 +5,7 @@
  * privileges the writer runs with (docs/pospay/specs/salon-4-5-plan.md,
  * sections 2.2 to 2.4 and the acceptance of step 3 and step 7).
  *
- * The draft is applied on a database that already carries what station 4.4 and
+ * Migration 0158 is applied on a database that already carries what station 4.4 and
  * the auto service wrote: a plan head and a frozen version in the old body, a
  * service override, a legacy rate and commission, and a sale with its return.
  * Nothing of that history may be rewritten by the upgrade, and the ledger the
@@ -13,7 +13,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { applySalon45Draft, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { applyJournaledMigration, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
 
@@ -151,10 +151,10 @@ async function seedPopulated0153(): Promise<void> {
 
 describe('station 4.5 step 7: the upgrade of a populated 0153 database (PGlite)', () => {
   beforeAll(async () => {
-    pglite = await createMigratedPglite({ salonDraft: false })
+    pglite = await createMigratedPglite({ until: '0156_accounts_phone_optional' })
     await seedPopulated0153()
-    // The whole point of the suite: the draft goes in on top of that history.
-    await applySalon45Draft(pglite)
+    // The whole point of the suite: 0158 goes in on top of that history.
+    await applyJournaledMigration(pglite, '0158_salon_automatic_commission')
   }, 240_000)
 
   afterAll(async () => {
@@ -242,7 +242,7 @@ describe('station 4.5 step 7: the upgrade of a populated 0153 database (PGlite)'
     expect(counts).toEqual([
       { table_name: 'entries', rows: '0' },
       { table_name: 'periods', rows: '0' },
-      // Review round 1, P0-2: the cutover of the draft provisions one
+      // Review round 1, P0-2: the cutover of 0158 provisions one
       // activation record with the fixed pool zone for every committed
       // company, so the table is no longer empty after the upgrade.
       { table_name: 'activations', rows: '1' },
@@ -355,7 +355,7 @@ describe('station 4.5 step 7: the upgrade of a populated 0153 database (PGlite)'
   })
 
   it('refuses an invoice of a company without an activation record that claims the live epoch', async () => {
-    // The cutover of the draft provisions a record for every committed company,
+    // The cutover of 0158 provisions a record for every committed company,
     // so the state this case needs is rebuilt here: a company without a record
     // still may not write an invoice that claims the live epoch.
     await pglite.exec(

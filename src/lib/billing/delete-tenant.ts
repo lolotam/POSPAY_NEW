@@ -103,43 +103,11 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // and before the rules, the services, the sales and the staff members
     // they point at.
     //
-    // TEMPORARY: the three tables are created by the draft of the station
-    // (docs/pospay/specs/salon-4-5-migration.draft.sql), which is not numbered
-    // yet. A database that has not run it has no such table, and there is
-    // nothing of the company to delete there. The guard goes away when the PM
-    // assigns the number, exactly like the guard of station 4.4 did.
-    //
-    // The guard reads the tables that are really there instead of counting
-    // them: a draft that stopped halfway (one table created, the next one
-    // missing) used to answer a count below three, and the ledger of the
-    // company was then left behind while the rules, the sales and the people
-    // it points at were deleted. Every table that exists is emptied, in the
-    // order of the foreign keys.
-    const salonCommissionTables = await tx.execute(sql`
-      SELECT table_name
-      FROM information_schema.tables
-      WHERE table_schema = 'public'
-        AND table_name IN (
-          'salon_commission_entries',
-          'salon_commission_periods',
-          'salon_commission_activations'
-        )
-    `)
-    const salonCommissionRows = (salonCommissionTables as unknown as {
-      rows?: Array<{ table_name?: unknown }>
-    }).rows
-    const salonCommissionTableNames = new Set(
-      (salonCommissionRows ?? []).map((row) => String(row.table_name)),
-    )
-    if (salonCommissionTableNames.has('salon_commission_entries')) {
-      await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
-    }
-    if (salonCommissionTableNames.has('salon_commission_periods')) {
-      await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
-    }
-    if (salonCommissionTableNames.has('salon_commission_activations')) {
-      await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
-    }
+    // The three tables are always there: migration 0158 creates them, so a
+    // database that has the schema of the product has them too.
+    await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
+    await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
+    await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
 
     // The commission rules of the salon (station 4.4): the overrides name
     // the services and the staff members, the versions name the plans and
