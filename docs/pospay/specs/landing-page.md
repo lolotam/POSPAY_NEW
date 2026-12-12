@@ -22,7 +22,7 @@ routes, app authentication, tenant data and subscription terms remain outside th
   current product claims.
 - Connect one login to four example companies and show the address, currency and business type of
   each. Keep the established story order of salon, restaurant, laundry, retail, supermarket,
-  auto service and dealership. The first and third use examples without dedicated landing routes.
+  auto service and dealership. The salon links to a dedicated page. Laundry stays on the home page.
   Laundry illustrates a retail counter. Let visitors switch between each photo and a sample
   screen. Use different checkout catalogs for salons, laundries and retail stores. Match the
   other four activities to a kitchen display, inventory, work orders and a sales pipeline.
@@ -53,6 +53,26 @@ route and clean up its listeners and animation frame work on navigation. The pag
 read in order with scripting disabled or reduced motion enabled. Reserve the sticky treatment
 for taller desktops with precise pointing devices. Mobile gets its own image crop and a normal
 reading flow. The home page retains all seven trade toggles and seven department panels.
+
+## Phase 3 salon page (2026-12-13)
+
+The salon gets the first dedicated industry story in this revision. Use the same public shell and
+language switch as the rest of the site. Link the page from the solutions navigation and salon
+preview, and offer a way into it from the film. Both /salon and /en/salon need a localized title,
+canonical link and sitemap entry. Keep existing business type pages and the laundry preview intact.
+
+A short silent shot from the existing film introduces a two-stylist service. The shared-service
+calculator uses fictional data and integer fils. A 30.000 KWD service split 60/40 earns 3.600 KWD
+at 20% for the first stylist and 1.200 KWD at 10% for the second. A 6.000 KWD retail line is outside
+both service-only plans. Returning the service leaves 6.000 KWD in sales and zero commission.
+Make the share, personal rates, price, product and return controls available on desktop and mobile.
+Show enough detail to distinguish the sale share from the commission rate.
+
+This is an illustrative fixed-rate scenario. It does not read customer data, post a sale, update
+stock or prepare a payroll transfer. Keep the public copy within the documented scope of salon
+stages 4.1 to 4.5 and the existing loyalty, customer and staff features. Use the existing registration
+and contact destinations. Do not present the waiting room experiment, future bookings, direct bank
+exports or automated commission-to-payroll posting as current features.
 
 ## 1. Scope
 

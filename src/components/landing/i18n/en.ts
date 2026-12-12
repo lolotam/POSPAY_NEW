@@ -50,13 +50,18 @@ export const en: LandingDictionary = {
         label: 'Dealership',
         description: 'New and used vehicle sales',
       },
+      {
+        id: 'salon',
+        label: 'Salon',
+        description: 'The chair, the counter and the staff in one place',
+      },
     ],
   },
 
   hero: {
     eyebrow: 'POS and ERP for the Gulf',
     headline: 'One system. Many companies.',
-    lead: 'One point-of-sale program with inventory and payroll. Each company runs on its own: its team, its books and its settings.',
+    lead: 'Run sales, stock and payroll from one account, and keep every company with its own team, books and settings.',
     primaryCta: 'Start free month',
     secondaryCta: 'See the features',
     trustLine: 'First month free · No card',
@@ -81,6 +86,8 @@ export const en: LandingDictionary = {
   film: {
     caption: 'Seven businesses, one system',
     duration: '00:45',
+    /** The short label of the link to the salon page, shown with the salon chapter. */
+    salonLink: 'Explore salons',
     videoLabel: 'PosPay film: seven businesses, one system',
     chaptersLabel: 'Film chapters',
     captionsArabic: 'العربية',
@@ -222,6 +229,7 @@ export const en: LandingDictionary = {
             name: 'type-salon',
             alt: 'A calm salon with a styling chair, a round mirror and a tablet till on the counter',
           },
+          linkLabel: 'See PosPay for salons',
         },
         {
           id: 'laundry',
@@ -592,6 +600,11 @@ export const en: LandingDictionary = {
       title: 'PosPay for dealerships — vehicle sales',
       description:
         'New and used vehicle inventory, trade-ins, test drives and deals for dealerships.',
+    },
+    salon: {
+      title: 'PosPay for salons — checkout, commissions and loyalty',
+      description:
+        'Service checkout, staff commissions, customer loyalty and gift cards in one workspace for every salon.',
     },
   },
 

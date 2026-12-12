@@ -51,13 +51,18 @@ export const ar: LandingDictionary = {
         label: 'معارض السيارات',
         description: 'بيع السيارات الجديدة والمستعملة',
       },
+      {
+        id: 'salon',
+        label: 'الصالونات',
+        description: 'الكرسي والصندوق والموظفون في مكان واحد',
+      },
     ],
   },
 
   hero: {
     eyebrow: 'نقطة بيع ونظام ERP للخليج',
     headline: 'نظام واحد. لكل شركاتك.',
-    lead: 'برنامج نقاط بيع واحد يجمع المخزون والرواتب. وكل شركة تعمل بمعزل عن الأخرى: فريقها ودفترها وإعداداتها.',
+    lead: 'أدِر المبيعات والمخزون والرواتب بحساب واحد، واحتفظ لكل شركة بفريقها ودفاترها وإعداداتها.',
     primaryCta: 'ابدأ شهرك المجاني',
     secondaryCta: 'استعرض المزايا',
     trustLine: 'الشهر الأول مجاني · بدون بطاقة',
@@ -82,13 +87,15 @@ export const ar: LandingDictionary = {
   film: {
     caption: 'سبعة أنشطة، برنامج واحد',
     duration: '00:45',
+    /** The short label of the link to the salon page, shown with the salon chapter. */
+    salonLink: 'اكتشفي الصالونات',
     videoLabel: 'فيلم PosPay: سبعة أنشطة في برنامج واحد',
     chaptersLabel: 'فصول الفيلم',
     captionsArabic: 'العربية',
     captionsEnglish: 'English',
     chapters: [
       { id: 'restaurant', label: 'المطاعم' },
-      { id: 'laundry', label: 'الغسيل' },
+      { id: 'laundry', label: 'المغاسل' },
       { id: 'salon', label: 'الصالونات' },
       { id: 'retail', label: 'التجزئة' },
       { id: 'supermarket', label: 'السوبرماركت' },
@@ -223,6 +230,7 @@ export const ar: LandingDictionary = {
             name: 'type-salon',
             alt: 'صالون هادئ فيه كرسي تصفيف ومرآة دائرية وشاشة بيع لوحية على الصندوق',
           },
+          linkLabel: 'شاهد PosPay للصالونات',
         },
         {
           id: 'laundry',
@@ -591,6 +599,11 @@ export const ar: LandingDictionary = {
       title: 'PosPay لمعارض السيارات — بيع السيارات',
       description:
         'مخزون السيارات الجديدة والمستعملة والمقايضة وجولات التجربة والصفقات لمعارض السيارات.',
+    },
+    salon: {
+      title: 'PosPay للصالونات — نقطة البيع والعمولات والولاء',
+      description:
+        'نقطة بيع للخدمات وعمولات الموظفين وولاء العملاء وبطاقات الهدايا، كل ذلك في مساحة عمل واحدة لكل صالون.',
     },
   },
 

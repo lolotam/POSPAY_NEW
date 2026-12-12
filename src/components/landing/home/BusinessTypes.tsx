@@ -33,9 +33,9 @@ import './trade-preview.css'
  * The kinds of business the band shows, in the order it shows them.
  *
  * The salon comes first, then the restaurant, then the laundry, which is
- * shown as a retail example. The salon has a setup of its own, while the
- * laundry runs on the retail setup. Neither of the two has a page of its own
- * on this site, so neither of them carries a link to a detail page.
+ * shown as a retail example. The salon has a setup of its own and a page of
+ * its own, so it carries a link to it. The laundry runs on the retail setup
+ * and has no page of its own, so it carries no link.
  */
 const SCENE_ORDER = [
   'salon',
@@ -170,6 +170,9 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
       mock: MORE_MOCKS[kind.id],
       previewLabel: dictionary.types.previewLabel,
       previewBackLabel: dictionary.types.previewBackLabel,
+      // The kinds that have a page of their own carry a link to it.
+      linkLabel: kind.linkLabel,
+      linkPath: kind.linkLabel ? `/${kind.id}` : undefined,
     }
   }
 

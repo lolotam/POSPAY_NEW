@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Button } from '@ui-sdk/react/button'
 import {
   Car,
@@ -12,8 +13,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useRef, useState, useSyncExternalStore } from 'react'
+import { localizedHref } from '@/components/landing/i18n/locale'
 import type { FilmChapterId, LandingDictionary, LandingLocale } from '@/components/landing/i18n/types'
-import './film.css'
 
 interface HomeFilmProps {
   /** The language of the page: it decides the caption track that opens first. */
@@ -86,6 +87,9 @@ function chapterAt(seconds: number): FilmChapterId | null {
 export function HomeFilm({ locale, labels }: HomeFilmProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [active, setActive] = useState<FilmChapterId | null>(null)
+  // The chapter of the salon shows the way to the page of the salon in the
+  // same line of the caption bar.
+  const salonChapter = active === 'salon'
   // The server cannot show the row: it would be a row of buttons that do
   // nothing yet. The client shows it as soon as the page is alive.
   const alive = useSyncExternalStore(
@@ -128,7 +132,24 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
           <span className="lp-film__dot" aria-hidden="true" />
           <span>{labels.caption}</span>
         </h2>
-        <p className="lp-film__duration">{labels.duration}</p>
+        <div className="lp-film__meta">
+          <p
+            className="lp-film__duration"
+            data-hidden={salonChapter ? 'true' : undefined}
+            aria-hidden={salonChapter ? 'true' : undefined}
+          >
+            {labels.duration}
+          </p>
+          <Link
+            className="lp-film__salon-link"
+            href={localizedHref('/salon', locale)}
+            data-visible={salonChapter ? 'true' : undefined}
+            aria-hidden={salonChapter ? undefined : 'true'}
+            tabIndex={salonChapter ? undefined : -1}
+          >
+            {labels.salonLink}
+          </Link>
+        </div>
       </div>
 
       <div className="lp-film__frame">
