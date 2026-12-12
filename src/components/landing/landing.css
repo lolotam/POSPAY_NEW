@@ -1064,49 +1064,6 @@
   height: auto;
 }
 
-/* The sun and the orbit sit behind the machine. */
-.lp-printer__glow {
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  pointer-events: none;
-  color: rgb(255 173 122);
-}
-
-.lp-printer__sun {
-  position: absolute;
-  inset-block-start: -26%;
-  inset-inline-end: 4%;
-  width: 56%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgb(255 178 124 / 0.55), rgb(255 178 124 / 0) 68%);
-}
-
-.lp-printer__orbit {
-  position: absolute;
-  inset-block-start: -58%;
-  inset-inline-start: -9%;
-  width: 118%;
-  aspect-ratio: 1;
-  border: 1px solid rgb(255 178 124 / 0.38);
-  border-radius: 50%;
-  overflow: visible;
-}
-
-.lp-printer__ticks {
-  position: absolute;
-  inset-block-start: -58%;
-  inset-inline-start: -9%;
-  width: 118%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: repeating-conic-gradient(from 10deg, currentColor 0deg 0.25deg, transparent 0.25deg 15deg);
-  -webkit-mask-image: radial-gradient(circle closest-side, transparent 0 95%, #000 96% 99%, transparent 100%);
-  mask-image: radial-gradient(circle closest-side, transparent 0 95%, #000 96% 99%, transparent 100%);
-  opacity: 0.5;
-}
-
 /* The soft shadow of the machine on the ground it stands on. */
 .lp-printer::before {
   content: '';
@@ -1120,82 +1077,6 @@
   background: rgb(30 15 4 / 0.32);
   filter: blur(11px);
   pointer-events: none;
-}
-
-/*
- * The three medallions that ride the orbit. They sit on the circumference,
- * they are small, and they are behind the machine and the slip, so they
- * never cover the paper.
- */
-.lp-printer__medallion {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: clamp(34px, 12cqw, 50px);
-  height: clamp(34px, 12cqw, 50px);
-  translate: -50% -50%;
-  border: 1px solid var(--pp-border);
-  border-radius: 50%;
-  background-color: var(--pp-surface);
-  color: var(--pp-accent);
-  box-shadow: 0 8px 18px -8px rgb(24 32 51 / 0.35);
-}
-
-.lp-printer__medallion svg {
-  width: 50%;
-  height: 50%;
-}
-
-.lp-printer__medallion--one {
-  left: 12%;
-  top: 18%;
-}
-
-.lp-printer__medallion--two {
-  left: 98%;
-  top: 36%;
-}
-
-.lp-printer__medallion--three {
-  left: 25%;
-  top: 93%;
-}
-
-/* On a touch screen the circle is drawn narrower, so it never leaves the page. */
-@media (pointer: coarse) {
-  .lp-printer__orbit,
-  .lp-printer__ticks {
-    width: 108%;
-    inset-inline-start: -4%;
-  }
-}
-
-/*
- * On a phone the circle grows, so the disks keep their room, and the third
- * one sits at the foot of the machine, tangent to the shadow of its base.
- */
-@media (max-width: 767px) {
-  .lp-printer__orbit,
-  .lp-printer__ticks {
-    width: 114%;
-    inset-inline-start: -7%;
-  }
-
-  .lp-printer__medallion--three {
-    left: 50%;
-    top: 100%;
-  }
-
-  /* The machine keeps its distance from the trust line of the copy. */
-  .lp-hero__visual {
-    margin-block-start: 18px;
-  }
-
-  /* The ticker sits lower, so the third badge stays clear of the machine. */
-  .lp-hero__marquee {
-    margin-block-start: 70px;
-  }
 }
 
 /* The stage holds the slip over the slot and cuts it at the line of the slot. */
@@ -1282,47 +1163,6 @@
   height: 1.7em;
   margin-block-start: 1em;
   background-image: repeating-linear-gradient(90deg, #1a1712 0 2px, transparent 2px 4px, #1a1712 4px 5px, transparent 5px 9px, #1a1712 9px 12px, transparent 12px 14px);
-}
-
-/*
- * The signature of the band: the slip feeds out of the slot while the page
- * is scrolled, and the barcode comes up with it. The glow behind the machine
- * drifts on its own, at another speed.
- */
-@media (min-width: 1024px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: scroll()) {
-    .lp-printer__paper {
-      animation: lp-slip-feed linear both;
-      animation-timeline: scroll(root block);
-      animation-range: 0 250px;
-    }
-
-    .lp-printer__glow {
-      animation: lp-glow-drift linear both;
-      animation-timeline: scroll(root block);
-      animation-range: 0 250px;
-    }
-  }
-}
-
-@keyframes lp-slip-feed {
-  from {
-    transform: translateY(2.25em);
-  }
-
-  to {
-    transform: translateY(0);
-  }
-}
-
-@keyframes lp-glow-drift {
-  from {
-    transform: translateY(18px);
-  }
-
-  to {
-    transform: translateY(0);
-  }
 }
 
 .lp-receipt__total {

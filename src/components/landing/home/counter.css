@@ -1,0 +1,467 @@
+/*
+ * The evening counter of the home page.
+ *
+ * The hero of the home page is a photograph of a counter at dusk with the
+ * machine standing on it. Every rule is scoped under the landing root and
+ * under the home hero, so the other pages and the product screens keep their
+ * own look.
+ *
+ * The scroll of the chapter belongs to ScrollCraft: the engine writes --sc-p
+ * on the section, and the slip of the paper prints with it. Without the
+ * engine, without a fine pointer and without motion, the chapter is a still
+ * picture: the slip is whole, nothing is pinned and the page fits its
+ * content.
+ */
+
+/*
+ * The feed of the slip. It is 0 when the slip has only left the slot and 1
+ * when the whole slip is printed. The number is registered, so it can be
+ * read in a calculation and driven by the scroll.
+ */
+@property --feed {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+/* ===== The section ===== */
+
+/*
+ * The band is a window on the counter now: the picture reaches the edges and
+ * the copy sits on the dark of the evening. The class is written twice on
+ * purpose: the first band of the page sets its own top space, and this rule
+ * has to win over it.
+ */
+.lp-root .lp-hero--home.lp-band.lp-band {
+  --lp-vermilion: #c8391d;
+  --lp-hero-ink: #f8f4ed;
+  --lp-hero-accent: #f9a273;
+  --lp-hero-copy: #efe7d9;
+
+  position: relative;
+  padding-inline: 0;
+  padding-block: 64px 0;
+  background-color: #0a0f1f;
+  color: var(--lp-hero-copy);
+}
+
+/* ===== The track and the stage ===== */
+
+.lp-root .lp-counter-track {
+  position: relative;
+}
+
+/*
+ * The stage holds the picture and the copy. It is the only place that may
+ * cut, and it never cuts the content: the stage is as tall as the space
+ * under the navigation and the copy is centred inside it.
+ */
+.lp-root .lp-counter-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 64px);
+  overflow: clip;
+  container-type: inline-size;
+  background-image: linear-gradient(180deg, #080d1c 0%, #0d1428 54%, #171a29 74%, #241d1c 100%);
+}
+
+.lp-root .lp-counter-stage > .lp-inner {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-inline: clamp(18px, 4.5vw, 84px);
+}
+
+/* The picture of the counter: one layer, over the whole stage. */
+.lp-root .lp-counter-photo {
+  --lp-zoom: 0;
+
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-image: url('/landing/counter-dusk.webp');
+  background-repeat: no-repeat;
+  background-position: center bottom;
+  background-size: 130% auto;
+  transform: scale(calc(1 + 0.13 * var(--lp-zoom)));
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+/*
+ * The scrim of the copy. On a wide screen it comes from the side the copy
+ * is on, and it is mirrored in Arabic. On a phone it comes from the top,
+ * because the copy is above the picture there.
+ */
+.lp-root .lp-counter-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: linear-gradient(
+    180deg,
+    rgb(6 10 22 / 0.96) 0%,
+    rgb(6 10 22 / 0.92) 34%,
+    rgb(6 10 22 / 0.66) 54%,
+    rgb(6 10 22 / 0.24) 72%,
+    rgb(6 10 22 / 0) 88%
+  );
+}
+
+/* ===== The copy ===== */
+
+.lp-root .lp-hero--home .lp-hero {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: clamp(18px, 4vw, 32px);
+}
+
+.lp-root .lp-hero--home .lp-hero__eyebrow {
+  color: rgb(248 244 237 / 0.78);
+}
+
+.lp-root .lp-hero--home .lp-hero__eyebrow-mark {
+  color: var(--lp-hero-accent);
+}
+
+.lp-root .lp-hero--home .lp-hero__eyebrow-rule {
+  background-color: rgb(248 244 237 / 0.35);
+}
+
+/* The first line is the light of the room, the second one the peach of it. */
+.lp-root .lp-hero--home .lp-hero__line--ink {
+  color: var(--lp-hero-ink);
+}
+
+.lp-root .lp-hero--home .lp-hero__line--accent {
+  color: var(--lp-hero-accent);
+}
+
+.lp-root .lp-hero--home .lp-hero__lead {
+  color: var(--lp-hero-copy);
+  opacity: 0.92;
+}
+
+.lp-root .lp-hero--home .lp-hero__trust {
+  color: rgb(248 244 237 / 0.86);
+}
+
+.lp-root .lp-hero--home .lp-hero__trust-mark {
+  color: var(--lp-hero-accent);
+}
+
+/* The first call to action is vermilion, the second one is a quiet glass. */
+.lp-root .lp-hero--home [data-slot='button'][data-variant='accent'] {
+  background-color: var(--lp-vermilion);
+  color: #fffdf9;
+}
+
+.lp-root .lp-hero--home [data-slot='button'][data-variant='secondary'] {
+  background-color: rgb(10 14 26 / 0.34);
+  border-color: rgb(255 255 255 / 0.55);
+  color: #fffdf9;
+}
+
+/* ===== The machine ===== */
+
+/*
+ * The room above the machine is reserved for the slip that comes out of the
+ * slot. On a phone the reservation is a fixed height, because the receipt
+ * that prints in the chapter needs the room on every width.
+ */
+.lp-root .lp-hero--home .lp-hero__printer {
+  --lp-printer-w: min(70vw, 34svh, 250px);
+  --lp-sky: 150px;
+  /* The machine pushes in while the slip prints, and only then. */
+  --lp-push: 0;
+}
+
+.lp-root .lp-hero--home .lp-hero__visual {
+  margin-block-end: 18cqw;
+}
+
+/* The shadow of the machine on the wood of the counter. */
+.lp-root .lp-hero--home .lp-printer::before {
+  bottom: -3%;
+  left: 8%;
+  width: 84%;
+  height: 8%;
+  background: radial-gradient(ellipse at center, rgb(10 7 4 / 0.66), rgb(10 7 4 / 0) 72%);
+  filter: blur(10px);
+}
+
+/*
+ * The slip prints while the chapter scrolls: it comes out of the slot a
+ * little further and the rows under the total appear one by one. The old
+ * scroll animation of the slip is cancelled here, the feed of this chapter
+ * takes its place.
+ */
+.lp-root .lp-hero--home .lp-printer__paper {
+  animation: none;
+  transform: translateY(calc((1 - var(--feed)) * 5.8em));
+}
+
+/* The rows the slip prints under the total. */
+.lp-root .lp-hero--home .lp-slip__rows {
+  margin: 0.5em 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+}
+
+.lp-root .lp-hero--home .lp-slip__row {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-block-start: 0.35em;
+  font-size: 0.75em;
+  line-height: 1.2;
+  color: #4a4238;
+}
+
+.lp-root .lp-hero--home .lp-slip__tick {
+  flex: none;
+  width: 0.85em;
+  height: 0.85em;
+  color: #1a1712;
+}
+
+.lp-root .lp-hero--home .lp-slip__barcode {
+  height: 1.4em;
+  margin-block-start: 0.5em;
+}
+
+/* ===== The feed of the slip ===== */
+
+/* Without the engine the slip is whole: nothing prints and nothing moves. */
+.lp-root .lp-hero--home .lp-counter-stage {
+  --feed: 1;
+}
+
+/* With the engine the feed follows the progress of the chapter. */
+.lp-root .lp-story[data-sc-active] .lp-counter-stage {
+  --feed: clamp(0, calc((var(--sc-p, 0.5) - 0.49) * 6.25), 1);
+}
+
+/*
+ * The machine pushes in and the picture zooms with the feed. Both stay at
+ * rest without the engine, so the machine keeps the size it was drawn at.
+ */
+.lp-root .lp-story[data-sc-active] .lp-hero--home .lp-hero__printer {
+  --lp-push: var(--feed);
+}
+
+.lp-root .lp-story[data-sc-active] .lp-counter-photo {
+  --lp-zoom: var(--feed);
+}
+
+/* ===== The wide screen ===== */
+
+@media (min-width: 1024px) and (pointer: fine) {
+  .lp-root .lp-hero--home.lp-band.lp-band {
+    padding-block: 64px 0;
+  }
+
+  .lp-root .lp-counter-stage {
+    height: auto;
+    min-height: calc(100svh - 64px);
+  }
+
+  .lp-root .lp-counter-stage > .lp-inner {
+    min-height: inherit;
+  }
+
+  .lp-root .lp-counter-photo {
+    background-position: center 50%;
+    background-size: cover;
+    transform-origin: 50% 66%;
+  }
+
+  .lp-root .lp-counter-scrim {
+    background-image: linear-gradient(
+      90deg,
+      rgb(6 10 22 / 0.94) 0%,
+      rgb(6 10 22 / 0.84) 22%,
+      rgb(6 10 22 / 0.72) 47%,
+      rgb(6 10 22 / 0) 68%
+    );
+  }
+
+  .lp-root[dir='rtl'] .lp-counter-scrim {
+    background-image: linear-gradient(
+      270deg,
+      rgb(6 10 22 / 0.94) 0%,
+      rgb(6 10 22 / 0.84) 22%,
+      rgb(6 10 22 / 0.72) 47%,
+      rgb(6 10 22 / 0) 68%
+    );
+  }
+
+  .lp-root .lp-hero--home .lp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    align-items: stretch;
+    gap: clamp(40px, 4vw, 64px);
+  }
+
+  .lp-root .lp-hero--home .lp-hero__copy {
+    align-self: center;
+  }
+
+  .lp-root .lp-hero--home .lp-hero__visual {
+    position: relative;
+    margin-block-end: 0;
+  }
+
+  /*
+   * The machine stands on the counter: its feet are a quarter of the stage
+   * above its lower edge, which is where the wood of the photograph is.
+   */
+  .lp-root .lp-hero--home .lp-hero__printer {
+    --lp-printer-w: min(33vw, 46svh, 455px);
+    --lp-sky: max(160px, calc(var(--lp-printer-w) * 0.34));
+
+    position: absolute;
+    inset-block-end: 24%;
+    inset-inline: 0;
+    display: flex;
+    justify-content: center;
+    transform: scale(calc(1 + 0.08 * var(--lp-push)));
+    transform-origin: 50% 100%;
+  }
+
+  /* The feed of the wide screen comes from the progress of the engine. */
+  .lp-root .lp-story[data-sc-active] .lp-counter-stage {
+    --feed: clamp(0, calc((var(--sc-p, 0.37) - 0.37) * 4.6), 1);
+  }
+}
+
+/* The middle: a tablet keeps the promise above the machine. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lp-root .lp-hero--home .lp-hero__printer {
+    --lp-printer-w: min(46vw, 30svh, 340px);
+  }
+}
+
+/* ===== The pinned chapter ===== */
+
+/*
+ * The chapter pins on a desktop that is tall enough for it, and only when
+ * the engine is there to drive the progress. The track is the scroll of the
+ * chapter and the stage is the picture that stays.
+ */
+@media (min-width: 1024px) and (min-height: 720px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .lp-root .lp-story[data-sc-active] .lp-counter-track {
+    height: 148svh;
+  }
+
+  .lp-root .lp-story[data-sc-active] .lp-counter-stage {
+    position: sticky;
+    top: 64px;
+    height: calc(100svh - 64px);
+  }
+}
+
+/* ===== The phone ===== */
+
+/*
+ * On a phone the chapter is not pinned: the slip prints during the first
+ * three hundred pixels of the scroll, and the machine stays where the copy
+ * leaves it.
+ */
+@media (max-width: 1023px) or (pointer: coarse) {
+  /* The picture of the phone starts halfway and fades into the evening. */
+  .lp-root .lp-counter-photo {
+    background-size: auto 56%;
+    mask-image: linear-gradient(to bottom, transparent 44%, black 70%);
+    transform-origin: center bottom;
+  }
+
+  /* The machine stands on the table, not above it. */
+  .lp-root .lp-hero--home .lp-hero__visual {
+    margin-block-end: clamp(44px, 10svh, 120px);
+  }
+
+  /* The copy keeps its room under the fixed header. */
+  .lp-root .lp-counter-stage > .lp-inner {
+    padding-block-start: clamp(23px, 4svh, 40px);
+  }
+}
+
+/* ===== The small screen ===== */
+
+/*
+ * On a phone the machine has to fit above the fold: the room kept above it
+ * for the slip is shorter, and the picture starts right under the copy.
+ */
+@media (max-width: 767px) {
+  .lp-root .lp-hero--home .lp-hero__printer {
+    --lp-sky: 114px;
+  }
+
+  .lp-root .lp-hero--home .lp-hero__visual {
+    margin-block-start: 0;
+  }
+}
+
+/* On the narrowest phones the copy tightens, so the machine stays in sight. */
+@media (max-width: 359px) {
+  .lp-root .lp-hero--home .lp-hero__lead {
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .lp-root .lp-hero--home .lp-hero__actions {
+    margin-block-start: 18px;
+  }
+
+  .lp-root .lp-hero--home .lp-hero__copy .lp-hero__headline {
+    font-size: 36px;
+    margin-block: 14px;
+  }
+
+  .lp-root .lp-hero--home .lp-hero {
+    gap: 10px;
+  }
+
+  .lp-root .lp-hero--home .lp-counter-stage > .lp-inner {
+    padding-block-start: 16px;
+  }
+}
+
+/* A visitor who asked for less motion gets the whole slip and no movement. */
+@media (prefers-reduced-motion: reduce) {
+  .lp-root .lp-story[data-sc-active] .lp-hero--home .lp-counter-stage {
+    --feed: 1;
+  }
+}
+
+/* ===== The ticker below the counter ===== */
+
+.lp-root .lp-hero__marquee-band {
+  padding-block: 12px;
+  border-block: 1px solid var(--pp-border);
+  background-color: var(--lp-paper);
+}
+
+.lp-root .lp-hero__marquee-band > .lp-inner {
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-inline: clamp(18px, 4.5vw, 84px);
+}
+
+.lp-root .lp-hero__marquee {
+  margin-block-start: 0;
+  padding-block: 0;
+  border-block: 0;
+}

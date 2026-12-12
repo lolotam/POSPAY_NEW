@@ -7,6 +7,7 @@ import { Faq } from './Faq'
 import { Hero } from './Hero'
 import { Modules } from './Modules'
 import { Money } from './Money'
+import { ScrollStage } from './ScrollStage'
 import { Start } from './Start'
 import './showcase.css'
 
@@ -20,7 +21,7 @@ import './showcase.css'
  */
 export function HomePage({ locale }: { locale: LandingLocale }) {
   return (
-    <>
+    <ScrollStage>
       <Hero locale={locale} />
       <Companies locale={locale} />
       <BusinessTypes locale={locale} />
@@ -30,7 +31,7 @@ export function HomePage({ locale }: { locale: LandingLocale }) {
       <Start locale={locale} />
       <Faq locale={locale} />
       <FinalBand locale={locale} />
-    </>
+    </ScrollStage>
   )
 }
 

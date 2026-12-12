@@ -1,0 +1,189 @@
+/*
+ * The chapters of the home page that the story engine drives.
+ *
+ * These rules sit beside the styles of showcase.css and landing.css and only
+ * add what the chapters need on top of them. Everything is scoped under the
+ * landing root, so the product screens and the other landing pages keep their
+ * own look.
+ *
+ * The engine writes `--sc-p` on a section marked with `data-sc-act="flow"`:
+ * a number from 0 to 1 over the time the section travels through the
+ * viewport (0 at the bottom, 0.5 at the centre). The rules that read it live
+ * under `.lp-story[data-sc-active='true']`, so a browser that runs no engine, and a
+ * visitor who asked for less motion, get the flat layout.
+ */
+
+/* ===== Companies: the ledger of the account ===== */
+
+/* The trade picture of the company, at the head of its row. */
+
+.lp-root .lp-map__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.lp-root .lp-map__row > .lp-company {
+  min-width: 0;
+}
+
+.lp-root .lp-map__thumb {
+  display: block;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--pp-radius-md);
+  background-color: rgb(255 255 255 / 0.08);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.24);
+}
+
+.lp-root .lp-map__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* An address is a domain, and a domain breaks anywhere, never in the middle
+   of a word. */
+
+.lp-root .lp-map .lp-company__address bdi {
+  overflow-wrap: anywhere;
+}
+
+/* The kind and the currency keep a line of their own, and wrap inside it
+   when the row of the company grows narrow on a phone. */
+
+.lp-root .lp-map__row .lp-company__row {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  .lp-root .lp-map__thumb {
+    width: 46px;
+    height: 56px;
+  }
+
+  .lp-root .lp-map__row {
+    gap: 10px;
+  }
+}
+
+/*
+ * The rows of the ledger come out of the stack one after the other as the
+ * chapter rises. `--expand` is how much of the stack is left to unfold, so
+ * `--emerge` is what is left of the settled row: one when the row has come
+ * to rest, none while it still waits in the stack.
+ */
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp-story[data-sc-active='true'] .lp-map__row {
+    --expand: clamp(0, calc(1.7 - var(--sc-p, 0.5) * 4.5 + var(--branch, 0) * 0.13), 1);
+    --emerge: calc(1 - var(--expand));
+    --lift: calc((var(--branch, 0) + 1) * 6px);
+
+    transform:
+      translateY(calc((1 - var(--emerge)) * var(--lift)))
+      scale(calc(0.96 + 0.04 * var(--emerge)))
+      rotate(calc((1 - var(--emerge)) * (var(--branch, 0) - 1.5) * 0.45deg));
+    transform-origin: center center;
+  }
+}
+
+/* On a phone the rows only lift a little: the tilt and the shrink of the
+   stack would cost more than they say. */
+
+@media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
+  .lp-story[data-sc-active='true'] .lp-map__row {
+    --lift: calc((var(--branch, 0) + 1) * 2px);
+
+    transform: translateY(calc((1 - var(--emerge)) * var(--lift)));
+  }
+}
+
+/* ===== Business types: the picture breathes when its story takes the stage ===== */
+
+@keyframes lp-kenburns {
+  from {
+    transform: scale(1.07);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+/* The push runs on the picture of the scene that holds the stage, and only
+   there: the pinned layout is where the scenes change, and the phone and a
+   visitor who asked for less motion keep the still picture. The layer of the
+   screen and the button over it are never moved. */
+
+@media (min-width: 1024px) and (min-height: 720px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .lp-root .lp-scenes__scene[data-active='true'] .lp-scene__frame img {
+    animation: lp-kenburns 7s cubic-bezier(0.4, 0, 0.2, 1) both;
+    transform-origin: center center;
+  }
+}
+
+/* ===== Modules: the plinth the screens stand on ===== */
+
+.lp-root .lp-modules__copy {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lp-root .lp-modules__title {
+  margin: 0;
+  font-size: clamp(26px, 2.4vw, 32px);
+  line-height: 1.16;
+}
+
+.lp-root .lp-modules__stage {
+  position: relative;
+  min-width: 0;
+}
+
+/* The dotted plane behind the screen: it gives the plinth its depth without
+   touching the screen or the words. */
+
+.lp-root .lp-modules__plane {
+  position: absolute;
+  inset: -20px -28px;
+  z-index: 0;
+  color: var(--pp-accent);
+  pointer-events: none;
+  opacity: 0.32;
+  background-image: radial-gradient(circle, currentColor 1.5px, transparent 1.6px);
+  background-size: 15px 15px;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 40%, transparent 78%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 40%, transparent 78%);
+}
+
+.lp-root .lp-modules__stage > .lp-demo {
+  position: relative;
+  z-index: 1;
+}
+
+/* The plinth itself: on a wide screen the two columns of the tab stand side
+   by side on one warm block, centred, with the room the words and the screen
+   both need. A phone keeps the plain stack. */
+
+@media (min-width: 1024px) {
+  .lp-root .lp-modules-band .lp-modules {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+    align-items: center;
+    gap: clamp(28px, 3vw, 52px);
+    max-width: 1080px;
+    margin-inline: auto;
+    padding: clamp(22px, 3vw, 44px);
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-xl);
+    background-color: var(--lp-paper-2);
+    box-shadow: var(--pp-shadow-md);
+  }
+}
