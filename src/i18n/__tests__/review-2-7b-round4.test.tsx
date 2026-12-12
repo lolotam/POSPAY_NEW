@@ -189,3 +189,9 @@ describe('2.7b review round 5: a wide integer keeps its shortest text', () => {
     expect(displayMoney(1000000000000000100, 'KWD')).toBe('1,000,000,000,000,000,100.000')
   })
 })
+
+describe('2.7b GitHub bot P2: a short decimal keeps the value it was written as', () => {
+  it('shows 10000.015 SAR as 10,000.02, not the binary 10000.014999999999', () => {
+    expect(displayMoney(10000.015, 'SAR')).toContain('10,000.02')
+  })
+})

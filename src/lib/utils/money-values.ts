@@ -108,7 +108,13 @@ export function displayAmount(value: MoneyInput): MoneyInput {
   // (toFixed would write the binary value: 1000000000000000100 -> ...128).
   if (Number.isInteger(value)) return text
 
-  return stripTrailingZeros(value.toFixed(NOISE_DECIMALS))
+  // A short fraction is the decimal the value was written as (10000.015 stays
+  // 10000.015; toFixed would write its binary value 10000.014999999999). A
+  // long fraction is the noise tail of a float product (10.09 * 15 / 100 is
+  // 1.5134999999999998); fifteen significant digits drop that tail.
+  const fraction = text.split('.')[1] ?? ''
+  if (fraction.length <= NOISE_DECIMALS) return text
+  return stripTrailingZeros(value.toPrecision(15))
 }
 
 /** The plain decimal text of a number or of the text of a form field. */
