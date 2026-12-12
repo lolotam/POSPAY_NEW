@@ -341,7 +341,7 @@ Preserve the existing return sign handling.
 
 ## 14. Delivery and verification
 
-**Decision.** Use one medium-tier implementation PR.
+**Decision.** Use one heavy-tier implementation PR (tenant predicates change in existing reads).
 
 The work shares one output setting, browser path and document contract.
 
