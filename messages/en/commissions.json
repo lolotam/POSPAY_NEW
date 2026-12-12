@@ -412,6 +412,14 @@
       "error": {
         "title": "The statement could not be settled"
       }
+    },
+    "export": {
+      "title": "Export the statement",
+      "action": "Export the statement file",
+      "downloading": "Preparing the file...",
+      "save": "Save the file",
+      "draft": "This file is the current draft: it is not approved evidence.",
+      "error": "The file could not be downloaded."
     }
   }
 }

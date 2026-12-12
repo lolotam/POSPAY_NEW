@@ -19,10 +19,12 @@ import {
   classifyApprovalResult,
   fromThousandths,
   settlementOf,
+  statementTotalsOf,
   sumThousandths,
   toThousandths,
 } from './money'
 import { rowsOf } from './repository'
+import type { SalonStatementCsvSnapshot } from './csv'
 import { recordedZonesOf, salonStatementMonthCutoff } from './cutoff'
 import { salonStatementReviewDigest } from './review'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
@@ -735,3 +737,184 @@ export async function listPayableSalonStatements(
     total: Number(counted?.total ?? 0),
   }
 }
+
+/** One event of the CSV snapshot, as the single statement returns it. */
+interface CsvSnapshotEventRow {
+  id: string
+  kind: string
+  commission_amount: string
+  posted_at: string
+  business_date: string
+  posting_zone: string
+  earning_branch_id: string
+  event_branch_id: string
+  source_sale_id: string
+  source_line_id: string
+  event_sale_id: string
+  event_line_id: string
+  item_id: string
+  share_bps: number
+  parent_id: string | null
+  original_earning_date: string | null
+}
+
+/** One carried source of the CSV snapshot. */
+interface CsvSnapshotCarryRow {
+  id: string
+  number: string
+  period_start: string
+  edition: number
+  amount: string
+}
+
+interface CsvSnapshotRow {
+  header: HeaderRow | null
+  events: CsvSnapshotEventRow[] | null
+  carries: CsvSnapshotCarryRow[] | null
+  voucher: { voucher_type: string; voucher_id: string } | null
+}
+
+/**
+ * The complete authorized evidence of one statement, read in ONE statement, so
+ * the header, the membership, the carried sources and the voucher of the file
+ * come from the same database snapshot (contracts/api.md section 10).
+ *
+ * The totals are the exact totals of the membership, the payable amount is the
+ * one the approval decided, and the settled amount is the one the transfer
+ * recorded. Null when the statement is not one of this company.
+ */
+export async function readSalonStatementCsvSnapshot(
+  db: TenantDb,
+  tenantId: string,
+  id: string,
+): Promise<SalonStatementCsvSnapshot | null> {
+  const [row] = await rowsOf<CsvSnapshotRow>(
+    db,
+    sql`
+      WITH header AS (
+        SELECT ${HEADER_COLUMNS}
+          FROM commission_payouts
+         WHERE tenant_id = ${tenantId} AND origin = 'salon' AND id = ${id}
+         LIMIT 1
+      ),
+      events AS (
+        SELECT e.id, e.kind, e.commission_amount::text AS commission_amount,
+               to_char(e.posted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS posted_at,
+               e.business_date::text AS business_date,
+               e.posting_zone, e.earning_branch_id, e.branch_id AS event_branch_id,
+               e.source_sale_id, e.source_line_id, e.event_sale_id, e.event_line_id,
+               e.item_id, e.share_bps, e.parent_id,
+               p.business_date::text AS original_earning_date
+          FROM salon_statement_lines l
+          JOIN salon_commission_entries e
+            ON e.tenant_id = l.tenant_id AND e.id = l.event_id
+          LEFT JOIN salon_commission_entries p
+            ON p.tenant_id = e.tenant_id AND p.id = e.parent_id
+         WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
+         ORDER BY e.posted_at, e.id
+      ),
+      carries AS (
+        SELECT l.carry_from_id AS id, p.payout_no AS number,
+               p.period_start::text AS period_start, p.edition,
+               p.total_amount::text AS amount
+          FROM salon_statement_lines l
+          JOIN commission_payouts p
+            ON p.tenant_id = l.tenant_id AND p.id = l.carry_from_id
+         WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
+         ORDER BY p.period_start, p.edition, p.id
+      ),
+      voucher AS (
+        SELECT DISTINCT g.voucher_type, g.voucher_id
+          FROM gl_entries g
+         WHERE g.tenant_id = ${tenantId}
+           AND g.voucher_type = 'commission_payout'
+           AND g.voucher_id = ${id}
+         LIMIT 1
+      )
+      SELECT (SELECT row_to_json(h) FROM header h) AS header,
+             COALESCE((SELECT json_agg(row_to_json(e)) FROM events e), '[]'::json) AS events,
+             COALESCE((SELECT json_agg(row_to_json(c)) FROM carries c), '[]'::json) AS carries,
+             (SELECT row_to_json(v) FROM voucher v) AS voucher
+    `,
+  )
+  if (!row || !row.header) return null
+
+  const header = row.header
+  const events = row.events ?? []
+  const carries = row.carries ?? []
+  const totals = statementTotalsOf(
+    events.map((event) => ({ kind: event.kind, amount: event.commission_amount })),
+    carries.map((carry) => carry.amount),
+  )
+  const state = stateOf(header.status)
+
+  const payable =
+    state === 'APPROVED' && header.disposition === 'payable'
+      ? classifyApprovalResult(totals.due, header.currency).payable
+      : null
+  const settled = header.settled_amount
+  const difference =
+    state === 'PAID' && settled !== null
+      ? fromThousandths(toThousandths(settled) - toThousandths(totals.due))
+      : null
+
+  return {
+    id: header.id,
+    number: header.payout_no,
+    edition: Number(header.edition),
+    employeeId: header.user_id,
+    employeeName: header.employee_name,
+    month: header.period_start.slice(0, 7),
+    currency: header.currency,
+    status: state,
+    disposition: header.disposition,
+    eventCount: events.length,
+    gross: totals.gross,
+    deductions: totals.deductions,
+    net: totals.net,
+    carryIn: totals.carryIn,
+    due: totals.due,
+    payable,
+    settled,
+    difference,
+    createdBy: header.created_by ?? '',
+    createdAt: header.created_at,
+    approvedBy: header.approved_by,
+    approvedAt: header.approved_at,
+    paidBy: header.paid_by,
+    paidAt: header.paid_at,
+    paymentMethod: header.payment_method,
+    paymentReference: header.payment_reference,
+    autoPosted: header.auto_posted,
+    postingNote: header.posting_note,
+    voucher: row.voucher
+      ? { type: row.voucher.voucher_type, id: row.voucher.voucher_id }
+      : null,
+    events: events.map((event) => ({
+      id: event.id,
+      kind: event.kind,
+      postedAt: event.posted_at,
+      businessDate: event.business_date,
+      postingZone: event.posting_zone,
+      earningBranchId: event.earning_branch_id,
+      eventBranchId: event.event_branch_id,
+      sourceSaleId: event.source_sale_id,
+      sourceLineId: event.source_line_id,
+      eventSaleId: event.event_sale_id,
+      eventLineId: event.event_line_id,
+      itemId: event.item_id,
+      shareBps: Number(event.share_bps),
+      parentId: event.parent_id,
+      originalEarningDate: event.original_earning_date,
+      commissionAmount: event.commission_amount,
+    })),
+    carrySources: carries.map((carry) => ({
+      id: carry.id,
+      number: carry.number,
+      month: carry.period_start.slice(0, 7),
+      edition: Number(carry.edition),
+      amount: carry.amount,
+    })),
+  }
+}
+

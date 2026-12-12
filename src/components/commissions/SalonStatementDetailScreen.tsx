@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -46,6 +46,15 @@ interface StatementDetail {
 
 type ScreenState = 'ready' | 'denied' | 'missing' | 'failed'
 
+/** The filename the server generated, read from the Content-Disposition header. */
+function filenameOf(header: string | null): string {
+  if (!header) return 'salon-commission-statement.csv'
+  const quoted = /filename="([^"]+)"/.exec(header)
+  if (quoted) return quoted[1]
+  const bare = /filename=([^;]+)/.exec(header)
+  return bare ? bare[1].trim() : 'salon-commission-statement.csv'
+}
+
 // One statement with its evidence. The read is company-only, so the page mounts
 // this component inside <CompanyScopeGuard>.
 export function SalonStatementDetailScreen() {
@@ -90,6 +99,42 @@ export function SalonStatementDetailScreen() {
   }, [id])
 
   useRealtimeData(load, { entityType: 'commission-payout', enabled: id !== '' })
+
+  const [exportState, setExportState] = useState<'idle' | 'downloading' | 'ready' | 'failed'>(
+    'idle',
+  )
+  const [file, setFile] = useState<{ url: string; name: string } | null>(null)
+  const downloading = useRef(false)
+  const objectUrl = useRef<string | null>(null)
+
+  // One request at a time: the file of a statement is read once, whatever the
+  // person presses while it is on its way.
+  const download = useCallback(async () => {
+    if (!id || downloading.current) return
+    downloading.current = true
+    setExportState('downloading')
+    setFile(null)
+    try {
+      const response = await fetch(`/api/salon-statements/${id}/export`)
+      if (!response.ok) {
+        setExportState('failed')
+        return
+      }
+      const name = filenameOf(response.headers.get('content-disposition'))
+      const blob = await response.blob()
+      if (objectUrl.current && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl.current)
+      }
+      const url = URL.createObjectURL(blob)
+      objectUrl.current = url
+      setFile({ url, name })
+      setExportState('ready')
+    } catch {
+      setExportState('failed')
+    } finally {
+      downloading.current = false
+    }
+  }, [id])
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6">
@@ -184,6 +229,44 @@ export function SalonStatementDetailScreen() {
                 <dd>{`${detail.currency} ${detail.totals.due}`}</dd>
               </div>
             </dl>
+          </section>
+
+          <section className="mt-6">
+            <h2 className="text-lg font-semibold">{t('salonStatements.export.title')}</h2>
+
+            {detail.status === 'DRAFT' && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('salonStatements.export.draft')}
+              </p>
+            )}
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                disabled={exportState === 'downloading'}
+                onClick={() => {
+                  void download()
+                }}
+              >
+                {t('salonStatements.export.action')}
+              </Button>
+              {exportState === 'downloading' && (
+                <span className="text-sm">{t('salonStatements.export.downloading')}</span>
+              )}
+              {exportState === 'failed' && (
+                <span className="text-sm text-destructive">
+                  {t('salonStatements.export.error')}
+                </span>
+              )}
+            </div>
+
+            {file && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button render={<a href={file.url} download={file.name} />}>
+                  {t('salonStatements.export.save')}
+                </Button>
+                <span className="text-sm">{file.name}</span>
+              </div>
+            )}
           </section>
 
           <StatementApproval
