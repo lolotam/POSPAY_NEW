@@ -159,6 +159,45 @@ describe('ShiftCloseModal', () => {
       notes: 'إغلاق مسائي',
     })
   })
+
+  it('writes the opening time of the shift in the clock and the zone of the tenant', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => EMPTY_SHIFT })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+    )
+
+    // 08:00 UTC of the 5th of December is 11:00 of Kuwait, and the tenant
+    // reads the 12-hour clock.
+    expect(await screen.findByText('11:00 AM')).toBeInTheDocument()
+    // The browser default of the old code carried the seconds.
+    expect(screen.queryByText('11:00:00 AM')).toBeNull()
+  })
+
+  it('writes the opening time of the shift in Arabic with the digits of the product', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => EMPTY_SHIFT })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    expect(await screen.findByText('11:00 ص')).toBeInTheDocument()
+  })
 })
 
 describe('ShiftCloseModal footer controls (T007)', () => {

@@ -328,6 +328,35 @@ describe('CartPanel', () => {
     expect(screen.getByRole('button', { name: 'Hold' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
   })
+
+  it('writes the weight of a weighed line with the exact decimal of the quantity', async () => {
+    renderCartPanel({
+      cart: [
+        {
+          cartLineId: 'line-weight',
+          itemId: 'item-weight',
+          name: 'Coffee Beans',
+          quantity: 2,
+          unitPrice: 3.125,
+          total: 6.25,
+          weight: 1.2345,
+          isWeighable: true,
+          coreCharge: 0.5,
+        },
+      ],
+      itemCount: 1,
+      subtotal: 6.25,
+      total: 6.25,
+    })
+
+    expect(await screen.findByText('Coffee Beans')).toBeInTheDocument()
+    // The weight keeps the three decimals of the quantity, and the rounding
+    // is the one of the exact decimal: 1.2345 is 1.235 and not the 1.234 of
+    // the double.
+    expect(screen.getByText('1.235 kg @ KWD 3.125/kg')).toBeInTheDocument()
+    // The core charge is the product of the money module: 0.500 x 2 = 1.000.
+    expect(screen.getByText('Core charge: KWD 1.000')).toBeInTheDocument()
+  })
 })
 
 

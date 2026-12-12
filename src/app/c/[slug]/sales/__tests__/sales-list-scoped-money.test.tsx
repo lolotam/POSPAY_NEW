@@ -53,9 +53,61 @@ const SCOPED_SALE = {
   items: [],
 }
 
+
+/**
+ * A return of 30.000: the row shows the sign of the refund in front of the
+ * amount of the return.
+ */
+const RETURN_SALE = {
+  id: 'sale-2',
+  invoiceNo: 'RTN-000002',
+  customerId: 'cust-1',
+  customerName: 'Customer One',
+  customer: { id: 'cust-1', name: 'Customer One' },
+  user: { fullName: 'Cashier' },
+  subtotal: '-30.000',
+  discountAmount: '0.000',
+  taxAmount: '0.000',
+  total: '-30.000',
+  paidAmountInScope: '0.000',
+  balanceDue: '0.000',
+  status: 'completed',
+  isReturn: true,
+  paymentMethod: 'cash',
+  createdAt: '2026-12-02T11:30:00.000Z',
+  returnStatus: 'complete',
+  linkedReturns: [],
+  items: [],
+}
+
+/**
+ * A sale of a wide amount: the row keeps every digit of it and groups the
+ * whole part the way the language writes it.
+ */
+const WIDE_SALE = {
+  id: 'sale-3',
+  invoiceNo: 'INV-000021',
+  customerId: 'cust-2',
+  customerName: 'Customer Two',
+  customer: { id: 'cust-2', name: 'Customer Two' },
+  user: { fullName: 'Cashier' },
+  subtotal: '1234567.890',
+  discountAmount: '0.000',
+  taxAmount: '0.000',
+  total: '1234567.890',
+  paidAmountInScope: '1234567.890',
+  balanceDue: '0.000',
+  status: 'completed',
+  isReturn: false,
+  paymentMethod: 'cash',
+  createdAt: '2026-12-03T06:00:00.000Z',
+  returnStatus: 'complete',
+  linkedReturns: [],
+  items: [],
+}
 jest.mock('@/hooks', () => ({
   usePaginatedData: () => ({
-    data: [SCOPED_SALE],
+    data: [SCOPED_SALE, RETURN_SALE, WIDE_SALE],
     pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     loading: false,
     search: '',
@@ -84,6 +136,18 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
     tenantSlug: 'test-shop',
     businessType: 'retail',
     currency: 'KWD',
+    // The tenant reads DD/MM/YYYY, the 24-hour clock and the zone of Kuwait.
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: '24h',
+    timezone: 'Asia/Kuwait',
+  }),
+  useCompanyOptional: () => ({
+    tenantSlug: 'test-shop',
+    businessType: 'retail',
+    currency: 'KWD',
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: '24h',
+    timezone: 'Asia/Kuwait',
   }),
 }))
 
@@ -134,5 +198,53 @@ describe('The list of the sales for a scoped person (RTL)', () => {
     expect(screen.getAllByText('4.000').length).toBeGreaterThan(0)
     expect(screen.queryByText('6.000')).toBeNull()
     expect(screen.getByText('Balance Due:')).toBeInTheDocument()
+  })
+})
+
+describe('The list of the sales of the tenant (station 2.7d)', () => {
+  it('writes the date of the sale in the pattern and the clock of the tenant', async () => {
+    renderWithIntl(<SalesPage />)
+    await waitFor(() => expect(screen.getByText('INV-000020')).toBeInTheDocument())
+
+    // The tenant reads DD/MM/YYYY and the 24-hour clock in the zone of
+    // Kuwait: 09:00 UTC of the 1st of December is 12:00 of Kuwait.
+    expect(screen.getByText('01/12/2026 12:00')).toBeInTheDocument()
+    expect(screen.getByText('02/12/2026 14:30')).toBeInTheDocument()
+    // The stored instant is never written as it is stored.
+    expect(screen.queryByText(/2026-12-01T09:00/)).toBeNull()
+  })
+
+  it('keeps the identifiers of the sale, of the customer and of the cashier as they are stored', async () => {
+    renderWithIntl(<SalesPage />)
+    await waitFor(() => expect(screen.getByText('INV-000020')).toBeInTheDocument())
+
+    expect(screen.getByText('INV-000020')).toBeInTheDocument()
+    // The number of the return is also the one the list of the linked returns names.
+    expect(screen.getAllByText('RTN-000002').length).toBeGreaterThan(0)
+    // The name of the customer and the name of the cashier stay side by side,
+    // exactly as the server sent them.
+    expect(screen.getAllByText('Customer One | Cashier').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Customer Two | Cashier').length).toBeGreaterThan(0)
+  })
+
+  it('writes the money of the row with the sign of the refund and the grouping of the language', async () => {
+    renderWithIntl(<SalesPage />)
+    await waitFor(() => expect(screen.getByText('INV-000020')).toBeInTheDocument())
+
+    // The return carries the sign of the refund in front of the amount.
+    expect(screen.getByText('-KWD 30.000')).toBeInTheDocument()
+    expect(screen.getByText('Refund')).toBeInTheDocument()
+    // The wide amount keeps every digit and is grouped by the language.
+    expect(screen.getAllByText('KWD 1,234,567.890').length).toBeGreaterThan(0)
+  })
+
+  it('writes the same date and the same money in Arabic, with the digits of the product', async () => {
+    renderWithIntl(<SalesPage />, { locale: 'ar' })
+    await waitFor(() => expect(screen.getByText('INV-000020')).toBeInTheDocument())
+
+    // The pattern and the clock of the tenant decide, not the language.
+    expect(screen.getByText('01/12/2026 12:00')).toBeInTheDocument()
+    // The digits of the product are the Latin ones (decision D1).
+    expect(screen.getAllByText('KWD 1,234,567.890').length).toBeGreaterThan(0)
   })
 })

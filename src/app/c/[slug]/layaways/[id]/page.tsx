@@ -3,7 +3,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, use, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
+import { compareMoney, moneyInputStep, mulDivMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -11,7 +11,8 @@ import {
   ArrowLeft, Calendar, CreditCard, User, Package, Receipt,
   Plus, CheckCircle, Ban, AlertTriangle, Banknote, Building2
 } from 'lucide-react'
-import { useRealtimeData, useDateFormat } from '@/hooks'
+import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Modal } from '@/components/ui/modal'
 import { AlertModal } from '@/components/ui/alert-modal'
@@ -79,7 +80,10 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
   const router = useRouter()
   const { currency: currencyCode } = useCurrency()
   const { tenantSlug } = useCompany()
-  const { fDate, fDateTime } = useDateFormat()
+  // Station 2.7d: the dates of the layaway are read through the shared
+  // formatting layer, and the share of the payment is computed by the money
+  // module.
+  const formatting = useFormatting()
   const paymentMethodLabels: Record<string, string> = {
     cash: t('paymentMethods.cash'),
     card: t('paymentMethods.card'),
@@ -299,7 +303,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
             {isOverdue() && <span className="px-3 py-1 text-sm font-medium rounded-full bg-pp-danger-soft text-pp-danger">{t('layawayDetail.overdue')}</span>}
           </div>
           <p className="text-sm text-pp-fg-muted mt-1">
-            {t('layawayDetail.createdAt', { date: fDateTime(layaway.createdAt) })}{layaway.createdByName && ` ${t('layawayDetail.createdBy', { name: layaway.createdByName })}`}
+            {t('layawayDetail.createdAt', { date: formatting.formatDateTime(layaway.createdAt) })}{layaway.createdByName && ` ${t('layawayDetail.createdBy', { name: layaway.createdByName })}`}
           </p>
         </div>
       </div>
@@ -312,7 +316,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
               <div><span className="text-pp-fg-muted">{t('layawayDetail.nameLabel')}</span><p className="font-medium text-pp-fg">{layaway.customerName || t('common.unknown')}</p></div>
               {layaway.customerPhone && <div><span className="text-pp-fg-muted">{t('layawayDetail.phoneLabel')}</span><p className="font-medium text-pp-fg"><bdi dir="ltr">{layaway.customerPhone}</bdi></p></div>}
               {layaway.customerEmail && <div><span className="text-pp-fg-muted">{t('layawayDetail.emailLabel')}</span><p className="font-medium text-pp-fg"><bdi dir="ltr">{layaway.customerEmail}</bdi></p></div>}
-              {layaway.dueDate && <div><span className="text-pp-fg-muted">{t('layawayDetail.dueDateLabel')}</span><p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{fDate(layaway.dueDate)}{isOverdue() && ` ${t('layawayDetail.overdue')}`}</p></div>}
+              {layaway.dueDate && <div><span className="text-pp-fg-muted">{t('layawayDetail.dueDateLabel')}</span><p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{formatting.formatCivilDate(layaway.dueDate)}{isOverdue() && ` ${t('layawayDetail.overdue')}`}</p></div>}
             </div>
           </div>
 
@@ -334,9 +338,9 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
                   {layaway.items.map((item) => (
                     <tr key={item.id} className="border-t border-pp-border">
                       <td className="px-4 py-3"><p className="font-medium text-pp-fg">{item.itemName}</p>{item.itemSku && <p className="text-xs text-pp-fg-muted"><bdi dir="ltr">{item.itemSku}</bdi></p>}</td>
-                      <td className="px-4 py-3 text-end text-pp-fg">{parseFloat(item.quantity).toFixed(0)}</td>
-                      <td className="px-4 py-3 text-end text-pp-fg">{currencyCode} {displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
-                      <td className="px-4 py-3 text-end font-medium text-pp-fg">{currencyCode} {displayMoney(parseFloat(item.total), currencyCode)}</td>
+                      <td className="px-4 py-3 text-end text-pp-fg">{formatting.formatQuantity(item.quantity, { maximumFractionDigits: 0 })}</td>
+                      <td className="px-4 py-3 text-end text-pp-fg">{currencyCode} {displayMoney(item.unitPrice, currencyCode)}</td>
+                      <td className="px-4 py-3 text-end font-medium text-pp-fg">{currencyCode} {displayMoney(item.total, currencyCode)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -359,9 +363,9 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
                         <span className={`px-2 py-0.5 text-xs font-medium rounded-pp-sm ${payment.paymentMethod === 'cash' ? 'bg-pp-success-soft text-pp-success' : payment.paymentMethod === 'card' ? 'bg-pp-info-soft text-pp-info' : 'bg-pp-accent-soft text-pp-accent-soft-fg'}`}>{paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod}</span>
                         {payment.reference && <span className="text-sm text-pp-fg-muted">{payment.reference}</span>}
                       </div>
-                      <p className="text-xs text-pp-fg-muted mt-1">{fDateTime(payment.createdAt)}{payment.receivedByName && ` - ${payment.receivedByName}`}</p>
+                      <p className="text-xs text-pp-fg-muted mt-1">{formatting.formatDateTime(payment.createdAt)}{payment.receivedByName && ` - ${payment.receivedByName}`}</p>
                     </div>
-                    <span className="font-medium text-pp-success">+ {currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
+                    <span className="font-medium text-pp-success">+ {currencyCode} {displayMoney(payment.amount, currencyCode)}</span>
                   </div>
                 ))}
               </div>
@@ -375,7 +379,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
                 <div className="border-s-4 border-pp-danger ps-3">
                   <h3 className="font-medium text-pp-danger mb-1">{layaway.status === 'forfeited' ? t('layawayDetail.forfeitReason') : t('layawayDetail.cancellationReason')}</h3>
                   <p className="text-pp-fg-soft">{layaway.cancellationReason}</p>
-                  {layaway.cancelledAt && <p className="text-xs text-pp-fg-muted mt-1">{fDateTime(layaway.cancelledAt)}</p>}
+                  {layaway.cancelledAt && <p className="text-xs text-pp-fg-muted mt-1">{formatting.formatDateTime(layaway.cancelledAt)}</p>}
                 </div>
               )}
             </div>
@@ -386,10 +390,10 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
           <div className="bg-pp-surface rounded-pp-sm border border-pp-border p-4">
             <h2 className="text-lg font-semibold mb-4 flex items-center gap-2 text-pp-fg"><CreditCard size={20} className="text-pp-fg-muted" /> {t('layawayDetail.summary')}</h2>
             <div className="space-y-3">
-              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.subtotalLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.subtotal), currencyCode)}</span></div>
-              {parseFloat(layaway.taxAmount) > 0 && <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.taxLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.taxAmount), currencyCode)}</span></div>}
-              <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-3"><span className="text-pp-fg">{t('layawayDetail.totalLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.depositLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.depositAmount), currencyCode)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.subtotalLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(layaway.subtotal, currencyCode)}</span></div>
+              {compareMoney(layaway.taxAmount, '0', currencyCode) > 0 && <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.taxLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(layaway.taxAmount, currencyCode)}</span></div>}
+              <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-3"><span className="text-pp-fg">{t('layawayDetail.totalLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(layaway.total, currencyCode)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.depositLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(layaway.depositAmount, currencyCode)}</span></div>
               <div className="flex justify-between text-sm text-pp-success"><span>{t('layawayDetail.totalPaidLabel')}</span><span>{currencyCode} {displayMoney(paidAmount, currencyCode)}</span></div>
               <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-3">
                 <span className={balanceDue > 0 ? 'text-pp-warning' : 'text-pp-success'}>{t('layawayDetail.balanceDueLabel')}</span>
@@ -397,9 +401,9 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
               </div>
             </div>
             <div className="mt-4">
-              <div className="flex justify-between text-xs text-pp-fg-muted mb-1"><span>{t('layawayDetail.paymentProgress')}</span><span>{Math.round((paidAmount / parseFloat(layaway.total)) * 100)}%</span></div>
+              <div className="flex justify-between text-xs text-pp-fg-muted mb-1"><span>{t('layawayDetail.paymentProgress')}</span><span>{formatting.formatQuantity(mulDivMoney(layaway.paidAmount, '100', layaway.total, currencyCode), { maximumFractionDigits: 0 })}%</span></div>
               <div className="w-full bg-pp-surface-3 rounded-full h-2">
-                <div className="bg-pp-success h-2 rounded-full transition-all" style={{ width: `${Math.min(100, (paidAmount / parseFloat(layaway.total)) * 100)}%` }} />
+                <div className="bg-pp-success h-2 rounded-full transition-all" style={{ width: `${Math.min(100, Number(formatting.formatQuantity(mulDivMoney(layaway.paidAmount, '100', layaway.total, currencyCode), { maximumFractionDigits: 2 })))}%` }} />
               </div>
             </div>
           </div>
@@ -410,7 +414,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
                 <Calendar size={20} className={isOverdue() ? 'text-pp-danger' : 'text-pp-fg-muted'} />
                 <div>
                   <p className="text-sm text-pp-fg-muted">{t('layawayDetail.dueDate')}</p>
-                  <p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{fDate(layaway.dueDate)}{isOverdue() && ` ${t('layawayDetail.overdue')}`}</p>
+                  <p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{formatting.formatCivilDate(layaway.dueDate)}{isOverdue() && ` ${t('layawayDetail.overdue')}`}</p>
                 </div>
               </div>
             </div>

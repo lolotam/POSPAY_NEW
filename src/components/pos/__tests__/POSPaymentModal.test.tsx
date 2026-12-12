@@ -715,6 +715,40 @@ describe('POSPaymentModal', () => {
       expect.objectContaining({ id: 'tender-2', method: 'cash', amount: '0.000' }),
     ])
   })
+
+  it('writes the money of the payment with the exact decimals of the money module', async () => {
+    renderPaymentModal({
+      initialAmountPaid: '4.005',
+      overrides: { total: 7.209 },
+    })
+
+    expect(await screen.findByText('Total Amount')).toBeInTheDocument()
+    // 7.209 less 4.005 is 3.204 exactly: the money of the module carries no
+    // noise of a float.
+    expect(screen.getByText('KWD 3.204')).toBeInTheDocument()
+    expect(screen.queryByText('KWD 3.203')).toBeNull()
+    expect(screen.queryByText('KWD 3.2040000000000005')).toBeNull()
+  })
+
+  it('writes the money of a refund with the exact decimals of the money module', async () => {
+    renderPaymentModal({
+      overrides: {
+        isReturnMode: true,
+        total: -10.005,
+        selectedCustomer: { id: 'cust-1', name: 'Noura', phone: null },
+        refundableTenders: [
+          { method: 'cash', amount: '10.005', refunded: '0.000', refundable: '10.005' },
+        ],
+        refundMoneyTotal: '10.005',
+        refundReceivableTotal: '0.000',
+        refundStoreCreditTotal: '0.000',
+      },
+    })
+
+    // The money that is paid back is the money of the server.
+    expect(await screen.findByText('Paid back in money')).toBeInTheDocument()
+    expect(screen.getAllByText('KWD 10.005').length).toBeGreaterThan(0)
+  })
 })
 
 describe('POSPaymentModal quick cash (T005 and T009)', () => {

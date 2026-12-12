@@ -99,7 +99,8 @@ import { PERFORMER_SHARE_TOTAL_BPS, performersSignature, sortPerformersForDispla
 import { describePerformerError } from '@/lib/sales/performer-error'
 import { labelWithValue } from '@/lib/utils/label'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
-import { useFormatter, useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -234,7 +235,11 @@ export default function POSPage() {
   const locale = useLocale()
   // The receipt prints the date of the sale with the app formatter, in the language
   // of the screen: an Arabic screen does not print an English date.
-  const format = useFormatter()
+  // Station 2.7d: the formatters of the register and of the receipt. The
+  // receipt reads its values through the same layer, so the language, the
+  // pattern and the clock of the tenant and the zone of the screen decide the
+  // text of the printed document.
+  const formatting = useFormatting({ channel: 'receipt' })
 
   // An unknown tender keeps its raw code as its caption.
   const receiptTenderLabel = (method: string) =>
@@ -2909,7 +2914,9 @@ export default function POSPage() {
         const performerLine = performers.length > 0
           ? `<div style="font-size:9px;color:#666;margin-top:1px">${labelWithValue(escapeHtml(t('receipt.servedBy')), performers.map((performer) => {
               const name = escapeHtml(performer.user?.fullName ?? '')
-              const share = performers.length > 1 ? ` (${(performer.shareBps / 100).toFixed(2)}%)` : ''
+              const share = performers.length > 1
+                ? ` (${formatting.formatPercent(performer.shareBps / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+                : ''
               return `${name}${share}`
             }).join(', '))}</div>`
           : ''
@@ -2917,10 +2924,10 @@ export default function POSPage() {
         <div style="margin-bottom:4px">
           <div style="font-weight:500">${escapeHtml(item.itemName)}</div>
           <div style="display:flex;justify-content:space-between;font-size:10px">
-            <span>${parseFloat(item.quantity)} x ${displayMoney(item.unitPrice, currencyCode)}</span>
-            <span>${displayMoney(item.total, currencyCode)}</span>
+            <span>${formatting.formatQuantity(item.quantity)} x ${formatting.formatMoney(item.unitPrice, { symbol: false })}</span>
+            <span>${formatting.formatMoney(item.total, { symbol: false })}</span>
           </div>
-          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${displayMoney(item.discount, currencyCode)}</span></div>` : ''}
+          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${formatting.formatMoney(item.discount, { symbol: false })}</span></div>` : ''}
           ${performerLine}
           ${serialLine}
         </div>
@@ -2930,7 +2937,7 @@ export default function POSPage() {
       const payments = (saleData.payments || []).map((p: { id: string; method: string; amount: string }) => `
         <div style="display:flex;justify-content:space-between;font-size:10px">
           <span>${escapeHtml(receiptTenderLabel(p.method))}</span>
-          <span>${displayMoney(p.amount, currencyCode)}</span>
+          <span>${formatting.formatMoney(p.amount, { symbol: false })}</span>
         </div>
       `).join('')
 
@@ -2939,7 +2946,7 @@ export default function POSPage() {
       // over, so the two lines tell the customer what was paid and what came
       // back.
       const changeLine = compareMoney(saleData.changeAmount || '0', '0', currencyCode) > 0
-        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${displayMoney(saleData.changeAmount, currencyCode)}</span></div>`
+        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${formatting.formatMoney(saleData.changeAmount, { symbol: false })}</span></div>`
         : ''
 
       // The total of a return is a refund: the lines of the receipt are
@@ -2962,17 +2969,17 @@ export default function POSPage() {
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(format.dateTime(new Date(saleData.createdAt), { dateStyle: 'medium', timeStyle: 'short' }))}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(formatting.formatDateTime(saleData.createdAt))}</span></div>
           ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${displayMoney(saleData.subtotal, currencyCode)}</span></div>
-          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${displayMoney(saleData.discountAmount, currencyCode)}</span></div>` : ''}
-          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${displayMoney(saleData.taxAmount, currencyCode)}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${currencyCode} ${displayMoney(signedTotalText, currencyCode)}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${formatting.formatMoney(saleData.subtotal, { symbol: false })}</span></div>
+          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${formatting.formatMoney(saleData.discountAmount, { symbol: false })}</span></div>` : ''}
+          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${formatting.formatMoney(saleData.taxAmount, { symbol: false })}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${currencyCode} ${formatting.formatMoney(signedTotalText, { symbol: false })}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -14,7 +15,7 @@ import { usePaginatedData } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatDate } from '@/lib/utils/date-format'
+
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
 interface SalesOrder {
@@ -52,6 +53,9 @@ function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: s
 
 export default function SalesOrdersPage() {
   const t = useTranslations('sales')
+  // Station 2.7d: the dates of the order are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
@@ -459,7 +463,7 @@ export default function SalesOrdersPage() {
                             <bdi dir="ltr">{order.orderNo}</bdi>
                           </span>
                           <div className="text-xs text-pp-fg-muted">
-                            {formatDate(order.createdAt)}
+                            {formatting.formatDateTime(order.createdAt)}
                           </div>
                         </div>
                       </div>
@@ -484,7 +488,7 @@ export default function SalesOrdersPage() {
                     </div>
                     <div className="w-32 px-4 py-3 text-end">
                       <span className="text-sm font-medium text-pp-fg">
-                        {displayMoney(parseFloat(order.total), currency)}
+                        {displayMoney(order.total, currency)}
                       </span>
                     </div>
                   </div>

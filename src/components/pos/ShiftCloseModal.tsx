@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -52,6 +53,9 @@ interface ShiftCloseModalProps {
 export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: ShiftCloseModalProps) {
   const { currency } = useCurrency()
   const t = useTranslations('posCheckout')
+  // Station 2.7d: the instant the shift was opened at is read in the zone of
+  // the screen, never in the zone of the machine.
+  const formatting = useFormatting()
   const [loading, setLoading] = useState(false)
   const [loadingDetails, setLoadingDetails] = useState(true)
   const [shiftDetails, setShiftDetails] = useState<Shift | null>(null)
@@ -215,7 +219,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
               <div>
                 <p className="text-pp-fg-muted">{t('shiftClose.opened')}</p>
                 <p className="font-medium">
-                  {new Date(shiftDetails.openingTime).toLocaleTimeString()}
+                  {formatting.formatWallTime(shiftDetails.openingTime)}
                 </p>
               </div>
               <div>

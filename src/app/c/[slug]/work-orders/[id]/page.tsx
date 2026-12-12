@@ -19,7 +19,7 @@ import { LinkFieldOption } from '@/components/ui/link-field'
 import { EditableGrid, ColumnDef } from '@/components/ui/editable-grid'
 import { FormInput, FormSelect, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { useRealtimeDataMultiple } from '@/hooks/useRealtimeData'
-import { useDateFormat } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { AlertModal } from '@/components/ui/alert-modal'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -275,7 +275,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const { slug, id } = use(params)
   const router = useRouter()
   const { businessType, tenantSlug, currency } = useCompany()
-  const { fDate } = useDateFormat()
+  // Station 2.7d: the dates of the order are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const locale = useLocale()
   const tPrint = useTranslations('print')
   const isCreateMode = id === 'new'
@@ -1796,7 +1798,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     <div className="flex flex-wrap items-center gap-3">
                       <div className="flex items-center gap-1 text-pp-warning">
                         <Calendar size={13} />
-                        <span className="text-xs font-medium">{fDate(apt.scheduledDate)}</span>
+                        <span className="text-xs font-medium">{formatting.formatCivilDate(apt.scheduledDate)}</span>
                       </div>
                       <div className="flex items-center gap-1 text-pp-warning">
                         <Clock size={13} />
@@ -1895,7 +1897,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       placeholder="Enter odometer reading"
                     />
                   ) : (
-                    <p className="text-sm font-medium text-pp-fg mt-1 tabular-nums">{workOrder?.odometerIn?.toLocaleString() || '-'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1 tabular-nums">{workOrder?.odometerIn !== undefined && workOrder?.odometerIn !== null ? formatting.formatCount(workOrder.odometerIn) : '-'}</p>
                   )}
                 </div>
 
@@ -2113,16 +2115,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       <tbody className="divide-y divide-pp-border">
                         {salePayments.map((payment) => (
                           <tr key={payment.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs sm:text-sm">{fDate(payment.createdAt)}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(payment.createdAt)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm capitalize">{payment.method}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.reference ? <bdi dir="ltr">{payment.reference}</bdi> : '-'}</td>
-                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(parseFloat(payment.amount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(payment.amount, currency)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.receivedBy || '-'}</td>
                           </tr>
                         ))}
                         {paymentEntriesData.map((pe) => (
                           <tr key={pe.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs sm:text-sm">{fDate(pe.postingDate)}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(pe.postingDate)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-info">
                                 Payment Entry
@@ -2136,7 +2138,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                                 <bdi dir="ltr">{pe.entryNumber}</bdi>
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(parseFloat(pe.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(pe.allocatedAmount, currency)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">-</td>
                           </tr>
                         ))}
@@ -2212,14 +2214,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     <div className="flex justify-between text-xs">
                       <span className="text-pp-fg-muted">Created</span>
                       <span className="text-pp-fg-muted">
-                        {fDate(workOrder.createdAt)}
+                        {formatting.formatCivilDate(workOrder.createdAt)}
                         {workOrder.createdByUser && ` by ${workOrder.createdByUser.fullName}`}
                       </span>
                     </div>
                     {workOrder.updatedAt && (
                       <div className="flex justify-between text-xs">
                         <span className="text-pp-fg-muted">Modified</span>
-                        <span className="text-pp-fg-muted">{fDate(workOrder.updatedAt)}</span>
+                        <span className="text-pp-fg-muted">{formatting.formatCivilDate(workOrder.updatedAt)}</span>
                       </div>
                     )}
                   </div>
@@ -2310,10 +2312,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                               }`}>{entry.status}</span>
                             </div>
                             <div className="text-xs text-pp-fg-muted">
-                              {fDate(entry.createdAt)}
-                              {entry.odometerIn && ` - ${entry.odometerIn.toLocaleString()} km`}
+                              {formatting.formatCivilDate(entry.createdAt)}
+                              {entry.odometerIn && ` - ${formatting.formatCount(entry.odometerIn)} km`}
                               {' - '}
-                              <bdi>{formatCurrencyWithSymbol(parseFloat(entry.total), currency)}</bdi>
+                              <bdi>{formatCurrencyWithSymbol(entry.total, currency)}</bdi>
                             </div>
                           </Link>
                         ))}

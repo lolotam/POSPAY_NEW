@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -16,7 +17,7 @@ import { CancellationReasonModal, ItemModal, CreateSalesInvoiceModal, CustomerFo
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatDate } from '@/lib/utils/date-format'
+
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { formatItemLabel, buildItemSearchOption } from '@/lib/utils/item-display'
@@ -142,6 +143,9 @@ interface EditableItem {
 
 export default function SalesOrderDetailPage() {
   const t = useTranslations('sales')
+  // Station 2.7d: the dates of the order are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const locale = useLocale()
   const params = useParams()
   const id = params.id as string
@@ -1028,7 +1032,7 @@ export default function SalesOrderDetailPage() {
                   ) : (
                     <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded flex items-center gap-2">
                       <Calendar size={14} className="text-pp-fg-muted" />
-                      {order.expectedDeliveryDate ? formatDate(order.expectedDeliveryDate) : t('salesOrderDetail.notSet')}
+                      {order.expectedDeliveryDate ? formatting.formatDateTime(order.expectedDeliveryDate) : t('salesOrderDetail.notSet')}
                     </div>
                   )}
                 </div>
@@ -1221,7 +1225,7 @@ export default function SalesOrderDetailPage() {
                           className="flex-1"
                         >
                           <span className="text-sm font-medium text-pp-primary">{invoice.invoiceNo}</span>
-                          <span className="text-xs text-pp-fg-muted ms-2">{formatDate(invoice.createdAt)}</span>
+                          <span className="text-xs text-pp-fg-muted ms-2">{formatting.formatDateTime(invoice.createdAt)}</span>
                         </Link>
                         <div className="flex items-center gap-3">
                           <span className={`text-xs px-2 py-0.5 rounded ${
@@ -1278,7 +1282,7 @@ export default function SalesOrderDetailPage() {
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
               <p className="text-sm font-medium text-pp-danger">{t('salesOrderDetail.cancellationReason')}</p>
               <p className="text-sm text-pp-danger mt-1">{order.cancellationReason}</p>
-              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">{t('salesOrderDetail.cancelledOn', { date: formatDate(order.cancelledAt) })}</p>}
+              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">{t('salesOrderDetail.cancelledOn', { date: formatting.formatDateTime(order.cancelledAt) })}</p>}
             </div>
           )}
         </div>
@@ -1293,12 +1297,12 @@ export default function SalesOrderDetailPage() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryCreatedOn')}</span>
-              <span className="text-pp-fg">{formatDate(order.createdAt)}</span>
+              <span className="text-pp-fg">{formatting.formatDateTime(order.createdAt)}</span>
             </div>
             {order.confirmedAt && (
               <div className="flex justify-between text-sm">
                 <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryConfirmedOn')}</span>
-                <span className="text-pp-fg">{formatDate(order.confirmedAt)}</span>
+                <span className="text-pp-fg">{formatting.formatDateTime(order.confirmedAt)}</span>
               </div>
             )}
             <div className="flex justify-between text-sm">
@@ -1308,13 +1312,13 @@ export default function SalesOrderDetailPage() {
             {order.expectedDeliveryDate && (
               <div className="flex justify-between text-sm">
                 <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryExpectedDelivery')}</span>
-                <span className="text-pp-fg">{formatDate(order.expectedDeliveryDate)}</span>
+                <span className="text-pp-fg">{formatting.formatDateTime(order.expectedDeliveryDate)}</span>
               </div>
             )}
             <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
               <span className="text-pp-fg">{t('salesOrderDetail.summaryTotal')}</span>
-              <span className="text-pp-fg">{displayMoney(parseFloat(order.total), currency)}</span>
+              <span className="text-pp-fg">{displayMoney(order.total, currency)}</span>
             </div>
           </div>
         </div>

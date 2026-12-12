@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useRouter, useParams } from 'next/navigation'
 import { Car, FileText, Clock, CheckCircle, XCircle, AlertCircle, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -304,12 +305,12 @@ export default function InsuranceEstimatesPage() {
                       {est.insuranceCompany?.shortName || est.insuranceCompany?.name || '-'}
                     </td>
                     <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
-                      {currency} <bdi dir="ltr">{parseFloat(est.originalTotal).toLocaleString()}</bdi>
+                      {currency} <bdi dir="ltr">{displayMoney(est.originalTotal, currency)}</bdi>
                     </td>
                     <td className="px-4 py-3 text-end font-medium tabular-nums">
                       {parseFloat(est.approvedTotal) > 0 ? (
                         <span className="text-pp-success">
-                          {currency} <bdi dir="ltr">{parseFloat(est.approvedTotal).toLocaleString()}</bdi>
+                          {currency} <bdi dir="ltr">{displayMoney(est.approvedTotal, currency)}</bdi>
                         </span>
                       ) : (
                         <span className="text-pp-fg-muted">-</span>

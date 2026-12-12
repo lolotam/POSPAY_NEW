@@ -511,23 +511,18 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('KWD 9.500')
   })
 
-  it('prints the sale date with the formatter of the app in both languages', async () => {
-    // The date of the receipt is read through next-intl, so the language of
-    // the screen decides it and the locale of the browser never does.
-    const dateOf = (locale: string) =>
-      new Intl.DateTimeFormat(locale, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'Asia/Kuwait',
-      }).format(new Date(SALE.createdAt))
-
+  it('prints the sale date in the pattern, the clock and the zone of the tenant', async () => {
+    // The tenant reads DD/MM/YYYY and the 12-hour clock, and its zone is
+    // Kuwait: 10:00 UTC of the 5th of December is 13:00 of Kuwait.
     const english = await completeSale('en', makeShift())
     await english.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
     const englishHtml = lastPrintCall().html
-    expect(englishHtml).toContain(dateOf('en'))
+    expect(englishHtml).toContain('05/12/2026 1:00 PM')
     // The browser-default rendering of the old code carried the seconds; it is gone.
     expect(englishHtml).not.toContain(new Date(SALE.createdAt).toLocaleString())
+    // The date of the browser is never the date of the receipt.
+    expect(englishHtml).not.toContain('Dec 5, 2026')
 
     cleanup()
     ;(quickPrint as jest.Mock).mockClear()
@@ -535,9 +530,112 @@ describe('POS receipt i18n', () => {
     const arabic = await completeSale('ar', makeShift())
     await arabic.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
-    expect(lastPrintCall().html).toContain(dateOf('ar'))
+    const arabicHtml = lastPrintCall().html
+    expect(arabicHtml).toContain('05/12/2026 1:00 م')
+    // The digits of the product are the Latin ones (decision D1).
+    expect(arabicHtml).not.toContain('٠٥')
   })
 
+  it('groups the money of the receipt at 58 mm and at 80 mm', async () => {
+    const wideSale: ReceiptSale = {
+      ...SALE,
+      invoiceNo: 'INV-WIDE-001',
+      subtotal: '1234567.890',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '1234567.890',
+      items: [
+        {
+          id: 'line-1',
+          itemName: 'Espresso Beans',
+          quantity: '1',
+          unitPrice: '1234567.890',
+          discount: '0.000',
+          total: '1234567.890',
+          serialNumberIds: [],
+        },
+      ],
+      payments: [{ id: 'pay-1', method: 'cash', amount: '1234567.890' }],
+    }
+
+    for (const width of ['58mm', '80mm'] as const) {
+      cleanup()
+      ;(quickPrint as jest.Mock).mockClear()
+
+      const user = await completeSale('en', makeShift({ receiptPrintFormat: width }), { sale: wideSale })
+      await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+      await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+      const print = lastPrintCall()
+      // The amount keeps every digit and is grouped by the language.
+      expect(print.html).toContain('1,234,567.890')
+      expect(print.html).not.toContain('1234567.890')
+    }
+  })
+
+  it('prints the largest sale of the storage without losing a digit', async () => {
+    // sales.total is numeric(14,3): eleven whole digits and three decimals.
+    const maxSale: ReceiptSale = {
+      ...SALE,
+      invoiceNo: 'INV-MAX-001',
+      subtotal: '99999999999.999',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '99999999999.999',
+      items: [
+        {
+          id: 'line-1',
+          itemName: 'Espresso Beans',
+          quantity: '1',
+          unitPrice: '99999999999.999',
+          discount: '0.000',
+          total: '99999999999.999',
+          serialNumberIds: [],
+        },
+      ],
+      payments: [{ id: 'pay-1', method: 'cash', amount: '99999999999.999' }],
+    }
+
+    const user = await completeSale('en', makeShift(), { sale: maxSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    const html = lastPrintCall().html
+    expect(html).toContain('99,999,999,999.999')
+    // A float would have written the amount as 100,000,000,000.000.
+    expect(html).not.toContain('100,000,000,000.000')
+  })
+
+  it('prints a sale of a hundred lines without losing a line', async () => {
+    const items = Array.from({ length: 100 }, (_, index) => ({
+      id: `line-${index + 1}`,
+      itemName: `Item ${index + 1}`,
+      quantity: '1',
+      unitPrice: '10.000',
+      discount: '0.000',
+      total: '10.000',
+      serialNumberIds: [],
+    }))
+    const stressSale: ReceiptSale = {
+      ...SALE,
+      invoiceNo: 'INV-STRESS-001',
+      subtotal: '1000.000',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '1000.000',
+      items,
+      payments: [{ id: 'pay-1', method: 'cash', amount: '1000.000' }],
+    }
+
+    const user = await completeSale('en', makeShift(), { sale: stressSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    const html = lastPrintCall().html
+    expect(html).toContain('Item 1<')
+    expect(html).toContain('Item 100')
+    expect(html).toContain('1,000.000')
+  })
   it('prints the receipt in the language the cashier had when the sale was loaded', async () => {
     const user = userEvent.setup({ delay: null })
 
@@ -574,6 +672,8 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('lang="en"')
     expect(print.html).toContain('dir="ltr"')
     expect(print.title).toBe('Receipt-INV-001')
+    // The language of the sale decides the date of the receipt as well.
+    expect(print.html).toContain('05/12/2026 1:00 PM')
   })
 
   it('keeps the tenant receipt footer', async () => {

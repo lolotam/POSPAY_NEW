@@ -850,3 +850,170 @@ run pass.
 - Debate: Fable 5.2 (owner card 2026-12-12, carbon unavailable).
 - Accepted display-rule limits (owner card): 1 fils at large float products; 1.2344999999999997 shows 1.235.
 - Screen money math moved to 2.7d/2.7e/2.7f; sales/[id] client total mismatch is pre-existing on main and belongs to 2.7d.
+
+## Phase 5 — US3: sales, service and POS (2.7d)
+
+> The part covers the tasks T036–T045 and T116. The review, the commit and the pull request are the orchestrator's steps and are not run here.
+
+### The evidence before the fix
+
+The part is written tests first. Two suites are new, and the other suites of the part are the ones that were already there, extended with the assertions of the presentation.
+
+| Suite | What it proves | Before the implementation | After |
+|---|---|---|---|
+| `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx` (new, 8 tests) | the instants of the shift of the daily summary in the zone of the authorized branch, the clock of the tenant, the day period of the language, the change of the branch, the answer that arrives late and the invalid zone | 7 of 8 failed with a real assertion failure | PASS, 8 tests |
+| `src/app/api/pos-daily-summary/__tests__/route.timezone.pglite.test.ts` (new, 12 tests) | the read of `branches.timezone` by the handler, the predicate of the tenant, the branch that is out of scope, the candidate that is null or invalid and the count of the reads | 4 of 12 failed with a real assertion failure | PASS, 12 tests |
+| `src/app/c/[slug]/sales/__tests__/formatting.tenant.pglite.test.ts` (new, 6 tests) | the separation of two tenants, the scope of `sales.branchId`, the capacity of `numeric(14,3)` and the values that are stored | a characterization suite: 6 passed before and after | PASS, 6 tests |
+| `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` (extended, 26 tests) | the date, the grouped money at 58 mm and 80 mm, the largest sale of the storage, the sale of a hundred lines and the language that changes while the sale is read | 2 of 26 failed with a real assertion failure | PASS, 26 tests |
+| `src/app/c/[slug]/sales/__tests__/sales-list-scoped-money.test.tsx` (extended, 6 tests) | the date, the exact money, the sign of the refund and the identifiers of the row of the sale | 2 of 6 failed with a real assertion failure | PASS, 6 tests |
+| `src/app/c/[slug]/layaways/__tests__/sales-i18n.test.tsx` (extended, 8 tests) | the dates of the layaway, the exact money and the identifiers | 1 of 8 failed with a real assertion failure | PASS, 8 tests |
+| `src/components/pos/__tests__/CartPanel.test.tsx` (extended, 8 tests) | the weight of a weighed line and the core charge of a line | 1 of 8 failed with a real assertion failure | PASS, 8 tests |
+| `src/components/pos/__tests__/ShiftCloseModal.test.tsx` (extended, 4 tests) | the opening time of the shift in the clock and the zone of the tenant | 2 of 4 failed with a real assertion failure | PASS, 4 tests |
+| `src/components/pos/__tests__/POSPaymentModal.test.tsx` (extended, 24 tests) | the exact money of the payment and of the refund | a characterization suite: 24 passed before and after | PASS, 24 tests |
+
+The two new suites and the extended suites were run against the implementation of the base (the files of `HEAD`, before the migration of the part) to take the evidence of the failure. The files were put back after every run, and the diff of the working tree carries the migration of the part and nothing else.
+
+The failure of the daily summary, before the implementation (the branch of `Asia/Kuwait`, the tenant of `UTC`, the host of `Asia/Kuwait`):
+
+```text
+FAIL src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx
+  ● The shift instants of the daily summary (T038) › reads the opening and the closing instant in the zone of the authorized branch
+    Unable to find an element with the text: /02\/01\/2026 00:05 - 02\/01\/2026 02:30/.
+  ● The shift instants of the daily summary (T038) › writes the localized day period of the language of the screen under the 12h clock
+    Unable to find an element with the text: /02\/01\/2026 12:05 ص - 02\/01\/2026 2:30 ص/.
+  ● The shift instants of the daily summary (T038) › falls back to the zone of the tenant when the selection is every branch
+    Unable to find an element with the text: /01\/01\/2026 21:05 - 01\/01\/2026 23:30/.
+  ● The shift instants of the daily summary (T038) › falls back to the zone of the tenant when the branch zone is invalid
+    Unable to find an element with the text: /01\/01\/2026 21:05 - 01\/01\/2026 23:30/.
+  ● The shift instants of the daily summary (T038) › reloads the summary and the zone of the branch together when the branch changes
+    Unable to find an element with the text: /02\/01\/2026 00:05 - 02\/01\/2026 02:30/.
+  ● The shift instants of the daily summary (T038) › keeps the candidate of the previous branch out of the screen while the new one is loading
+    Unable to find an element with the text: /02\/01\/2026 00:05 - 02\/01\/2026 02:30/.
+  ● The shift instants of the daily summary (T038) › ignores the answer of a superseded request
+    Unable to find an element with the text: /02\/01\/2026 06:05 - 02\/01\/2026 08:30/.
+Test Suites: 1 failed, 1 total
+Tests:       7 failed, 1 passed, 8 total
+```
+
+The failure of the handler, before the implementation (the zone of the authorized branch travels as metadata of the answer):
+
+```text
+FAIL src/app/api/pos-daily-summary/__tests__/route.timezone.pglite.test.ts
+  ● Station 2.7d: the zone of the authorized branch in the daily summary (PGlite) › hands the zone of the authorized branch over as response metadata
+    expect(received).toBe(expected) // Object.is equality
+    Expected: "Asia/Kuwait"
+    Received: null
+  ● Station 2.7d: the zone of the authorized branch in the daily summary (PGlite) › keeps the metadata of a closed branch of the tenant
+    Expected: "Asia/Dubai"
+    Received: null
+  ● Station 2.7d: the zone of the authorized branch in the daily summary (PGlite) › reads the zone of the branch once, whatever the number of shifts
+    Expected: 1
+    Received: 0
+  ● Station 2.7d: the zone of the authorized branch in the daily summary (PGlite) › never shows the zone of the branch of another tenant
+    Expected: "America/New_York"
+    Received: null
+Test Suites: 1 failed, 1 total
+Tests:       4 failed, 8 passed, 12 total
+```
+
+The failure of the receipt, of the list of the sales, of the layaways, of the cart and of the close of the shift, before the implementation:
+
+```text
+FAIL src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx
+  ● POS receipt i18n › prints the sale date in the pattern, the clock and the zone of the tenant
+    expect(received).toContain(expected) // indexOf
+    Expected substring: "05/12/2026 1:00 PM"
+    Received string: "… <span>Date:</span><span>Dec 5, 2026, 1:00 PM</span> …"
+  ● POS receipt i18n › prints the receipt in the language the cashier had when the sale was loaded
+    Expected substring: "05/12/2026 1:00 PM"
+Tests:       2 failed, 24 passed, 26 total
+
+FAIL src/app/c/[slug]/sales/__tests__/sales-list-scoped-money.test.tsx
+  ● The list of the sales of the tenant (station 2.7d) › writes the date of the sale in the pattern and the clock of the tenant
+    Unable to find an element with the text: 01/12/2026 12:00.
+  ● The list of the sales of the tenant (station 2.7d) › writes the same date and the same money in Arabic, with the digits of the product
+    Unable to find an element with the text: 01/12/2026 12:00.
+Tests:       2 failed, 4 passed, 6 total
+
+FAIL src/app/c/[slug]/layaways/__tests__/sales-i18n.test.tsx
+  ● layaway list — English contract › writes the dates of the layaway in the pattern and the clock of the tenant
+    Unable to find an element with the text: 05/12/2026 12:00 PM.
+Tests:       1 failed, 7 passed, 8 total
+
+FAIL src/components/pos/__tests__/CartPanel.test.tsx
+  ● CartPanel › writes the weight of a weighed line with the exact decimal of the quantity
+    Unable to find an element with the text: 1.235 kg @ KWD 3.125/kg.
+Tests:       1 failed, 7 passed, 8 total
+
+FAIL src/components/pos/__tests__/ShiftCloseModal.test.tsx
+  ● ShiftCloseModal › writes the opening time of the shift in the clock and the zone of the tenant
+    Unable to find an element with the text: 11:00 AM.
+  ● ShiftCloseModal › writes the opening time of the shift in Arabic with the digits of the product
+    Unable to find an element with the text: 11:00 ص.
+Tests:       2 failed, 2 passed, 4 total
+```
+
+### The tasks of the part
+
+| Task | State | Evidence |
+|---|---|---|
+| T036 | done | `src/app/c/[slug]/sales/__tests__/sales-list-scoped-money.test.tsx` (4 tests added) and `src/app/c/[slug]/layaways/__tests__/sales-i18n.test.tsx` (3 tests added): the date of the sale and the dates of the layaway in the pattern and the clock of the tenant, the exact money, the sign of the refund, the grouping of the wide amount and the identifiers of the sale, of the customer, of the cashier and of the layaway. |
+| T037 | done | `src/app/c/[slug]/pos/__tests__/receipt-i18n.test.tsx` (the expectation of the bare locale is replaced by the assertions of D1–D6, 3 tests added, 26 in the suite): the date of the receipt in the pattern, the clock and the zone of the tenant in the two languages, the grouped money at 58 mm and 80 mm, the largest sale of the storage (`99,999,999,999.999`), the sale of a hundred lines and the language that changes while the sale is read. |
+| T038 | done | `src/app/c/[slug]/pos/daily-summary/__tests__/formatting.test.tsx` (new, 8 tests) and `src/components/pos/__tests__/CartPanel.test.tsx` (1 test added), `src/components/pos/__tests__/POSPaymentModal.test.tsx` (2 tests added) and `src/components/pos/__tests__/ShiftCloseModal.test.tsx` (2 tests added): the shift instants in the zone of the authorized branch, the day period of the language, the change of the branch, the answer that arrives late, the invalid zone, the weight of a weighed line, the core charge, the exact money of the payment and of the refund and the opening time of the shift. |
+| T039 | done | `src/app/api/pos-daily-summary/__tests__/route.timezone.pglite.test.ts` (new, 12 tests) and `src/app/c/[slug]/sales/__tests__/formatting.tenant.pglite.test.ts` (new, 6 tests): the predicate of the tenant, the branch of the tenant that is out of scope, the branch of another tenant, the candidate that is null and the candidate that is invalid, the aggregate, the count of the reads, the separation of two tenants, the scope of `sales.branchId` and the capacity of `numeric(14,3)`. |
+| T040 | done | `src/app/c/[slug]/sales/page.tsx` reads the shared context (`useFormatting`): the date of the row through `formatDateTime`, the money through `displayMoney` and the money module (`absMoney`, `compareMoney`, `subMoney`), and the modal of the payment computes with the money module and shows the text it returns. The legacy `useDateFormat` of the screen is gone. |
+| T041 | done | `src/app/c/[slug]/work-orders/page.tsx`, `src/app/c/[slug]/work-orders/[id]/page.tsx`, `src/app/c/[slug]/insurance-estimates/page.tsx` and `src/app/c/[slug]/insurance-estimates/[id]/page.tsx`: the dates through the shared layer (`formatCivilDate`, `formatWallTime`, `formatDateTime`), the money through `displayMoney`, and the variance and the markdown of the estimate through `sumMoney`, `mulDivMoney` and `subMoney` of the money module. |
+| T042 | done | `src/app/c/[slug]/restaurant/orders/page.tsx`, `src/app/c/[slug]/layaways/page.tsx`, `src/app/c/[slug]/layaways/[id]/page.tsx`, `src/app/c/[slug]/customers/page.tsx` and `src/app/c/[slug]/vehicles/page.tsx`: the dates, the money and the quantities of the screen through the shared layer, and the share of the layaway through `mulDivMoney`. |
+| T043 | done | `src/components/pos/CartPanel.tsx`, `ProductGrid.tsx`, `POSPaymentModal.tsx`, `ShiftCloseModal.tsx`, `ReturnLookupModal.tsx` and `SaleSuccessModal.tsx`: the quantity of the line through `formatQuantity`, the stock through `formatCount`, the opening time of the shift through `formatWallTime`, the day of the sale of the return through `formatCivilDate`, and the core charge through `mulMoney` of the money module. |
+| T044 | done | `src/app/c/[slug]/pos/page.tsx` (and the legacy copy `src/app/(dashboard)/pos/page.tsx`): the receipt is composed with the context of the screen (`useFormatting({ channel: 'receipt' })`), the date of the sale through `formatDateTime`, the money through `formatMoney(x, { symbol: false })`, the quantity of the line through `formatQuantity` and the share of the performer through `formatPercent`. The answer of `/api/sales/[id]` is not changed. |
+| T116 | done | `src/app/api/pos-daily-summary/route.ts` reads `branches.timezone` once, after `resolveBranchFilter`, with the explicit predicates of the tenant and of the branch, and validates it with `isValidTimeZone`; the valid candidate travels in the metadata `X-PosPay-Branch-Timezone`, and the body of the answer is unchanged. `src/app/c/[slug]/pos/daily-summary/page.tsx` reads the metadata with the answer of the summary, drops the answer that arrives after a newer selection (`requestIdRef`), clears the candidate when the branch changes, and writes the instants of the shift through `formatInstant` of the shared layer. The `toLocaleTimeString([])` of the page is gone. |
+| T045 | done (the Playwright journeys are skipped) | The nine suites of the part pass (102 tests), the three persistence suites pass (27 tests) and the affected areas pass (58 suites, 531 tests). The journeys of Playwright are not run: there is no E2E environment in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |
+| review, commit, pull request | orchestrator | Not run here, by the decision of the owner. |
+
+### The money of the part
+
+Every screen that computes money of the part computes it with the money module of the server (`mulMoney`, `mulDivMoney`, `percentOf`, `sumMoney`, `subMoney`, `compareMoney`, `absMoney`) and shows the text that the module returns. No screen shows the product of a float: the core charge of the cart is `mulMoney(coreCharge, quantity)`, the markdown and the share of the estimate and of the layaway are `mulDivMoney`, and the balance that is still due of the sales and of the payment is `subMoney`. The presentation of the amount is `displayMoney` (the money module with the grouping of the language) and the code of the currency is written next to it, exactly as it was (K1: no change of the behaviour of the currency).
+
+### The ui-sdk inventory of the part
+
+| Component | File | SDK equivalent or `none, reason` | Public contract kept |
+|---|---|---|---|
+| `CartPanel` | `src/components/pos/CartPanel.tsx` | none, the panel is the composition of the controls of the register; the buttons and the inputs it holds are the SDK-backed local wrappers | The named export, the props of the cart, the callbacks of the quantity, of the discount and of the payment |
+| `ProductGrid` | `src/components/pos/ProductGrid.tsx` | none, the grid is the list of the products; the button of the item and the toolbar are the SDK-backed local wrappers | The named export, the props of the grid, the filters and the callback of the item |
+| `POSPaymentModal` | `src/components/pos/POSPaymentModal.tsx` | `@ui-sdk/react/field` for the fields of the drawer, the local SDK-backed wrappers for the buttons and the inputs | The named export, the tenders, the split of the refund and the callbacks of the payment |
+| `ShiftCloseModal` | `src/components/pos/ShiftCloseModal.tsx` | none, the modal is the summary of the shift; its buttons and its inputs are the SDK-backed local wrappers | The named export, the props of the shift and the callback of the close |
+| `ReturnLookupModal` | `src/components/pos/ReturnLookupModal.tsx` | none, the modal is the list of the sales of the return; its buttons and its inputs are the SDK-backed local wrappers | The named export, the search and the callback of the sale of the return |
+| `SaleSuccessModal` | `src/components/pos/SaleSuccessModal.tsx` | none, the modal reads no value of the formatting layer | The named export and its props |
+| `SalesPage` | `src/app/c/[slug]/sales/page.tsx` | none, the screen is a table; the buttons and the inputs are the SDK-backed local wrappers | The default export, the filters, the modal of the payment and the rows |
+| `POSPage` | `src/app/c/[slug]/pos/page.tsx` | none, the screen is the register; the buttons and the inputs are the SDK-backed local wrappers | The default export, the cart, the tenders and the receipt |
+| `DailySummaryPage` | `src/app/c/[slug]/pos/daily-summary/page.tsx` | none, the screen is the table of the summary; the controls are the SDK-backed local wrappers | The default export, the date, the branch and the rows |
+
+No new component is built by the part, so no new primitive is needed. The touch targets of the touched controls keep the `min-h-[44px] xl:min-h-0` rule, and the tables of the part keep their `overflow-x-auto` box, so the columns scroll inside it.
+
+### The translations
+
+No key was added, removed or changed. The part reads the words that already exist (`salesList.*`, `layaways.*`, `posCheckout.*`, `shiftClose.*`), and the two files of every namespace stay identical in their key sets. `messages/ar/common.json`, `messages/en/common.json`, `messages/ar/nav.json` and `messages/en/nav.json` carry no diff.
+
+### The gates of the part
+
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 38 changed files (one batch of 60) | PASS, 0 errors and 3 warnings (`pos/page.tsx` and `work-orders/[id]/page.tsx`) that the diff of the part does not touch |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The new and the extended suites of the part | the nine suites of T036–T039 | PASS, 9 suites, 102 tests |
+| The persistence suites of the part | `branch-reports.pglite.test.ts`, `branch-scope-reports.pglite.test.ts`, `money-reports.pglite.test.ts` | PASS, 3 suites, 27 tests |
+| The affected areas | the sales, the layaways, the work orders, the estimates, `src/components/pos` and `src/app/c/[slug]/pos` | PASS, 58 suites, 531 tests |
+| The journeys of the browser | `e2e/tests/ui-workflows/04-pos-sales.spec.ts` and `05-work-orders.spec.ts` | SKIPPED: there is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which is forbidden against a database that is not a throwaway |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`, `db:seed*` and `drizzle-kit` were never run.
+
+### The deviations of the part from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 23 | The screens of the part were migrated before the suites of T036, T037 and T038 were extended, so the evidence of the failure of those suites is the run against the implementation of the base (the files of `HEAD`), and not a run against an empty screen. | The owner asked for the evidence of the failure to be a real assertion failure. The two new suites (T038 and T039) were written before their implementation and failed as they should; the suites that were already there were extended after the migration of the screens they cover, and their new assertions were run against the implementation of the base to take the same kind of evidence. |
+| 24 | `src/app/c/[slug]/sales/[id]/page.tsx`, `src/app/c/[slug]/sales-orders/page.tsx` and `src/app/c/[slug]/sales-orders/[id]/page.tsx` carry no change of their own: they are one line that re-exports the screen of `(dashboard)`. | The migration of those screens is in the files of `(dashboard)`, and the legacy copy of the register (`src/app/(dashboard)/pos/page.tsx`) was migrated with them. |
+| 25 | The zone of the branch of the daily summary travels as the metadata of the answer (`X-PosPay-Branch-Timezone`) and not as a field of the summary. | T116 asks for the metadata, and the body of the answer of the summary is a contract that the other parts and the clients read. |
+| 26 | The money of the screens of the part is written with `displayMoney` and the code of the currency next to it, and the receipt uses `formatMoney(x, { symbol: false })` with the code of the currency written separately. | K1: the behaviour of the currency does not change (the code of the currency, the three decimals of KWD and the sign of the amounts stay as they were). The grouping of the amount follows the language of the presentation, and the receipt keeps the grouping of the language that was captured for the sale. |
+| 27 | The journeys of Playwright of T045 are not run. | There is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |

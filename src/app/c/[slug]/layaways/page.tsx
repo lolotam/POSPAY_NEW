@@ -4,9 +4,11 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import { Calendar, CreditCard, X } from 'lucide-react'
-import { usePaginatedData, useDateFormat } from '@/hooks'
+import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -64,7 +66,9 @@ function LayawaysPageInner() {
     ['cancelled', t('statuses.cancelled')],
     ['forfeited', t('statuses.forfeited')],
   ]
-  const { fDate, fDateTime } = useDateFormat()
+  // Station 2.7d: the dates of the layaway are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const router = useRouter()
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -189,15 +193,15 @@ function LayawaysPageInner() {
                     {layaway.customerName || t('layaways.unknownCustomer')}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg">
-                    {currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}
+                    {currencyCode} {displayMoney(layaway.total, currencyCode)}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end text-pp-success">
-                    {currencyCode} {displayMoney(parseFloat(layaway.paidAmount), currencyCode)}
+                    {currencyCode} {displayMoney(layaway.paidAmount, currencyCode)}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end">
-                    {parseFloat(layaway.balanceDue) > 0 ? (
+                    {compareMoney(layaway.balanceDue, '0', currencyCode) > 0 ? (
                       <span className="text-pp-warning font-medium">
-                        {currencyCode} {displayMoney(parseFloat(layaway.balanceDue), currencyCode)}
+                        {currencyCode} {displayMoney(layaway.balanceDue, currencyCode)}
                       </span>
                     ) : (
                       <span className="text-pp-fg-muted">-</span>
@@ -213,7 +217,7 @@ function LayawaysPageInner() {
                       <div className="flex items-center gap-1">
                         <Calendar size={14} className="text-pp-fg-muted" />
                         <span className={`text-sm ${ layaway.status === 'active' && isOverdue(layaway.dueDate) ? 'text-pp-danger font-medium' : layaway.status === 'active' && isDueSoon(layaway.dueDate) ? 'text-pp-warning' : 'text-pp-fg-soft' }`}>
-                          {fDate(layaway.dueDate)}
+                          {formatting.formatCivilDate(layaway.dueDate)}
                           {layaway.status === 'active' && isOverdue(layaway.dueDate) && ` ${t('layaways.overdue')}`}
                         </span>
                       </div>
@@ -222,7 +226,7 @@ function LayawaysPageInner() {
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-muted text-sm">
-                    {fDateTime(layaway.createdAt)}
+                    {formatting.formatDateTime(layaway.createdAt)}
                   </td>
                 </tr>
               ))

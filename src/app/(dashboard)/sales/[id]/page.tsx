@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { compareMoney, moneyInputStep, subMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -15,7 +16,7 @@ import { CancellationReasonModal, ItemModal, CustomerFormModal } from '@/compone
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatDate } from '@/lib/utils/date-format'
+
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel, buildItemSearchOption, type SearchableItem } from '@/lib/utils/item-display'
 import { sortPerformersForDisplay } from '@/lib/sales/performers'
@@ -140,6 +141,9 @@ interface WarehouseData {
 
 export default function SalesInvoiceDetailPage() {
   const t = useTranslations('sales')
+  // Station 2.7d: the dates of the invoice are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
@@ -1221,7 +1225,7 @@ export default function SalesInvoiceDetailPage() {
                         }`}>
                           {paymentMethodLabels[payment.method] || payment.method}
                         </span>
-                        <span className="text-xs text-pp-fg-muted">{formatDate(payment.createdAt)}</span>
+                        <span className="text-xs text-pp-fg-muted">{formatting.formatDateTime(payment.createdAt)}</span>
                         {payment.voidedAt && (
                           <span className="px-1.5 py-0.5 rounded text-xs bg-pp-surface-2 text-pp-fg-muted">{t('salesInvoice.voidedBadge')}</span>
                         )}
@@ -1242,7 +1246,7 @@ export default function SalesInvoiceDetailPage() {
                         >
                           {pe.entryNumber} <ExternalLink size={10} />
                         </Link>
-                        <span className="text-xs text-pp-fg-muted">{formatDate(pe.postingDate)}</span>
+                        <span className="text-xs text-pp-fg-muted">{formatting.formatDateTime(pe.postingDate)}</span>
                       </div>
                       <div className="text-end">
                         <span className="font-medium">{displayMoney(parseFloat(pe.allocatedAmount), currency)}</span>
@@ -1262,7 +1266,7 @@ export default function SalesInvoiceDetailPage() {
                           {t('salesInvoice.journalEntry')}
                         </span>
                         <span className="text-xs text-pp-accent">{je.entryNumber}</span>
-                        <span className="text-xs text-pp-fg-muted">{formatDate(je.postingDate)}</span>
+                        <span className="text-xs text-pp-fg-muted">{formatting.formatDateTime(je.postingDate)}</span>
                       </div>
                       <span className="font-medium">{displayMoney(parseFloat(je.allocatedAmount), currency)}</span>
                     </div>
@@ -1299,7 +1303,7 @@ export default function SalesInvoiceDetailPage() {
                         {refundsData.map((refund) => (
                           <tr key={refund.id} className="hover:bg-pp-surface-2">
                             <td className="px-4 py-2 text-pp-fg-soft whitespace-nowrap">
-                              {formatDate(refund.createdAt)}
+                              {formatting.formatDateTime(refund.createdAt)}
                             </td>
                             <td className="px-4 py-2 text-end font-medium text-pp-danger">
                               -{displayMoney(parseFloat(refund.amount), currency)}
@@ -1348,7 +1352,7 @@ export default function SalesInvoiceDetailPage() {
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
               <p className="text-sm font-medium text-pp-danger">{t('salesInvoice.voidReason')}</p>
               <p className="text-sm text-pp-danger mt-1">{reasonCaption(sale.voidReason)}</p>
-              {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">{t('salesInvoice.voidedOn', { date: formatDate(sale.voidedAt) })}</p>}
+              {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">{t('salesInvoice.voidedOn', { date: formatting.formatDateTime(sale.voidedAt) })}</p>}
             </div>
           )}
 
@@ -1374,7 +1378,7 @@ export default function SalesInvoiceDetailPage() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-pp-fg-muted">{t('salesInvoice.createdOn')}</span>
-              <span className="text-pp-fg">{formatDate(sale.createdAt)}</span>
+              <span className="text-pp-fg">{formatting.formatDateTime(sale.createdAt)}</span>
             </div>
             {sale.costCenterId && costCenters.length > 0 && (
               <div className="flex justify-between text-sm">

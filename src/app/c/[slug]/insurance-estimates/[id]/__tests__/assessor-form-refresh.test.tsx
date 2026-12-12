@@ -77,6 +77,17 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
   }),
+  useCompanyOptional: () => ({
+    tenantId: 'tenant-1',
+    tenantSlug: 'acme',
+    tenantName: 'Acme Auto',
+    businessType: 'auto_service',
+    role: 'owner',
+    isOwner: true,
+    currency: 'KWD',
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: '12h',
+  }),
 }))
 
 jest.mock('@/components/ui/document-viewer-context', () => ({

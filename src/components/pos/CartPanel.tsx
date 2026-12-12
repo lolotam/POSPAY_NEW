@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui-sdk/react/select'
-import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
+import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { Input } from '@/components/ui/input'
@@ -19,6 +19,7 @@ import { PerformerPicker } from './PerformerPicker'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import type { CartItem, Customer, Vehicle, HeldSale, SaleForReturn, LoyaltyProgram, POSBusinessConfig, RestaurantTable, PerformerShare, StaffOption } from './types'
 
 /** The value of the "not assigned" choice of the staff of the new lines. */
@@ -143,6 +144,10 @@ export function CartPanel({
 }: CartPanelProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  // Station 2.7d: the weights and the money of the cart are written through
+  // the shared formatting layer, so the grouping and the digits of the text
+  // are the ones of the language of the screen.
+  const formatting = useFormatting()
   const company = useCompanyOptional()
   const businessType = company?.businessType
   // The business-type terms keep the English contract of `src/lib/terminology.ts`.
@@ -350,7 +355,7 @@ export function CartPanel({
                     )}
                     {item.weight && item.isWeighable && (
                       <p className="text-xs text-pp-warning mt-0.5">
-                        {t('cart.weightLine', { weight: item.weight.toFixed(3), unit: kgUnit, currency: currencyCode, price: displayMoney(item.unitPrice, currencyCode) })}
+                        {t('cart.weightLine', { weight: formatting.formatQuantity(item.weight, { minimumFractionDigits: 3, maximumFractionDigits: 3 }), unit: kgUnit, currency: currencyCode, price: displayMoney(item.unitPrice, currencyCode) })}
                       </p>
                     )}
                     {item.modifiers && item.modifiers.length > 0 && (
@@ -360,7 +365,7 @@ export function CartPanel({
                     )}
                     {item.coreCharge && item.coreCharge > 0 && (
                       <p className="text-xs text-pp-accent mt-0.5">
-                        {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode) })}
+                        {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney(mulMoney(toAmountText(item.coreCharge), String(Math.abs(item.quantity)), currencyCode), currencyCode) })}
                       </p>
                     )}
                     {/* Station 4.3: the people who served this line. The picker

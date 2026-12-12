@@ -5,6 +5,7 @@ import { displayMoney } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
 import { Input } from '@/components/ui/input'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useTranslations } from 'next-intl'
 import type { SaleForReturn } from './types'
 
@@ -31,6 +32,9 @@ export function ReturnLookupModal({
 }: ReturnLookupModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  // Station 2.7d: the day of the sale is read in the zone of the screen, and
+  // the amount of the sale keeps every digit of its column.
+  const formatting = useFormatting()
 
   return (
     <Modal
@@ -98,11 +102,11 @@ export function ReturnLookupModal({
                   <span>
                     <span className="block font-bold text-pp-fg"><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
                     <span className="block text-sm text-pp-fg-muted">
-                      {sale.customer?.name || t('returnLookup.walkIn')} &bull; {new Date(sale.createdAt).toLocaleDateString()}
+                      {sale.customer?.name || t('returnLookup.walkIn')} &bull; {formatting.formatCivilDate(sale.createdAt)}
                     </span>
                   </span>
                   <span className="text-end">
-                    <span className="block font-bold text-lg">{currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}</span>
+                    <span className="block font-bold text-lg">{currencyCode} {displayMoney(sale.total, currencyCode)}</span>
                     <span className="block text-xs text-pp-fg-muted">{t('returnLookup.itemCount', { count: sale.items?.length || 0, countText: String(sale.items?.length || 0) })}</span>
                   </span>
                 </span>

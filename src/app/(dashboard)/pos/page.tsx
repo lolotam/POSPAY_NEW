@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Search, Plus, Minus, Trash2, CreditCard, Banknote, X, CheckCircle, ShoppingBag, Pause, Play, Clock, Package, RotateCcw, Loader2, Warehouse } from 'lucide-react'
@@ -190,6 +191,9 @@ export default function POSPage() {
   // The words of the refusals of the shift are the words of the product: the register
   // is read in Arabic and in English, like the other POS client.
   const t = useTranslations('posCheckout')
+  // Station 2.7d: the values of the register are read through the shared
+  // formatting layer.
+  const formatting = useFormatting({ channel: 'receipt' })
 
   // Modal states
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -1708,10 +1712,10 @@ export default function POSPage() {
                 <div className="text-sm text-gray-500">{item.sku || '-'}</div>
                 <div className="mt-2 flex justify-between items-center">
                   <span className="font-bold text-blue-600">
-                    {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
+                    {currencyCode} {displayMoney(item.sellingPrice, currencyCode)}
                   </span>
                   <span className="text-xs text-gray-400">
-                    {item.trackStock ? `Available: ${parseFloat(item.availableStock).toFixed(0)}` : 'In Stock'}
+                    {item.trackStock ? `Available: ${formatting.formatCount(parseFloat(item.availableStock))}` : 'In Stock'}
                   </span>
                 </div>
               </button>
@@ -2468,11 +2472,11 @@ export default function POSPage() {
                     <div>
                       <div className="font-medium text-amber-700 dark:text-amber-500">{held.holdNumber}</div>
                       <div className="text-sm text-gray-500 dark:text-gray-400">
-                        {new Date(held.createdAt).toLocaleString()}
+                        {formatting.formatDateTime(held.createdAt)}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(parseFloat(held.subtotal), currencyCode)}</div>
+                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(held.subtotal, currencyCode)}</div>
                       <div className="text-xs text-gray-500 dark:text-gray-400">
                         {held.cartItems.length} item{held.cartItems.length !== 1 ? 's' : ''}
                       </div>
@@ -2775,14 +2779,14 @@ export default function POSPage() {
                     <div>
                       <div className="font-medium dark:text-white">{sale.invoiceNo}</div>
                       <div className="text-sm text-gray-500 dark:text-gray-400">
-                        {sale.customer?.name || 'Walk-in'} • {new Date(sale.createdAt).toLocaleDateString()}
+                        {sale.customer?.name || 'Walk-in'} • {formatting.formatCivilDate(sale.createdAt)}
                       </div>
                       <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                         {sale.items?.length || 0} item{(sale.items?.length || 0) !== 1 ? 's' : ''}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}</div>
+                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(sale.total, currencyCode)}</div>
                     </div>
                   </div>
                 </button>

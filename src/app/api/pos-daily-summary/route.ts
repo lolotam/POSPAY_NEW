@@ -3,15 +3,42 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
-import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
+import { branches, posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
 import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
 import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { isValidTimeZone } from '@/lib/branches/timezone'
+
+/**
+ * The zone of one branch, read with an explicit tenant predicate.
+ *
+ * The zone is the zone the column holds, or null when the column is empty or
+ * when the runtime does not know the value: an invalid zone is no zone, and
+ * the page inherits the zone of the tenant in its place (PM5).
+ */
+async function readBranchTimeZone(
+  db: TenantDb,
+  tenantId: string,
+  branchId: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ timezone: branches.timezone })
+    .from(branches)
+    .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId)))
+    .limit(1)
+
+  const value = rows[0]?.timezone
+  if (typeof value !== 'string' || value.trim() === '') return null
+  if (!isValidTimeZone(value)) return null
+
+  return value
+}
 
 // GET daily summary - aggregate all shifts for a given date
 export async function GET(request: NextRequest) {
@@ -53,6 +80,18 @@ export async function GET(request: NextRequest) {
           { status: branch.status ?? 400 }
         )
       }
+      // Station 2.7d (T116): the zone of the branch the request was authorized
+      // for. It is read once, with an explicit tenant predicate and the id of
+      // the branch the resolver accepted, and it travels with the answer as
+      // optional metadata. The answer itself never changes.
+      //
+      // An absent or aggregate selection reads no branch at all, and a zone
+      // the runtime does not know is no zone: the page falls back to the zone
+      // of the tenant (PM5).
+      const branchTimeZone = branch.branchId
+        ? await readBranchTimeZone(db, session.user.tenantId, branch.branchId)
+        : null
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
@@ -180,7 +219,7 @@ export async function GET(request: NextRequest) {
         currency
       )
 
-      return NextResponse.json({
+      const body = {
         date: dateStr,
         totalShifts: closingEntries.length,
         summary: {
@@ -195,6 +234,14 @@ export async function GET(request: NextRequest) {
           ...totals,
         })),
         shifts,
+      }
+
+      // The metadata is optional: a valid authorized zone travels with the
+      // answer, and every other case travels without it.
+      if (!branchTimeZone) return NextResponse.json(body)
+
+      return NextResponse.json(body, {
+        headers: { 'X-PosPay-Branch-Timezone': branchTimeZone },
       })
     })
   } catch (error) {
