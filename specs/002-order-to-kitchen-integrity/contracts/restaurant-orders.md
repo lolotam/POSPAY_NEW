@@ -1,86 +1,131 @@
 # Restaurant order interface contract
 
-Applies to the POS, Orders drawer and existing restaurant callers. The [data model](../data-model.md) defines the persisted fields and quantity equations.
+Applies to the restaurant POS, Orders drawer and existing restaurant callers. The [data model](../data-model.md) defines stored fields and quantity equations.
 
 ## Common rules
 
 ### Access
 
-Resolve `authWithCompany()` and tenant context. Use `requirePermission(session, 'manageRestaurantOrders')` for restaurant management actions, including sent-item corrections and cancellation.
+Resolve `authWithCompany()` and tenant context. Require `manageRestaurantOrders` for restaurant management commands, including correction of submitted quantities and cancellation.
 
-A sale permission alone grants no restaurant-management action. A restaurant-management permission alone grants no additional financial permission.
+Preserve existing sale permissions separately. `createSales` alone grants no restaurant-management action. `voidSales` is not required for an unpaid sent-item withdrawal.
 
-Resolve the tenant user through the existing authentication helpers. Derive order branch from the validated opening or the existing `findOpenShiftOfCashier` and `resolveBranch` fallback. Use `restaurantOrderInsert`, `scopeOf`, `branchFilter`, `visibleRow`, `assertRowFoundInScope` and `requireBranchAccess` as applicable.
+Resolve the actual tenant user through the existing authentication helpers. Derive the branch from the validated opening or existing `findOpenShiftOfCashier` and `resolveBranch` fallback. Use `restaurantOrderInsert`, `scopeOf`, `branchFilter`, `visibleRow`, `assertRowFoundInScope` and `requireBranchAccess`.
 
-Validate customer, table, assigned staff, menu item, modifier, opening and child references before use. Reject a child that belongs to another order, even inside the same tenant.
+Use `requireCompanyScreen` for browsing and assigning unassigned restaurant tables. A scoped user can recover existing visible restaurant orders without opening the company table directory.
+
+Validate every customer, table, menu item, modifier, staff member, opening and child reference. Reject mismatched ancestry inside the same tenant as well as foreign associations.
 
 ### Validation
 
-Use `validateParams`, `validateSearchParams` and `validateBody`. Use `{ keepNulls: true }` for explicit field clearing where needed. The default preprocessing strips empty strings and null values.
+Use `validateParams`, `validateSearchParams` and `validateBody`.
 
-Use decimal text for new monetary inputs and outputs. Validate scale and range in the tenant currency. Existing accepted numeric request shapes may be normalized at their boundary. Reject precision loss.
+Use `{ keepNulls: true }` for explicitly permitted field clearing. The existing preprocessing otherwise removes empty strings and null values.
+
+Use exact decimal text for new monetary values. Validate currency, precision and storage range. Keep the existing payment schema's pre-existing numeric behaviour within the payments-owned boundary.
+
+Pass the authenticated tenant ID through tax template resolution and all modifier and pricing joins.
 
 ### Version and retry
 
-All new restaurant commands use `Idempotency-Key` with the existing UUID format. The POS and Orders drawer must send it. Preserve station 1.10's established compatibility for existing unkeyed endpoints where applicable. No new client relies on an unkeyed mutation.
+Use station 1.10 `Idempotency-Key` UUIDs for new restaurant commands. The new POS and drawer callers always send a key. Preserve established compatibility on unrelated existing operations.
 
-The request fingerprint includes the operation, route IDs and complete validated body, including `expectedUpdatedAt`.
+Scope the server reservation to tenant, operation and key. Include the authenticated actor, membership, route resources and complete normalized request hash. Store the actual operation branch.
 
-Use `parseIdempotencyKey`, `resolveMembership`, `hashRequest` and `runIdempotentWrite` inside the tenant transaction. Supply current scope, operation branch and resource ID. Recheck current permission before replay.
+Use `parseIdempotencyKey`, `resolveMembership`, `hashRequest` and `runIdempotentWrite`. A handler failure must abort its reservation and all writes.
 
-Persist the exact request through the extended `checkout-intent.ts` client. Keep pending sale and return attempts intact. Do not reuse an unresolved action for a different bill.
+Require `expectedUpdatedAt` for changes to an existing bill, including send, assignment, correction, close, cancellation and new settlement. Verify exact equality under lock.
 
-The server returns `Idempotent-Replay: true` with the original successful response. A replay performs no new mutation, notification or audit insertion.
+An authorized replay precedes the version comparison. Return `Idempotent-Replay: true` with the original successful result. Do not publish another event.
 
-A successful replay may describe an older confirmed result. Refresh its order before replacing a newer local view.
+### Client attempt lifecycle
+
+Extend `src/lib/pos/checkout-intent.ts`. Preserve its existing sale and return records and storage prefixes.
+
+Store the following for a restaurant attempt.
+
+| Field | Rule |
+| --- | --- |
+| Tenant and user | Existing authenticated storage scope. |
+| Operation | Create, edit, send, cancellation, completion or kitchen command. |
+| Bill identity | Accepted order UUID. Use the creation intent identity before the first successful response. |
+| Method | Original POST, PUT or DELETE. Existing records without a method retain POST. |
+| Endpoint | Original route with its resource IDs. |
+| Body | Exact original request, including version and affected quantities. |
+| Key | Original station 1.10 UUID. |
+| Attempt state | Existing sending, unknown and conflict handling. |
+
+Use a bill-specific storage identity for restaurant commands. Serialize conflicting operations on the same bill, including payment. Two different bills retain independent attempts.
+
+A rapid second addition waits for the accepted first result. Construct its request with the latest confirmed order ID and version. Do not replace an unknown first request or combine it with a later edit.
+
+A successful creation transfers subsequent work to its returned bill identity. It cannot silently create another first order.
+
+Validate successful responses by operation.
+
+| Operation | Successful response requirement |
+| --- | --- |
+| Order creation or update | Readable confirmed order ID and version. |
+| Line change or removal | Confirmed order and the applicable changed line or terminal result. |
+| Non-empty send | Confirmed order, a batch ID and positive `sentQuantity`. |
+| Empty send | Confirmed order, `batch: null` and `sentQuantity: 0`. |
+| Sale | Existing valid top-level sale ID. |
+| Completion | Confirmed order and its verified sale association. |
+| Bulk kitchen action | Confirmed ticket and internally consistent per-line outcomes. A partial result resolves the attempt. |
+| Bump or acknowledgement | Confirmed target identity and departure or acknowledgement state. |
+
+A 2xx response with the wrong shape is unknown. Retain the original attempt. An empty send is a successful no-op. It must never remain pending because it lacks a top-level sale ID.
+
+A stop, reload or reconnect must recover the original method, endpoint, body and key. Do not automatically rebuild an unknown request from the current screen.
 
 ### Errors
 
 | HTTP | Meaning | Client action |
 | --- | --- | --- |
-| 400 | Invalid body, missing version, invalid item, reason, modifier or amount | Show the localized failure. Preserve the last confirmed bill. |
-| 401 | Session unavailable | Retain an unresolved attempt and resume after authentication. |
-| 403 | Permission or scope refusal | Show the refusal. Do not retry under another identity. Preserve unknown outcomes under the original identity. |
-| 404 | Missing or concealed resource | Show unavailable. Disclose no foreign order or table information. |
-| 409 | Stale order, inappropriate state, disputed table ownership or already invoiced | Refresh the authorized state. Require review before a new action. |
+| 400 | Invalid quantity, body, reason, selection, version or amount | Show the localized failure and preserve confirmed state. |
+| 401 | Authentication unavailable | Retain unresolved attempts for the original user. |
+| 403 | Permission or scope refusal | Show the refusal. Do not replay under another identity. |
+| 404 | Missing or concealed resource | Show unavailable without disclosing another order, table or branch. |
+| 409 | Stale bill, disputed ownership, incompatible state or existing invoice | Refresh the authorized state. Review before a new change. |
 | 415 | Incorrect content type | Reject before mutation. |
-| 422 | Existing idempotency key with different request | Stop the attempt. Inspect the confirmed state before creating a new intent. |
-| 503 | Existing request still in progress | Retry the original method, key and body. |
-| 5xx or unreadable success | Outcome may be unknown | Retain the original attempt and recover it. Never claim success. |
+| 422 | Existing key reused for another request | Stop the conflicting attempt and inspect confirmed state. |
+| 503 | Request in progress | Retry the original request. |
+| 5xx, connection loss or unreadable success | Outcome may be unknown | Preserve the exact attempt. Do not claim success. |
 
-A stale response may contain `currentOrder` only when the caller is authorized to read it. A scoped 404 never contains a conflicting bill ID.
+Return `currentOrder` on a stale conflict only when the caller can read it. A concealed resource never returns a conflicting order ID.
 
 ### Confirmed order response
 
-Order reads and accepted bill mutations return the current order with its existing top-level identifiers. Add the following projection to the existing response.
+Preserve existing top-level identifiers. Extend the order projection used by the current callers.
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `orderNo`, `orderType`, `status`, `updatedAt` | Confirmed bill identity and version. |
-| `tableId`, `table` | Optional authorized table identity and display name. |
+| `id`, `orderNo`, `orderType`, `status`, `updatedAt` | Confirmed identity and version. |
+| `tableId`, `table` | Optional authorized table identity and label. |
 | `serverId`, `serverName` | Optional assigned server. |
-| `customerId`, `customer` | Validated customer when present. |
-| `items` | Positive billable lines only. |
-| `items[].id`, `itemId`, `itemName` | Stable line ID and accepted item identity. |
-| `items[].quantity`, `sentQuantity`, `unsentQuantity`, `voidedQuantity` | Current quantity projection. |
-| `items[].unitPrice`, `lineTotal`, `modifiers`, `notes` | Accepted price, line amount and instructions. |
-| `subtotal`, `taxAmount`, `taxBreakdown`, `tipAmount`, `deliveryFee`, `total` | Confirmed monetary values. |
-| `discountType`, `discountValue`, `discountAmount`, `discountReason` | Confirmed header adjustment when present. |
-| `kitchenOrders` | Batch identities, sequence numbers and confirmed preparation summaries. |
-| `hasSent`, `unsentQuantity` | Whether table/type are fixed and how many units remain to send. |
-| `paid`, `saleId` | Verified paid state and authorized sale reference. |
+| `customerId`, `customer` | Applicable authorized customer. |
+| `items` | Positive billable lines. |
+| `items[].id`, `itemId`, `itemName` | Stable order line and accepted item identity. |
+| `items[].quantity`, `sentQuantity`, `unsentQuantity`, `voidedQuantity` | Confirmed quantity projection. |
+| `items[].unitPrice`, `lineTotal`, `modifiers`, `notes` | Stored ring-time price, amount and instructions. |
+| `items[].performers` | Accepted user IDs and basis-point shares where applicable. |
+| `subtotal`, `taxAmount`, `taxBreakdown`, `tipAmount`, `deliveryFee`, `total` | Accepted financial values under existing policies. |
+| `discountType`, `discountValue`, `discountAmount`, `discountReason` | Confirmed header discount when present. |
+| `kitchenOrders` | Authorized batch identities, sequence and confirmed preparation summaries. |
+| `hasSent`, `unsentQuantity` | First-send boundary and outstanding quantity. |
+| `paid`, `saleId` | Verified financial state and authorized sale reference. |
 
-Keep delivery details and other applicable accepted fields. Do not include a sale's tenders or a customer's private details in a kitchen projection.
+Preserve delivery details and existing supported adjustments. The kitchen receives its separate limited projection.
 
-## Create the first billable item
+## Create a bill with its first items
 
 `POST /api/restaurant-orders`
 
-**Permission.** `manageRestaurantOrders`.
+**Permission.** `manageRestaurantOrders`. A new table claim additionally requires company-level table access.
 
-**Request.** Existing creation fields, including `orderType`, optional `tableId`, `customerId`, `customerCount`, `posOpeningEntryId` and optional delivery fields. Include the first item in `items`.
+**Request.** Existing creation fields, including `orderType`, optional `tableId`, `customerId`, `customerCount`, `posOpeningEntryId` and delivery fields. Include the first billable items.
 
-Example request:
+Example:
 
 ```json
 {
@@ -96,67 +141,113 @@ Example request:
 }
 ```
 
-**Validation.** At least one positive billable item. Validate the entire request before creating a visible order. Dine-in may omit its table. Delivery may omit address, phone and fee. A takeaway or delivery order cannot retain a dine-in table.
+**Validation.** Require at least one positive item. Allow `dine_in` without a table. Allow `delivery` without address, phone or fee. Reject an inapplicable table assignment on a non-dine-in bill.
 
-Use the existing order number counter inside the transaction. Resolve the customer, server assignment, menu item and modifiers inside the tenant. Check the branch and table ownership before occupation.
+Resolve the server branch, order counter, customer, server, items, modifier selections, accepted prices and performers within tenant context.
 
-The Orders create form and waitstaff entry flow must collect the first item before committing the order. Preserve their intended ability to start a bill. Do not leave an empty persisted order when the operator dismisses the flow.
+Claim an eligible table in the same transaction. The Orders creation form and waitstaff flow must collect an initial billable item before committing the order.
 
-**Response.** 200 with the confirmed order. The new lines are unsent. `kitchenOrders` is empty. No kitchen row exists.
+**Response.** 200 with the confirmed order. All items are unsent. `kitchenOrders` is empty.
 
-**Errors.** Common errors. An unavailable or competing table returns 409. Offer the visible existing order only when authorized. Keep entered items recoverable. A failed creation leaves no order, item or occupancy.
+**Errors.** Common errors. Competing ownership returns 409. Offer an existing order only when visible. Preserve the unsuccessful operator's entered items. A failed creation leaves no order, initial lines, counter change or occupancy.
 
-**Idempotency.** One creation intent covers order, counter, initial lines and table claim. An unknown result retries the same request.
+**Idempotency.** One creation intent covers the whole transaction. Retry an unknown outcome using its original request.
 
-**Realtime.** One branch-scoped `restaurant-order` created event after commit. Publish the table change if claimed. No kitchen event.
+**Realtime.** One branch-scoped `restaurant-order` creation after commit. Publish a company-authorized table update when claimed. No kitchen event.
 
-## Read and reopen a running bill
+## List and reopen running bills
 
-`GET /api/restaurant-orders?tableId={id}&status=open`
-
-`GET /api/restaurant-orders?tableId={id}&status=closed`
+`GET /api/restaurant-orders`
 
 `GET /api/restaurant-orders/{id}`
 
-Use the existing list filters for the running-order lookup. The UI can obtain running occupied-table identities from the scoped order list and then read the selected order by ID.
+Use the existing order list with an explicit running-bills filter. Continue to support existing `tableId`, `orderType`, pagination and status filters.
 
-**Permission.** Existing authorized restaurant read access. Require the applicable restaurant and sale actions before enabling modification or settlement.
+Example requests:
 
-**Request.** A validated table filter or order UUID. No client-supplied branch override.
+```text
+GET /api/restaurant-orders?running=true&page=1&pageSize=20
+GET /api/restaurant-orders?running=true&orderType=takeaway&page=1&pageSize=20
+GET /api/restaurant-orders?running=true&tableId=10000000-0000-4000-8000-000000000007
+```
 
-**Response.** Existing paginated list shape or the confirmed order detail. Include running status and paid state. A closed unpaid bill is available for settlement. A paid pending-completion bill offers recovery only.
+**Permission.** Authorized restaurant read access. Order management and payment controls require their own existing permissions.
 
-For two users viewing one branch, both devices must receive the same stable order and line IDs.
+**Scope.** Apply the tenant and authorized branch predicates before counting or paginating. The running-bills picker must not depend on the company-only table directory.
 
-**Errors.** Common read errors. No visible active order returns an empty list. A concealed detail returns 404. Ambiguous existing ownership must be surfaced as a conflict without combining orders.
+**Response.** Existing paginated list shape containing the visible running orders. Include order number, service type, optional table, assigned server, customer when available, totals, sent and held quantities, version and payment state.
 
-**Idempotency.** Read only. Opening a bill creates no order or ticket.
+Include:
 
-**Realtime.** None emitted by the read. Subscribe to restaurant and kitchen changes. Refresh the selected bill by ID and the scoped list when availability changes.
+- Open dine-in bills with an assigned table.
+- Open dine-in bills without a table.
+- Open takeaway and delivery bills.
+- Closed unpaid bills available for settlement.
+- Paid orders awaiting completion as recovery-only entries.
 
-The switch flow must require an explicit choice before leaving a different cart. Preserve any confirmed order. Do not silently merge carts, discard a failed first save or overwrite a pending checkout.
+Exclude cancelled and fully completed bills from the running list.
 
-## Update order details, assignment or adjustments
+Detail returns the complete confirmed order. The caller must use its original IDs. Reopening is a read and creates no new submission.
+
+**Errors.** Common read failures. An empty lookup reveals no concealed bill. A stale table selection refreshes the authorized state before claim or switch.
+
+**Idempotency.** Read only.
+
+**Realtime.** Subscribe to authorized restaurant and kitchen events. Refresh the selected bill and the running list on relevant changes, on reconnect and every 15 seconds while connected.
+
+### POS switching and Hold
+
+The running-bills picker replaces generic Recall for restaurant bills. Hide Hold whenever `restaurantOrderId` is attached. Guard the underlying Hold handler and shortcuts.
+
+A pending first save cannot become an unrelated generic hold. An existing attached restaurant order cannot be cleared to create a detached generic sale.
+
+Opening another bill requires a deliberate switch when an unrelated cart exists. Preserve already saved bills and unresolved attempts. Do not silently merge, discard or replace them.
+
+Company-level users may select an occupied table through `TableSelector`. Resolve its order through the scoped running list and detail. A branch-scoped user uses the same running-bill data without gaining directory access.
+
+An open unassigned dine-in bill is restored with the table control available to authorized company-level users. A closed unpaid bill opens for payment. A paid pending-completion order offers recovery only.
+
+## Update order details and adjustments
 
 `PUT /api/restaurant-orders/{id}`
 
-**Permission.** `manageRestaurantOrders`. Preserve existing profile restrictions on discounts and prices.
+**Permission.** `manageRestaurantOrders`. Preserve existing profile authorization for adjustments. Applying or changing a table requires company-level table access.
 
-**Request.** Required `expectedUpdatedAt` and the changed fields. Supported changes include `orderType`, `tableId`, customer, tip, discount inputs and existing delivery information.
+**Request.** `expectedUpdatedAt` and changed fields. Supported existing operations include order type, table, customer, tip, discount input and delivery information.
 
-An explicit null clears a permitted optional field. A type change away from dine-in clears the table automatically.
+Explicit null clears a permitted optional field. A type change away from dine-in releases the old table automatically.
 
-**Validation.** Lock the scoped order. Reject a paid, terminal or stale bill. Check the first-send boundary for table and type changes. A financial edit requires an open unpaid order. Preserve the existing independent delivery-status workflow.
+**Validation.** Lock the scoped order. Require an open, unpaid bill for financial edits. Preserve the first-send boundary on type and table. Validate every supplied reference.
 
-Bind an existing unassigned bill to a table in the same write. Validate its ownership and applicable server. Preserve the order number, lines, prices and instructions.
+An open unsent dine-in bill may receive a table after reload. Attach its existing lines without changing their IDs, ring-time prices or instructions.
 
-**Response.** 200 with the confirmed order and a newer version.
+**Response.** 200 with the confirmed order and a new version.
 
-**Errors.** 409 for stale state, competing table or locked type/table. A failed claim leaves the prior assignment and bill unchanged. A malformed or unauthorized adjustment is refused.
+**Errors.** 409 for stale version, paid state, conflicting table or a locked type/table. A failed assignment leaves the prior bill and ownership unchanged.
 
-**Idempotency.** One intent per confirmed change. Replaying a table change cannot release its newer owner.
+**Idempotency.** One exact intent per confirmed change.
 
-**Realtime.** One order update. Publish changes for tables actually claimed or released. No submission event.
+**Realtime.** Restaurant-order update and actual table changes after commit. No submission event.
+
+## Update delivery operations
+
+`PUT /api/restaurant-orders/{id}`
+
+**Permission.** Existing `manageRestaurantOrders` and branch access.
+
+**Request.** A separate validated delivery operation carrying `expectedUpdatedAt`, `deliveryStatus` and applicable `driverName`, `driverPhone` or `estimatedDeliveryTime`.
+
+Support the existing screen's progression from pending to dispatched, dispatched to in-transit, then delivered or failed. Apply current dispatch field requirements. Set actual delivery time server-side on delivery.
+
+**Validation.** Require an authorized delivery order and valid prior status. Allow operational progression after payment or restaurant completion. Reject cancelled orders and mixed requests carrying financial, table, customer, item, fee or cancellation changes.
+
+**Response.** 200 with confirmed delivery status and operational fields. Preserve the order total, sale association and kitchen state.
+
+**Errors.** 400 for invalid fields or progression. 409 for stale or contradictory state. Common scope errors apply.
+
+**Idempotency.** Repeat the original operation without creating another delivery transition or resetting the original delivery time.
+
+**Realtime.** One restaurant-order update after a confirmed operational change. No new sale or kitchen submission.
 
 ## Add a line
 
@@ -164,29 +255,29 @@ Bind an existing unassigned bill to a table in the same write. Validate its owne
 
 **Permission.** `manageRestaurantOrders`.
 
-**Request.** Required `expectedUpdatedAt`, item identity, positive integer `quantity`, accepted price input, selected modifier IDs and optional `notes`. Preserve the existing item name field where supplied. Resolve the authoritative name on the server.
+**Request.** Required `expectedUpdatedAt`, item identity, positive integer `quantity`, price input, selected modifier IDs and optional `notes` and `performers`.
 
-**Validation.** The order is open, unpaid and visible. Resolve the item and modifier selections through the tenant catalogue. Apply the same profile and exact money rules as the first item.
+**Validation.** Require an open unpaid visible order. Resolve the item, modifier membership and current applicable profile. Validate and store accepted prices once. Validate performer shares through the existing staff and performer rules.
 
-**Response.** 200 with the confirmed order and the new line identity. Preserve any existing response keys used by current callers while migrating them to the full confirmed bill.
+**Response.** 200 with the confirmed bill and stable new line ID. Preserve any compatible existing response keys needed by current callers.
 
-**Errors.** Common errors. A missing kitchen order is no longer an error. A failed addition leaves the existing order version, quantities and totals unchanged.
+**Errors.** Common errors. An absent kitchen header is valid. A failed addition leaves the original version and totals unchanged.
 
-**Idempotency.** One intent per addition. Two intentional additions use different keys. A retry of the first addition returns its original result.
+**Idempotency.** One intent per intentional addition. Serialize rapid additions and use the latest confirmed version for the next request.
 
-**Realtime.** Restaurant order updated. No kitchen creation or update.
+**Realtime.** Restaurant-order update only.
 
-## Change a line
+## Change quantity, price or performers
 
 `PUT /api/restaurant-orders/{id}/items/{itemId}`
 
-The path `itemId` is the restaurant order item UUID. It is distinct from the catalogue item UUID.
+The path `itemId` identifies the restaurant order line.
 
-**Permission.** `manageRestaurantOrders`. Preserve authorized POS price overrides and discount controls.
+**Permission.** `manageRestaurantOrders` and applicable existing profile or staff authorization.
 
-**Request.** Required `expectedUpdatedAt` with a new absolute quantity, modifier selection, note or authorized price change. Include `cancellationReason` when the operation affects sent units.
+**Request.** Required `expectedUpdatedAt` and the intended quantity, price or performer change. Include a listed `cancellationReason` if the quantity change withdraws submitted units.
 
-Example request:
+Example:
 
 ```json
 {
@@ -196,26 +287,77 @@ Example request:
 }
 ```
 
-**Validation.**
+**Processing.**
 
-1. Lock the visible parent and verify the version before its child.
-2. Require the line to belong to that order and tenant.
-3. Derive submitted and outstanding quantities from the locked allocations.
-4. Increase the billable quantity without resending earlier work.
-5. For a reduction, consume unsent units first. Retract the remaining reduction newest batch first.
-6. For an instruction replacement, preserve unaffected quantities. Retract the affected sent instructions and create the corrected quantity as unsent.
-7. Validate the active listed reason whenever a sent unit is withdrawn.
-8. Recalculate the complete bill. Persist all changes together.
+1. Lock the visible parent and verify its exact version.
+2. Require the child to belong to that order and tenant.
+3. Calculate confirmed submitted and outstanding quantities.
+4. Preserve ring-time price for a quantity-only change.
+5. Consume held units first for a reduction. Withdraw any additional reduction from the newest submissions.
+6. Validate any explicit price override or performer assignment under the current applicable rules.
+7. Stamp the actual voiding user, current opening when available and the approved reason for submitted withdrawals.
+8. Recalculate the bill and commit the complete change.
 
-Do not accept a general preparation `status` change through this financial edit endpoint. Route existing kitchen preparation consumers through the kitchen contract.
+An increase does not modify existing kitchen allocations. A price or performer change alone does not create preparation work.
 
-**Response.** 200 with the confirmed bill, affected line IDs and any created retraction IDs. A replacement returns the new line ID.
+Do not accept a preparation `status` field through this financial mutation endpoint.
 
-**Errors.** Common errors. A missing or invalid listed reason refuses the entire correction. An invalid quantity and inconsistent allocation refuse the write. A paid bill returns 409.
+**Response.** 200 with the confirmed order, affected line IDs and created withdrawal IDs.
 
-**Idempotency.** The original request covers all allocations and replacement lines. A replay cannot withdraw another unit or create another replacement.
+**Errors.** Common errors. Reject missing or invalid reasons, invalid shares, impossible quantities, foreign references and paid bills.
 
-**Realtime.** One order update. Publish a kitchen update for each changed batch and refresh the outstanding notices. Do not create a kitchen submission.
+**Idempotency.** The reservation covers every withdrawal allocation. A retry cannot remove another unit.
+
+**Realtime.** Restaurant-order update. Notify each changed kitchen batch and outstanding notices. No new submission.
+
+## Replace preparation instructions
+
+`PUT /api/restaurant-orders/{id}/items/{itemId}`
+
+**Permission.** `manageRestaurantOrders`. Q2 applies to every selected submitted unit.
+
+**Request.** Required `expectedUpdatedAt`, `affectedQuantity`, `affectedSentQuantity` and changed `modifiers` or `notes`. Include the active listed `cancellationReason` when `affectedSentQuantity` is positive.
+
+Example for replacing one already submitted burger while three held burgers remain:
+
+```json
+{
+  "expectedUpdatedAt": "2026-12-12T16:32:10.450Z",
+  "affectedQuantity": 1,
+  "affectedSentQuantity": 1,
+  "modifiers": [
+    {
+      "id": "10000000-0000-4000-8000-000000000002"
+    }
+  ],
+  "cancellationReason": "Wrong order"
+}
+```
+
+**Validation.** Require a positive affected quantity. The sent portion cannot exceed either the affected or currently submitted quantity. The remaining affected portion cannot exceed the current held quantity.
+
+Do not combine an ambiguous absolute quantity change with an instruction replacement.
+
+**Processing.**
+
+- Allocate the selected submitted quantity against the newest original batches first.
+- Withdraw only that submitted portion.
+- Remove the selected held portion without a kitchen notice.
+- Preserve unaffected units, identity, price and preparation status.
+- Create the replacement with a distinct ID and entirely unsent quantity.
+- Reuse the original accepted price for a note-only change.
+- Validate an altered modifier selection and store its accepted price at edit time.
+- Inherit the original authorized performer shares.
+- Keep the original line as history when no billable unit remains.
+- An entirely held line edited in full may retain its existing identity.
+
+**Response.** 200 with the confirmed order, original line ID, replacement line ID when split, and withdrawal IDs. Return the new confirmed version.
+
+**Errors.** 400 for an impossible selection or omitted affected quantity. 409 for a stale or paid order. Any failure rolls back the entire split and withdrawal.
+
+**Idempotency.** One correction ID and one reservation cover all allocations and the replacement. A repeated request cannot create a second replacement.
+
+**Realtime.** Restaurant-order update and updates for the original affected kitchen batches. The replacement waits for a later explicit or settlement submission.
 
 ## Remove a line
 
@@ -223,19 +365,21 @@ Do not accept a general preparation `status` change through this financial edit 
 
 **Permission.** `manageRestaurantOrders`.
 
-**Request.** Validated JSON body with `expectedUpdatedAt` and a listed `cancellationReason` when the line has sent units. Update the existing drawer and waitstaff DELETE callers to provide the body.
+**Request.** Validated JSON with `expectedUpdatedAt` and the listed `cancellationReason` when the line contains submitted units.
 
-**Response.** 200 with the confirmed bill and affected retraction IDs. The line disappears from the billable projection. Its submitted history remains intact.
+**Processing.** Remove held units, retract all remaining submitted units and retain historical associations. Recalculate the confirmed bill.
 
-Removing the last billable unit terminates the empty bill, releases the owned table and returns a terminal result. No sale or zero-value kitchen batch is created. An unsent-only final removal does not require a sent-item reason.
+Removing its final billable quantity terminates the empty bill and releases its owned table. No sale, zero-value payment or empty kitchen batch is created.
 
-**Errors.** Same as line change.
+**Response.** 200 with the confirmed bill or terminal result and affected withdrawal IDs.
 
-**Idempotency.** The original removal returns its recorded result even when the line is no longer billable.
+**Errors.** Same as quantity change.
 
-**Realtime.** Order update, affected kitchen updates and an actual table-release update after commit.
+**Idempotency.** The original removal replays successfully even when the line is no longer billable.
 
-The existing order-header DELETE remains restricted to previously empty open records without retained history. It must never cascade through submissions or retractions belonging to a real bill.
+**Realtime.** Update the order, affected kitchen batches and table when released.
+
+The existing order-header DELETE remains restricted to previously empty open records without retained history. It must never cascade through a real bill's submission or withdrawal history.
 
 ## Send all outstanding quantities
 
@@ -251,19 +395,21 @@ The existing order-header DELETE remains restricted to previously empty open rec
 }
 ```
 
-The client sends no line selection, price, batch number or quantity.
+The client sends no selective line list, quantity, price or batch number.
 
-**Validation.** Require a visible open unpaid bill and a table for dine-in. Lock the order. Load all outstanding quantities once. Validate ancestry and calculation before inserting the header.
+**Validation.** Require a visible open unpaid order. Dine-in requires a table. Lock the parent and calculate all outstanding quantities. Validate ancestry before inserting any allocation.
 
-**Response.** 200 with `order`, `batch` and `sentQuantity`. A successful `batch` includes `id`, `batchNo`, `restaurantOrderId`, `createdAt` and its submitted lines.
+**Response.** 200 with `order`, `batch` and `sentQuantity`.
 
-When no outstanding quantity exists, return `batch: null` and `sentQuantity: 0`. The UI communicates that there is nothing new to send. It must not show a submission-success message.
+A non-empty `batch` includes `id`, `batchNo`, `restaurantOrderId`, `createdAt` and its submitted lines.
 
-**Errors.** Common errors. Missing dine-in table returns 400 with a stable localized reason. A concurrent action based on an obsolete version returns 409 with the current authorized bill. A failed insert rolls back the entire batch and leaves its units unsent.
+An empty send returns `batch: null` and `sentQuantity: 0`. The client completes the attempt and indicates that there is nothing new to send. No submission-success message appears.
 
-**Idempotency.** The same key replays the original batch response. Two different keys for the same version serialize on the parent. At most one can create the original outstanding batch.
+**Errors.** Missing dine-in table returns 400. A conflicting version returns 409. Failure during insertion rolls back the whole batch. The affected units remain unsent.
 
-**Realtime.** Exactly one branch-scoped `kitchen-order` created notification for the committed batch. Its ID identifies the scoped detail containing the order and submitted line information. One restaurant-order update refreshes the bill. An empty send, failure or replay emits no submission event.
+**Idempotency.** An identical retry returns the original response. Two different keys targeting the same version serialize on the parent. At most one creates the outstanding submission.
+
+**Realtime.** One branch-scoped `kitchen-order` creation for the committed batch and one restaurant-order update. The batch identity resolves to its submitted instructions. Empty sends, failures and replays emit no creation.
 
 ## Close and cancel
 
@@ -271,16 +417,20 @@ When no outstanding quantity exists, return `batch: null` and `sentQuantity: 0`.
 
 **Permission.** `manageRestaurantOrders`.
 
-**Request.** `expectedUpdatedAt` and `status: "closed"` or `status: "cancelled"`. Cancellation includes the existing cancellation reason. When outstanding sent quantities exist, the reason must satisfy the approved list rule.
+**Request.** `expectedUpdatedAt` and `status: "closed"` or `status: "cancelled"`. Cancellation includes the existing reason. Validate the active listed reason for submitted withdrawals.
 
-**Close response.** 200 with a closed unpaid bill. No payment, ticket departure or retraction. All outstanding work remains visible. The subsequent completion contract handles any unsent quantity.
+**Close.** Require a non-empty open unpaid order and a dine-in table where applicable. Return the closed unpaid order. Preserve active kitchen work and unsent quantities. Do not take payment.
 
-**Cancel response.** 200 with the cancelled order, recorded reason and affected retraction IDs. Retract all remaining previously sent units, including served billable units without changing their served history. Exclude previously withdrawn quantities. Remove active kitchen work and release only the owned table. Create no sale.
+An unassigned dine-in close is refused. The bill remains open and can receive a table or change service type before its first send.
 
-**Errors.** Common errors. Refuse a paid or completed bill, a stale version, an invalid transition or a missing cancellation reason.
+**Cancel.** Retract every remaining submitted quantity. Exclude earlier withdrawals. Preserve served history and outstanding notices. Use one correction ID across affected lines. Release only the owned table. Create no sale.
 
-**Idempotency.** One reservation includes every cancellation retraction. A repeated confirmed cancellation cannot create new notices or release a reused table.
+**Response.** 200 with the confirmed order and applicable withdrawal IDs.
 
-**Realtime.** Restaurant-order update. For cancellation, notify affected kitchen work and outstanding notices. Notify a changed table after commit.
+**Errors.** Refuse stale versions, invalid transitions, missing reasons, paid orders and completed orders.
+
+**Idempotency.** A repeated cancellation cannot create another withdrawal or release a newer bill's table.
+
+**Realtime.** Update the restaurant order and affected kitchen batches. Publish an actual table change after commit.
 
 Payment and linked completion are defined in [settlement-and-reporting.md](settlement-and-reporting.md).
