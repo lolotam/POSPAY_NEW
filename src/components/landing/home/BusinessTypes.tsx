@@ -290,8 +290,19 @@ function TradePreview({
 
   return (
     <div className="lp-trade">
+      <Button
+        className="lp-trade__toggle"
+        data-variant="secondary"
+        aria-expanded={open}
+        aria-controls={open ? `trade-preview-${trade}` : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Monitor size={16} aria-hidden="true" />
+        <span>{open ? backLabel : label}</span>
+      </Button>
+
       {open ? (
-        <div className="lp-trade__layer" dir="ltr" aria-hidden="true">
+        <div className="lp-trade__layer" id={`trade-preview-${trade}`} dir="ltr" lang="en" role="group">
           <div className="lp-demo__screen">
             <div className="lp-demo__scale">
               {id === 'pos' && isPosTrade(trade) ? (
@@ -303,16 +314,6 @@ function TradePreview({
           </div>
         </div>
       ) : null}
-
-      <Button
-        className="lp-trade__toggle"
-        data-variant="secondary"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Monitor size={16} aria-hidden="true" />
-        <span>{open ? backLabel : label}</span>
-      </Button>
     </div>
   )
 }
