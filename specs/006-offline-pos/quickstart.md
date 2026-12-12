@@ -1,80 +1,120 @@
 # Validation guide — Offline POS with a durable queue
 
-Run after implementation in an isolated local environment.
+Run the feasibility exercise first. Run the remaining sections against the implemented slices in an isolated local environment.
 
-Never use a shared database, production application, production credentials, real customer information or a live payment terminal.
+Never use a shared database, production register, real customer data, live payment credentials or a live payment terminal.
 
-The [specification](spec.md), [data model](data-model.md) and [contracts](contracts/) define the expected results.
+The [specification](spec.md), [data model](data-model.md) and [contracts](contracts/) define expected results.
 
-## 1. Prerequisites
+## 1. Physical feasibility before task generation
 
-Confirm and record:
+Use the intended personal authenticators.
 
-1. The owner has settled Q2.
-2. Station 5.0's implementation is merged.
-3. Its restaurant commands, kitchen batches, retractions, exact billing, settlement and scoped event delivery pass their gates.
-4. The payments lead has supplied the approved late-cash reconciliation operation.
-5. The applicable station 5.3 browser presentation is available.
-6. The current branch output decision remains compatible with the local handoff procedure.
-7. Device signing and recovery test keys are available through the approved isolated configuration.
-8. The PM has assigned the migration numbers.
-9. The test environment uses supported secure browser origins.
+Record exact browser, operating system, installation mode and authenticator versions.
 
-Record the implementation revision and test browser versions.
+| Combination | Test |
+|---|---|
+| Physical iPad Safari | Original personal credential, offline assertion, persistent keys and screen operation. |
+| Installed iPad Home Screen application | Installation storage, ordinary icon launch, locked cold start and recovery. |
+| Physical Windows Chrome | Personal verification, installed launch, browser restart, sleep and OS-installed printer. |
 
-Do not record private key material, connection strings, cookies or complete grant contents.
+Use a trusted secure local origin and synthetic register identities.
 
-## 2. Local environment
+For each combination:
 
-Use a separate throwaway PostgreSQL 18 instance for browser rehearsal.
+1. Generate a non-extractable installation signing key.
+2. Persist it in IndexedDB.
+3. Close and reopen the application.
+4. Verify signing still succeeds.
+5. Register the original personal WebAuthn credential online.
+6. Verify its public key and online assertion.
+7. Evaluate PRF and wrap a test data key.
+8. Disconnect the hosted service.
+9. Lock and unlock through the original authenticator.
+10. Attempt another cashier's credential.
+11. Repeat a previously successful assertion.
+12. Change the challenge and original partition.
+13. Suspend the application and return.
+14. Restart the browser or device.
+15. Exercise clock rollback and elapsed-time discontinuity.
+16. Reauthorize online.
 
-Verify the host, port and database name associated with `DATABASE_URL` before starting the application or running any database command.
+Require the original personal credential to unlock only its own partition.
 
-Verify the target is local and disposable. Stop if its identity is uncertain.
+Require invalid, repeated or cross-user assertions to fail.
 
-Use the normal application login and restricted `app_user` configuration. The migration login must have the approved ability to switch to the application role.
+Test whether a shared system passcode can satisfy another cashier's credential. Reject that configuration.
 
-Create the local `app_user` role through the disposable database setup process before running journaled migrations.
+After restart, require evidence recoverability. Suspend selling whenever trusted authority cannot be established.
 
-Install dependencies when required:
+Do not mark an unsupported combination ready.
+
+Record a separate result for each combination. Browser feature documentation alone is insufficient evidence.
+
+## 2. Implementation prerequisites
+
+Confirm:
+
+1. M1, M2 and M3 have been recorded.
+2. The owner-approved Q2 requirements are implemented.
+3. Station 5.0's implementation and financial prerequisites are merged.
+4. The original command, lock, pricing and settlement contracts have been revalidated.
+5. The browser-only station 5.3 presentation rules are reflected in local documents.
+6. The populated tenant lifecycle correction is available.
+7. The PM has assigned migration numbers.
+8. Test signing and recovery keys are available through the approved isolated environment.
+
+Record the implementation revision and applicable evidence.
+
+Never include secrets, connection strings, reusable proofs, cookies or private keys in test records.
+
+## 3. Local environment
+
+Use a disposable local PostgreSQL 18 instance for browser rehearsal.
+
+Verify the host, port and database name selected by `DATABASE_URL` without printing the connection string.
+
+Stop if the target is shared or uncertain.
+
+Use the approved login and restricted `app_user` configuration.
+
+Create the application role through the disposable database setup before running migrations.
+
+Install dependencies where required:
 
 ```text
 npm ci
 ```
 
-After verifying the disposable target, use the repository's normal migration and fixture setup:
+After verifying the isolated target:
 
 ```text
 npm run db:migrate
 npm run db:seed-system-defaults
 ```
 
-Use synthetic application accounts and approved local fixture configuration.
+Use synthetic application accounts and approved local fixtures.
 
-Build the production-equivalent shell and custom server when testing service worker updates:
+For production-equivalent service worker testing:
 
 ```text
 npm run build
 npm start
 ```
 
-For ordinary implementation checks with the custom WebSocket server:
+For implementation work with the custom WebSocket server:
 
 ```text
 npm run dev
 ```
 
-The Next-only development command does not cover the full custom server.
+Use a secure tenant origin reachable from the isolated iPad and Windows test devices.
 
-Use a secure local tenant origin. A physical iPad needs a trusted secure origin reachable on the isolated restaurant test network.
+Verify WebSocket operation and applicable SSE fallback.
 
-Verify WebSocket connectivity and the existing SSE fallback independently.
+Simulate service loss through browser developer tools, service worker offline mode or an isolated network rule that leaves the restaurant network available.
 
-Use browser developer tools or the service worker's offline mode to simulate loss of the hosted service.
-
-Also test a working local network with access to the hosted service blocked.
-
-## 3. Automated database fixtures
+## 4. Database and browser fixtures
 
 Use:
 
@@ -84,9 +124,9 @@ src/lib/db/test-support/replay-migrations.ts
 
 Use `createMigratedPglite`, `applyJournaledMigration` and `pgliteAsPool`.
 
-Run persistence tests as the restricted application role after seeding synthetic data.
+Exercise restricted-role RLS after seeding.
 
-Follow the existing patterns in:
+Follow the existing persistence and race precedents:
 
 ```text
 src/app/api/__tests__/sale-idempotency.pglite.test.ts
@@ -97,43 +137,40 @@ src/app/api/__tests__/branch-scope-strict-404.pglite.test.ts
 src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts
 ```
 
-Keep the independent-connection race on a separate verified disposable local PostgreSQL database under `TEST_PG_URL`.
-
-## 4. Restaurant fixture
-
-Create two tenants.
+Create two tenants with two branches each.
 
 | Tenant | Branches | Purpose |
 |---|---|---|
-| A | A1 and A2 | Main outage, conflicts and branch isolation. |
-| B | B1 and B2 | Cross-tenant rejection and independent control records. |
+| A | A1 and A2 | Main outage, cross-branch exposure and authority. |
+| B | B1 and B2 | Independent control records and cross-tenant rejection. |
 
-Use separate restaurant activities and distinct tenant-owned records.
+Prepare:
 
-Prepare these users:
+- Two selling installations in A1.
+- One credit allocation installation in A2.
+- Two kitchen screens.
+- Two cashier partitions on one installation.
+- A separate populated tenant B installation.
 
-| User | Effective access |
+Create users with:
+
+| User | Effective authority |
 |---|---|
-| Cashier A | Restaurant management, applicable POS and sale permissions, open shift in A1. |
-| Cashier B | Same business access, independent profile and open shift in A1. |
-| Scoped cashier | A1 only, with applicable restaurant and payment permissions. |
-| Cook | A1 kitchen access. |
-| Manager A1 | A1 restaurant management, sale review, POS and applicable credit authority. |
+| Cashier A | Required restaurant, POS and sale permissions. Own opening in A1. |
+| Cashier B | Equivalent independent A1 access. |
+| Scoped cashier | A1 only. |
+| Cook | Applicable A1 kitchen access. |
+| Manager A1 | A1 `manageSales` and applicable operational permissions. |
 | Manager A2 | A2 only. |
-| Company owner | Authorized company-level access. |
-| Unauthorized colleague | No restaurant or financial review authority. |
-| Inactive account | Originally authorized cashier whose linked account can be deactivated. |
-| Tenant B users | Separate users with equivalent privileges in their own tenant. |
+| Sales manager | `manageSales` without automatic restaurant administration. |
+| Credit administrator | Company-level `manageCustomerCredit`. |
+| Settings administrator | Company-level `manageSettings`. |
+| Owner | Applicable company-level access. |
+| Unauthorized colleague | No financial review authority. |
+| Inactive cashier | Verified historical cashier whose access can be removed. |
+| Tenant B users | Separate company and scope. |
 
-Use company-level test cashiers for table directory discovery where required by station 5.0.
-
-Prepare two enrolled selling devices and two kitchen screens.
-
-Use different browser profiles or physical installations. Two tabs in one profile represent one installation.
-
-Configure a separate personal unlock credential per cashier.
-
-Set tenant A to KWD and Kuwait time. Include a different tenant time zone in formatting tests.
+Use company-level cashiers when the planned station 5.0 table directory requires company access.
 
 ### Menu
 
@@ -150,313 +187,358 @@ Use zero tax for the basic cash example.
 | Kunafa | KWD 1.500 |
 | Orange Juice | KWD 0.750 |
 
-Configure modifier groups through the existing associations.
+Prepare modifier groups, active tables T1 and T7, an item priced KWD 2.500, an item and modifier that can be deactivated, tracked products, recipes and known accounting balances.
 
-Prepare one KWD 2.500 item for a price change to KWD 2.750.
+Prepare inclusive, exclusive, mixed-tax and tax-exempt customer fixtures.
 
-Prepare an item and modifier that can be deactivated.
+Prepare customers with positive, missing, reduced and exhausted credit limits. Include existing payment allocations and return receivable reductions.
 
-Prepare tracked products, recipe ingredients, known opening balances, customer receivables and applicable GL accounts.
+## 5. Enroll, configure and prepare
 
-Create eligible dine-in tables including T1 and T7.
+1. Sign in as the authorized enrollment manager.
+2. Enroll devices A and B.
+3. Verify distinct device IDs and receipt prefixes.
+4. Install the dedicated prepared-register application.
+5. Complete preparation inside each actual installed context.
+6. Sign in as the original cashier.
+7. Complete the personal credential ceremony.
+8. Open the original shift online.
+9. Download and confirm the complete selling snapshot.
+10. Verify the active shell, release version and durable storage probe.
+11. Verify the displayed opening, last successful sync and permitted offline methods.
 
-Create customers with:
+Repeat with missing opening, inactive profile, inactive account, unassigned cashier, foreign branch, invalid device proof, unsupported credential and unavailable storage.
 
-- Positive authorized offline exposure.
-- Zero offline exposure.
-- Exhausted exposure.
-- Existing outstanding receivables.
-- Different customer and device caps.
-- No assigned device allocation.
+Each case must refuse readiness.
 
-Keep a separate no-profile, no-opening company fixture for supported tenant deletion.
+Inspect synthetic browser data.
 
-## 5. Prepare a device
+Confirm that business records are encrypted, the signing key is non-extractable and no password, card credentials or cleartext reusable grant is retained.
 
-1. Sign in online as the authorized manager.
-2. Enroll device A for A1 and its POS profile.
-3. Record its device ID and receipt prefix.
-4. Repeat for device B.
-5. Verify distinct prefixes.
-6. Sign in online as the assigned cashier.
-7. Verify a new signed grant is issued through the fresh company sign-in.
-8. Open the cashier's shift online.
-9. Download and confirm the selling snapshot.
-10. Complete the personal unlock rehearsal.
-11. Verify the POS shell and IndexedDB persistence checks.
-12. Confirm the prepared register displays its current readiness, original opening and last successful synchronization.
+## 6. Company settings and defaults
 
-Inspect browser storage with synthetic data only.
+Read offline settings as the authorized credit administrator.
 
-Confirm that the private device key is non-extractable and survives reopening.
+Verify the M2 currency defaults:
 
-Verify that business records are encrypted and no password, payment credentials or plaintext reusable grant is present.
+| Currency | Customer | Device |
+|---|---:|---:|
+| KWD | 10.000 | 50.000 |
+| BHD | 10.000 | 50.000 |
+| OMR | 10.000 | 50.000 |
+| SAR | 100.00 | 500.00 |
+| AED | 100.00 | 500.00 |
+| QAR | 100.00 | 500.00 |
 
-Repeat preparation with:
+Verify a missing idle setting resolves to five minutes.
 
-- An inactive branch.
-- An unassigned profile.
-- No open shift.
-- An inactive company user.
-- Missing selling information.
-- Unsupported personal unlock.
-- Unavailable IndexedDB.
-- Insufficient quota.
-- An incomplete shell cache.
+Set explicit values, including zero.
 
-Each case must refuse offline readiness with a translated explanation.
+Verify the values survive a reload.
 
-## 6. Offline cash and running bills
+Test:
 
-Disconnect device A.
+- Incorrect currency.
+- Invalid precision.
+- Negative cap.
+- Zero idle interval.
+- Stale settings revision.
+- Repeated identical update.
+- Changed content using the same idempotency key.
+- Credit-only caller attempting idle changes.
+- Idle-only caller attempting cap changes.
+- Restricted branch manager attempting company configuration.
+- Tenant B attempting to use tenant A identifiers.
 
-Keep the local network connected for one run.
+Verify one tenant-owned settings row per targeted key.
 
-Confirm the service failure is visible within ten seconds.
+Confirm an explicit zero creates no new usable allowance.
 
-Create a dine-in bill containing:
+A missing individual customer limit still provides zero offline credit despite positive company defaults.
 
-```text
-Hummus                    1 × 1.250
-Karak Tea                 2 × 0.250
-Beef Burger               1 × 2.750
-Extra cheese              1 × 0.250
-Total                         4.750
-```
+## 7. Installed launch and idle protection
 
-1. Select the modifier and add preparation notes.
-2. Change an unsent quantity.
-3. Park the order.
-4. Start a takeaway order.
-5. Reopen the original dine-in bill.
-6. Verify its identity, prices, modifier, notes, table and submission state.
-7. Complete the original bill with KWD 5.000 cash.
-8. Confirm KWD 0.250 change and KWD 4.750 retained.
-9. Print the local receipt.
-10. Reload the register.
-11. Verify the original payment protection and receipt number.
-12. Print a copy.
+Disconnect the actual prepared installation.
 
-Attempt a second payment. It must be refused.
+Launch it through the normal Home Screen or installed application icon.
 
-Confirm the original bill is absent from generic Hold and Recall.
+Repeat with:
 
-Repeat for takeaway and delivery.
+- A completely unavailable network.
+- A hanging hosted response.
+- An expired JWT.
+- No cached authenticated company HTML.
+- An interrupted application update.
 
-Verify that an unrelated new cart cannot erase an unanswered earlier payment.
+The verified locked shell must launch.
 
-## 7. Atomic local acceptance
+Verify that unrelated account, dashboard, API and authentication navigations receive no offline business fallback.
 
-Use the browser test harness to fail the following independently:
+Leave the register idle for five minutes.
 
-- Initial storage availability check.
-- Action write.
-- Bill projection write.
-- Receipt counter update.
-- Kitchen allocation write.
-- Payment attempt write.
-- Allowance consumption.
-- Transaction commit.
-- Recovery envelope encryption.
-
-For each failure before collection:
-
-1. Verify no local success message.
-2. Verify no instruction to accept money.
-3. Verify the previous unpaid bill and unsent portions remain intact.
-4. Verify no new paid receipt or accepted action.
-5. Verify an actionable localized failure.
-
-Interrupt the browser after the payment attempt is durably prepared and before the outcome is confirmed.
-
-Reopen the register. Confirm the original attempt is protected. Require explicit disposition before another collection.
-
-Repeat with actual synthetic cash marked received before the final local write fails. Confirm money potentially received remains visible for recovery.
-
-## 8. Reload and restart — SC-002
-
-Across the outage sample perform:
-
-- 20 browser application reloads.
-- 10 device or browser restarts.
-
-Include:
-
-- An unpaid parked bill.
-- A partially sent bill.
-- A completed local sale.
-- An uncertain payment.
-- A pending kitchen handoff.
-- An unresolved conflict.
-- A failed quarantine upload.
-
-After each restart:
-
-1. Open the prepared POS entry.
-2. Verify the lock screen.
-3. Unlock with the original credential when permitted.
-4. Compare every saved action ID, sequence, bill identity and receipt reference with the fixture ledger.
-5. Verify no lost or duplicated action.
-6. Confirm the remaining allowance did not increase.
-
-Where trusted elapsed-time continuity is unavailable, verify that selling remains suspended until online verification. Confirm the evidence is still recoverable.
-
-A refusal to sell for lack of reliable authority must never remove stored work.
-
-## 9. Idle lock and authorization
-
-Set the tenant's interval to five minutes.
-
-Disconnect the register.
-
-Leave it inactive for five minutes. Incoming connection attempts and background messages must not prevent locking.
+Confirm incoming events and synchronization attempts do not reset inactivity.
 
 Verify:
 
-- The bill and customer data are concealed.
-- The original cashier can unlock with the bound credential.
-- Another cashier's credential cannot unlock the partition.
-- A shared device passcode alone cannot enter another cashier's register.
-- No offline user switch is available.
-- Unlocking does not extend the grant.
-- A new online cashier session cannot inspect the previous queue.
+- Business data is concealed.
+- The original credential unlocks eligible work.
+- Another cashier's credential fails.
+- A repeated assertion fails.
+- An altered public descriptor fails.
+- Unlock does not extend the grant.
+- Offline user switching is unavailable.
 
-Repeat with the physical pilot iPad in Safari and installed Home Screen mode.
+Test personal credential replacement with and without the original credential.
 
-Test the session beyond 15 minutes without a successful refresh. The valid offline grant must retain eligible trading authority.
+When the old credential is unavailable, verify sealed recovery remains possible and the replacement cannot decrypt the old partition.
 
-Test an online JWT refresh and an ordinary snapshot download. Neither may mint a new grant.
+## 8. Offline cash and running bills
 
-## 10. Maximum age — SC-012
+Disconnect device A.
 
-Use controlled browser and server clocks in the isolated test harness.
+Confirm the service loss appears within ten seconds.
 
-Exercise:
+Create this dine-in order:
 
-| Time or condition | Expected outcome |
+```text
+Hummus                    1 × 1.250 = 1.250
+Karak Tea                 2 × 0.250 = 0.500
+Beef Burger               1 × 2.750 = 2.750
+Extra cheese              1 × 0.250 = 0.250
+Total                                  4.750
+```
+
+1. Select Extra cheese and enter preparation notes.
+2. Increase Karak Tea from two to three.
+3. Verify the total becomes KWD 5.000.
+4. Restore Karak Tea to two.
+5. Verify the total returns to KWD 4.750.
+6. Park the bill.
+7. Start a separate takeaway order.
+8. Reopen the original dine-in bill.
+9. Verify its identity, accepted prices, modifier, notes and table.
+10. Confirm KWD 5.000 cash received.
+11. Verify KWD 0.250 change and KWD 4.750 retained.
+12. Inspect the offline receipt.
+13. Reload the register.
+14. Verify the original protected payment and receipt reference.
+15. Request a copy.
+
+Attempt another payment. It must be refused.
+
+Verify the original restaurant bill never appears as a generic held sale.
+
+Repeat for takeaway and delivery.
+
+## 9. Atomic storage failure and uncertain collection
+
+Use browser fakes to force independent failures in:
+
+- Storage initialization.
+- Protected payment preparation.
+- Action write.
+- Bill projection.
+- Receipt counter.
+- Automatic kitchen submission.
+- Allowance consumption.
+- Encryption.
+- Final transaction commit.
+
+For failures before physical collection require:
+
+1. No instruction to accept money.
+2. No completed payment.
+3. No new original receipt.
+4. No additional accepted kitchen portion.
+5. Previous unpaid state preserved.
+6. Actionable translated failure.
+
+Interrupt the application after durable payment preparation and before capture confirmation.
+
+Exercise three physical outcomes:
+
+- Cash actually received.
+- No cash received.
+- Outcome unknown.
+
+Confirm the original identity remains protected after restart.
+
+Resolve each through the original preparation workflow.
+
+Repeat with a standalone terminal attempt and an expired or revoked installation.
+
+Verify no automatic second collection or unsupported payment approval.
+
+## 10. Reload and restart — SC-002
+
+Perform 20 browser reloads and 10 physical or browser restarts across the outage sample.
+
+Include:
+
+- Unpaid parked order.
+- Partially submitted order.
+- Locally completed cash sale.
+- Pending on-account consumption.
+- Pending terminal verification.
+- Uncertain prepared collection.
+- Unresolved handoff.
+- Failed protected upload.
+
+After each restart:
+
+1. Open the prepared register.
+2. Verify the locked shell.
+3. Re-establish personal authority when possible.
+4. Compare original action IDs, order identity, line UUIDs, receipt references and installation counters.
+5. Verify all intact evidence remains recoverable.
+6. Verify the remaining selling allowance did not increase.
+
+Require online verification whenever elapsed continuity is uncertain.
+
+A refusal to continue selling cannot remove existing evidence.
+
+## 11. Maximum authority — SC-012
+
+Use controlled browser and server clocks in isolated tests.
+
+| Condition | Required outcome |
 |---|---|
-| 22 hours 59 minutes | Eligible selling remains available within the grant. |
-| 23 hours | Persistent final-hour warning. |
-| 23 hours 59 minutes | Remaining time visible. |
-| 24 hours | New sales, additions and kitchen sends refused. |
-| Beyond 24 hours | Evidence retained. Outstanding work quarantined. |
-| Backward wall-clock change | No extension of selling time. |
-| Restart after clock change | No recovered extra allowance. |
-| Lost monotonic continuity | Require online verification when time is unreliable. |
-| Successful health response only | No extension. |
-| Partial sync | No reset of the maximum age. |
-| Fresh authenticated grant and complete preparation | Eligible selling may resume. |
+| Online JWT expires after 15 minutes | Eligible local work continues under the existing grant. |
+| 22 hours 59 minutes elapsed | Eligible selling remains available within the earlier deadline. |
+| 23 hours elapsed | Persistent final-hour warning. |
+| 23 hours 59 minutes elapsed | Remaining time is visible. |
+| 24 hours elapsed | New sales, additions and kitchen submissions refused. |
+| Beyond 24 hours | Original evidence retained and quarantined. |
+| Browser clock moves backward | No additional authority. |
+| Sleep and resume | Re-evaluate elapsed continuity. |
+| Restart with untrustworthy elapsed history | Suspend selling. |
+| Successful ping only | No renewal. |
+| Partial upload | No reset. |
+| JWT refresh | No new offline grant. |
+| Fresh successful original-user reauthorization | Eligible historical actions may resume under a recorded recovery authorization. |
 
-Repeat with a grant whose original expiry precedes the snapshot's age limit.
+Repeat with a grant that expires before the selling snapshot's age boundary.
 
-Require the earlier deadline in every case.
+Require the earlier deadline.
 
-## 11. Two-hour outage — SC-001 and SC-017
+## 12. Two-hour outage — SC-001 and SC-017
 
-Prepare devices A and B with independent openings.
-
-Record the starting counts, cash, stock, receivables and ledger balances.
+Record opening counts, synthetic drawer cash, inventory, receivables and ledger balances.
 
 Disconnect both selling devices and their kitchen screens.
 
-Over two hours create 40 eligible cash orders across the devices.
+Over two hours create 40 eligible cash orders across the two installations.
 
-Include dine-in, takeaway, delivery, parked orders, additional kitchen batches and change.
+Include dine-in, takeaway, delivery, parked bills, subsequent additions, automatic batches and change.
 
-Keep a synthetic test ledger containing:
+Keep an independent synthetic ledger containing:
 
 - Client order and action IDs.
-- Device and opening.
-- Expected amount and change.
-- Kitchen batch IDs.
-- Receipt reference.
-- Expected final outcome.
+- Original line UUIDs.
+- Device, cashier and opening.
+- Required kitchen batches and actual handoff.
+- Amount, tendered cash and change.
+- Offline receipt number.
 
-During the outage verify the waiting count after each accepted action.
+Verify the waiting count after each accepted action.
 
-Switch between Products and Cart. Open payment, ticket and pending-attempt views.
+Inspect Products, Cart, payment, running bills and ticket views.
 
-The connection state and waiting count must stay visible.
+Reconnect. Complete required original-user authentication.
 
-Reconnect both devices. Complete required online authentication. Record the instant stable authorized connectivity begins.
+Measure from stable authorized connectivity.
 
 Within five minutes require:
 
-- All eligible orders synchronized.
-- One authoritative restaurant order per client order.
+- Every eligible order synchronized.
+- One authoritative restaurant order per client identity.
 - One sale per eligible completed order.
-- One set of payment effects.
+- One corresponding set of financial effects.
 - Every kitchen batch accounted for.
-- No lost or duplicated receipt.
-- A complete refreshed snapshot.
-- Zero unexplained waiting actions.
+- No duplicated original document.
+- Confirmed refresh.
+- No unexplained pending action.
 
-Record the measured duration. Do not include deliberately unresolved review cases in the eligible completion denominator.
+Record the actual duration and review deliberately unresolved cases separately.
 
-## 12. Repeated submissions — SC-003
+## 13. Permanent first-submission identity — SC-003
 
-Prepare 100 repeated original order submissions.
+Run 100 repeated submissions.
 
-Include creation, held-line changes, kitchen submission, settlement and linked completion.
+Exercise each prepared command:
 
-Repeat original inputs:
+- Creation.
+- Header edit.
+- Line addition.
+- Quantity or instruction correction.
+- Held-line removal.
+- Kitchen send.
+- Settlement.
+- Linked completion.
 
-- Immediately after confirmation.
-- After 24 hours.
-- After 72 hours.
-- After 30 days.
+For each operation type:
 
-In the isolated fixture, exercise normal seven-day idempotency cleanup before the final retry.
+1. Submit the first command while online.
+2. Commit it on the server.
+3. Lose its response.
+4. Disconnect the register.
+5. Restore the original durable attempt.
+6. Exercise ordinary seven-day idempotency cleanup in the isolated fixture.
+7. Recover the original operation on day 30 under current authorization.
 
-Use current authorized access to recover old confirmed results.
+Repeat original submissions immediately, after 24 hours and after 72 hours.
 
-Verify one restaurant order for each tenant/client order identity and at most one sale for each completed order.
+Verify permanent command fingerprints survive cleanup.
 
-Check the original invoice, payment, kitchen allocations, receivable, stock and ledger identifiers.
+Compare original restaurant, line, kitchen, sale, invoice and payment IDs.
 
-Change one field under the original action identity.
+Alter an original body under its action identity. Repeat with another action under its idempotency key.
 
-Repeat with the original idempotency key and another action identity.
+Both must produce a visible mismatch without changing the accepted result.
 
-Both must produce a visible conflict without altering the accepted result.
+Test a legacy attempt without a permanent record. Require verified original-result recovery or explicit review.
 
-## 13. Interrupted payment attempts — SC-004
+## 14. Rejection atomicity and interrupted payments — SC-004
 
-Run 50 attempts across:
+Use the actual tenant transaction and savepoint implementation.
 
-- Failure before the request reaches the server.
-- Failure after the server receives the request.
-- Abort before transaction commit.
-- Lost response after successful commit.
-- Unreadable successful response.
-- Missing sale ID in the simulated response.
-- Connection loss during linked restaurant completion.
-- Session expiry before a retry.
-- Existing online attempt when the outage starts.
-- Original attempt beyond the local 24-hour session-storage lifetime.
+Cause a definitive conflict after a command reservation and partial business work.
 
-Recover using the same original request and key.
+Verify:
 
-Compare before and after:
+- Business writes roll back.
+- Successful station 1.10 reservation rolls back.
+- Failed attempt effects are discarded.
+- Original permanent action and review commit together.
 
-- Restaurant orders.
-- Sales and sale items.
-- Payments and applied amounts.
-- Customer receivables.
-- Cash retained.
-- Product stock movements.
-- Recipe movements.
-- Financial ledger effects.
-- Kitchen batches.
-- Receipt and invoice references.
+Interrupt while writing the review.
 
-Require zero duplicate business effects.
+Verify the outer transaction rolls back and the device retains the unanswered action.
 
-For a committed sale awaiting completion, verify only the original linked completion runs.
+Retry while a competing initial submission is waiting.
 
-## 14. F3 and drawer cash — SC-005
+Require one durable business or review outcome.
 
-Perform 40 offline cash settlements with change.
+Run 50 interrupted payment attempts across:
+
+- Failure before receipt.
+- Failure inside the business savepoint.
+- Abort before commit.
+- Lost response after commit.
+- Missing sale ID.
+- Unreadable success.
+- Interrupted linked completion.
+- Expired online authentication.
+- Existing online attempts when the outage starts.
+- Original checkout attempts beyond 24 hours.
+
+Compare sales, payments, customer exposure, drawer movements, product and recipe stock, GL entries, batches and receipt identities.
+
+Require zero duplicated effects.
+
+## 15. Drawer cash — SC-005
+
+Perform 40 cash settlements with change.
 
 Count the synthetic drawer independently.
 
@@ -469,357 +551,569 @@ Other movements             KWD  0.000
 Expected cash               KWD 55.750
 ```
 
-After synchronization, inspect:
+Inspect:
 
 ```text
 GET /api/pos-opening-entries/{id}
 ```
 
-Compare the register preview and final reconciliation against the independent count.
+Compare the register preview and confirmed reconciliation to the independent count.
 
-Require KWD 0.000 difference when there are no unrelated movements.
+Require KWD 0.000 unexplained difference.
 
-Replay the original settlements several times. Expected cash must remain unchanged.
+Replay the original settlements. The result must remain unchanged.
 
-Add on-account sales and pending terminal attempts. Neither increases expected cash.
+Add on-account sales and terminal attempts. Neither increases drawer cash.
 
-Try closing the register with unresolved financial actions. Closure must be blocked through that register.
+Try closing the original register with unresolved money. Closure must be blocked.
 
-## 15. Currency correctness — SC-006
+## 16. Exact currencies and stable ordering — SC-006
 
-Use separate isolated tenant currency fixtures for:
-
-```text
-KWD
-BHD
-OMR
-SAR
-AED
-QAR
-```
+Use isolated fixtures for KWD, BHD, OMR, SAR, AED and QAR.
 
 Exercise:
 
 - Half-up line rounding.
 - Modifier-inclusive unit prices.
-- Header discounts across several lines.
-- Inclusive and exclusive taxes.
-- Mixed tax eligibility.
+- Header discounts.
+- Inclusive, exclusive and mixed taxes.
+- Exempt customers.
 - Cash change.
 - On-account debt.
-- Permitted electronic verification.
-- Exact server and receipt comparison.
+- Confirmed electronic settlement.
 
-Use three minor digits for KWD, BHD and OMR and two for SAR, AED and QAR.
+Create equal-price lines with different tax eligibility.
 
-Deliberately alter one amount by one minor unit.
+Apply a one-minor-unit header discount.
 
-Repeat for quantity, discount, tax, tender total and change.
+Choose original line UUIDs whose sort order differs from server insertion order.
 
-Every inconsistency must be rejected or held without partial financial effects.
+Calculate the offline result. Reverse the physical insert order during replay.
 
-## 16. Kitchen recovery — SC-007
+Require:
 
-Prepare 30 identifiable offline batches.
+- Exact same line UUIDs.
+- Same discount allocation.
+- Same tax per line.
+- Same total and receipt.
+- Same final financial effects.
+
+Repeat for all six currencies.
+
+Change one submitted minor unit independently in line amount, discount, tax, total, tender and change.
+
+Every mismatch must fail without partial business effects.
+
+## 17. Kitchen disposition and recovery — SC-007
+
+Prepare 30 distinct offline kitchen batches.
 
 Include:
 
-- First send.
-- Additional send on the same bill.
-- Automatic submission at payment.
-- Confirmed local handoff.
+- First and additional sends.
+- Automatic settlement submissions.
+- Confirmed local delivery.
 - Confirmed non-delivery.
+- Unspecified disposition.
 - Uncertain handoff.
-- Cancelled browser print.
-- Failed browser print.
-- Previously departed work.
-- A batch attached to a quarantined sale.
+- Cancelled and failed browser printing.
+- Completed and departed work.
+- Quarantined kitchen evidence.
 
-For each batch:
+For each batch verify its stable UUID, quantities, modifiers, notes and original time.
 
-1. Record the submitted original quantities and instructions.
-2. Inspect the cashier ticket.
-3. Confirm prices and private contact details are absent.
-4. Record actual handoff.
-5. Add further items where applicable.
-6. Verify the additional batch excludes earlier submitted quantities.
-7. Reconnect both POS and kitchen.
-8. Compare local and confirmed batch identities.
+Send further items. Verify prior portions do not appear again.
 
-Require one traceable disposition per batch.
+Record a disposition. Change it before freezing replay.
 
-A previously handed-off batch must not generate a second original preparation instruction or automatic original print.
+Confirm the latest revision is included.
 
-An uncertain batch remains visible for verification.
+Split the command and handoff evidence across requests. Interrupt between them.
 
-A batch never delivered must remain outstanding until delivered or explicitly resolved.
+Require no actionable preparation until the declared complete frozen evidence arrives.
 
-Verify no handoff marks food prepared or served.
+Retry the same frozen revision. Confirm no duplicate allocation or original instruction.
 
-Exercise station 5.0's dine-in departure, automatic settlement batch, takeaway, delivery, bump, full-service and withdrawal rules.
+Submit a later explicit handoff revision. Preserve the earlier history.
 
-Drop a creation notification. Confirm persisted reconciliation recovers the original identity without recreating departed work.
+### Kitchen reconnects after settlement
 
-## 17. Connection flapping — SC-008
+1. Disconnect the kitchen.
+2. Submit an offline dine-in batch.
+3. Confirm that it was never delivered.
+4. Synchronize the full order and payment while the kitchen remains disconnected.
+5. Verify station 5.0's earlier dine-in departure.
+6. Reconnect the kitchen.
+7. Open outstanding delivery recovery.
+
+The original batch must remain discoverable.
+
+Verify the departed preparation is not silently returned to the active kitchen list.
+
+Resolve the delivery explicitly and confirm one outcome.
+
+Repeat with a confirmed local handoff. Require zero second original instructions.
+
+Repeat with an uncertain settlement-generated batch.
+
+## 18. Connection flapping — SC-008
 
 Interrupt synchronization 20 times.
 
-Include transport failures before and after transaction commit.
+Include failures before and after commit.
 
-Use two bills with one unresolved item on the first bill.
+Use a conflicting action on bill A and an eligible independent bill B.
 
-Verify:
+Require:
 
-- Action IDs and keys remain unchanged.
-- Waiting counts do not increase because of retries.
-- The first bill's dependent send and payment remain held.
-- The second independent bill synchronizes.
-- No short connection renews the selling deadline.
-- An interrupted response remains unknown.
-- A stable reconnect resumes eligible work automatically.
-- A foreground restart resumes outstanding recovery.
+- Stable action IDs and keys.
+- Stable frozen handoff evidence.
+- No retry count inflation.
+- Bill A's dependants remain held.
+- Bill B synchronizes.
+- No short connection renews authority.
+- Unknown responses retain the original attempt.
+- Stable reconnection resumes automatically.
+- App restart resumes outstanding recovery.
 
-Measure the recovery interval after stable connectivity returns.
+## 19. Restaurant conflicts — SC-009
 
-## 18. Conflicting orders and prices — SC-009
+Run 20 cases.
 
-Run 20 cases across these categories.
-
-| Cases | Scenario | Required result |
+| Cases | Scenario | Expected result |
 |---:|---|---|
-| 4 | Price changes from KWD 2.500 to KWD 2.750. | Original price retained and both prices audited. |
-| 4 | Item or modifier deactivated. | Action held. Original bill and money visible. |
-| 4 | Devices A and B claim T7 independently. | One confirmed assignment. Competing bill preserved. |
-| 4 | Existing bill changed elsewhere. | Current and local versions displayed. No silent overwrite. |
-| 4 | Bill already settled elsewhere. | No second sale. Extra money identified. |
+| 4 | Price changes from KWD 2.500 to KWD 2.750. | Original price preserved. Both prices audited. |
+| 4 | Item or modifier deactivated. | Affected work held with quantities and money. |
+| 4 | Two devices claim T7. | One confirmed assignment. Competing bill preserved. |
+| 4 | Existing bill changes elsewhere. | Current and local values shown. No silent overwrite. |
+| 4 | Different settlement already exists. | No second sale. Extra money visible. |
 
-Repeat a conflict resolution with the same decision identity.
+Confirm that changing a confirmed terminal order is refused.
 
-Attempt a different decision using that identity.
+Attempt correction through an unauthorized branch.
 
-Verify one original decision and a visible mismatch for altered content.
+Repeat the same authorized resolution. Expect the original response.
 
-Test a completed or cancelled order. No automatic reopening is permitted.
+Submit a second decision using the original revision. Expect a stale review conflict.
 
-Sell the final available tracked item from both disconnected devices. Preserve both local sales and expose the confirmed inventory conflict.
+Use the last available tracked item from two disconnected devices. Preserve both original transactions and expose the inventory exception.
 
-## 19. On-account exposure — SC-010
+## 20. Credit exposure — SC-010
 
-Assign a customer KWD 30.000 total authorized offline exposure.
+### Customer-wide limit
 
-Allocate:
+Use a KWD tenant with the recommended KWD 10.000 customer cap and KWD 50.000 device cap.
+
+Give a known customer:
 
 ```text
-Device A customer allowance    KWD 18.000
-Device B customer allowance    KWD 12.000
-Device A aggregate remainder   KWD 10.000
+Personal credit limit       KWD 20.000
+Posted outstanding          KWD 12.000
+Remaining personal credit   KWD  8.000
 ```
 
-On device A, accept KWD 10.000 on-account.
+Allocate KWD 5.000 to A1 and KWD 3.000 to A2.
 
-Attempt one additional minor unit. It must be refused.
+Attempt an additional KWD 0.001 allocation. It must fail.
 
-Reload and retry. The remaining aggregate allowance must stay exhausted.
+Verify a restricted A1 manager cannot establish capacity by ignoring A2's reservation.
 
-On device B, use its own assignment. It cannot exceed KWD 12.000.
+Attempt a connected on-account sale while all KWD 8.000 is reserved.
 
-Verify that a manager cannot allocate the same unreconciled amount to another device.
+It must fail.
 
-Test missing, zero, exhausted and currency-mismatched allowances.
+Synchronize KWD 2.000 from A1.
 
-Confirm that an accepted sale produces one receivable and zero expected drawer cash.
+Verify the posting increases outstanding exposure and reduces the corresponding reservation by KWD 2.000 exactly once.
 
-Interrupt credit synchronization after commit. Retry.
+The aggregate exposure must remain within the original KWD 20.000 limit.
 
-Confirm no second receivable or allocation consumption.
+### Posted exposure calculation
 
-Test expiry and quarantine. Unresolved exposure remains reserved until confirmed reconciliation.
+Create direct payments, payment-entry allocations, journal allocations and approved receivable reductions from returns.
 
-## 20. Card and KNET — SC-011
+Include a deliberately stale sale header.
 
-Record the owner's selected Q2 decision in the test evidence.
+Compare calculated headroom against `readSalePaymentAllocationsBatch` and `saleOutstanding`.
 
-Run 20 electronic payment attempts across card and KNET.
+Verify `customers.balance` cannot manufacture on-account capacity.
 
-### Under A
+### Installation-wide cap
+
+Configure a test device cap of KWD 8.000.
+
+Assign eligible customer capacity within that generation.
+
+Cashier A consumes KWD 5.000.
+
+Reload and sign in online as Cashier B on the same installation.
+
+Verify the shared remaining device amount is KWD 3.000.
+
+Cashier B cannot see Cashier A's private bills.
+
+Attempt KWD 3.001. It must fail.
+
+Accept KWD 3.000. Further credit fails.
+
+### Reconciliation and reductions
+
+Interrupt consumption acknowledgement.
+
+Retry the original sale.
+
+Verify one receivable and one consumption.
+
+Reduce the customer or tenant limit below existing exposure. Confirm no new capacity and no lost earlier evidence.
+
+Revoke the installation. Confirm capacity remains reserved.
+
+Attempt generation replacement and device replacement before reconciliation. Both must fail.
+
+Complete the original authorized exposure reconciliation. Confirm capacity can be issued again only through the approved operation.
+
+Repeat with missing limits, zero limits, expired assignments and currency mismatches.
+
+All on-account flows must add zero expected drawer cash.
+
+## 21. Terminal reconciliation — SC-011
+
+Run at least 20 unverified standalone card and KNET transactions.
 
 Use synthetic terminal reports.
 
-Include approved, declined, unknown and inconsistent references.
+Verify the original protected attempt, amount, method, terminal identity, business date and reference.
 
-Verify:
+Before matching, require:
 
-1. Unverified attempts remain pending.
-2. No paid receipt is offered.
-3. No received payment, ledger settlement or drawer cash is recorded prematurely.
-4. The bill remains protected against another payment.
-5. Original approval settles once.
-6. An original decline leaves the bill unpaid.
-7. Unknown outcomes remain pending.
-8. Repeating an approval does not charge again.
-9. A report reference cannot be assigned to two conflicting sales.
+- No received payment.
+- No paid receipt.
+- No financial settlement.
+- No automatic repeat charge.
+- Protected running bill.
+- Visible reconciliation entry.
 
-### Under B
+Try both connected settlement entry points against the synchronized pending bill. Both must refuse collection.
 
-Verify refusal before offline collection.
+### Report coverage
 
-Confirm no deferred electronic payment action, paid receipt or financial effect.
+Prepare one terminal report covering several attempts.
 
-Retain the common recovery tests for imported legitimate pending evidence.
+Include:
 
-Under both outcomes, require zero automatic repeat charges.
+- Matching approved entries.
+- Explicit declines.
+- A missing reference.
+- Incorrect amount.
+- Incorrect currency.
+- Incorrect method.
+- Duplicate or ambiguous reference.
+- A transaction outside the covered interval.
 
-## 21. Revocation and quarantine — SC-013
+Confirm the report through `manageSales`.
+
+Require:
+
+| Scenario | Outcome |
+|---|---|
+| Approved match | Original settlement once. |
+| Explicit decline | Unpaid bill, protection released after confirmed decision. |
+| Missing covered attempt | Unmatched manager flag. |
+| Inconsistent evidence | Manager flag and retained protection. |
+| No covering report | Awaiting report. |
+| Later arrival within reviewed coverage | Immediate comparison and applicable manager flag. |
+
+Submit an empty report with confirmed complete coverage. Every covered pending attempt must be flagged.
+
+Refresh the manager queue. Confirm flags remain visible.
+
+Advance the clock several days. No unmatched transaction may disappear or cancel automatically.
+
+Attempt generic rejection and no-money disposition without a verified terminal decline. Both must fail.
+
+Confirm a supplementary report with the missing transaction.
+
+Recover the original payment once.
+
+### Duplicate assignment
+
+Attempt to assign the same approved terminal transaction to another sale.
+
+Require a unique-assignment conflict and no duplicate financial effects.
+
+Repeat the original report confirmation and verified approval. Require the original decision response.
+
+### Closed opening
+
+Verify one card and one KNET attempt after their original opening has closed.
+
+Both require late-sale reconciliation. Neither increases drawer cash.
+
+## 22. Revocation and protected recovery — SC-013
 
 Run ten revoked-device cases and ten expired-authority cases.
 
-Include an inactive company user, inactive linked account, removed membership, lost branch permission and revoked enrollment.
+Include:
+
+- Revoked installation.
+- Inactive company user.
+- Inactive linked account.
+- Removed membership.
+- Lost branch access.
+- Expired grant.
+- Uncertain prepared payment.
+- Failed protected transfer.
 
 For each case:
 
-1. Accept synthetic offline cash.
-2. Revoke or expire authority before synchronization.
+1. Save original synthetic business evidence.
+2. Remove or expire applicable authority.
 3. Reconnect.
-4. Verify ordinary sale posting stops.
-5. Verify protected evidence reaches the original tenant and branch.
-6. Interrupt one upload and restart.
-7. Confirm the protected local evidence survives.
+4. Confirm ordinary unauthorized posting stops.
+5. Verify protected evidence reaches the original company and branch.
+6. Interrupt transfer and restart.
+7. Confirm local evidence survives.
 8. Attempt sign-out and reset.
-9. Verify no unresolved money is erased.
-10. Review the original action as the authorized branch manager.
+9. Confirm no unresolved money is erased.
 
-Approve one legitimate case twice. Require one resulting sale.
+### Expiry-only reauthorization
 
-Reject one monetary case. Verify that money remains unresolved until the applicable financial disposition is linked.
+Sign in online as the same original cashier on the active original device.
 
-Verify that the revoked user receives no customer, invoice, kitchen or review data from evidence intake.
+Obtain a fresh grant.
 
-Confirm that a successful recovery upload cannot restore selling permission.
+Submit original historical identities for reauthorization.
 
-## 22. Two-tenant and two-branch isolation — SC-014
+Require preserved old grant references, unchanged original command digests and recorded recovery authorization.
+
+Resume eligible actions.
+
+Repeat with a changed cashier, branch, membership or revoked device. Require manager quarantine.
+
+### Deactivated historical cashier
+
+Approve a legitimate sale through an authorized `manageSales` reviewer.
+
+Verify:
+
+- Current manager owns the decision.
+- Historical cashier and original opening remain attributed.
+- Original account remains inactive.
+- No recreated cashier session.
+- One resulting sale and financial effect.
+- Repeating approval recovers the same response.
+
+### Final acknowledgement
+
+Obtain the opaque intake receipt.
+
+Verify the protected status operation returns no customer, order or financial details.
+
+Attempt reset while the decision is pending. It must fail.
+
+Complete authorized disposition.
+
+Obtain signed final confirmation. Verify the original action digest and installation binding.
+
+Only then permit the controlled reset when all related evidence and exposure are resolved.
+
+## 23. Tenant and branch isolation — SC-014
 
 Use A1, A2, B1 and B2.
 
-Test every applicable operation with:
+Create the same offline receipt text in tenants A and B using separate legitimate identities.
 
-- A legitimate original user.
-- A different cashier in the same branch.
-- A user restricted to the other branch.
-- A manager restricted to another branch.
-- A user in the other tenant.
-- A deactivated original user.
-- A company-level user without the required action permission.
-
-Attempt foreign device, profile, opening, order, line, item, modifier, customer, allocation, sale, batch and review IDs.
-
-Test:
+Exercise:
 
 - Enrollment and revocation.
-- Grant issuance.
-- Snapshot contents.
-- Ordinary upload.
-- Original-result recovery.
-- Protected recovery intake.
-- Receipt lookup.
-- Review listing and totals.
-- Approval, rejection and money disposition.
-- Kitchen delivery and detail.
-- Company switching and local partition recovery.
+- Credential registration and grant issuance.
+- Company settings and credit allocation.
+- Snapshot and running bills.
+- Original command recovery.
+- Protected intake and disposal status.
+- Receipt search, counts and detail.
+- Kitchen delivery and recovery.
+- Review lists, totals and decisions.
+- Report confirmation and unmatched flags.
+- Original opening and profile reads.
+- Late adjustment history.
 
-Require no unauthorized read, write, count, receipt, result, notification or decision.
+Test an original user, different cashier, unauthorized colleague, scoped manager, sales manager, company user and foreign tenant.
 
-Confirm company-level access still validates the original branch.
+Require explicit tenant filtering even when RLS would independently exclude the other tenant.
 
-## 23. Receipt references — SC-015
+Verify current branch visibility before disclosure.
+
+Verify customer-wide exposure calculations return only permitted aggregate decisions.
+
+Cause an error during the bounded aggregate read. Confirm the original transaction's branch scope is restored or the transaction aborts.
+
+Switch companies on one device.
+
+Verify the new company cannot inspect, submit, relabel or erase the original partition.
+
+## 24. Receipt references and physical printing — SC-015
 
 Produce 100 original offline receipts across the two installations.
 
 Perform 30 explicit copies.
 
-Include reload, print failure, retry, device retirement and replacement.
+Include:
+
+- Reload.
+- Failed browser print.
+- Interrupted settlement response.
+- Linked completion recovery.
+- Device retirement and replacement.
 
 Verify:
 
-- No reused receipt prefix on replacement.
-- No duplicate reference identifying different sales.
-- No sequence reset on reload.
-- Every accepted offline reference links to the original final server invoice.
-- Search works with both references.
-- Sale detail and the original receipt agree.
-- Copies retain original transaction details and show a copy marker.
-- Printing does not repeat checkout or kitchen work.
-- Pending acknowledgements never resemble paid receipts.
+- Unique offline references.
+- New prefix on replacement.
+- No counter reset.
+- One permanent linked invoice per completed sale.
+- Search by original and server references.
+- Original amounts, cashier, time and restaurant facts preserved.
+- Copies clearly identified.
+- No repeated payment or original document during replay.
 
-## 24. Late transactions — SC-016
+On a physical Windows PC or laptop with an OS-installed printer:
 
-Prepare an open shift and take synthetic cash offline.
+1. Disconnect the hosted service.
+2. Print an Arabic receipt and kitchen ticket.
+3. Repeat in English.
+4. Confirm local fonts and correct direction.
+5. Verify no server document request is required.
+6. Cancel a print dialog and inspect the uncertain state.
+7. Retry through an explicit authorized copy or handoff decision.
 
-Close the original opening through another authorized register before the disconnected work reaches the server.
+On a kitchen PC, print an authorized confirmed ticket from the KDS page.
 
-Record the submitted closure, expected amount, actual amount and variance.
+On iPads, verify screen presentation and recovery. Printing is outside the promised iPad capability.
 
-Reconnect the offline device.
+## 25. Late transactions and variance — SC-016
+
+### Late cash already counted
+
+Prepare an original opening with KWD 20.000.
+
+Collect KWD 4.750 offline.
+
+Submit the original closure elsewhere with KWD 24.750 counted and KWD 20.000 expected.
+
+Record the original variance of KWD 4.750 and its GL evidence.
+
+Reconnect the selling device.
+
+Verify the complete original chain enters review before ordinary order creation.
+
+Approve the historical order and settlement with:
+
+```text
+Retained cash              KWD 4.750
+Already counted            KWD 4.750
+Separately received        KWD 0.000
+```
 
 Verify:
 
-1. The original opening remains closed.
-2. The original sale is held as a late-cash exception.
-3. No newer shift receives its cash.
-4. The original cashier, device and retained amount remain visible.
-5. The manager can search by opening, cashier, device, order and receipt.
-6. The approved reconciliation operation accounts for the amount once.
-7. The original submitted closure and variance remain unchanged.
-8. The subsequent reconciled amount and resulting records are independently visible.
+- One original restaurant order and sale.
+- Original cashier and opening preserved.
+- Submitted closure and original variance unchanged.
+- One append-only late reconciliation.
+- One ordinary financial effect.
+- One linked Cash Over/Short correction for KWD 4.750.
+- No duplicate net cash.
+- Derived reconciled variance of KWD 0.000.
 
-Repeat the original upload and manager decision.
+### Late cash received separately
 
-Require one final financial disposition.
+Repeat with KWD 20.000 submitted actual and expected.
 
-Inspect history for original acceptance, receipt, retry, review, decision and confirmation timestamps.
+Record KWD 4.750 separately received after the count.
 
-## 25. Application updates and browser storage
+Verify KWD 4.750 of ordinary retained cash and no counted-cash correction.
 
-### Update during an outage
+Require unchanged submitted figures and a zero unexplained derived difference.
 
-1. Prepare the current shell.
-2. Save unpaid and paid offline work.
-3. Make a newer compatible shell available on the isolated server.
-4. Interrupt its resource installation.
-5. Reopen the original POS offline.
-6. Confirm the old complete shell remains usable.
+### Mixed counted treatment
+
+Use a KWD 4.750 late sale comprising:
+
+```text
+Already counted            KWD 3.000
+Separately received        KWD 1.750
+```
+
+Verify the adjustment applies only to KWD 3.000.
+
+Test two late decisions against the same closure. Confirm cumulative evidence cannot reuse the same physical receipt.
+
+### Late non-cash
+
+Reconcile an on-account sale whose original opening has closed.
+
+Verify one receivable, original allocation consumption and zero cash adjustment.
+
+Reconcile card and KNET approvals received after close.
+
+Verify the original electronic tender once and zero drawer cash correction.
+
+### Failure and retry
+
+Fail ledger posting, inventory posting and reconciliation recording independently.
+
+Require no partial accepted settlement.
+
+Repeat the same review decision after a lost response.
+
+Require one sale, one append-only reconciliation and one applicable financial adjustment.
+
+Search by original branch, cashier, device, opening, order, offline receipt and final invoice.
+
+Verify independent original capture, server receipt and manager confirmation times.
+
+## 26. Application updates and external storage loss
+
+### Update during outage
+
+1. Prepare the current installation.
+2. Save unpaid, paid and pending work.
+3. Offer a newer compatible shell.
+4. Interrupt the asset installation.
+5. Reopen the original application offline.
+6. Verify the original complete shell remains available.
 7. Restore connectivity and complete the update.
-8. Verify all original actions and receipt identities survive.
-9. Verify the new shell reads the old action format before removing obsolete cache entries.
+8. Verify original command formats, counter values and protected evidence.
+9. Confirm obsolete assets are removed only after successful startup.
 
-Test a failed IndexedDB migration. The existing database must remain recoverable.
+Fail an IndexedDB upgrade. The existing database must remain recoverable.
 
 ### Storage pressure
 
-Fill the synthetic storage budget.
+Exhaust the synthetic storage budget.
 
-Verify the POS refuses new acceptance before collection while retaining recovery operations.
+Verify the register refuses new collection while retaining the recovery channel.
 
-Restore space by removing eligible synchronized test projections.
+Remove eligible synchronized projections only.
 
-Confirm no unresolved action was evicted.
+Confirm no outstanding action was evicted.
 
 ### External deletion
 
-Use a separate disposable browser profile holding synthetic data only.
+Use a separate disposable browser profile containing synthetic records.
 
-Clear its site storage externally.
+Clear site storage externally.
 
-Verify the installation cannot resume offline trading.
+Verify the register loses offline readiness.
 
-Require new online preparation and a new enrollment identity where counter continuity is lost.
+Require fresh preparation and a new enrollment where counter continuity cannot be proved.
 
-Confirm detectable missing sequence information is reported for reconciliation.
+Confirm detectable sequence gaps receive manager attention.
 
-Record that data destroyed before any surviving upload cannot be reconstructed by the server.
+Record the limitation that destroyed unsynchronized data cannot be reconstructed without another surviving copy.
 
-## 26. Responsive and language matrix — SC-018
-
-Check every changed surface in these eight combinations:
+## 27. Responsive and language matrix — SC-018
 
 | Width | Arabic RTL | English LTR |
 |---:|---|---|
@@ -830,129 +1124,176 @@ Check every changed surface in these eight combinations:
 
 Inspect:
 
-- Register header and readiness.
-- Products and Cart switching.
+- Prepared register and readiness.
+- Products and Cart.
 - Running bills.
 - Payment and pending attempts.
-- Offline ticket and browser print.
+- Offline ticket.
 - Remaining-time warning.
-- Idle lock.
-- Queue and review lists.
-- Confirmed and local bill comparison.
-- Quarantine approval and rejection.
-- Terminal verification where applicable.
-- Credit and device settings.
-- Shift closure exception.
+- Personal lock.
+- Queue and conflicts.
+- Protected intake and recovery.
+- Manager reconciliation.
+- Terminal report and unmatched flags.
+- Credit settings and allocations.
+- Device enrollment and revocation.
+- Late-sale reconciliation.
 - Offline receipt and copy.
 
 Require:
 
+- Continuous connection state and waiting count through checkout.
 - No horizontal page scrolling.
-- Status and waiting count remain visible through checkout.
-- At least 44 × 44 px touch targets below 1024 px.
-- Complete phone tables with 12 px cells, 11 px headers, no wrapping and internal horizontal scrolling.
-- No phone table converted into cards.
-- Translated warnings and recovery instructions.
-- Latin digits.
-- Gregorian dates.
+- Targets of at least 44 × 44 px below 1024 px.
+- Full phone tables with internal horizontal scrolling.
+- 12 px phone cells and 11 px headers.
+- No conversion of phone tables into cards.
+- Paired translations.
+- Latin digits and Gregorian dates.
 - Tenant clock and time-zone formatting.
-- Correct Arabic print direction and escaped item notes.
+- Escaped and correctly directed document content.
 
-## 27. Independent-connection race under K2
+## 28. Independent-connection races under K2
 
-Use the proposed:
-
-```text
-src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
-```
+Use dedicated `*.pg.test.ts` suites only for actual connection contention.
 
 Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`.
 
-Verify the disposable local `TEST_PG_URL` target before running.
+Verify the separate disposable local `TEST_PG_URL` target.
 
-Use distinct PostgreSQL connections. Confirm separate backend identities and actual blocking.
+Use distinct PostgreSQL connections and confirm independent backend identities.
 
-1. Prepare one confirmed unpaid restaurant bill.
-2. Give devices A and B the same original version.
-3. Begin two separate settlement submissions.
-4. Hold the first transaction after acquiring the relevant lock.
-5. Verify the second transaction waits.
-6. Commit the first.
-7. Verify the second recovers the same identity when appropriate or records a competing payment conflict.
-8. Repeat with the other device winning.
-9. Repeat with a lost winner response.
+Hold the winning transaction at the relevant lock. Observe actual blocking. Exercise both winners.
 
-Require one final sale, invoice, accepted settlement, cash effect, inventory effect and ledger result.
+| Race | Required result |
+|---|---|
+| Two devices settle the same order | One sale. Matching retry recovers it. Different money enters review. |
+| Pending terminal registration versus POS settlement | The first committed state protects the order. No second sale or lost evidence. |
+| Pending terminal registration versus Orders settlement | Same protection in the second writer. |
+| Two orders claim one terminal transaction | One approved assignment. Competing evidence retained. |
+| A1 and A2 allocate against one customer | Aggregate reservations stay within remaining authorized capacity. |
+| Online credit versus offline allocation | The customer lock prevents double spending. |
+| Two managers decide the same review revision | One accepted decision. The other sees a stale revision or matching replay. |
+| Offline financial replay versus shift closure | Either ordinary posting precedes the closure or the sale enters late review. |
+| Two initial submissions reserve the same permanent action | One execution and one durable outcome. |
 
-Verify additional money remains visible when the losing request represents a different physical collection.
+Include interruption after the winner commits.
 
-Run:
+Reuse station 5.0's table-claim concurrency coverage unless the locking operation changes.
+
+Proposed suite commands:
 
 ```text
 npx jest --ci --runInBand --runTestsByPath src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
+npx jest --ci --runInBand --runTestsByPath src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts
+npx jest --ci --runInBand --runTestsByPath src/lib/pos/__tests__/offline-review-concurrency.pg.test.ts
 ```
 
-A skipped race is missing evidence.
+A skipped required race is missing evidence.
 
-Use PGlite for all non-race database behaviour.
+Use PGlite for every ordinary database case.
 
-## 28. Migration and tenant lifecycle
+## 29. Migration and populated tenant lifecycle
 
-For each PM-assigned migration:
+### All pending migrations in one transaction
 
-1. Replay through its immediate predecessor.
-2. Seed historical restaurant orders, batches, sales, customers and two-tenant records.
-3. Apply the migration inside the equivalent startup transaction.
-4. Confirm historical monetary values are unchanged.
-5. Confirm old orders and sales have no invented offline identity.
-6. Confirm missing credit assignments give zero.
-7. Check restricted-role RLS.
-8. Check tenant-qualified references and sequence uniqueness.
-9. Exercise rollback and fresh replay.
-10. Verify supported tenant deletion through `cascadeDeleteTenant`.
+1. Identify the journal entry immediately before the first pending offline migration.
+2. Create a migrated PGlite fixture using `createMigratedPglite({ until })`.
+3. Seed historical tenant, order, sale, customer and kitchen records.
+4. Start one outer transaction.
+5. Apply every pending migration in journal order through `applyJournaledMigration`.
+6. Deliberately fail the final migration inside the test transaction.
+7. Roll back the complete transaction.
+8. Verify earlier pending tables, indexes, policies, defaults, moved data and transaction bookkeeping did not survive.
+9. Repeat the entire set successfully.
+10. Separately replay the complete journal from an empty database.
 
-Use the supported no-profile, no-opening company fixture for complete deletion.
+Verify repeat safety for any migration that moves data.
 
-Separately exercise device, order, opening and sale reference deletion behaviour in isolated fixtures.
+Verify historical orders have no invented device, receipt, payment or handoff identities.
 
-Confirm the other tenant's records remain intact.
+Confirm default cap settings are resolved without rewriting existing customer data.
 
-Record the pre-existing POS profile and opening deletion limitation separately.
+### Populated tenant deletion
 
-## 29. Automated checks
+Create two independent fully populated tenants.
+
+Each must contain:
+
+- Restaurant activity and branches.
+- Users and applicable membership.
+- Profiles and profile assignments.
+- Openings and opening balances.
+- Submitted closures and reconciliation rows.
+- Devices, credentials and grants.
+- Credit allocations and consumption.
+- Restaurant orders and lines.
+- Kitchen batches and handoff history.
+- Sales, payments and receipts.
+- Permanent commands.
+- Review decisions and action events.
+- Terminal report coverage.
+- Approved late-sale reconciliation.
+
+Confirm ordinary deletion refuses unresolved exposure where required.
+
+Complete the authorized disposition of the deleting tenant's synthetic evidence.
+
+Run the existing authorized tenant lifecycle against tenant A in the isolated fixture.
+
+Verify no new or existing POS reference prevents deletion.
+
+Verify tenant A's owned offline data is removed.
+
+Compare tenant B's original row identities, financial values, queue, reports, receipts, allocations and credentials.
+
+They must remain unchanged.
+
+Also test independent lifecycle pointer and constraint failures.
+
+## 30. Focused automated checks
 
 Proposed focused suites:
 
 ```text
-npx jest --ci --runInBand offline-device offline-grant offline-authority
-npx jest --ci --runInBand offline-store offline-queue offline-worker
-npx jest --ci --runInBand offline-sync offline-quarantine offline-review
-npx jest --ci --runInBand offline-settlement offline-credit offline-receipt
-npx jest --ci --runInBand offline-kitchen offline-handoff
+npx jest --ci --runInBand offline-device offline-credential offline-grant offline-authority
+npx jest --ci --runInBand offline-store offline-worker offline-queue
+npx jest --ci --runInBand offline-sync offline-permanent-command offline-savepoint
+npx jest --ci --runInBand offline-quarantine offline-review offline-reauthorization
+npx jest --ci --runInBand offline-kitchen offline-handoff offline-delivery
+npx jest --ci --runInBand offline-settlement offline-receipt offline-late-sale
+npx jest --ci --runInBand offline-credit offline-terminal offline-settings
+npx jest --ci --runInBand offline-migration offline-delete-tenant
 npx jest --ci --runInBand checkout-intent sale-idempotency sale-idempotency-rollback
 npx jest --ci --runInBand shift-expected-cash qa-shift-cash-guard tenders
-npx jest --ci --runInBand branch-scope-strict-404
+npx jest --ci --runInBand branch-scope-strict-404 branch-writers-ratchet
 ```
 
-Use future discoverable Playwright workflows under `e2e/tests/ui-workflows/`:
+Use discoverable workflows under `e2e/tests/ui-workflows/`.
+
+Proposed names:
 
 ```text
 12-offline-pos.spec.ts
 13-offline-pos-recovery.spec.ts
+14-offline-pos-reconciliation.spec.ts
 ```
 
-Confirm the selected two-digit names remain available when implementation starts.
+Confirm the two-digit names remain available when implementation starts.
 
 ```text
 npx playwright test --list
 npx playwright test --list --project=ui-workflows
 npx playwright test --project=ui-workflows 12-offline-pos.spec.ts
 npx playwright test --project=ui-workflows 13-offline-pos-recovery.spec.ts
+npx playwright test --project=ui-workflows 14-offline-pos-reconciliation.spec.ts
 ```
 
-Verify the expected titles appear in the inventory. An empty test selection is a failed verification.
+Verify expected titles appear in the inventory. An empty selection fails verification.
 
-Run all four gates:
+## 31. Delivery gates
+
+Run:
 
 ```text
 npx tsc --noEmit --incremental false -p .
@@ -961,35 +1302,37 @@ npm run validate:migrations
 npx jest --ci
 ```
 
-Record zero lint errors, migration validation, unit results, focused persistence results and the separate K2 outcome.
+Require zero lint errors.
 
-## 30. Acceptance record
+Record the focused persistence results, separate K2 outcomes, browser feasibility evidence, responsive matrix and financial comparisons.
 
-Complete the following record with measured results after implementation.
+Preserve independent review under K3.
+
+## 32. Acceptance record
+
+Complete this record after implementation.
 
 | Criterion | Required evidence |
 |---|---|
-| SC-001 | 40 eligible cash orders, two devices, two hours, all synchronized within five minutes. |
-| SC-002 | 20 reloads and 10 restarts with complete recoverability. |
-| SC-003 | 100 repeated submissions including 24 hours, 72 hours and 30 days. One order and at most one sale per completed identity. |
-| SC-004 | 50 interrupted payments. Zero duplicate business effects. |
-| SC-005 | 40 cash sales with change. KWD 0.000 unexplained difference. |
-| SC-006 | Six GCC currencies. Exact matching and rejection of inconsistent totals. |
-| SC-007 | 30 batches. One traceable disposition each. Zero repeated original instructions. |
-| SC-008 | 20 connection interruptions. Ordered recovery with no dependent bypass. |
-| SC-009 | 20 conflict cases. No silent overwrite. |
-| SC-010 | All credit scenarios stay within both caps and produce zero drawer cash. |
-| SC-011 | 20 electronic attempts. No early success or automatic repeat charge. |
-| SC-012 | No selling beyond the authorized time. Earlier evidence remains recoverable. |
-| SC-013 | Ten revoked and ten expired scenarios. No unauthorized posting or lost money. |
-| SC-014 | Two tenants and two branches each. Zero unauthorized access or delivery. |
-| SC-015 | 100 receipts and 30 copies. Permanent unique invoice linkage. |
-| SC-016 | Complete late-action history and explicit closed-shift disposition. |
-| SC-017 | Service failure shown within ten seconds. Exact unresolved counts. |
-| SC-018 | All eight width and language combinations pass. |
+| SC-001 | 40 eligible orders, two devices, two hours, all synchronized within five minutes. |
+| SC-002 | 20 reloads and 10 restarts with complete recovery of intact evidence. |
+| SC-003 | 100 repeated submissions including online first commits and recovery after 24 hours, 72 hours and 30 days. |
+| SC-004 | 50 interrupted payment attempts with zero duplicate business effects. |
+| SC-005 | 40 cash sales with change and KWD 0.000 unexplained difference. |
+| SC-006 | Six GCC currencies, stable line ordering, exact receipt agreement and rejection of inconsistent totals. |
+| SC-007 | 30 kitchen batches with complete disposition, including delayed reconnect after departure. |
+| SC-008 | 20 connection interruptions with ordered automatic recovery. |
+| SC-009 | 20 conflict cases with zero silent overwrite. |
+| SC-010 | All credit scenarios remain within customer and installation limits across branches and cashiers. |
+| SC-011 | 20 electronic attempts with no premature success, no repeat charge and durable unmatched escalation. |
+| SC-012 | No new selling beyond verified authority. Earlier evidence remains recoverable. |
+| SC-013 | Ten revoked and ten expired cases with protected money and authorized resolution. |
+| SC-014 | Two tenants with two branches each. Zero unauthorized access, delivery or decision. |
+| SC-015 | 100 receipts and 30 copies with permanent unique invoice linkage. |
+| SC-016 | Complete late-action audit and explicit append-only reconciliation without modifying submitted closures. |
+| SC-017 | Unsuccessful service check visible within ten seconds. Exact waiting count throughout. |
+| SC-018 | All eight responsive and language combinations pass. |
 
-Record the implementation revision, device versions, migration tags, isolated fixture identity, measured timings, failures, retests and unresolved findings.
+Record the implementation revision, browser versions, authenticator combinations, migration tags, measured timings, observed lock waits, failures, retests and unresolved findings.
 
-Require independent review and the heavy-tier gates before merge.
-
-Passing this guide supplies the offline evidence for G3. The full restaurant pilot rehearsal remains a separate acceptance gate.
+Passing this guide supplies the offline evidence for G3. The complete restaurant pilot rehearsal remains a separate acceptance gate.

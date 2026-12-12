@@ -1,54 +1,127 @@
 # Device enrollment and readiness contract
 
-All routes below are proposed additions under `/api/pos/offline`.
+All routes below are proposed under `/api/pos/offline`.
 
-The [data model](../data-model.md) defines the original scope and device identity.
+The [data model](../data-model.md) defines installation, personal credential, grant and company settings.
 
-## Common rules
+## 1. Common rules
 
 Use `validateBody`, `validateParams` and `validateSearchParams`.
 
-Resolve `authWithCompany()` for normal operations.
+Resolve `authWithCompany()` for authenticated operations.
 
-Use tenant transactions and explicit tenant predicates. Validate branch access, restaurant activity, POS profile, active user, linked account, membership and every referenced record.
+Use `withAuthTenant`, `withAuthTenantTransaction` or the corresponding authorized tenant context.
 
-Read current effective permissions. Default role names alone are insufficient.
+Qualify every tenant row explicitly. Verify the actual activity, original branch, profile, current membership, company user and linked account.
 
-`manageRestaurantOrders` is not a default cashier permission in the inspected `roles.ts`. A prepared restaurant cashier needs the applicable effective restaurant and payment permissions.
+Apply `requireBranchAccess`, `scopeOf`, `visibleRow` and applicable company restrictions.
 
-Use concealed 404 responses for inaccessible objects.
+The inspected `roles.ts` does not grant `manageRestaurantOrders` to the default cashier role. Prepare restaurant users with the actual effective permissions required by their operations.
 
-Require same-origin requests for state changes. Do not place grants, device proofs or recovery evidence in URLs.
+Require same-origin state changes.
 
-Use `Cache-Control: private, no-store` for all responses.
+Use `Cache-Control: private, no-store` for authenticated responses.
 
-Use UUID `Idempotency-Key` values for retriable mutations. Bind retries to their original actor, tenant, branch, target and canonical fingerprint.
+Do not place grants, challenges, installation signatures or private evidence in URLs.
 
 | Status | Meaning |
 |---|---|
-| 400 | Malformed or unsupported input. |
-| 401 | Current company authentication required. |
-| 403 | Insufficient permission, invalid proof or confirmed authority loss. |
-| 404 | Missing or concealed resource. |
-| 409 | Conflicting enrollment, version or readiness state. |
-| 422 | Reused key with changed content or invalid required business evidence. |
-| 429 | Rate limited. Respect `Retry-After`. |
-| 503 | Temporary service or transaction failure. |
+| 400 | Invalid request or unsupported format. |
+| 401 | Online company authentication required. |
+| 403 | Missing permission, failed proof or confirmed authority loss. |
+| 404 | Absent or concealed resource. |
+| 409 | Incompatible enrollment, revision or business state. |
+| 422 | Invalid evidence, monetary precision or changed idempotent content. |
+| 429 | Rate limited. |
+| 503 | Temporary service failure. |
 
-A failed request cannot silently replace a device or extend a grant.
+Use UUID `Idempotency-Key` values for retriable mutations unless the operation is a single-use authentication ceremony.
 
-## 1. Enroll a register
+## 2. Prepared-register installation
 
-`POST /api/pos/offline/devices`
+Provide a dedicated installation page and manifest.
 
-**Permission.** Authenticated owner or manager with effective `managePOS` and access to the original branch.
+On the tenant origin:
+
+```json
+{
+  "id": "/pos/register",
+  "start_url": "/pos/register",
+  "scope": "/pos/",
+  "display": "standalone"
+}
+```
+
+Keep ordinary account and dashboard manifests unchanged.
+
+Supply the normal required icons and translated application identity.
+
+Install a neutral locked entry containing no company business data.
+
+Verify the installed application's own storage and origin before preparation.
+
+The existing root service worker handles only the prepared register entry, its approved POS navigation and exact shell assets.
+
+Use the verified active cache for the launch entry.
+
+Limit ordinary prepared POS network navigation to three seconds before the locked offline fallback.
+
+Do not cache personalized HTML, RSC payloads, authentication responses, business APIs or unrelated applications.
+
+Version every shell asset through a generated build manifest with content digests.
+
+An incomplete update must leave the active shell available.
+
+## 3. Issue a challenge
+
+`POST /api/pos/offline/challenges`
+
+**Permission.** Current company authentication and the permission required by the requested ceremony.
 
 **Request.**
 
 ```json
 {
-  "branchId": "10000000-0000-4000-8000-000000000001",
-  "posProfileId": "20000000-0000-4000-8000-000000000001",
+  "purpose": "credential_register",
+  "deviceId": "10000000-0000-4000-8000-000000000001"
+}
+```
+
+Allowed purposes:
+
+- `enroll`.
+- `credential_register`.
+- `credential_assert`.
+- `grant_issue`.
+- `prepare`.
+- `sync`.
+
+Enrollment supplies its intended profile, branch and public-key fingerprint before a device ID exists.
+
+Generate a cryptographically random challenge of at least 32 bytes.
+
+Bind the challenge to the current tenant, actor, applicable branch, purpose, online session and installation identity.
+
+Store its digest and expiry. Consume it atomically once.
+
+**Response.** 200 with opaque challenge ID, challenge, expected purpose, applicable registration or assertion parameters and expiry.
+
+**Errors.** Reject an incompatible original binding or already consumed challenge.
+
+**Idempotency.** A new challenge creates no business effect. A consumed challenge cannot authorize another operation.
+
+## 4. Enroll a register
+
+`POST /api/pos/offline/devices`
+
+**Permission.** Owner or manager with effective `managePOS` and access to the original branch.
+
+**Request.**
+
+```json
+{
+  "branchId": "20000000-0000-4000-8000-000000000001",
+  "posProfileId": "30000000-0000-4000-8000-000000000001",
   "label": "Dining register 1",
   "publicKey": {
     "kty": "EC",
@@ -56,30 +129,26 @@ A failed request cannot silently replace a device or extend a grant.
     "x": "base64url-public-coordinate",
     "y": "base64url-public-coordinate"
   },
-  "challengeId": "30000000-0000-4000-8000-000000000001",
+  "challengeId": "40000000-0000-4000-8000-000000000001",
   "deviceProof": "base64url-signature"
 }
 ```
 
-The browser generates a non-extractable signing key before enrollment.
+The installation generates a non-extractable private signing key locally.
 
-Obtain a short-lived one-use server challenge through the authenticated device preparation operation. Sign the challenge, intended scope and public-key fingerprint.
+Verify the challenge signature and the original enrollment binding.
 
-Verify:
+Require an active tenant, restaurant activity, branch and valid profile.
 
-1. Effective manager permission.
-2. Active tenant, restaurant activity and branch.
-3. Active profile belonging to that branch.
-4. Public key shape, algorithm and proof of possession.
-5. No outstanding enrollment replacement conflict.
+The installation key must survive an IndexedDB close and reopen.
 
-Generate the device UUID and unused receipt prefix on the server.
+Generate the device UUID and unused receipt prefix server-side.
 
 **Response.** 201.
 
 ```json
 {
-  "deviceId": "40000000-0000-4000-8000-000000000001",
+  "deviceId": "10000000-0000-4000-8000-000000000001",
   "receiptPrefix": "7D31A4C2",
   "grantVersion": 1,
   "status": "enrolled",
@@ -87,62 +156,31 @@ Generate the device UUID and unused receipt prefix on the server.
 }
 ```
 
-**Errors.** Common errors. Return 409 for a conflicting existing key or attempted replacement.
+**Errors.** 409 for conflicting public-key ownership or unreconciled replacement exposure.
 
-**Idempotency.** An identical authorized retry returns the existing enrollment. Do not allocate another prefix.
+**Idempotency.** Recover the same authorized enrollment after a lost response. Never issue another prefix for the identical request.
 
-**Audit.** Record the manager, branch, profile, public-key thumbprint and server time. Exclude private material.
+**Audit.** Record manager, profile, branch, thumbprint and server time.
 
-## 2. Obtain a device challenge
+## 5. List and revoke installations
 
-`POST /api/pos/offline/challenges`
-
-**Permission.** Current authorized company user for the requested operation. Enrollment requires the enrollment permission.
-
-**Request.**
-
-```json
-{
-  "purpose": "prepare",
-  "deviceId": "40000000-0000-4000-8000-000000000001"
-}
-```
-
-Allowed purposes are enrollment, initial grant issuance, snapshot preparation and ordinary synchronization.
-
-Enrollment supplies the public-key thumbprint before a device ID exists.
-
-**Response.** 200 with a random challenge, opaque challenge ID, original purpose and server expiry.
-
-Expire within five minutes. Bind the challenge to the authenticated actor, tenant, purpose and requested installation.
-
-**Errors.** Common errors. Conceal inaccessible existing devices.
-
-**Idempotency.** A challenge is single-use. A repeated request can obtain a fresh challenge. It cannot create business effects.
-
-The challenge operation does not issue offline selling authority.
-
-## 3. List enrolled registers
+### List
 
 `GET /api/pos/offline/devices?branchId={branchId}`
 
-**Permission.** Owner or manager with `managePOS` and current branch access.
+**Permission.** Effective enrollment administration permission and applicable branch access.
 
-**Response.** Return the permitted devices, labels, status, prefix, profile, last authorized synchronization, outstanding review count and effective device credit cap.
+Return authorized device identity, label, profile, prefix, status, last synchronization and unresolved exposure summary.
 
-Do not return signed grants, credential identifiers, private keys or recovery payloads.
+Exclude grants and personal credential material.
 
-**Errors.** Common read errors.
+Read only.
 
-**Idempotency.** Read only.
-
-## 4. Revoke a register
+### Revoke
 
 `POST /api/pos/offline/devices/{deviceId}/revoke`
 
-**Permission.** Same as enrollment. Validate the stored branch.
-
-**Request.**
+**Permission.** Same as enrollment. Verify the stored original branch.
 
 ```json
 {
@@ -151,80 +189,120 @@ Do not return signed grants, credential identifiers, private keys or recovery pa
 }
 ```
 
-**Processing.**
+Lock the enrollment. Validate the expected version. Increment it once and record the reviewing actor and revocation time.
 
-1. Lock the enrollment.
-2. Check the current version.
-3. Record manager, reason and server time.
-4. Increment the grant version.
-5. Revoke ordinary selling and synchronization authority.
-6. Preserve outstanding evidence and historical public-key verification.
+Prevent ordinary selling and synchronization. Preserve the historical verification key and protected evidence channel.
 
-**Response.** 200 with device ID, revoked state, new version and revocation time.
+**Response.** 200 with device identity, new version, revocation time and retained recovery requirement.
 
-**Errors.** 409 for an unexpected version. Return the existing committed decision for a matching retry.
+**Errors.** 409 for a competing version or outstanding replacement attempt.
 
-**Idempotency.** Increment once. Repeating the original request must preserve the first revocation time.
+**Idempotency.** Matching retries return the recorded revocation.
 
-**Realtime.** Refresh current access and affected sessions through the existing scope mechanisms. Do not depend on an offline device receiving the event.
+A revoked device is retired. A replacement requires a new key and prefix after prior exposure is reconciled.
 
-## 5. Issue an offline grant
+## 6. Register a personal unlock credential
+
+`POST /api/pos/offline/credentials`
+
+**Permission.** Freshly authenticated company cashier on the enrolled installation.
+
+Use the `credential_register` challenge.
+
+Generate registration options with:
+
+- Exact trusted relying-party ID and origin.
+- Opaque user handle bound to the company user.
+- ES256.
+- User verification required.
+- PRF support requested.
+- Existing credential exclusions where applicable.
+
+**Request.** Challenge ID, device ID and the complete WebAuthn registration response.
+
+Verify registration with `@simplewebauthn/server`.
+
+Validate the trusted origin, relying party, challenge, user verification, supported public-key algorithm and original user binding.
+
+Persist the verified public-key record, credential identity, counter and version.
+
+**Response.** 201 with binding identity, public verification descriptor and requirement for a verification assertion.
+
+**Errors.**
+
+- 403 `CREDENTIAL_BINDING_INVALID`.
+- 409 `CREDENTIAL_ALREADY_BOUND`.
+- 409 `UNLOCK_UNAVAILABLE`.
+- 422 `UNSUPPORTED_CREDENTIAL`.
+
+**Idempotency.** Recover an existing verified registration for the same ceremony. Never register another user's credential silently.
+
+## 7. Verify personal possession online
+
+`POST /api/pos/offline/credentials/{credentialId}/verify`
+
+**Permission.** The original authenticated cashier and enrolled device.
+
+Require a fresh `credential_assert` challenge.
+
+Use the original credential ID in `allowCredentials`. Require user verification.
+
+Verify the assertion against the registered public key with `@simplewebauthn/server`.
+
+Check challenge, origin, relying party, user handle, credential binding, flags, signature and applicable counter.
+
+Require local PRF evaluation and successful cryptographic wrapping and unwrapping.
+
+Do not send the PRF result to the server.
+
+**Response.** 200 with verified credential version, signed public unlock descriptor and successful ceremony reference.
+
+**Errors.** Reject expired challenges, mismatched credential, invalid assertion, unexpected counter regression and unsupported PRF.
+
+**Idempotency.** One successful assertion consumes one challenge. A repeated challenge cannot create new authority.
+
+## 8. Issue an offline grant
 
 `POST /api/pos/offline/grants`
 
-**Permission.** Fresh authenticated company sign-in on an enrolled device. Require effective restaurant management and applicable POS and sale permissions.
+**Permission.** Existing fresh company authentication on the enrolled installation with successful personal verification and applicable restaurant and sale permissions.
+
+The fresh sign-in proof is issued from the successful company authentication boundary. It cannot originate from a session refresh.
 
 **Request.**
 
 ```json
 {
-  "deviceId": "40000000-0000-4000-8000-000000000001",
-  "challengeId": "30000000-0000-4000-8000-000000000002",
+  "deviceId": "10000000-0000-4000-8000-000000000001",
+  "credentialId": "50000000-0000-4000-8000-000000000001",
+  "challengeId": "40000000-0000-4000-8000-000000000002",
   "deviceProof": "base64url-signature",
-  "credentialIdDigest": "sha256-hex",
   "signInProof": "single-use-opaque-proof"
 }
 ```
 
-Verify the original company sign-in event and consume its one-use proof atomically.
+Use the stored verified credential. Do not trust a submitted credential digest.
 
-A JWT refresh is insufficient.
+Consume the original proof and grant challenge once within five minutes.
 
-Verify the enrolled public key, current enrollment version, active user, account, membership, activity, branch and profile assignment.
+Verify current user, active account, membership, tenant, restaurant activity, branch, assigned profile, enrolled public key and current versions.
 
-Validate the personal unlock credential binding established in the authenticated preparation ceremony.
+Sign a grant containing:
 
-**Response.** 201 with the signed grant, trusted verification key ID, server time and recovery public-key information.
+| Claim | Required fact |
+|---|---|
+| `iss`, `aud`, `jti` | Trusted issuer, offline POS audience and unique grant. |
+| `tenantId`, `userId`, `membershipId` | Original company and actor. |
+| `activityId`, `branchId` | Original restaurant scope. |
+| `deviceId`, `deviceKeyThumbprint` | Enrolled installation. |
+| `grantVersion` | Current enrollment version. |
+| `credentialId`, `credentialVersion`, `credentialDigest` | Verified personal unlock binding. |
+| `posProfileId` | Original register. |
+| `allowedActions` | Effective permitted operations. |
+| `idleMinutes` | Current tenant setting or five-minute default. |
+| `iat`, `exp` | Server issue time and expiry within 86,400 seconds. |
 
-Illustrative signed claims:
-
-```json
-{
-  "iss": "pospay",
-  "aud": "restaurant-pos-offline",
-  "jti": "50000000-0000-4000-8000-000000000001",
-  "tenantId": "60000000-0000-4000-8000-000000000001",
-  "activityId": "70000000-0000-4000-8000-000000000001",
-  "branchId": "10000000-0000-4000-8000-000000000001",
-  "deviceId": "40000000-0000-4000-8000-000000000001",
-  "userId": "80000000-0000-4000-8000-000000000001",
-  "posProfileId": "20000000-0000-4000-8000-000000000001",
-  "grantVersion": 1,
-  "idleMinutes": 5,
-  "allowedActions": [
-    "order.create",
-    "line.add",
-    "kitchen.send",
-    "sale.create"
-  ],
-  "iat": 1797076800,
-  "exp": 1797163200
-}
-```
-
-The actual signed claims also bind the membership, device key thumbprint and personal credential digest.
-
-Use a maximum `exp - iat` of 86,400 seconds.
+**Response.** 201 with signed grant, trusted public verification material, recovery key ID and server time.
 
 **Errors.**
 
@@ -236,65 +314,81 @@ Use a maximum `exp - iat` of 86,400 seconds.
 - 409 `DEVICE_SCOPE_CHANGED`.
 - 409 `UNLOCK_UNAVAILABLE`.
 
-**Idempotency.** An interrupted issuance must never extend the original expiry. Recover the same issuance within its authenticated ceremony where safe. Otherwise require another genuine online sign-in.
+**Idempotency.** Recovery of interrupted issuance cannot increase the original expiry. Require fresh sign-in when the ceremony cannot be recovered safely.
 
-Never use ordinary idempotency response storage to persist a reusable grant in cleartext.
+Never store a reusable grant inside the ordinary idempotency response table.
 
-## 6. Download selling information
+## 9. Unlock locally
+
+This operation makes no network request.
+
+1. Verify the signed original public unlock descriptor.
+2. Generate a fresh random challenge of at least 32 bytes.
+3. Bind it to the current locked partition and original credential.
+4. Require WebAuthn user verification and PRF output.
+5. Validate the assertion locally against the registered public key.
+6. Consume the local challenge once.
+7. Derive the wrapping key and unwrap the original data key.
+8. Validate the encrypted grant, installation key and elapsed authority.
+9. Restore the authorized local projection.
+
+Use the verification algorithm in [research.md](../research.md#5-how-is-a-personal-unlock-credential-established).
+
+Expire the local challenge after 60 seconds.
+
+Reject mismatched origin, credential, signature, user verification, challenge or user binding.
+
+A successful personal assertion cannot renew authority or create a new company session.
+
+Lock on cold start, idle timeout and scope change. Clear decrypted data on lock.
+
+Allow only the original cashier to unlock. Provide online recovery when personal verification is unavailable.
+
+### Replacement
+
+Require a fresh authenticated credential registration and verification.
+
+An existing personal credential must unlock the old partition before rewrapping.
+
+If it is unavailable, preserve the sealed original evidence for recovery. Never grant the replacement credential access to another partition.
+
+Revoke the old binding, advance its version and issue new authority only through fresh online sign-in.
+
+## 10. Download selling information
 
 `POST /api/pos/offline/snapshot`
 
-**Permission.** Current company authentication, active device proof and effective restaurant, POS and sale access.
+**Permission.** Current original company user, active enrolled installation, valid grant, applicable restaurant and payment authority.
 
-**Request.**
+**Request.** Device ID, grant ID, explicitly named original opening, preparation challenge and device proof.
 
-```json
-{
-  "deviceId": "40000000-0000-4000-8000-000000000001",
-  "grantId": "50000000-0000-4000-8000-000000000001",
-  "posOpeningEntryId": "90000000-0000-4000-8000-000000000001",
-  "challengeId": "30000000-0000-4000-8000-000000000003",
-  "deviceProof": "base64url-signature"
-}
-```
+Resolve the original opening, cashier, active profile, warehouse and branch inside the tenant transaction.
 
-Resolve the original opening through `resolveBranch` with the shift source and actual cashier.
+Use `resolveBranch` with the shift source for ordinary preparation.
 
-Validate opening status, original branch, profile, warehouse and authorized user. Validate branch activity independently of branch visibility.
+Validate every restaurant, item, modifier, tax, customer and assignment reference.
 
-Require the selling grant and device to match the original actor and enrollment version.
+Apply `requireCompanyScreen` for restricted table discovery and assignment.
 
-**Response.** 200.
+**Response.** 200 with:
 
-| Field | Content |
-|---|---|
-| `snapshotId` | Unique snapshot identity. |
-| `serverTime` | Server time of the consistent read. |
-| `grantExpiresAt` | Existing grant expiry. |
-| `scope` | Tenant, activity, branch, user, device, profile, warehouse and opening. |
-| `currency` | Supported GCC currency. |
-| `display` | Language, time zone, calendar, clock and receipt configuration. |
-| `permissions` | Effective permitted offline operations. |
-| `profile` | Applicable POS rules and enabled methods. |
-| `catalog` | Eligible items, categories, modifier groups, exact prices and selling rules. |
-| `taxes` | Applicable calculation inputs and exact authorized tax evidence. |
-| `customers` | Eligible scoped customer identifiers, labels, relevant tax facts and allocation references. |
-| `allowances` | Customer assignment IDs, remaining amounts and aggregate device remainder. |
-| `runningBills` | Authorized confirmed station 5.0 bill projections and exact versions. |
-| `tables` | Permitted last-known assignment and availability information. |
-| `priceEvidence` | Signed authorized snapshot manifest and verifiable record digests. |
-| `formatVersion` | Supported client data format. |
-
-Respect `requireCompanyScreen` for available or reserved table discovery and assignment.
-
-A branch-scoped user can receive visible existing restaurant bills through the scoped order query.
-
-Exclude inaccessible table directories and unrelated customer data.
+- Snapshot ID, format version and server time.
+- Existing grant expiry.
+- Original tenant, user, membership, activity, branch, device, opening, warehouse and profile.
+- Currency and tenant display settings.
+- Effective permissions and enabled payment methods.
+- Menu, item groups, modifiers, taxes and exact pricing evidence.
+- Minimum eligible customer data and tax facts.
+- Customer assignments and installation-wide generation consumption.
+- Confirmed running orders, exact versions, payment guards and kitchen facts.
+- Authorized table information.
+- Receipt and ticket presentation inputs.
+- Signed manifest and independently verifiable historical price records.
 
 **Errors.**
 
-- 403 for confirmed loss of authority.
-- 404 for an inaccessible requested opening or device.
+- 403 for confirmed authority loss.
+- 404 for concealed resources.
 - 409 `OPEN_SHIFT_REQUIRED`.
 - 409 `REGISTER_MISMATCH`.
 - 409 `SNAPSHOT_INCOMPLETE`.
@@ -302,93 +396,183 @@ Exclude inaccessible table directories and unrelated customer data.
 - 409 `RECONCILIATION_REQUIRED`.
 - 503 for temporary failure.
 
-**Idempotency.** Downloading the snapshot does not issue a new grant, consume credit or clear attempts. An existing allocation cannot be duplicated by repeated downloads.
+**Idempotency.** Repeated downloads do not issue grants, replenish credit, release attempts or discard evidence.
 
-The client marks a snapshot active only after complete validation and an atomic local write.
+Activate the complete snapshot atomically.
 
-Do not overwrite an unresolved local change with refreshed server data.
+Keep earlier signed evidence referenced by unresolved commands.
 
-## 7. Confirm preparation
+## 11. Confirm readiness
 
 `POST /api/pos/offline/ready`
 
-**Permission.** Same current device and cashier authority as the snapshot.
+**Permission.** Original authorized cashier and installation.
 
-**Request.** Device ID, grant ID, snapshot ID, manifest digest, last local sequence and confirmation that storage, shell and unlock checks succeeded.
+**Request.** Device ID, original grant, snapshot ID, verified manifest digest, installation counters and successful local checks.
 
-**Response.** 200 with confirmed snapshot identity, server time, readiness and any detected recovery gap.
+Require:
 
-A different snapshot, unexpected counter reset or incomplete local setup returns 409.
+- Secure context.
+- Verified complete shell.
+- Confirmed personal credential and working installation proof.
+- Valid signed authority.
+- Confirmed active opening and current profile.
+- Complete selling information.
+- Supported currency.
+- Sufficient durable storage.
+- Recoverable encrypted data.
+- No unexplained counter reset or outstanding replacement exposure.
 
-**Idempotency.** Repeated confirmation of the same snapshot returns the original synchronization boundary. It does not repeatedly move the offline deadline.
+**Response.** 200 with the confirmed preparation time, original snapshot identity and readiness.
 
-The browser displays readiness only after its local transaction and this confirmation succeed.
+**Errors.** 409 for incomplete preparation, incompatible version or detected data gap.
 
-## 8. Configure offline credit
+**Idempotency.** Retry of the same confirmation returns its original boundary.
+
+The first delivery slice proves readiness without enabling offline business mutations.
+
+Later slices expose only their fully implemented eligible operations.
+
+## 12. Read offline settings
+
+`GET /api/pos/offline/settings`
+
+**Permission.** Authenticated company-level access through `requireCompanyScreen`.
+
+Return only authorized sections.
+
+- `manageCustomerCredit` receives both cap settings.
+- `manageSettings` receives idle minutes.
+- A user with both receives the complete response.
+- An applicable setting is excluded when its permission is absent.
+
+**Response.**
+
+```json
+{
+  "currency": "KWD",
+  "revision": "3",
+  "credit": {
+    "customerCap": "10.000",
+    "deviceCap": "50.000",
+    "source": "currency_default"
+  },
+  "idleMinutes": 5
+}
+```
+
+Return each effective field's source when some settings are explicit.
+
+Resolve M2 defaults from the tenant currency. A missing customer credit limit or assignment still gives zero usable allowance.
+
+**Errors.** 401 without authentication. 403 without company scope or any relevant permission.
+
+**Idempotency.** Read only.
+
+## 13. Change offline settings
+
+`PUT /api/pos/offline/settings`
+
+**Permission.** Company-level access. Check each supplied section independently.
+
+**Request.**
+
+```json
+{
+  "expectedRevision": "3",
+  "currency": "KWD",
+  "credit": {
+    "customerCap": "10.000",
+    "deviceCap": "50.000"
+  },
+  "idleMinutes": 5,
+  "reason": "Approved restaurant register policy"
+}
+```
+
+Accept a permitted subset. Reject the complete request if any submitted field is unauthorized.
+
+Require:
+
+- `manageCustomerCredit` for either cap.
+- `manageSettings` for idle minutes.
+- Supported actual company currency.
+- Exact non-negative monetary text.
+- Positive whole idle minutes.
+- Current settings revision and non-empty reason.
+
+Serialize through the tenant configuration lock.
+
+Use only the three targeted tenant-owned settings keys.
+
+Apply changes to future authorized snapshots. Freeze new credit capacity where reductions fall below outstanding exposure.
+
+Do not release active reservations or change a previously captured amount.
+
+**Response.** 200 with the new revision, effective authorized values and any outstanding exposure warning.
+
+**Errors.** 409 for stale revision or currency change. Return 422 for invalid monetary precision.
+
+**Idempotency.** A matching key recovers the original response. A changed body under that key fails.
+
+**Audit.** Record original and new values, actor, time and reason.
+
+## 14. Assign offline credit
 
 `PUT /api/pos/offline/devices/{deviceId}/credit`
 
-**Permission.** Authorized owner or manager with `managePOS`, `manageCustomerCredit` and applicable branch access.
+**Permission.** Company-level `manageCustomerCredit`.
+
+Verify the original enrolled branch and customer eligibility.
 
 **Request.**
 
 ```json
 {
   "currency": "KWD",
-  "deviceCap": "20.000",
+  "settingsRevision": "4",
   "allocations": [
     {
-      "customerId": "a0000000-0000-4000-8000-000000000001",
-      "amount": "10.000"
+      "customerId": "60000000-0000-4000-8000-000000000001",
+      "amount": "6.000"
     }
   ],
   "reason": "Dinner service allocation"
 }
 ```
 
-Validate each customer, currency and amount. Preserve the approved customer-level offline cap separately from the device allocation.
+Do not accept client-supplied overrides of tenant caps.
 
-Lock customer rows in stable order. Check the total assigned to all devices and existing financial exposure. Lock the device before changing its applicable generation.
+Lock customers in stable UUID order. Lock the enrolled device.
 
-Do not release an unreconciled assignment to another device.
+Calculate actual posted outstanding exposure and reservations across all branches.
 
-**Response.** 200 with the confirmed allocation generation, permitted assigned amount and remaining device cap.
+Require the constraints in [data-model.md](../data-model.md#29-pos_offline_credit_allocations).
 
-**Errors.** 409 for outstanding exposure or an exceeded cap. Return 422 for invalid monetary precision.
+Reject issuing or replacing an unreconciled generation.
 
-**Idempotency.** Apply one allocation generation per original command. Repeated requests cannot create additional capacity.
+**Response.** 200 with generation ID, authorized assignments, customer limits, device cap, confirmed consumption and remaining capacity.
 
-## 9. Change the idle interval
+**Errors.** 409 for an exceeded cap, outstanding previous generation or changed eligible exposure. Return 422 for invalid precision.
 
-Use the existing authenticated tenant settings write path for `pos_offline_idle_minutes`.
+**Idempotency.** A retry returns the same generation. It cannot create additional allowance.
 
-**Permission.** Effective `manageSettings`.
+## 15. Reconcile an allocation generation
 
-**Request.** A positive whole number of minutes.
+`POST /api/pos/offline/devices/{deviceId}/credit/reconcile`
 
-**Response.** Confirm the tenant-owned value. Missing configuration resolves to five minutes.
+**Permission.** Company-level `manageCustomerCredit`.
 
-**Errors.** Reject zero, negative, fractional or unsupported input. Reject attempts to modify another tenant.
+**Request.** Generation ID, expected generation state, confirmed command identities, original reason and a stable decision ID.
 
-**Idempotency.** Repeating the same setting preserves its value.
+Verify every consumption, outstanding action and prior protected recovery receipt.
 
-Apply the new interval to subsequent signed preparation. A client-supplied offline setting change is invalid.
+Require an accounted final device sequence for the generation. A missing device or unexplained sequence gap requires explicit reviewed exposure disposition.
 
-## 10. Readiness and launch contract
+Close the generation only after all accepted consumption is posted or accounted for and unused capacity is confirmed.
 
-Readiness requires all of:
+**Response.** Confirmed consumption, released capacity, remaining unresolved exposure and final generation state.
 
-- Secure browser context.
-- Enrolled device and functioning proof key.
-- Fresh signed authority for the current cashier.
-- Verified personal unlock.
-- Complete scoped selling snapshot.
-- Matching active opening, profile and warehouse.
-- Supported currency and exact pricing data.
-- Verified complete POS shell.
-- Available durable storage and capacity.
-- No unaccounted installation reset.
+**Errors.** 409 `EXPOSURE_UNRESOLVED` for missing, uncertain or quarantined financial evidence.
 
-The offline shell must remain operable without contacting `/api/auth`, `/account` or the company server layout.
-
-An unavailable prerequisite produces a translated explanation and disables offline acceptance.
+**Idempotency.** Repeated reconciliation cannot release the same capacity twice.

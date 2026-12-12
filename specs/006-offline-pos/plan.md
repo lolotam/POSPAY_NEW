@@ -8,56 +8,57 @@
 
 Keep a prepared restaurant register usable during an internet outage.
 
-Save accepted actions in IndexedDB before reporting success. Restore running bills, kitchen submissions, payment attempts and receipts after a reload or restart. Keep the original identities throughout recovery.
+Save accepted actions in encrypted IndexedDB before reporting success. Restore running bills, kitchen submissions, payment attempts and receipts after interruption.
 
-Use a server-signed offline grant for the existing cashier on an enrolled device. Limit authority to 24 hours. Lock the register after inactivity. Require the same cashier to unlock it.
+Use a server-signed offline grant for the existing cashier on an enrolled installation. Limit authority to 24 hours. Lock the register after inactivity. Require the same cashier to unlock it.
 
-Replay restaurant actions through station 5.0's planned commands. Use the existing sales writer for settlement. Add permanent order and action identities alongside station 1.10's retry records.
+Give every prepared online and offline restaurant command a permanent identity from its first submission. Replay through station 5.0's planned restaurant operations and the existing financial implementation.
 
-Preserve the original shift, accepted prices and kitchen handoff history. Hold incompatible changes for review. Quarantine work whose authority has expired or been revoked.
+Accept cash and capped on-account sales. Record standalone card and KNET transactions as pending verification. Keep them in reconciliation until matched to the terminal report. Flag unmatched transactions to an authorized manager. Never cancel them automatically.
 
-Show connection state, remaining selling time and unresolved work throughout checkout.
+Preserve original prices, shift attribution, receipt references and kitchen handoff evidence. Reconcile conflicts and quarantined work through audited decisions.
 
-The [dated clarifications](spec.md#clarifications) govern behaviour. These stations supply the offline part of the [restaurant pilot](../../docs/pospay/RESTAURANT_PILOT_READINESS.md) exit gate G3.
+The [dated clarifications](spec.md#clarifications) govern behaviour. The owner settled Q2 on 2026-12-12.
 
-**Planning status.** This is a conditional design draft. Q2 still needs the owner's decision. Constitution VII prevents final plan approval and progression to implementation while that product decision remains open. Both outcomes use the same queue and reconciliation contracts.
+**Planning status.** The design incorporates the recommended M1, M2 and M3 answers. They await PM confirmation. Record the confirmed decisions and physical feasibility results before `/speckit-tasks`.
 
-**Implementation hold.** Station 5.0's specification is merged. Its implementation is outstanding. Start implementation of stations 5.6/5.7 only after station 5.0's implementation is merged and its financial prerequisites are verified.
+**Implementation hold.** Station 5.0's specification is merged. Its implementation is outstanding. Start these stations only after the station 5.0 implementation and its financial prerequisites are merged and verified.
 
-Station 5.3 is parked. Its documents were inspected on `spec/5-3-kitchen-printing`. Depend only on its browser-print presentation. Recheck the outage procedure when the owner settles branch output modes.
+Station 5.3 now uses browser printing. Share document presentation and copy rules. Offline documents must render from local facts without server rendering or a print queue.
+
+These stations supply the offline part of the [restaurant pilot](../../docs/pospay/RESTAURANT_PILOT_READINESS.md) exit gate G3.
 
 ## Technical Context
 
 | Area | Design |
 |---|---|
 | Language/Version | TypeScript 5, Next.js 16 App Router, React 19, Node.js and browser JavaScript |
-| Primary Dependencies | Drizzle ORM, NextAuth, Zod, `@/lib/money`, station 1.10 idempotency, planned station 5.0 restaurant commands, next-intl, ui-sdk, WebSocket and SSE infrastructure |
-| Browser APIs | IndexedDB, Cache Storage, service workers, WebCrypto, Web Authentication, Storage Manager, BroadcastChannel and Web Locks where available |
-| Storage | PostgreSQL 18 for authoritative records, device enrollment, credit allocation, permanent duplicate protection and recovery history. Encrypted IndexedDB for local business data. Versioned Cache Storage for public POS shell assets only. |
-| Testing | Jest, migrated PGlite, React Testing Library, Playwright and physical browser rehearsal. Dedicated local PostgreSQL tests only for independent-connection races under K2. |
-| Target Platform | Prepared restaurant iPads and PCs on secure tenant origins. Verify Safari and installed Home Screen behaviour separately. |
-| Project Type | Existing multi-tenant Next.js application with custom `server.ts` and an existing PWA registration |
-| Performance Goals | Show failed service checks within 10 seconds. Reconcile all eligible work from 40 cash orders on two devices within five minutes of stable reconnection and required reauthorization. |
-| Constraints | Maximum offline authority of 24 hours. Five-minute default idle lock. Exact GCC money. No offline sign-in, stock coordination, refunds, shift changes or back-office operations. |
-| Scale/Scope | Two-hour scripted outage, 40 cash orders, 30 kitchen batches, 100 repeated submissions, 50 interrupted payments, 20 connection interruptions and SC-001–018. Five ordered heavy PRs. |
+| Primary Dependencies | Drizzle ORM, Zod, NextAuth, `@/lib/money`, station 1.10 idempotency, planned station 5.0 restaurant commands, next-intl, ui-sdk and existing WebSocket and SSE infrastructure |
+| Browser APIs | IndexedDB, Cache Storage, service workers, WebCrypto, WebAuthn, Storage Manager, BroadcastChannel and Web Locks where supported |
+| Proposed dependency | `@simplewebauthn/server` for registration and online assertion verification. Native WebAuthn and a restricted ES256 assertion verifier for offline unlock. Verify compatibility before adoption. |
+| Storage | PostgreSQL 18 for authoritative records, permanent command identity, enrollment, allocations and reconciliation. Encrypted IndexedDB for outstanding device work. Versioned Cache Storage for public shell assets. |
+| Testing | Jest, migrated PGlite, React Testing Library, Playwright, physical browser rehearsal and dedicated disposable PostgreSQL races under K2 |
+| Target Platform | Prepared iPad Safari, installed iPad Home Screen application and Windows Chrome. Enable only combinations that pass the physical feasibility checks. Printing requires a PC or laptop with an OS-installed printer. |
+| Project Type | Existing multi-tenant application with custom `server.ts` and a prepared-register PWA entry |
+| Performance Goals | Show an unsuccessful service check within 10 seconds. Synchronize 40 eligible cash orders across two devices within five minutes of stable reconnection and required reauthorization. |
+| Constraints | Fixed 24-hour maximum. Five-minute default idle lock. Exact GCC money. No offline sign-in, refunds, shift changes, back office or live coordination between disconnected devices. |
+| Scale/Scope | Two-hour outage, 40 cash orders, 30 kitchen batches, 100 repeated submissions, 50 interrupted payments, 20 connection interruptions and SC-001–018. Five heavy delivery slices. |
 
 ## Constitution Check
 
 Checked against [constitution 1.1.0](../../.specify/memory/constitution.md) before research and after design.
 
-These are design assessments. No implementation, migrations, browser rehearsal or validation gates were run during this read-only planning exercise.
+These are design assessments. The physical feasibility exercise, implementation and validation gates have not been executed.
 
 | Principle | Before research | After design |
 |---|---|---|
-| I. Tenant isolation | PASS. Require tenant context, explicit tenant predicates, current branch access and two-tenant persistence tests. | PASS in design. Bind every local record to its original scope. Verify signed recovery envelopes before opening a tenant transaction. Recheck current permissions for all disclosures. Test two tenants with two branches each. |
-| II. Money correctness | PASS under K1. Preserve exact restaurant and financial calculations. | PASS in design. Use scale-3 storage, bigint minor units, currency-specific half-up rounding, locked server recomputation, existing tender and drawer calculations, and one financial writer. Closed-shift cash remains held until an approved reconciliation operation is available. |
-| III. Test-backed delivery | PASS under K2. Require regression-first tests and the four gates. | PASS in design. Use PGlite for persistence, isolation, retries and migration replay. Use independent disposable PostgreSQL connections for the competing-device settlement race. Verify browser durability separately. |
-| IV. Migration discipline | PASS. The PM assigns numbers in merge order. | PASS in design. Use journaled SQL, tenant-qualified constraints, RLS and transactional replay. No embedded transaction boundaries, historical financial rewrites or production cleanup. |
-| V. Arabic-first, responsive UI | PASS. Require translations, ui-sdk and responsive verification. | PASS in design. Preserve touched component interfaces. Check all eight language and width combinations. Keep the status visible through payment. Retain complete phone tables with internal scrolling. |
-| VI. Production and secret safety | PASS. Planning is read-only. | PASS. Use isolated fixtures. No production changes. Signing and recovery keys remain server-side under owner-controlled provisioning. No secrets in source, browser caches, logs or test evidence. |
-| VII. Spec-driven delivery | **HOLD.** Q2 is an unresolved owner decision. | **HOLD.** This draft isolates the decision in one tender rule. It does not choose a product policy. Record Q2 and the required late-cash authority before approval. Preserve K3, independent tests, five delivery slices and review gates. |
-
-The constitution takes precedence over older money, testing and routing guidance.
+| I. Tenant isolation | PASS. Require tenant transactions, explicit predicates and two-tenant persistence tests. | PASS in design. Qualify touched reads, counts, relationships and writes. Preserve branch RLS. Restrict company-wide financial calculations to bounded aggregate reads. Test two branches per tenant and populated tenant deletion. |
+| II. Money correctness | PASS under K1. Preserve exact restaurant calculations and original opening attribution. | PASS in design subject to M1 and M2 confirmation. Use scale-3 storage, bigint minor units, deterministic line ordering, shared receivable calculations, reservation protection and append-only late adjustments. Preserve ordinary open-shift enforcement. |
+| III. Test-backed delivery | PASS under K2. Require regression-first delivery. | PASS in design. Use migrated PGlite for persistence. Reserve disposable PostgreSQL for observed independent-connection races. Require physical feasibility, browser interruption and the four gates. |
+| IV. Migration discipline | PASS. The PM assigns numbers in merge order. | PASS. Use contiguous journaled SQL. Exercise every pending migration in one outer transaction and prove complete rollback. No historical order, payment or identity backfill. |
+| V. Arabic-first, responsive UI | PASS. Require paired translations, ui-sdk and tenant presentation settings. | PASS in design. Check all eight width and language combinations. Preserve complete phone tables, internal scrolling, touch targets and visible checkout status. |
+| VI. Production and secret safety | PASS. Research and revision are read-only. | PASS. Use isolated synthetic fixtures. Keep signing and recovery private keys outside the client and repository. No production operation is authorized. |
+| VII. Spec-driven delivery | HOLD. Q2 is settled. M1–M3 require confirmation. | HOLD pending recorded decisions and physical feasibility. Five independently usable heavy slices. Preserve independent authorship, K3 review, existing business writers and only structures needed by current callers. |
 
 ## Project Structure
 
@@ -77,163 +78,205 @@ specs/006-offline-pos/
 └── quickstart.md
 ```
 
-`tasks.md` belongs to `/speckit-tasks` after the planning hold is resolved.
+`tasks.md` belongs to the next Spec Kit phase.
 
 ### Source Code (repository root)
 
-Paths described as new are proposed files. Station 5.0 paths identify its planned implementation.
+New files below are proposed implementation locations. Station 5.0 modules remain planned dependencies.
 
 | Area | Files and responsibilities |
 |---|---|
-| Schema | `src/lib/db/schema.ts`, `drizzle/NNNN_offline_pos.sql`, `drizzle/meta/_journal.json`. Device enrollment, credit allocations, durable command records, immutable history, order identity and recovery references. |
-| Migration and lifecycle | `src/lib/db/test-support/replay-migrations.ts`, `src/lib/db/__tests__/`, `src/lib/billing/__tests__/`. Exercise replay, rollback, tenant deletion and reference preservation. |
-| Tenant access | `src/lib/db/{tenant-context,with-auth-tenant}.ts`, `src/lib/branches/{scope,operations,inserts,scope-coverage}.ts`, `src/lib/auth/roles.ts`. Apply existing scope rules and register new branch-owned operations. |
-| Authentication | `src/lib/auth/{index,account-auth,session-manager}.ts`. Integrate fresh company sign-in with offline issuance. Preserve existing account and company session lifetimes. |
-| Device authority | New `src/lib/pos/offline/{device,grant,authority}.ts`. Enrollment, signing, device proof, revocation, same-user unlock and elapsed-time checks. Separate server-only functions from browser code. |
-| Browser storage | New `src/lib/pos/offline/{store,crypto,queue}.ts`. IndexedDB schema, encryption, atomic local mutations, attempt recovery, allowance consumption and queue ownership. |
-| Shell | `public/sw.js`, `src/app/manifest.ts`, `src/app/api/c/[slug]/manifest.json/route.ts`, `src/app/c/[slug]/login/page.tsx`, `src/middleware.ts`. New POS-only shell entry and build manifest. |
-| Snapshot | New `src/lib/pos/offline/snapshot.ts`. Resolve register, opening, menu, pricing, tax, eligible customers, credit, running bills and presentation data. Sign the pricing evidence. |
-| Connectivity | New `src/lib/pos/offline/sync.ts`. Hosted-service check, ordered upload, per-action recovery, retry timing, refresh and one active uploader. |
-| Server replay | New `src/lib/pos/offline/{replay,review}.ts`. Validate durable identities, dispatch existing commands, record outcomes and apply authorized decisions. |
-| Validation | `src/lib/validation/helpers.ts` and new `src/lib/validation/schemas/offline-pos.ts`. Strict request schemas, decimal text, UUIDs, bounded batches and allowed operations. |
-| Device and recovery APIs | New `src/app/api/pos/offline/` routes defined in the [device](contracts/device-and-readiness.md), [sync](contracts/queue-and-sync.md) and [review](contracts/review-and-recovery.md) contracts. |
-| Restaurant bill | Station 5.0's planned `src/lib/pos/restaurant-bill.ts`, restaurant order and item routes. Reuse accepted line, version, ownership and pricing rules. |
-| Kitchen | Station 5.0's planned `src/lib/pos/restaurant-kitchen.ts`, `src/app/api/restaurant-orders/[id]/send/route.ts`, kitchen routes and `src/app/c/[slug]/restaurant/kitchen/page.tsx`. Carry offline identity and handoff disposition into confirmed batches. |
-| Checkout | `src/lib/pos/checkout-intent.ts`, `src/lib/idempotency/server.ts`, `src/app/api/sales/route.ts`, `src/app/api/sales/[id]/route.ts`, restaurant completion PUT. Preserve original attempts and permanently recover accepted outcomes. |
-| Payment policy | New `src/lib/pos/offline/tenders.ts`. One allowed-offline-tender rule. Reuse `src/lib/sales/tenders.ts` and `src/lib/pos/profile-rules.ts`. |
-| Money | `src/lib/money/{money,currencies,index}.ts`, station 5.0's planned `allocateDiscount`, exact tax helpers and restaurant bill calculations. |
-| Shifts | `src/lib/pos/{open-shift,shift-drawer-cash}.ts`, `src/lib/utils/pos-calculations.ts`, `src/app/api/pos-opening-entries/[id]/route.ts`, `[id]/close/route.ts`. Retain F3 and surface unresolved or late money. |
-| Numbering | `src/lib/db/document-number.ts`, sales list and detail routes. Keep server invoice numbering. Link permanent offline references. |
-| POS | `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/{RegisterLayout,CartPanel,POSPaymentModal,PendingAttemptDialog,ShiftCloseModal}.tsx`, station 5.0's planned `RunningBillsModal.tsx`. |
-| Offline UI | New `src/components/pos/{OfflineStatus,OfflineLock,OfflineQueue,OfflineTicket,OfflineReview}.tsx`. Reuse the POS components for selling and recovery. |
-| Settings | Existing company settings and POS profile surfaces. Add the idle setting, device enrollment, revocation, credit assignments and branch review entry. |
-| Receipt | `printReceiptForSale` in the POS page and the existing `quickPrint` presentation. Extract the shared escaped receipt projection for local and confirmed sales. |
-| Events | `server.ts`, `src/lib/effects/scope.ts`, `src/lib/websocket/{broadcast,events,server}.ts`, `src/hooks/useRealtimeData.ts`. Reuse deferred publication and station 5.0's scoped delivery. |
+| Schema and migrations | `src/lib/db/schema.ts`, PM-numbered SQL under `drizzle/`, `drizzle/meta/_journal.json`. Enrollment, credentials, grant history, permanent command outcomes, review history, credit reservations, receipt linkage and late adjustments. |
+| Tenant lifecycle | `src/lib/billing/delete-tenant.ts`, `src/lib/billing/__tests__/`, `src/lib/db/test-support/replay-migrations.ts`. Integrate populated POS deletion and transactional migration rehearsal. |
+| Tenant authorization | `src/lib/db/{tenant-context,with-auth-tenant}.ts`, `src/lib/branches/{scope,operations,inserts,scope-coverage}.ts`, `src/lib/auth/roles.ts`. Apply current access, existing branch rules and explicitly qualified relationships. |
+| Authentication | `src/lib/auth/{index,account-auth,session-manager}.ts`. Preserve online session behaviour. Bind grant issuance to fresh company authentication. |
+| Device security | New `src/lib/pos/offline/{device,grant,credential,authority}.ts`. Separate server and browser entry points. Device proof, registered personal credential, signed authority, expiry and lock. |
+| Browser persistence | New `src/lib/pos/offline/{store,crypto,queue}.ts`. Encrypted IndexedDB, durable identities, installation counters, shared consumption and transactional local acceptance. |
+| Installed POS | `public/sw.js`, `src/middleware.ts`, existing company login and manifest integration. New prepared-register manifest, static shell entry and asset build manifest. |
+| Selling snapshot | New `src/lib/pos/offline/snapshot.ts`. Scoped configuration, signed historical prices, permitted customers, running bills, credit generations and server-time boundary. |
+| Connectivity | New `src/lib/pos/offline/sync.ts`. Reachability, replay ownership, frozen handoff evidence, ordered upload, recovery and refresh. |
+| Business commands | New `src/lib/pos/offline/{replay,review}.ts`. Durable reservation, savepoint isolation, authoritative outcomes, review decisions and original actor attribution. |
+| Credit | New `src/lib/pos/offline/credit.ts`. Customer-wide exposure, device allocation and generation reconciliation. Reuse `src/lib/sales/outstanding.ts`. |
+| Settings | New `src/app/api/pos/offline/settings/route.ts`. Company-level credit and idle settings. Existing tenant-owned `settings` rows with scoped uniqueness. |
+| API validation | `src/lib/validation/helpers.ts`, new `src/lib/validation/schemas/offline-pos.ts`. Strict decimal text, action formats, scope, bounded requests and decision schemas. |
+| API routes | New handlers under `src/app/api/pos/offline/` defined in the [contracts](contracts/). |
+| Restaurant order | Station 5.0's planned `src/lib/pos/restaurant-bill.ts`, restaurant order and item handlers. Preserve original line UUIDs, historical pricing and exact version checks. |
+| Kitchen | Station 5.0's planned `src/lib/pos/restaurant-kitchen.ts`, send handler, kitchen reads and `src/app/c/[slug]/restaurant/kitchen/page.tsx`. Preserve handoff revisions and outstanding delivery independently of departure. |
+| Checkout | `src/lib/pos/checkout-intent.ts`, `src/lib/idempotency/server.ts`, `src/app/api/sales/route.ts`, restaurant completion PUT. Share permanent identities from first online submission. |
+| Financial integration | `src/lib/sales/{tenders,outstanding}.ts`, `src/lib/pos/{profile-rules,open-shift,shift-drawer-cash}.ts`, `src/lib/utils/pos-calculations.ts`, `src/lib/accounting/{auto-post,gl}.ts`. Exact accepted sale projection, aggregate credit protection and late-sale posting. |
+| Receipt access | `src/app/api/sales/route.ts`, `src/app/api/sales/[id]/route.ts`, `src/lib/db/document-number.ts`. Qualify list, count, detail and relations. Search both receipt numbers. |
+| Shifts | `src/app/api/pos-opening-entries/[id]/route.ts`, `[id]/close/route.ts`. Preserve submitted closure and show later reconciliation separately. |
+| POS | `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/{RegisterLayout,CartPanel,POSPaymentModal,PendingAttemptDialog,ShiftCloseModal}.tsx`, planned `RunningBillsModal.tsx`. |
+| Offline UI | New `src/components/pos/{OfflineStatus,OfflineLock,OfflineQueue,OfflineTicket,OfflineReview}.tsx`. Include unmatched terminal flags and review decisions. |
+| Browser documents | New `src/lib/pos/offline/documents.ts`. Share escaped HTML, localized receipt and ticket facts with `printReceiptForSale`, `quickPrint` and station 5.3's browser presentation. |
+| Realtime | `server.ts`, `src/lib/effects/scope.ts`, `src/lib/websocket/{broadcast,events,server}.ts`, `src/hooks/useRealtimeData.ts`. Preserve scoped post-commit delivery and station 5.0 reconciliation. |
 | Translations | Paired `messages/{ar,en}/{pos,posCheckout,restaurant,print,sales,settings,errors}.json`. |
-| Tests | `src/lib/pos/__tests__/`, `src/app/api/__tests__/`, `src/lib/db/__tests__/`, `src/components/pos/__tests__/`, `e2e/tests/ui-workflows/`. |
+| Tests | `src/lib/pos/__tests__/`, `src/app/api/__tests__/`, `src/lib/db/__tests__/`, `src/lib/billing/__tests__/`, `src/components/pos/__tests__/`, `e2e/tests/ui-workflows/`. |
 
-**Structure Decision**: Keep the feature inside the existing application. Share restaurant rules between online and offline POS callers. Keep the server authoritative for settlement, accounting, inventory, credit and kitchen recovery.
+**Structure Decision**: Keep one application and one authoritative restaurant implementation.
 
-Use the native IndexedDB API. Add no runtime storage library. Use one browser database for the installation and scope every business record explicitly.
-
-Do not build a general synchronization engine, a separate local backend or a second restaurant order model.
+Use native IndexedDB. Share the existing sales and accounting calculations through explicit transaction-bound operations. Use typed action, review and history fields for terminal reconciliation. Introduce no separate terminal workflow engine.
 
 ### Architecture
 
-#### 1. Prepare a register online
+#### 1. Prove the browser boundary
 
-An authorized manager enrolls the installation for a restaurant branch and POS profile.
+The first prerequisite is a small isolated feasibility exercise.
 
-The cashier signs in online on that installation. A fresh company sign-in can issue one signed offline grant. Ordinary JWT refreshes cannot issue or extend it.
+Verify the intended personal authenticators on physical iPad Safari, installed iPad Home Screen and Windows Chrome.
 
-Prepare the POS against the cashier's confirmed open shift. Download the scoped selling snapshot. Verify persistent storage, key recovery, the POS shell and the permitted payment methods.
+Test offline assertion verification, credential isolation, key persistence, cold launch, idle lock, suspension, elapsed-time discontinuity and reauthorization.
 
-Show the readiness result and any missing prerequisite.
+Record the result for each combination before task generation.
 
-#### 2. Save an action locally
+An unsupported combination cannot become ready. Saved evidence remains recoverable even when further selling requires online verification.
 
-Generate the client order UUID before the first saved order action.
+#### 2. Prepare a register online
 
-Use an immutable action UUID, idempotency key and device sequence for each accepted mutation. Preserve the original confirmed order version or the action that will supply its next version.
+An authorized manager enrolls an installation for a restaurant branch and POS profile.
 
-Apply the restaurant rules locally. Commit the queue entry, bill projection, payment protection, allowance changes, related kitchen evidence and receipt in one IndexedDB transaction where applicable.
+The cashier completes fresh company authentication and an authenticated personal credential ceremony.
 
-Report local success only after transaction completion.
+Issue a signed offline grant only during that sign-in ceremony. Ordinary JWT refresh cannot issue or extend it.
 
-#### 3. Recover confirmed work
+Verify the original opening, profile, warehouse, branch, membership, selling information, storage and installed shell.
 
-Check the hosted service independently of the local network connection.
+Provide a dedicated Home Screen launch entry. The installed register launches into a locked POS shell.
 
-Obtain an authorized company session when needed. Revalidate enrollment, grant, original scope, cashier, permissions and device proof.
+#### 3. Persist commands before transmission
 
-Upload actions in device sequence. Preserve dependencies within each bill. Continue independent bills when another bill requires review.
+Use the same permanent identity for a prepared restaurant command whether its first execution is online or offline.
 
-Each financial or kitchen effect commits with its permanent command result. A lost response recovers that result.
+Assign a client order UUID before first save. Preserve new line UUIDs through server insertion.
 
-Refresh confirmed selling information after reconciliation. Retain unresolved local overlays and their original evidence.
+Store the original request, idempotency key, command digest, device sequence and dependencies.
 
-#### 4. Handle lost authority
+Commit the local projection, financial protection, allowance consumption, receipt and kitchen evidence together where required.
 
-Lock the register immediately on confirmed authority loss.
+A physical collection begins only after a durable attempt exists.
 
-Preserve its outstanding records in protected storage. Permit a narrowly scoped evidence upload even when ordinary company authentication has been revoked.
+#### 4. Replay without losing definitive failures
 
-An authorized manager reviews the evidence in the original branch. Approval uses the same business commands. Rejection retains received money until its disposition is recorded.
+Freeze the original command and complete handoff evidence.
 
-Neither operation restores the cashier's selling authority.
+Process actions in installation sequence. Keep related dependencies blocked behind unresolved work.
+
+Reserve the permanent action in an outer tenant transaction. Run business changes inside a savepoint. Commit a successful business result or a definitive review outcome atomically with the original action.
+
+Temporary failures remain retryable. Roll back deferred effects belonging to failed work.
+
+Use server versions and current authorization. Never silently adopt a competing bill revision.
+
+#### 5. Reconcile payments
+
+Accept cash against the original confirmed opening.
+
+Reserve on-account exposure across the entire tenant and installation. Use exact posted receivables and outstanding reservations. Prevent connected credit writes from spending reserved capacity.
+
+Register standalone card and KNET attempts under the restaurant order lock. Both settlement writers must refuse competing collection.
+
+Reconcile each attempt against a manager-confirmed terminal report. Keep missing and inconsistent transactions visible until resolved.
+
+Use an explicit reviewer-authorized financial operation for quarantined and late transactions. Preserve the historical cashier and opening independently of the reviewing actor.
+
+#### 6. Recover kitchen work
+
+Capture one stable batch identity for each submission.
+
+Distinguish an unspecified disposition from confirmed non-delivery.
+
+Freeze the latest handoff revision with the submission before replay. Preserve its history through interrupted uploads.
+
+A confirmed local handoff suppresses another original instruction.
+
+Maintain outstanding delivery obligations independently of active kitchen-card visibility. Earlier dine-in work that departs at payment must remain discoverable when delivery is unresolved.
+
+#### 7. Recover lost authority
+
+Ordinary session expiry requires online authentication for server operations.
+
+Expired selling authority stops trading and protects outstanding work.
+
+After fresh original-user authorization, the server can release eligible expired work under a recorded recovery authorization. Preserve the original grant and evidence.
+
+Revoked devices, inactive users, changed membership and incompatible scope require manager review.
+
+Support write-only protected intake and signed final disposal confirmation without restoring login or business access.
 
 ### Browser and UI behaviour
 
 Follow the [responsive rules](../../docs/pospay/DESIGN_SYSTEM.md#responsive).
 
-Use the installed `ui-sdk` skill, its `llms.txt`, the relevant `core.md` sections and `rendering.md` before building controls. Convert touched manual UI components while preserving their exports and props.
+Before implementation, use the `ui-sdk` skill and read `node_modules/@ui-sdk/react/docs/llms.txt`. Read the relevant `core.md` sections and `rendering.md` before creating new components.
 
-Use mobile-first layouts, fluid widths, container queries where required and `dvh` for full-height surfaces.
+Convert touched manual controls while preserving existing props and exports.
 
 | Surface | Required behaviour |
 |---|---|
-| Register header | Persistent readiness, connection state, waiting count and last successful synchronization. Show remaining offline selling time. |
-| Products and Cart | Keep the status visible while switching phone tabs. Show stale menu, table and stock information. |
-| Payment | Repeat the status within the payment surface. Explain unavailable tenders, remaining credit, cash retained and any existing payment protection. |
-| Running bills | Distinguish confirmed bills, locally saved changes and unresolved conflicts. Preserve the original restaurant identity. |
-| Final hour | Persistent warning with remaining selling time and an instruction to reconnect. |
-| Lock screen | Conceal business data. Offer same-user unlock or online recovery. Disable offline account switching. |
-| Waiting work | Show the affected bill, operation, amount, status, reason and permitted next action. Retrying changes no count. |
-| Conflicts | Compare confirmed and outstanding values. Preserve originals. Require explicit authorization for corrections. |
-| Quarantine | Show the original cashier, device, branch, register, shift, reason, evidence, amounts, kitchen disposition and decision history. |
-| Shift close | Block closure through the register while that opening has unresolved financial work. Show the amount and recovery action. |
-| Receipt and ticket | Use translated, escaped, printable projections. Distinguish offline, pending and copy documents. |
+| Register header | Persistent readiness, connection state, unresolved count, last successful sync and remaining offline authority. |
+| Products and Cart | Keep status visible across phone tabs. Explain stale menu, table and inventory information. |
+| Payment | Retain visible status. Show eligible tenders, exact cash change, available customer and device allowance and protected attempts. |
+| Running bills | Show local changes, existing confirmed orders, pending electronic payment and conflicting settlements. |
+| Final hour | Persistent countdown and reconnect instruction. |
+| Lock | Conceal business data. Permit only the original registered credential or online recovery. |
+| Queue | Show original bill, action, amount, reason and allowed next step. Count each unresolved action once. |
+| Kitchen | Show local ticket and actual handoff. Separate recovered history from newly actionable preparation. Retain unresolved delivery after departure. |
+| Electronic reconciliation | Show awaiting-report, unmatched, inconsistent, approved and declined results. Keep unmatched cases prominent for `manageSales`. |
+| Review | Compare immutable evidence and confirmed state. Require a reason, current revision and valid decision authority. |
+| Shift close | Block closure through a register holding unresolved financial work for the opening. Display later adjustments separately from submitted closure. |
+| Settings | Company-level credit caps and idle time with field-specific permissions. |
+| Documents | Render translated HTML from frozen facts and cached fonts. Offer printing on supported PCs and laptops. Use iPads for screen presentation. |
 
-At 390 px, retain every table column. Use 12 px cells, 11 px headers, no wrapping and internal horizontal scrolling.
+Check Arabic RTL and English LTR at 390, 820, 1024 and 1440 px.
 
-At 820 and 1024 px, use the tablet layout and an overlay detail panel. At 1440 px, allow side-by-side review.
+Below 1024 px require 44 × 44 px touch targets. Preserve tablet usability at 1024 px.
 
-Require 44 × 44 px targets below 1024 px. Preserve tablet touch usability at 1024 px.
+At phone width keep every table column. Use 12 px cells, 11 px headers, no wrapping and internal horizontal scrolling. Never convert tables into cards.
 
-Use Arabic RTL and English LTR. Use Latin digits, Gregorian dates and tenant clock and time-zone settings. Store actual instants separately from display labels.
+Use Latin digits, Gregorian dates and tenant clock and time-zone settings.
 
 ### Delivery sequence
 
-Each PR is heavy. Each has a usable caller and its own persistence or browser evidence.
+Each slice is heavy. Each ships its own required recovery behaviour.
 
-| PR | Scope | Required tests |
+| Slice | Shippable outcome | Required evidence |
 |---|---|---|
-| 1 — 5.6a | Device enrollment, signed grants, device proof, idle lock, readiness and the minimum scoped snapshot. Introduce the enrollment and grant migration. No offline financial acceptance. | Two-tenant enrollment and revocation, sign-in-only issuance, AC5, branch restrictions, grant expiry, unlock, unsupported browser and migration lifecycle. |
-| 2 — 5.6b | POS shell, encrypted IndexedDB, durable attempt recovery, running bills, local edits, permanent order and action identities, ordered command replay and connection status. Introduce the permanent identity and recovery migration. | Fake storage and service worker tests, reloads, interrupted writes, legacy checkout attempts, two-tenant replay, ownership conflicts and retry after ordinary key cleanup. |
-| 3 — 5.6c | Offline kitchen submission, handoff tracking, cashier ticket, browser printing and confirmed kitchen recovery. | Additional and empty sends, uncertain handoff, lost response, no duplicate instruction, departure, retractions and scoped event delivery. |
-| 4 — 5.7a | Cash, capped on-account, Q2's selected electronic behaviour, receipt references, atomic settlement and shift integration. Introduce the credit and receipt migration. | Exact GCC money, F3, credit exhaustion, terminal outcomes, lost checkout responses, settlement rollback, invoice linkage and independent-connection settlement race. |
-| 5 — 5.7b | Manager conflict and quarantine decisions, late-cash reconciliation integration, recovery audit, device reset controls and the complete outage rehearsal. | Two-tenant review, revoked-device upload, money disposition, original-shift preservation, all SC-001–018 and responsive workflows. |
+| 5.6a | Enrollment, personal credential, grant, verified locked shell, durable storage and readiness. No offline business mutations. Include POS tenant-deletion integration and idle settings. | Physical feasibility, fresh sign-in, AC5, device revocation, personal unlock, installed launch, storage failure, migration rollback and populated enrollment deletion. |
+| 5.6b | Offline order entry, parking, ordered replay, permanent duplicate protection, conflict and quarantine recovery. | First online and offline command recovery, 30-day replay, savepoint rollback, two-tenant access, competing submissions, protected intake and final acknowledgements. |
+| 5.6c | Offline kitchen handoff, browser ticket presentation and complete recovery. | Frozen dispositions, split uploads, cancelled printing, additional sends, duplicate suppression, departed obligations and delayed kitchen reconnect. |
+| 5.7a | Cash-only offline settlement, receipts, invoice linkage, drawer accounting, manager resolution and approved late-cash handling. | Exact money, atomic automatic sends, durable linked completion, lost responses, reviewer attribution, closed opening, GL adjustment, F3 and competing settlement races. |
+| 5.7b | Capped on-account and standalone-terminal reconciliation, unmatched escalation and full pilot rehearsal. | Tenant-setting defaults, cross-branch and cross-cashier exposure, online reservation guards, report coverage, terminal uniqueness, competing writers, all SC-001–018 and physical browser evidence. |
 
-The PM may combine adjacent schema changes when assigning migration numbers. Every intermediate schema must support its shipping callers.
+Do not enable offline cash before its complete recovery operation ships.
 
-PR 2 must provide protected retention and a safe read-only recovery destination before offline actions are accepted. PR 4 must provide safe financial quarantine and manager visibility before enabling offline payments. PR 5 completes the decision workflows.
+Do not enable offline credit or electronic attempts before their reservation and reconciliation controls ship.
 
-Do not enable a payment path that lacks its required recovery operation.
+The final product includes every owner-approved tender.
 
 ### Dependencies
 
-| Dependency | Ownership and boundary |
+| Dependency | Boundary |
 |---|---|
-| Station 5.0 | Mandatory merged implementation before PR 1. Revalidate actual command signatures, versions, locks, kitchen visibility, receipt snapshots and settlement against the merged code. |
-| Station 1.10 | Preserve `runIdempotentWrite`, original checkout keys, fingerprints, current authorization and commit-bound effects. Extend protection beyond cleanup. |
-| Stage 1 platform | Verify active tenant and branch isolation, session revocation, secure device enrollment and any required durable delivery capability. The wider outbox remains separately scheduled. |
-| Payments | Require merged tender validation, checkout recovery, open-shift enforcement, parity, exact restaurant arithmetic and an approved late-cash operation. |
-| Station 3.4 | Reuse existing tender lists, `credit` semantics, cash change, card and KNET methods, references and shift calculations. |
-| Station 5.3 | Reuse only the browser-print presentation. Recheck the local handoff and replay rule against the owner's eventual branch output modes. |
-| Branch directory | Preserve station 5.0's company-screen controls for table discovery and assignment. Scoped users recover accessible existing bills. |
-| Tenant deletion | Preserve supported tenant deletion. The existing omission of POS profiles and openings from `cascadeDeleteTenant` remains a separate platform issue. |
-| Physical pilot devices | Verify actual browser storage, unlock credentials, secure origin, shell launch, interruption and restart behaviour. Browser capability checks determine readiness. |
+| Station 5.0 | Mandatory merged implementation before 5.6a. Revalidate actual commands, locks, stable line IDs, automatic submission, exact settlement, recovery and departure rules. |
+| Station 1.10 | Preserve current request fingerprints, reservations, authorized replay and deferred effects. Add permanent ownership from first submission. |
+| Station 3.4 | Reuse `planTenders`, `credit`, `card`, `knet`, cash change, original terminal references and existing receivable allocation rules. |
+| Payments | Confirm M1 and exact posting integration. Require settlement parity and protected drawer and ledger calculations. |
+| Station 5.3 | Share browser document facts, language, copy and uncertainty rules. No server renderer, print queue, printer agent or thermal transport prerequisite. |
+| Stage 1 infrastructure | Preserve tenant isolation, branch scope, session security and required delivery capabilities. The wider outbox remains separately scheduled. |
+| Tenant lifecycle | Include the required POS profile, opening, closure and new offline record deletion integration in 5.6a. Extend its populated fixture through every later slice. |
+| Physical devices | Verify the proposed authenticator and elapsed-time behaviour. Unsupported combinations remain unprepared. |
 
 ### Delivery gates
 
-Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and the constitution.
+Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md) and constitution 1.1.0.
 
-1. Record all owner decisions in `spec.md`. Recheck the design against the merged station 5.0 implementation.
-2. Complete `/speckit-tasks` and `/speckit-analyze` before implementation.
-3. The lead prepares briefs, judges findings, runs gates and commits. Implementers never commit or push.
-4. Use the current pipeline routing. Keep test authorship independent.
-5. Capture failing regressions before changing production money, persistence or retry behaviour.
-6. Run all four gates before review.
+1. Record M1–M3 and the feasibility outcomes.
+2. Align the specification's stale assumptions with the confirmed owner decisions during the authorized specification update.
+3. Complete `/speckit-tasks` and `/speckit-analyze`.
+4. Revalidate the implementation brief against merged station 5.0.
+5. Use independent implementation and test authorship.
+6. Capture original failing regressions before production changes.
+7. The lead runs the four gates before review.
 
 ```text
 npx tsc --noEmit --incremental false -p .
@@ -242,163 +285,160 @@ npm run validate:migrations
 npx jest --ci
 ```
 
-Require zero lint errors. Record any load-sensitive suite and its isolated passing run.
+Require zero lint errors. Record load-sensitive failures and isolated results.
 
-Run the dedicated K2 concurrency suite against a verified disposable local PostgreSQL target.
+Run dedicated K2 concurrency tests against verified disposable local PostgreSQL.
 
-Verify workflow discovery with `npx playwright test --list --project=ui-workflows`.
+Confirm workflow discovery with `npx playwright test --list --project=ui-workflows`.
 
-Record findings from `clean-code-guard`, `test-guard`, `docs-guard` and `waleed-security-reviewer`.
+Record `clean-code-guard`, `test-guard`, `docs-guard` and `waleed-security-reviewer` findings.
 
-Under K3, MiniMax implementation receives Codex sol read-only review followed by debate outside the implementer's family. Codex implementation receives M4 review and an independent debate outside the implementer's family.
+Under K3, the reviewer is always outside the implementer's family. MiniMax implementation receives Codex sol read-only review followed by independent debate. Codex implementation receives M4 review and an independent debate outside the implementer's family.
 
-Allow at most three local review rounds without further owner approval. The PM requests GitHub Codex review and merges after findings and CI are resolved.
+Allow at most three local review rounds without further owner approval.
 
-Push only to `pospay`. Ops performs the read-only container, migration, log, `/api/health` and `/login` checks after merge.
+Implementers never commit or push. The lead commits. The PM assigns migration numbers, requests GitHub Codex review and merges after findings and CI are resolved.
+
+Push only to `pospay`. Ops retains the read-only post-merge checks.
 
 ### Functional traceability
 
-Paths below are relative to the repository root. New offline modules live under `src/lib/pos/offline/`. New offline routes live under `src/app/api/pos/offline/`.
+Offline module paths are relative to `src/lib/pos/offline/`. Offline API routes are relative to `src/app/api/pos/offline/`.
 
 | Requirement | Implementation |
 |---|---|
-| FR-001–003 | `device.ts`, `grant.ts`, `snapshot.ts`, POS preparation and `OfflineStatus.tsx`. |
-| FR-004 | `snapshot.ts`, `store.ts`, encrypted menu, customer, bill and presentation projections. |
-| FR-005 | `authority.ts`, `open-shift.ts`, opening validation and POS action guards. |
-| FR-006 | Company sign-in integration, `OfflineLock.tsx` and scope-bound storage. |
-| FR-007 | `grant.ts`, enrollment and grant issuance routes, WebCrypto storage. |
-| FR-007a | `authority.ts`, `review.ts`, protected quarantine upload and AC5 checks. |
-| FR-007b | Tenant idle setting, `OfflineLock.tsx`, same-user WebAuthn unlock. |
-| FR-008 | `sync.ts`, online authentication recovery and confirmed revocation handling. |
-| FR-009–012 | `authority.ts`, server-time checkpoint, final-hour warning and expiry quarantine. |
-| FR-013–014 | POS page, station 5.0 `restaurant-bill.ts`, snapshot pricing and local command validation. |
-| FR-015–016 | `RunningBillsModal.tsx`, `TableSelector.tsx`, local bill projection and stale indicators. |
-| FR-017–018 | `queue.ts`, permanent restaurant client identity and confirmed order version. |
-| FR-019–022 | `store.ts`, `queue.ts`, transactional acceptance and storage-failure controls. |
-| FR-023 | `store.ts`, grant loss, sign-out, upgrade and reset guards. |
-| FR-024 | Local restaurant command allowlist and submitted-quantity protection. |
-| FR-025 | `sync.ts`, uncached hosted-service check. |
-| FR-026–028 | `OfflineStatus.tsx`, `OfflineQueue.tsx`, `RegisterLayout.tsx`, `POSPaymentModal.tsx`. |
-| FR-029–030 | `sync.ts`, foreground recovery, automatic and manual retry. |
-| FR-031–032 | `queue.ts`, `replay.ts`, dependency checks and per-action outcomes. |
-| FR-033–034 | `snapshot.ts`, refresh merge and unresolved-count selector. |
-| FR-035–036 | `schema.ts`, `queue.ts`, restaurant order creation and permanent identity constraints. |
-| FR-037–038 | `replay.ts`, `idempotency/server.ts`, immutable request hashes and key uniqueness. |
-| FR-039 | `checkout-intent.ts`, POS `resendPendingAttempt`, durable original attempt import. |
-| FR-040–041 | Existing restaurant and financial transactions, permanent result recording, per-device serialization and order locks. |
-| FR-042 | Current membership, branch and action authorization before every result read. |
-| FR-043 | `tenders.ts`, `POSPaymentModal.tsx`, original opening and cash calculation. |
-| FR-044 | Shared `allowedOfflineTender` rule and Q2 acceptance tests. |
-| FR-045–048 | Credit assignment API, `snapshot.ts`, `store.ts`, locked customer and device allocations. |
-| FR-049 | `src/lib/sales/tenders.ts`, sales receivable and GL projection. |
-| FR-050–051 | Terminal evidence, verification operation and protected settlement. |
-| FR-052 | Offline command allowlist, POS menus, keyboard handlers and shift controls. |
-| FR-053 | `ShiftCloseModal.tsx`, opening close route and unresolved financial queries. |
-| FR-054–056 | Station 5.0 `restaurant-bill.ts`, `allocateDiscount`, exact tax helpers and signed price evidence. |
-| FR-057 | Sales POST, `shift-drawer-cash.ts`, `computeShiftKeptByMethod` and GL writer. |
-| FR-058–059 | `review.ts`, late-cash exception, opening detail and approved reconciliation operation. |
-| FR-060 | `queue.ts`, bill payment protection, original sale lookup and linked completion. |
-| FR-061–063 | Frozen local receipt projection, offline number allocation and browser print presentation. |
-| FR-064–065 | Device prefix, permanent receipt uniqueness, `sales.invoice_no`, sales list and detail queries. |
-| FR-066–067 | `printReceiptForSale`, local copy rendering and pending acknowledgement. |
-| FR-068–071 | `OfflineTicket.tsx`, `queue.ts`, stable batch UUID and handoff records. |
-| FR-072–074 | `restaurant-kitchen.ts`, kitchen detail, handoff disposition and recovery presentation. |
-| FR-075 | Atomic IndexedDB settlement and station 5.0 transaction-bound automatic submission. |
-| FR-076–077 | Kitchen departure rules, active reconciliation and retained conflict evidence. |
-| FR-078–080 | Signed snapshot prices, `restaurant-bill.ts`, `replay.ts`, conflict review and price audit. |
-| FR-081–082 | Restaurant table claim, order version comparison and `OfflineReview.tsx`. |
-| FR-083–086 | Existing sale association, `review.ts`, manager decisions and money disposition. |
-| FR-087 | Stale inventory warning, stock reconciliation and preserved evidence. |
-| FR-088–091 | Scoped IndexedDB keys, company authentication, RLS, branch helpers and authorized projections. |
-| FR-092–094 | `authority.ts`, `review.ts`, quarantine intake and online reauthorization. |
-| FR-095–096 | Branch manager review endpoints, original action identity and existing financial permissions. |
-| FR-097 | Protected upload receipts, local recovery acknowledgement and reset guard. |
-| FR-098–100 | `crypto.ts`, minimized snapshot, scope clearing and storage-integrity checks. |
-| FR-101–102 | Permanent action records and append-only recovery history. |
-| FR-103 | Financial evidence, receipt linkage, cash and settlement result references. |
-| FR-104 | Batch identity, handoff history and confirmed recovery outcome. |
-| FR-105–107 | Manager decision history, scoped search and independent capture and confirmation timestamps. |
-| FR-108 | Paired translation namespaces and translated print projections. |
-| FR-109–111 | Responsive POS, lock, queue, review and payment workflow tests. |
-| FR-112 | Existing tenant formatting, time-zone and calendar helpers. |
+| FR-001–003 | `device.ts`, `grant.ts`, `snapshot.ts`, `OfflineStatus.tsx` and prepared-register manifest. |
+| FR-004 | `snapshot.ts`, `store.ts`, minimized encrypted projections and document facts. |
+| FR-005–006 | `authority.ts`, company sign-in, opening validation and offline action restrictions. |
+| FR-007 | `grant.ts`, `credential.ts`, fresh sign-in ceremony and signed bounded authority. |
+| FR-007a | `authority.ts`, protected intake, device version and active account checks. |
+| FR-007b | `credential.ts`, `OfflineLock.tsx` and company idle setting. |
+| FR-008–012 | `sync.ts`, `authority.ts`, monotonic checkpoints, final-hour warning, expiry and reauthorization. |
+| FR-013–016 | POS page, `restaurant-bill.ts`, `RunningBillsModal.tsx`, local bill projections and stale warnings. |
+| FR-017–018 | Permanent order UUID, confirmed version and preserved line UUIDs. |
+| FR-019–023 | `store.ts`, `queue.ts`, atomic acceptance, recovery envelopes, upgrade and clearing guards. |
+| FR-024 | Held-only corrections and approved local command allowlist. |
+| FR-025–028 | Hosted-service check, `OfflineStatus.tsx`, `OfflineQueue.tsx`, `RegisterLayout.tsx`, `POSPaymentModal.tsx`. |
+| FR-029–034 | `sync.ts`, ordered device replay, dependent holds, authorized result refresh and exact waiting counts. |
+| FR-035–038 | `replay.ts`, `schema.ts`, permanent first-submission identities, canonical digests and station 1.10 fingerprint preservation. |
+| FR-039 | `checkout-intent.ts`, durable online attempts, `resendPendingAttempt` and protected legacy recovery. |
+| FR-040–042 | Shared business transactions, savepoints, permanent results, current authorization and both settlement locks. |
+| FR-043 | Existing tender planner and original opening validation. |
+| FR-044 | Cash, on-account, standalone card and KNET command validation and payment UI. |
+| FR-044a | Typed terminal review fields, report confirmation, unmatched escalation and protected payment outcomes. |
+| FR-044b | `settings/route.ts`, `credit.ts`, tenant customer and device defaults. |
+| FR-045–048 | Company-wide allocation, locked customer exposure, shared installation consumption, generation reconciliation and online credit guards. |
+| FR-049 | `src/lib/sales/{tenders,outstanding}.ts`, sale receivable and existing GL posting. |
+| FR-050–051 | Pending electronic registration, both settlement guards, verified report matching and decline handling. |
+| FR-052 | Offline menu, action, keyboard and shift guards. |
+| FR-053 | `ShiftCloseModal.tsx`, opening close route and unresolved financial evidence. |
+| FR-054–056 | Exact-text adapter, signed historical prices, stable line UUIDs, `allocateDiscount` and exact taxes. |
+| FR-057 | Sales writer, `shift-drawer-cash.ts`, `computeShiftKeptByMethod` and GL. |
+| FR-058–059 | Complete late order-chain review, append-only late reconciliation and variance-linked accounting. |
+| FR-060 | Protected attempts, locked order state and durable linked completion. |
+| FR-061–063 | `documents.ts`, frozen receipt facts, device-prefixed counter and browser HTML. |
+| FR-064–065 | Permanent unique reference, invoice association, tenant-qualified sale search, count and detail. |
+| FR-066–067 | Original-print ownership, copy presentation and unverified terminal acknowledgement. |
+| FR-068–071 | Stable kitchen batch UUID, `OfflineTicket.tsx`, submitted quantities and handoff revisions. |
+| FR-072–074 | Frozen handoff evidence, explicit delivery disposition and original-instruction suppression. |
+| FR-075 | Atomic local settlement and transaction-bound automatic submission. |
+| FR-076–077 | Kitchen departure rules, persistent delivery obligations and preserved review evidence. |
+| FR-078–080 | Signed pricing, current activity checks, price audit and review. |
+| FR-081–082 | Table claim, order version checks and confirmed-versus-local comparison. |
+| FR-083–086 | Original settlement recovery, manager reconciliation, decision revisions and money disposition. |
+| FR-087 | Stale stock warning, inventory exception and preserved sale evidence. |
+| FR-088–091 | Scoped local keys, current authorization, explicit tenant predicates, RLS and bounded financial aggregation. |
+| FR-092–094 | Protected intake, expiry reauthorization and manager-only quarantine. |
+| FR-095–096 | `manageSales`, separate reviewer and cashier attribution, original command identity. |
+| FR-097 | Durable intake receipts, signed disposal acknowledgement and reset restrictions. |
+| FR-098–100 | `crypto.ts`, personal unlock, storage integrity, minimum data and clearing warnings. |
+| FR-101–104 | Durable actions, typed review evidence, receipt linkage, kitchen history and append-only events. |
+| FR-105–107 | Revisioned manager decisions, original decision results, scoped search and independent timestamps. |
+| FR-108–112 | Paired translations, browser documents, responsive workflows and tenant formatting. |
 
 ### Test strategy
 
 #### Persistence and isolation
 
-Use `createMigratedPglite`, `applyJournaledMigration` and `pgliteAsPool` from `src/lib/db/test-support/replay-migrations.ts`.
+Use `createMigratedPglite`, `applyJournaledMigration` and `pgliteAsPool`.
 
-Use two tenants, two branches per tenant, restricted `app_user`, company and branch users, inactive memberships and unrelated records with valid UUIDs.
+Test two tenants with two branches each. Include company and restricted users, `sales_manager`, inactive accounts, changed memberships, foreign references and reused receipt strings across tenants.
 
-Cover normal writes, retries, concealed reads, receipt search, recovery uploads, manager decisions, stale scopes, foreign references, RLS, migration replay and supported deletion.
-
-Test every state transition with persistence. Mock transport and clocks where needed. Keep the database real.
+Exercise populated tenant deletion, review authority, report coverage, credit generation reconciliation, failure rollback and protected intake.
 
 #### Duplicate protection
 
-Test lost responses before and after commit. Delete ordinary test idempotency records through the isolated fixture. Retry the original commands after 24 hours, 72 hours and 30 days.
+For each prepared restaurant command, test online commit, lost response, outage, normal idempotency cleanup and authorized day-30 recovery.
 
-Check every affected table and financial projection. Recovered results must retain their original identities.
+Compare original business identities and resulting effects.
+
+Exercise altered content, competing initial reservations, failed review persistence and interruptions before and after commit.
 
 #### Real concurrency under K2
 
-Add `src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts`.
+Use independent PostgreSQL connections for:
 
-Follow `shift-cash-concurrency.pg.test.ts`. Use `TEST_PG_URL`, an isolated disposable local database, distinct checked-out clients and observed lock waits.
+- Two installations settling the same restaurant bill.
+- Pending terminal registration against either ordinary settlement writer.
+- Competing assignment of one approved terminal transaction.
+- Customer allocation against another branch's allocation and an online credit sale.
+- Competing manager decisions on the same review revision.
+- Offline financial replay against shift closure.
+- Concurrent initial submission of the same permanent command.
 
-Race two device submissions against the same restaurant order. Exercise each winner and a lost response. Require one sale and one set of business effects.
+Observe actual blocking and exercise both winners.
 
-PGlite covers ordinary repeated requests and deterministic conflict cases.
+Reuse station 5.0's table-claim race unless this implementation changes its locking path.
+
+Keep ordinary retry, pricing, isolation, migration and timing tests on PGlite or browser fixtures.
 
 #### Browser persistence
 
-Test service worker requests with fake Cache Storage, fetch and lifecycle events.
+Use fakes for IndexedDB failure, Cache Storage, lifecycle events, transport and clock control.
 
-Test IndexedDB transaction completion, quota errors, aborted writes, schema upgrades, damaged snapshots, expired grants, multiple tabs and interrupted uploads.
+Use real browsers for the credential ceremony, non-extractable keys, cold launch, storage persistence, updates and suspension.
 
-Use a test-only IndexedDB implementation if the Jest environment lacks one. Verify persistence and WebCrypto separately in real browsers.
-
-Run Playwright outage workflows and the physical iPad rehearsal in [quickstart.md](quickstart.md).
+Follow [quickstart.md](quickstart.md) for SC-001–018.
 
 ### Risks
 
 | Risk | Control |
 |---|---|
-| The ordinary session expires during service | Use the separate signed grant. Require online authentication for ordinary server writes. |
-| A stolen unlocked iPad remains usable | Short idle lock, same-user verification, bounded authority, revocation and quarantine. |
-| A shared device credential unlocks another cashier's partition | Bind unlock to a personal credential and test the actual shared-register setup. Refuse readiness when the distinction cannot be made. |
-| A browser restart loses trusted elapsed time | Restore evidence. Suspend selling when the remaining allowance cannot be established reliably. |
-| Browser eviction destroys unsynced data | Request persistent storage, reserve capacity, warn staff and detect gaps. Do not promise recovery after external deletion. |
-| A deploy changes the client while an outage is active | Keep the previous shell and compatible queue reader until confirmed migration and recovery. |
-| A payment commits before its response arrives | Recover the permanent action and linked sale. Never create a replacement payment automatically. |
-| Two devices claim the same table | Preserve station 5.0's table lock and first confirmed assignment. |
-| An earlier handoff produces another preparation instruction | Carry its original batch and disposition into the confirmed send. Suppress original reissue. |
-| Customer credit is allocated twice | Lock customer and device allocations. Reserve disjoint amounts before disconnection. |
-| The original shift closes elsewhere | Preserve its identity and submitted reconciliation. Require explicit late-cash disposition. |
-| A menu price cannot be proved | Hold the action for review. Preserve the captured bill and money. |
-| An inactive item or stock shortage prevents posting | Preserve the complete evidence and expose the affected inventory operation. |
-| A revoked user can submit or inspect records | Separate authenticated business replay from write-only, device-proven recovery intake. |
-| Historical retries return inaccessible data | Recheck current access before reading permanent outcomes. |
-| No reliable physical print confirmation exists | Require explicit handoff disposition. Keep uncertainty visible. |
-| A pending terminal payment is treated as received | Keep it outside the financial writer until the original approval is verified. |
+| A personal authenticator fails offline on the pilot device | Physical feasibility before task generation. Refuse readiness on unsupported combinations. |
+| A shared iPad passcode unlocks the wrong cashier | Personal credential binding, verified assertions and a separate installation key. |
+| Trusted elapsed time is lost | Preserve evidence and suspend selling until online verification. |
+| A deploy replaces an active register | Versioned complete shell, compatible database upgrades and controlled activation. |
+| A sale commits before its response arrives | Permanent first-submission identity and linked completion. |
+| A failed command loses its conflict | Outer durable reservation and business savepoint. |
+| Different line IDs alter tax rounding | Use the original UUID as the authoritative line ID. |
+| Terminal evidence is missing from a report | Persist coverage and escalate unmatched attempts without cancellation. |
+| Another cashier settles a pending bill | Lock pending registration and both settlement writers on the same order. |
+| Credit is spent across registers or branches | Customer-wide reservations, shared installation consumption and guarded online credit writes. |
+| A shift closes before order creation replays | Inspect the complete original chain before the first dependent mutation. |
+| Late cash is counted twice | Separate ordinary sale posting from the evidenced variance correction. |
+| Kitchen work vanishes at payment | Persist its delivery obligation independently of active preparation. |
+| A revoked user needs to transfer evidence | Signed write-only intake and opaque final acknowledgement. |
+| New references prevent tenant deletion | Explicit lifecycle integration and populated two-tenant deletion tests. |
+| Browser storage is destroyed externally | Detect enrollment and sequence gaps. Require preparation and manager reconciliation. |
 
 ### Open questions and approval conditions
 
-| Decision | Status | Required action |
+| Decision | Status | Proposed treatment |
 |---|---|---|
-| Q1 — Kitchen during outage | PM decision recorded | Use cashier presentation and browser printing. Recheck when branch output modes are settled. |
-| Q2 — Offline card and KNET | **Owner decision pending** | Choose A, pending verification, or B, refusal. Change the single tender rule and its expected tests. |
-| Q3 — Maximum age | PM decision recorded | Fixed 24 hours. No tenant override. |
-| Q4 — Receipt numbering | PM decision recorded | Device-prefixed reference linked to the final invoice. |
-| Q5 — Offline authority | PM decision recorded | Implement all issuance, storage, revocation, expiry and idle-lock conditions. |
-| Closed-shift cash | Payments authority required | Confirm the approved posting and reconciliation operation. If no decision exists, obtain an owner decision before financial implementation. No closed-shift bypass is authorized here. |
-| Credit allocation values | Business configuration required | Authorized staff assign positive customer and device limits. Missing values give zero. No default monetary exposure is introduced. |
-| Physical register unlock | Technical verification required | Prove the chosen personal credential works offline on the pilot hardware. Unsupported devices remain unprepared. |
+| Q1 — Kitchen during outage | Settled | Cashier ticket and optional browser print. Recover each batch once. Apply the owner's browser-only 5.3 direction. |
+| Q2 — Offline tenders | Owner decision recorded, 2026-12-12 | Cash, capped on-account and standalone card/KNET pending verification. Reconciliation and unmatched escalation are mandatory. |
+| Q3 — Maximum age | Settled | Fixed 24 hours. |
+| Q4 — Receipt identity | Settled | Device prefix and permanent final invoice association. |
+| Q5 — Offline authority | Settled | Fresh online sign-in on an enrolled device, signed grant, non-exportable storage where supported, revocation and same-user lock. |
+| M1 — Closed-shift reconciliation | **recommended, awaiting PM** | Preserve closure and variance. Review the complete chain. Append a manager-approved late-sale reconciliation and post its variance-linked adjustment. Apply the same review rule to on-account and subsequently verified card/KNET. |
+| M2 — Credit defaults | **recommended, awaiting PM** | KWD/BHD/OMR 10.000 per customer and 50.000 per device. SAR/AED/QAR 100.00 and 500.00. Bound customer capacity by remaining credit. |
+| M3 — Authority | **recommended, awaiting PM** | `manageSales` for reconciliation, flags, quarantine and late reviews. `manageCustomerCredit` for caps and allocations. `manageSettings` for idle minutes. |
+| Browser feasibility | Evidence required | Verify each actual device, browser and personal authenticator combination. Preserve recovery after restart. Suspend selling whenever elapsed authority is uncertain. |
+
+Keep M1 in one late-posting rule, M2 in one currency defaults definition and M3 in one permission mapping. A changed answer must not require a different queue or settlement identity model.
 
 ## Complexity Tracking
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|---|---|---|
-| Principle VII requires product decisions before planning. Q2 remains open. | The owner requested a read-only conditional design covering both outcomes. This draft records the shared architecture without selecting a payment policy. | Pretending either outcome was approved would change financial behaviour. Final plan approval remains blocked until the decision is recorded. |
+No constitutional exception is requested.
 
-No deviation is requested for tenant isolation, money, testing, migration discipline, responsive UI or production safety.
+This remains a design draft until M1–M3 and the physical feasibility evidence are recorded. Principle VII's approval gate remains in force.

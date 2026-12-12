@@ -1,110 +1,123 @@
 # Data model — Offline POS with a durable queue
 
-The [specification](spec.md) defines behaviour. The [contracts](contracts/) define operations and authority.
+The [specification](spec.md) defines behaviour. The [contracts](contracts/) define operation boundaries.
 
 Names introduced here are proposed schema and browser storage names.
 
-Station 5.0's restaurant tables and modules are planned dependencies. Revalidate them against its merged implementation before writing migrations.
+Station 5.0's restaurant tables and operations are planned dependencies. Revalidate them against the merged implementation.
 
 ## 1. Ownership and identity
 
-A tenant is the company represented by `tenants.id`.
+A tenant is the company identified by `tenants.id`.
 
-A restaurant branch belongs to an activity through `branches.activity_id`. Validate the applicable `activities.business_type`.
+Validate the restaurant activity through `branches.activity_id` and `activities.business_type`.
 
-Use the company user in `users.id` as the business actor. Preserve the original membership identity where applicable.
+Use `users.id` for business actors. Preserve the original membership and applicable linked account identity.
 
-A device is one enrolled installation on one origin. It belongs to one tenant, restaurant activity, branch and POS profile.
+An enrollment belongs to one tenant, activity, branch and POS profile.
 
-An enrollment can serve different cashiers through separate online sign-ins. Their business partitions remain separate.
-
-A financial record also carries the original `pos_opening_entry_id` and warehouse.
+A financial command also identifies its original opening and warehouse.
 
 | Identity | Source | Lifetime |
 |---|---|---|
-| `deviceId` | Server enrollment UUID | Installation lifetime |
-| `devicePrefix` | Server-assigned unique prefix | Never reused within the tenant |
-| `grantId` | Server-issued UUID | One bounded authority period |
-| `snapshotId` | Server-issued UUID | One confirmed selling snapshot |
-| `clientOrderId` | Device UUID for a new order | Permanent within tenant |
-| `restaurantOrderId` | Confirmed station 5.0 UUID | Authoritative restaurant identity |
-| `clientLineId` | Stable UUID for an offline line | Original line lifetime |
-| `actionId` | Device UUID | Permanent operation identity |
-| `idempotencyKey` | Device UUID | One immutable command |
-| `deviceSequence` | Installation counter | Never decreases |
-| `batchId` | Device UUID for a new offline submission | Permanent kitchen batch identity |
-| `receiptSequence` | Installation counter | Never decreases or repeats |
-| `reviewId` | Server UUID | One review case |
-| `decisionId` | Manager command UUID | One immutable decision |
+| Device | Server UUID and enrolled public key. | Installation. |
+| Receipt prefix | Unique server-assigned prefix. | Never reused within tenant. |
+| Personal credential | Verified WebAuthn registration. | Until replacement or revocation. |
+| Grant | Server UUID. | One bounded selling period. |
+| Snapshot | Server UUID and signed manifest. | Confirmed selling-information generation. |
+| Client order | Device UUID. | Permanent within tenant. |
+| Restaurant order | Confirmed station 5.0 UUID. | Authoritative order. |
+| New line | Device UUID used as the final restaurant line ID. | Original line. |
+| Action | Device UUID. | Permanent original command. |
+| Idempotency key | Original UUID. | One immutable command. |
+| Device sequence | Installation counter. | Never decreases. |
+| Batch | Device UUID used as the final kitchen batch ID. | Original kitchen submission. |
+| Receipt sequence | Installation counter. | Never reused. |
+| Allocation generation | Server UUID. | Until complete exposure reconciliation. |
+| Review | Server UUID and revision. | One affected case. |
+| Decision | Manager command UUID. | Permanent authorized decision. |
 
-Generate UUIDs with a cryptographically secure browser source.
+Generate secure UUIDs. Device timestamps never establish transaction order.
 
-Do not use timestamps as identifiers or ordering authority.
-
-## 2. PostgreSQL changes
+## 2. PostgreSQL model
 
 ### 2.1 `pos_offline_devices`
-
-One enrollment and its current state.
 
 | Column | Type | Rule |
 |---|---|---|
 | `id` | uuid | Primary key. |
-| `tenant_id` | uuid | Required company. |
-| `activity_id` | uuid | Required restaurant activity. |
-| `branch_id` | uuid | Required original branch. |
-| `pos_profile_id` | uuid | Required enrolled register. |
-| `label` | varchar(100) | Manager-facing device name. |
+| `tenant_id`, `activity_id`, `branch_id`, `pos_profile_id` | uuid | Required original enrollment. |
+| `label` | varchar(100) | Manager-facing name. |
 | `receipt_prefix` | varchar(8) | Uppercase hexadecimal. Immutable. |
-| `public_key` | jsonb | Public P-256 verification key only. |
+| `public_key` | jsonb | Installation P-256 public verification material. |
 | `key_thumbprint` | varchar(64) | SHA-256 public-key identity. |
-| `grant_version` | integer | Positive. Increment on revocation. |
-| `device_credit_cap` | numeric(14,3) | Non-negative. Default zero. |
-| `currency` | varchar(3) | Confirmed tenant currency. |
-| `last_received_sequence` | bigint | Highest observed device sequence. Default zero. |
-| `last_receipt_sequence` | bigint | Highest confirmed receipt counter. Default zero. |
-| `last_sync_at` | timestamptz | Last complete authorized selling sync. Nullable. |
-| `enrolled_by` | uuid | Actual manager. |
-| `enrolled_at` | timestamptz | Server confirmation time. |
-| `revoked_by` | uuid | Nullable manager. |
-| `revoked_at` | timestamptz | Null while active. |
-| `revocation_reason` | text | Required when revoked. |
+| `grant_version` | integer | Positive. Advance on revocation. |
+| `last_received_sequence` | bigint | Highest observed device sequence. |
+| `last_receipt_sequence` | bigint | Highest confirmed receipt counter. |
+| `last_sync_at` | timestamptz, nullable | Last complete authorized selling synchronization. |
+| `enrolled_by`, `enrolled_at` | uuid, timestamptz | Original manager and server time. |
+| `revoked_by`, `revoked_at` | uuid, timestamptz, nullable | Revocation actor and time. |
+| `revocation_reason` | text, nullable | Required on revocation. |
 
-Constraints:
+Unique:
 
-- Unique `(tenant_id, id)`.
-- Unique `(tenant_id, receipt_prefix)`.
-- Unique `(tenant_id, key_thumbprint)`.
-- Unique `(tenant_id, branch_id, id)` for branch-qualified children.
-- Positive version, non-negative caps and counters.
-- Valid revocation field combinations.
+- `(tenant_id, id)`.
+- `(tenant_id, branch_id, id)`.
+- `(tenant_id, receipt_prefix)`.
+- `(tenant_id, key_thumbprint)`.
 
-A revoked device remains identifiable. Do not reactivate it in place.
+Counter fields start at zero.
 
-A replacement enrollment receives a new device ID, key and prefix.
+A retired device remains identifiable. Never reuse its key or receipt prefix.
 
-High-water marks detect gaps. They do not prove that every lower action succeeded. Use the action records for individual outcomes.
+Replacement requires prior outstanding exposure reconciliation.
 
-### 2.2 `pos_offline_grants`
+High-water marks detect gaps. Individual permanent actions establish actual successful outcomes.
 
-Server issuance, revocation and recovery reference.
+### 2.2 `pos_offline_credentials`
+
+One verified personal credential binding.
 
 | Column | Type | Rule |
 |---|---|---|
-| `id` | uuid | Grant ID. |
-| `tenant_id`, `branch_id`, `device_id` | uuid | Enrollment scope. |
-| `user_id` | uuid | Original verified company user. |
-| `membership_id` | uuid | Original membership when applicable. |
-| `grant_version` | integer | Enrollment version at issue. |
-| `signing_key_id` | varchar(64) | Historical verification key. |
-| `grant_digest` | varchar(64) | SHA-256 digest of issued signed bytes. |
-| `credential_id_digest` | varchar(64) | Original personal unlock credential binding. |
-| `permissions` | jsonb | Bounded offline action allowlist. |
-| `issued_at`, `expires_at` | timestamptz | Server authority window. |
-| `revoked_at` | timestamptz | Individual revocation time when applicable. |
-| `revocation_reason` | text | Required for individual revocation. |
+| `id` | uuid | Binding identity. |
+| `tenant_id`, `branch_id`, `device_id`, `user_id` | uuid | Original personal register binding. |
+| `credential_id` | text | Canonical base64url credential ID. |
+| `public_key` | bytea | Verified credential public key. |
+| `algorithm` | integer | ES256 only for the pilot. |
+| `user_handle` | text | Verified opaque user handle. |
+| `rp_id`, `origin` | text | Exact verified registration boundary. |
+| `sign_count` | bigint | Last confirmed authenticator counter. |
+| `version` | integer | Positive binding revision. |
+| `registered_at` | timestamptz | Server verification time. |
+| `revoked_at` | timestamptz, nullable | Revocation time. |
 
-Do not store an executable bearer grant or an account session token in this table.
+Use unique `(tenant_id, id)` and a unique active credential identity within the relying party.
+
+Permit one active personal binding per tenant, device and cashier.
+
+Reject registration of the same credential for a different cashier.
+
+Store trusted credential material only after server verification.
+
+Do not retain a PRF result, authenticator PIN or private credential key.
+
+### 2.3 `pos_offline_grants`
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid | Grant UUID. |
+| `tenant_id`, `branch_id`, `device_id`, `user_id` | uuid | Original selling scope. |
+| `membership_id` | uuid, nullable | Original applicable membership. |
+| `credential_id` | uuid | Verified personal credential binding. |
+| `credential_version`, `grant_version` | integer | Versions at issuance. |
+| `signing_key_id` | varchar(64) | Historical signing key. |
+| `grant_digest` | varchar(64) | SHA-256 digest of signed bytes. |
+| `permissions` | jsonb | Bounded authorized command set. |
+| `idle_minutes` | integer | Positive authorized interval. |
+| `issued_at`, `expires_at` | timestamptz | Server authority interval. |
+| `revoked_at` | timestamptz, nullable | Individual revocation. |
+| `revocation_reason` | text, nullable | Required on individual revocation. |
 
 Require:
 
@@ -113,292 +126,489 @@ issued_at < expires_at
 expires_at <= issued_at + 24 hours
 ```
 
-Use a tenant-qualified device relationship.
+Use unique `(tenant_id, id)` and `(tenant_id, branch_id, id)`.
 
-Limit ordinary authorization to an active device with matching version, active tenant, active current user and applicable active account and membership.
+Keep the historical grant digest after expiry.
 
-An expired record remains available to verify old evidence.
+Do not store a reusable company session token or cleartext bearer grant.
 
-The one-use sign-in proof is short-lived authentication state. Store its digest, binding, expiry and consumed time in the existing sign-in execution boundary or a dedicated short-lived record if that boundary cannot consume it atomically. It has no business replay authority.
+### 2.4 `pos_offline_challenges`
 
-### 2.3 Tenant idle setting
+Short-lived authentication challenges for enrollment, credential registration, assertion, grant issuance and device proof.
 
-Use a tenant-owned `settings` row.
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid | Challenge identity. |
+| `tenant_id`, `branch_id`, `user_id` | uuid | Verified original scope. |
+| `device_id` | uuid, nullable | Null only before enrollment. |
+| `purpose` | varchar(32) | Allowed ceremony. |
+| `challenge_digest` | varchar(64) | SHA-256 digest. |
+| `session_digest` | varchar(64) | Original authenticated ceremony binding. |
+| `binding` | jsonb | Required public-key, profile or credential identity. |
+| `expires_at` | timestamptz | Maximum five minutes. |
+| `consumed_at` | timestamptz, nullable | First successful consumption. |
 
-| Field | Value |
+Use atomic consumption under lock.
+
+A replay cannot issue a second credential or extend a grant.
+
+Purge expired challenge records independently of permanent business history.
+
+### 2.5 Company settings
+
+Use existing tenant-owned `settings` rows.
+
+| Key | Stored value |
 |---|---|
-| `key` | `pos_offline_idle_minutes` |
-| `value` | Positive integer text |
-| `type` | Existing numeric setting convention |
-| Missing value | 5 minutes |
+| `pos_offline_idle_minutes` | Positive integer text. Default 5. |
+| `pos_offline_customer_cap` | Exact non-negative decimal text in tenant currency. |
+| `pos_offline_device_cap` | Exact non-negative decimal text in tenant currency. |
 
-Validate the submitted value and effective tenant before storing it.
+Add a partial unique index on `(tenant_id, key)` for these three keys with a non-null tenant.
 
-Carry the effective interval in the signed authority. A disconnected client cannot increase it.
+Check for existing duplicate targeted keys before applying the index. Stop for explicit disposition if present.
 
-### 2.4 Permanent restaurant order identity
+Do not add uniqueness to unrelated existing settings.
+
+Use a single defaults definition.
+
+| Currency | Customer cap | Device cap |
+|---|---:|---:|
+| KWD | 10.000 | 50.000 |
+| BHD | 10.000 | 50.000 |
+| OMR | 10.000 | 50.000 |
+| SAR | 100.00 | 500.00 |
+| AED | 100.00 | 500.00 |
+| QAR | 100.00 | 500.00 |
+
+These M2 values are recommended, awaiting PM.
+
+Resolve missing settings at read time. Do not backfill historical companies.
+
+An explicit zero disables new capacity for that dimension.
+
+Permissions:
+
+- `manageCustomerCredit` for both monetary settings.
+- `manageSettings` for idle minutes.
+- Company scope for configuration.
+
+Store effective currency and settings revision in each issued snapshot and allocation generation.
+
+Serialize settings updates against the tenant's configuration row. Reject stale settings revisions.
+
+No customer-specific offline-cap column is required.
+
+### 2.6 Restaurant order and line identity
 
 Extend station 5.0's `restaurant_orders`.
 
 | Column | Type | Rule |
 |---|---|---|
-| `client_order_id` | uuid, nullable | Stable device-generated identity for orders created through the new POS flow. |
-| `origin_device_id` | uuid, nullable | Enrolled origin when applicable. |
+| `client_order_id` | uuid, nullable | Permanent client identity for new POS orders. |
+| `origin_device_id` | uuid, nullable | Originating enrolled installation. |
+| `pending_offline_action_id` | uuid, nullable | Protected financial attempt awaiting verification or disposition. |
 
-Create a unique index on `(tenant_id, client_order_id)` where `client_order_id IS NOT NULL`.
+Require unique `(tenant_id, client_order_id)` for non-null client IDs.
 
-Preserve existing server-generated order identities. Do not invent historical device IDs or captured order UUIDs.
+The permanent creation command also retains the original client ID and result.
 
-For an existing confirmed order without a client UUID, use its server UUID as the deterministic local identity. Preserve its confirmed `restaurantOrderId` and version.
+Do not release a used identity through ordinary archival.
 
-Resolve existing bills by their locked server ID. Never create a second order to attach a missing offline identifier.
+Existing confirmed orders without a client UUID use their server UUID as the local recovery identity. Always retain the actual server order ID and version.
 
-For new orders, preserve the permanent creation command result even if the restaurant record later reaches a terminal state.
+Use the validated client UUID as the final `restaurant_order_items.id` for new offline lines.
 
-No ordinary delete or archive operation may release a used client identity for reuse.
+Validate its uniqueness and parent ownership. Never replace it with an independently generated server UUID.
 
-### 2.5 `pos_offline_actions`
+Validate `pending_offline_action_id` against the same tenant, original order and payment operation.
 
-One durable original business command or protected recovery record.
+Both station 5.0 settlement writers inspect the pointer under the parent lock.
+
+An existing completed sale always takes precedence over a newly received competing payment.
+
+### 2.7 `pos_offline_actions`
+
+One immutable original command with a durable outcome.
 
 | Column | Type | Rule |
 |---|---|---|
 | `id` | uuid | Original action ID. |
 | `tenant_id`, `branch_id`, `device_id` | uuid | Original authorized scope. |
-| `grant_id` | uuid | Original grant where applicable. |
-| `user_id` | uuid | Original company cashier. |
-| `membership_id` | uuid, nullable | Original membership. |
+| `grant_id` | uuid | Original authority reference. |
+| `user_id` | uuid | Historical cashier. |
+| `membership_id` | uuid, nullable | Historical membership. |
 | `pos_profile_id` | uuid | Original register. |
-| `pos_opening_entry_id` | uuid, nullable | Original opening for financial work. |
-| `client_order_id` | uuid | Permanent local order identity. |
-| `restaurant_order_id` | uuid, nullable | Confirmed restaurant order. |
-| `device_sequence` | bigint | Positive installation sequence. |
-| `idempotency_key` | uuid | Original station 1.10 command key. |
-| `operation` | varchar(50) | Allowed action discriminator. |
-| `request_hash` | varchar(64) | SHA-256 of canonical immutable command. |
-| `request_body` | jsonb | Minimized accepted original request and evidence. |
-| `depends_on` | jsonb | Ordered predecessor action IDs. |
-| `snapshot_id` | uuid, nullable | Authorized selling evidence. |
-| `base_version` | timestamptz, nullable | Exact confirmed restaurant version where known. |
-| `captured_at` | timestamptz | Device-reported event time. |
-| `received_at` | timestamptz | First server receipt time. |
-| `confirmed_at` | timestamptz, nullable | Server business confirmation. |
-| `state` | varchar(32) | Current command outcome. |
+| `pos_opening_entry_id` | uuid | Original opening for applicable register work. |
+| `warehouse_id` | uuid | Original warehouse. |
+| `client_order_id` | uuid | Stable client identity. |
+| `restaurant_order_id` | uuid, nullable | Confirmed restaurant parent. |
+| `device_sequence` | bigint | Positive installation counter. |
+| `idempotency_key` | uuid | Original command key. |
+| `operation` | varchar(50) | Allowed command discriminator. |
+| `origin` | varchar(12) | `online` or `offline`. |
+| `command_digest` | varchar(64) | Canonical original command digest. |
+| `request_hash` | varchar(64), nullable | Underlying station 1.10 operation fingerprint. |
+| `request_body` | jsonb | Validated minimized original request and evidence. |
+| `depends_on` | jsonb | Original prerequisite action IDs. |
+| `snapshot_id` | uuid | Original authorized snapshot identity. |
+| `base_version` | timestamptz, nullable | Confirmed original version when available. |
+| `captured_at` | timestamptz | Device-reported time. |
+| `received_at` | timestamptz | First durable server receipt. |
+| `confirmed_at` | timestamptz, nullable | Authoritative business confirmation. |
+| `state` | varchar(32) | Current durable outcome. |
 | `reason_code` | varchar(80), nullable | Stable failure or review reason. |
-| `result` | jsonb, nullable | Immutable accepted result and business references. |
-| `sale_id` | uuid, nullable | Verified final sale. |
-| `kitchen_order_id` | uuid, nullable | Confirmed kitchen batch where applicable. |
-| `offline_receipt_no` | varchar(64), nullable | Original offline receipt reference. |
+| `result` | jsonb, nullable | Original confirmed result. |
+| `sale_id` | uuid, nullable | Confirmed sale. |
+| `kitchen_order_id` | uuid, nullable | Confirmed batch. |
+| `offline_receipt_no` | varchar(64), nullable | Original completed local receipt. |
 | `currency` | varchar(3), nullable | Financial currency. |
-| `amount` | numeric(14,3), nullable | Original relevant amount. |
-| `cash_retained` | numeric(14,3), nullable | Original cash kept after change. |
-| `updated_at` | timestamptz | Latest server decision time. |
+| `amount` | numeric(14,3), nullable | Original financial amount. |
+| `cash_retained` | numeric(14,3), nullable | Original cash kept. |
+| `allocation_id` | uuid, nullable | Original customer allocation. |
+| `updated_at` | timestamptz | Last durable state change. |
 
-Constraints:
+Use a separate validated original-scope snapshot for historical identifiers whose relational pointers may later be cleared.
 
-- Unique `(tenant_id, id)`.
-- Unique `(tenant_id, idempotency_key)`.
-- Unique `(tenant_id, device_id, device_sequence)`.
-- Unique `(tenant_id, offline_receipt_no)` when present.
-- Unique `(tenant_id, branch_id, id)` for recovery relationships.
-- Check positive sequence, allowed operation and valid outcome.
-- Require financial scope, opening, currency and exact amounts for settlement.
-- Require immutable action content after first valid receipt.
+Unique:
 
-Index by:
-
-- `(tenant_id, branch_id, state, received_at)`.
+- `(tenant_id, id)`.
+- `(tenant_id, branch_id, id)`.
+- `(tenant_id, idempotency_key)`.
 - `(tenant_id, device_id, device_sequence)`.
-- `(tenant_id, client_order_id)`.
-- `(tenant_id, pos_opening_entry_id, state)`.
-- `(tenant_id, user_id, received_at)`.
-- `(tenant_id, sale_id)`.
+- `(tenant_id, offline_receipt_no)` for non-null references.
 
-Use typed and validated JSON. Do not store an unrestricted HTTP request, authentication header or arbitrary client-supplied HTML.
+Use a partial unique index on `(tenant_id, client_order_id)` for accepted `order.create` commands.
 
-For completed commands, preserve enough accepted output to recover the original identity, version, amounts and related result. Minimize historical customer data independently of permanent identity protection.
+Index state, branch, original opening, cashier, client order, device sequence and sale identity.
 
-### Command operations
+The first online prepared submission creates this permanent record through the same execution boundary as offline replay.
 
-| Operation | Caller |
+Never change original operation, actor, key, body or digest after reservation.
+
+### Supported commands
+
+| Operation | Purpose |
 |---|---|
-| `order.create` | First restaurant save. |
+| `order.create` | First bill and lines. |
 | `order.update` | Permitted header and adjustment changes. |
-| `line.add` | Add a priced item. |
-| `line.update` | Correct held quantities, notes or eligible modifiers. |
-| `line.remove` | Remove held quantities. |
-| `kitchen.send` | Submit outstanding portions. |
-| `kitchen.handoff` | Record or resolve the local handoff. |
-| `sale.create` | Complete a cash or on-account sale, or supply an approved electronic settlement. |
-| `payment.verify` | Preserve and reconcile an electronic attempt when Q2 permits it. |
-| `order.complete` | Recover linked sale completion without another collection. |
+| `line.add` | New priced line. |
+| `line.update` | Permitted held quantities and instructions. |
+| `line.remove` | Held quantity removal. |
+| `kitchen.send` | Distinct outstanding submission. |
+| `kitchen.handoff` | Record a later disposition or explicit correction. |
+| `sale.create` | Cash or on-account settlement. |
+| `payment.verify` | Original standalone terminal attempt and its eventual financial settlement. |
+| `order.complete` | Durable linked completion. |
 
-Parking and reopening are local projection operations when no bill mutation is required.
+Parking and reopening require no extra business command when the bill is unchanged.
 
-Do not queue generic HTTP methods.
+### Terminal fields on `pos_offline_actions`
 
-### 2.6 Kitchen identity and handoff
+| Column | Type | Rule |
+|---|---|---|
+| `terminal_id` | varchar(100) | Normalized original terminal identity. |
+| `terminal_business_date` | date | Original terminal business date. |
+| `terminal_reference` | varchar(255) | Original display reference. |
+| `terminal_reference_normalized` | varchar(255) | Matching identity. |
+| `terminal_method` | varchar(8) | `card` or `knet`. |
+| `terminal_match_state` | varchar(32) | Awaiting report, unmatched, inconsistent, matched approved or matched declined. |
+| `terminal_report_event_id` | uuid, nullable | Applicable report review event. |
+| `terminal_matched_by` | uuid, nullable | Authorized reviewer. |
+| `terminal_matched_at` | timestamptz, nullable | Confirmation time. |
 
-Use station 5.0's planned `kitchen_orders.id` as the confirmed batch UUID.
+Use the action's exact `amount` and `currency`.
 
-Allow the transaction-bound submission operation to accept a validated original offline UUID.
+All terminal fields are null for unrelated actions.
 
-Extend `kitchen_orders` with:
+Enforce a unique approved assignment on:
+
+```text
+tenant_id
+terminal_id
+terminal_business_date
+terminal_reference_normalized
+```
+
+Apply the unique index to matched approved transactions.
+
+Retain competing unassigned evidence for review. It cannot produce another sale.
+
+The simple `payments.reference` field remains the final tender display reference.
+
+### Prepared financial attempts
+
+Persist the original preparation, its exact requested amount, chosen method and protected bill identity.
+
+Record subsequent capture confirmation as separate immutable evidence tied to that preparation.
+
+A prepared attempt without confirmed handoff has state `prepared_uncertain` after interruption.
+
+An authorized no-money disposition can release it. Unknown physical receipt requires continued protection.
+
+### 2.8 Kitchen handoff
+
+Extend station 5.0's `kitchen_orders`.
 
 | Column | Type | Rule |
 |---|---|---|
 | `offline_submitted_at` | timestamptz, nullable | Original device submission time. |
-| `offline_handoff` | varchar(24), nullable | `not_handed`, `handed`, `uncertain` or `resolved`. |
-| `offline_handoff_at` | timestamptz, nullable | Reported local disposition time. |
+| `offline_handoff` | varchar(24), nullable | `unspecified`, `handed`, `not_handed`, `uncertain` or `resolved`. |
+| `offline_handoff_revision` | integer, nullable | Latest confirmed evidence revision. |
+| `offline_handoff_digest` | varchar(64), nullable | Frozen evidence digest. |
+| `offline_handoff_at` | timestamptz, nullable | Reported disposition time. |
 | `offline_handoff_by` | uuid, nullable | Original reporting actor. |
+| `offline_delivery_required` | boolean | True while delivery or explicit resolution is outstanding. |
 
-Keep server creation and update timestamps authoritative for reconciliation cursors.
+Use the original batch UUID as `kitchen_orders.id`.
 
-Keep the original batch ID, quantities, line identities, modifiers and notes in the action evidence.
+Allocate `batch_no` using station 5.0's parent lock.
 
-Record later handoff decisions through the action history. Do not replace the original evidence.
+Preserve server `created_at` and `updated_at` for confirmed recovery.
 
-Use the existing `kitchen_order_items`, `submitted_quantity`, remaining quantity and `restaurant_order_item_voids` relationships.
+Retain original portions through `kitchen_order_items.submitted_quantity` and the station 5.0 withdrawal relationships.
 
-An offline handoff cannot set a preparation status or change `left_screen_at`.
+Persist historical handoff revisions through action events.
 
-### 2.7 Offline credit
+A payment can set `left_screen_at` without clearing `offline_delivery_required`.
 
-Use the existing `customers.credit_limit` as an applicable financial bound. It does not itself issue offline capacity.
+Index unresolved delivery by tenant and applicable restaurant parent.
 
-Add a separately authorized offline customer cap.
+### 2.9 `pos_offline_credit_allocations`
 
-| Table | Column | Type | Rule |
-|---|---|---|---|
-| `customers` | `offline_credit_cap` | numeric(14,3) | Non-negative. Default zero. |
-| `pos_offline_devices` | `device_credit_cap` | numeric(14,3) | Non-negative. Default zero. |
-
-Add `pos_offline_credit_allocations`.
+One authorized customer assignment within a shared installation generation.
 
 | Column | Type | Rule |
 |---|---|---|
-| `id` | uuid | Allocation generation identity. |
-| `tenant_id`, `branch_id`, `device_id` | uuid | Authorized installation. |
-| `customer_id` | uuid | Eligible existing customer. |
-| `currency` | varchar(3) | Same as company and device. |
-| `allocated_amount` | numeric(14,3) | Original positive allocation. |
-| `consumed_amount` | numeric(14,3) | Confirmed consumption. Default zero. |
+| `id` | uuid | Assignment identity. |
+| `tenant_id`, `branch_id`, `device_id` | uuid | Original installation. |
+| `generation_id` | uuid | One generation shared across installation assignments. |
+| `customer_id` | uuid | Known eligible customer. |
+| `currency` | varchar(3) | Original tenant currency. |
+| `customer_cap` | numeric(14,3) | Effective authorized customer ceiling at assignment. |
+| `device_cap` | numeric(14,3) | Frozen installation ceiling for the generation. |
+| `assigned_amount` | numeric(14,3) | Positive reserved amount. |
+| `consumed_amount` | numeric(14,3) | Confirmed posted credit. Default zero. |
 | `released_amount` | numeric(14,3) | Explicitly reconciled unused capacity. Default zero. |
-| `assigned_by` | uuid | Authorized manager. |
-| `assigned_at` | timestamptz | Server allocation time. |
-| `reconciled_at` | timestamptz, nullable | Final allocation reconciliation. |
+| `assigned_by`, `assigned_at` | uuid, timestamptz | Original authorizer and time. |
+| `reconciled_at` | timestamptz, nullable | Confirmed generation closure. |
 
 Require:
 
 ```text
-allocated_amount > 0
+assigned_amount > 0
 consumed_amount >= 0
 released_amount >= 0
-consumed_amount + released_amount <= allocated_amount
+consumed_amount + released_amount <= assigned_amount
 ```
 
-Use one active allocation per tenant, customer and device.
+Use one active assignment per tenant, customer and device.
 
-Lock customer rows before changing their aggregate allocation. Apply the applicable current financial limit and already posted exposure.
+Require one current generation per device. Enforce under the locked enrollment and reject assignments with a different unreconciled generation.
 
-Use a locked device calculation for aggregate remaining capacity.
+Keep the current generation ID and effective aggregate cap on the locked enrollment when credit is active.
 
-Each on-account settlement records its allocation ID and amount in the immutable action.
+Use indexes on customer and active generation.
 
-Reconcile consumption in the same transaction as the original sale.
+No allocation or consumption is keyed by cashier.
 
-A new snapshot may carry a new generation only after accounting for the previous generation's unresolved usage.
+#### Exposure calculation
 
-The local available amount is the smaller of the remaining customer allocation and remaining device amount.
+Use exact minor units.
 
-### 2.8 Receipt association
+```text
+O = sum of saleOutstanding(...).outstanding
+R = sum of assigned_amount - consumed_amount - released_amount
+L = customer's positive credit_limit
+C = tenant customer cap
+D = tenant device cap
+```
 
-Use `pos_offline_actions.offline_receipt_no` as the permanent source of the original reference.
+`O` covers positive non-return, non-void customer invoices across the tenant.
 
-Add `sales.offline_receipt_no` as a nullable lookup and receipt field.
+Use `readSalePaymentAllocationsBatch` and `saleOutstanding`. Include applicable payment allocations and return receivable reductions.
 
-Require unique `(tenant_id, offline_receipt_no)` on non-null sale references.
+Never substitute `customers.balance` or an unverified sale-header balance.
 
-Retain existing `sales.invoice_no`, generated by the server's `INV` counter.
+For a new allocation `x` require:
 
-Write the sale reference and action's `sale_id` atomically.
+```text
+x > 0
+O + R + x <= L
+R + x <= C
+```
 
-The sale detail returns both numbers. The sales list searches both fields.
+Bound the installation's authorized spending by `D`.
 
-A pending electronic attempt has no paid receipt number. Preserve its separate attempt reference. Allocate a final sale reference only through confirmed settlement.
+The sum of available customer assignments may exceed the installation spending ceiling only when the single shared installation counter enforces that ceiling. Keep the pilot simple by issuing total assignments within `D`.
 
-A cancelled print or copy does not consume another number.
+For an ordinary connected credit increase `y`, require:
 
-### 2.9 `pos_offline_reviews`
+```text
+O + R + y <= L
+```
 
-One protected review case per original affected action.
+For an original reserved offline sale of `x`:
+
+```text
+O' = O + x
+R' = R - x
+```
+
+Update the sale and consumed allocation atomically.
+
+A consumed, unreconciled generation is not replenished. Block fresh allocation for the affected customer and device while prior generation exposure remains unresolved.
+
+Hold reservations for uncertain and quarantined commands.
+
+If an authorized cap or personal limit is reduced below exposure, freeze new capacity. Preserve prior evidence and require explicit reconciliation.
+
+### 2.10 Receipt association
+
+Add nullable `sales.offline_receipt_no`.
+
+Create unique `(tenant_id, offline_receipt_no)` for non-null references.
+
+Keep existing `sales.invoice_no` and its server counter.
+
+Write `sales.offline_receipt_no`, `pos_offline_actions.sale_id` and the financial outcome together.
+
+Format:
+
+```text
+OFF-7D31A4C2-00000042
+```
+
+The prefix comes from the original enrollment. The sequence is an installation-wide positive counter padded to at least eight digits.
+
+Use exact decimal strings for bigint counters at the HTTP boundary.
+
+A new installation cannot continue an unverified old counter.
+
+A pending electronic acknowledgement uses its original attempt reference. It is not a paid receipt.
+
+### 2.11 `pos_offline_reviews`
 
 | Column | Type | Rule |
 |---|---|---|
 | `id` | uuid | Review identity. |
 | `tenant_id`, `branch_id` | uuid | Original company and branch. |
-| `action_id` | uuid | Original durable action. |
-| `category` | varchar(32) | `quarantine`, `conflict`, `late_cash`, `terminal` or `stock`. |
-| `reason_code` | varchar(80) | Initial reason. |
-| `state` | varchar(32) | Current review state. |
-| `opened_at` | timestamptz | First server review time. |
+| `action_id` | uuid | Original primary action. |
+| `category` | varchar(32) | `quarantine`, `conflict`, `late_sale`, `terminal`, `stock` or `delivery`. |
+| `reason_code` | varchar(80) | Initial cause. |
+| `state` | varchar(40) | Current review outcome. |
+| `revision` | bigint | Starts at 1. Advance on every accepted decision or material change. |
+| `chain_digest` | varchar(64), nullable | Frozen affected order-chain evidence. |
+| `opened_at`, `updated_at` | timestamptz | Server times. |
 | `original_amount` | numeric(14,3), nullable | Original financial exposure. |
 | `unresolved_amount` | numeric(14,3), nullable | Remaining undisposed amount. |
 | `currency` | varchar(3), nullable | Original currency. |
-| `confirmed_snapshot` | jsonb, nullable | Minimized confirmed state considered during review. |
-| `resolved_by` | uuid, nullable | Reviewing manager. |
-| `resolved_at` | timestamptz, nullable | Final outcome time. |
-| `resolution` | varchar(40), nullable | Confirmed decision. |
-| `resolution_reason` | text, nullable | Required manager reason. |
-| `result_sale_id` | uuid, nullable | Resulting existing or new sale. |
-| `reconciliation_reference` | text, nullable | Approved external or existing reconciliation record. |
+| `confirmed_snapshot` | jsonb, nullable | Minimized reviewed server state. |
+| `flagged_at` | timestamptz, nullable | Unmatched or inconsistent report escalation. |
+| `resolved_by`, `resolved_at` | uuid, timestamptz, nullable | Final authorized reviewer and time. |
+| `resolution` | varchar(40), nullable | Final disposition. |
+| `resolution_reason` | text, nullable | Required final reason. |
+| `result_sale_id` | uuid, nullable | Verified resulting sale. |
+| `reconciliation_reference` | text, nullable | Verified applicable financial reference. |
 
 Unique `(tenant_id, action_id)`.
 
-Index `(tenant_id, branch_id, state, opened_at)`.
+Use unique `(tenant_id, branch_id, id)` for scoped event references.
 
-A case can record several findings through its history. Do not create several independent decisions for the same money.
+Index `(tenant_id, branch_id, state, opened_at)` and flagged unresolved terminal cases.
 
-A case with a rejected order and undisposed money remains open.
+Keep additional findings on the same case through events.
 
-### 2.10 `pos_offline_action_events`
+A complete order-chain review references its original action IDs and immutable digest. Individual actions retain their own permanent identities and outcomes.
 
-Append-only evidence of attempts, outcomes and decisions.
+### 2.12 `pos_offline_action_events`
+
+Append-only history for original actions, review decisions, report coverage and late-sale reconciliation.
 
 | Column | Type | Rule |
 |---|---|---|
-| `id` | uuid | History entry. |
-| `tenant_id`, `branch_id`, `action_id` | uuid | Original scope and action. |
-| `event_type` | varchar(50) | Receipt, retry, replay, conflict, quarantine, verification, decision or final reconciliation. |
-| `actor_user_id` | uuid, nullable | Current authorized actor when applicable. |
+| `id` | uuid | Event ID. |
+| `tenant_id`, `branch_id` | uuid | Required original scope. |
+| `action_id` | uuid, nullable | Original action. Null only for an independent report-coverage event. |
+| `review_id` | uuid, nullable | Associated review. |
+| `event_type` | varchar(50) | Validated event discriminator. |
+| `actor_user_id` | uuid, nullable | Authorized actor when applicable. |
 | `decision_id` | uuid, nullable | Stable manager command identity. |
-| `request_hash` | varchar(64), nullable | Immutable decision fingerprint. |
-| `recorded_at` | timestamptz | Server time. |
-| `details` | jsonb | Validated, minimized audit facts. |
+| `decision_hash` | varchar(64), nullable | Canonical decision fingerprint. |
+| `decision_result` | jsonb, nullable | Original minimized authorized result for replay. |
+| `review_revision` | bigint, nullable | Resulting review revision. |
+| `recorded_at` | timestamptz | Server confirmation time. |
+| `details` | jsonb | Additional validated evidence. |
 
-Require a unique non-null `(tenant_id, decision_id)`.
+Use unique non-null `(tenant_id, decision_id)`.
 
-For financial events include the original and accepted amounts, tender, currency, retained cash, existing or resulting sale, invoice and reconciliation references.
+A multi-case terminal report has one decision event. Its individual attempt outcomes reference that event.
 
-For price changes include the captured and current item and modifier amounts, quantity, device, cashier and relevant timestamps.
+Record original capture, receipt, retries, confirmed effects, conflicts, authorization transitions and manager decisions.
 
-For kitchen events include batch, original handoff and confirmed disposition.
+Keep the original decision result available after the normal idempotency window.
 
-For review events include the manager, reason, original action and resulting records.
+#### Terminal report coverage fields
 
-Use existing `logActivityTx` where a corresponding activity entry is required. The durable history must be written inside the business transaction.
+Use typed nullable fields on report events:
 
-Do not rely on an asynchronous activity notification as the only audit record.
+| Column | Type | Rule |
+|---|---|---|
+| `report_reference` | varchar(255) | Normalized report identity. |
+| `report_terminal_id` | varchar(100) | Confirmed terminal. |
+| `report_business_date` | date | Terminal business date. |
+| `coverage_from`, `coverage_to` | timestamptz | Explicit covered interval. |
+| `report_digest` | varchar(64) | Canonical reviewed evidence. |
+
+Require a unique report identity within its tenant, terminal, business date and report reference.
+
+Require a valid interval and original branch.
+
+Keep minimal normalized reviewed transaction facts in validated event details. A report can cover several attempts.
+
+A late-arriving attempt can be compared against the retained report. No card credentials or complete raw report are retained.
+
+#### Late-sale reconciliation fields
+
+Use typed nullable fields on `late_sale_reconciled` events:
+
+| Column | Type | Rule |
+|---|---|---|
+| `opening_entry_id` | uuid | Original opening. |
+| `closing_entry_id` | uuid | Original submitted closure. |
+| `sale_id` | uuid | Final late sale. |
+| `currency` | varchar(3) | Original currency. |
+| `sale_amount` | numeric(14,3) | Accepted financial total. |
+| `cash_retained` | numeric(14,3) | Zero for non-cash. |
+| `cash_already_counted` | numeric(14,3) | Evidenced portion in submitted actual cash. |
+| `cash_received_separately` | numeric(14,3) | Remaining evidenced physical receipt. |
+| `adjustment_voucher_id` | uuid, nullable | Dedicated late-sale adjustment identity when required. |
+
+Require:
+
+```text
+cash_already_counted >= 0
+cash_received_separately >= 0
+
+cash_already_counted + cash_received_separately
+  = cash_retained
+```
+
+Use a unique accepted late reconciliation per tenant and sale.
+
+Use a unique adjustment voucher identity when present.
+
+Retain the original submitted closure. Derive later reconciled amounts from the append-only events.
+
+No separate terminal engine or mutable closure replacement is required.
 
 ## 3. Browser database
 
-### Database
+Use one installation database named `pospay-offline`.
 
-Proposed database name `pospay-offline`.
+Keep IndexedDB schema version separate from the immutable command format.
 
-Use a numbered IndexedDB schema version and a separate immutable action format version.
-
-The partition identity contains:
+### Business partition
 
 ```text
 tenantId
@@ -409,38 +619,37 @@ userId
 posProfileId
 ```
 
-Include `posOpeningEntryId` for financial data and opening-specific projections.
+Include original opening and warehouse for financial records.
 
-Do not select a partition solely by URL slug, browser origin or current account ID.
+Scope business records by the full partition. A URL slug alone cannot select an authorized partition.
 
-### Object stores
+### Stores
 
 | Store | Key | Content |
 |---|---|---|
-| `installation` | `deviceId` | Public enrollment metadata, non-extractable device key, counters, durable high-water marks, readiness and writer lease. |
-| `authority` | Partition | Encrypted grant, credential binding, wrapped data key, key ID, signed snapshot time, elapsed high-water mark and lock state. |
-| `snapshots` | Partition and snapshot ID | Encrypted current configuration, price evidence, taxes, eligible customers, allowances and presentation data. |
-| `bills` | Partition and client order ID | Encrypted local projection, server identity and version, local revisions, action dependencies and payment guard. |
-| `actions` | Partition and action ID | Immutable encrypted command, sequence, status, request hash, sealed recovery envelope and last result. |
-| `receipts` | Partition and receipt number | Frozen encrypted original receipt, payment identity, local time and eventual invoice association. |
-| `allowances` | Partition and allocation ID | Original assigned amount, confirmed consumption and locally outstanding consumption. |
+| `installation` | Device ID | Public enrollment, non-extractable signing key, counters, format, readiness and writer lease. |
+| `authority` | Business partition | Signed public unlock descriptor, encrypted grant, wrapped data key, elapsed checkpoints and lock state. |
+| `snapshots` | Partition and snapshot ID | Encrypted active selling information and retained historical evidence. |
+| `bills` | Partition and client order ID | Encrypted bill, confirmed version, local revision and protected attempt. |
+| `actions` | Partition and action ID | Encrypted original command, state, immutable evidence, dependencies and sealed recovery envelope. |
+| `receipts` | Partition and receipt reference | Frozen encrypted original, print ownership and later invoice association. |
+| `allowances` | Tenant, device, generation and customer assignment | Shared installation consumption, outstanding reserved actions and confirmed exposure. |
 
-Use indexes for device sequence, order identity, outstanding state, original opening and receipt lookup.
+The aggregate allowance record is keyed by tenant, device and generation. It contains no cashier dimension.
 
-Keep the minimum non-sensitive routing metadata available while locked.
+Store only the shared minimum amount and allocation counters needed by authorized subsequent cashiers. Encrypt shared values with an installation-bound non-extractable key.
 
-Minimize cleartext store values. A locked screen must not expose order details through an ordinary UI query.
+Do not give another cashier access to earlier customer documents, bills or evidence.
 
-### Local command
+Validate each cashier's own eligibility independently.
 
-Illustrative original action:
+### Durable local action
 
 ```json
 {
   "formatVersion": 1,
   "actionId": "10000000-0000-4000-8000-000000000011",
   "idempotencyKey": "10000000-0000-4000-8000-000000000012",
-  "deviceId": "10000000-0000-4000-8000-000000000001",
   "deviceSequence": "41",
   "clientOrderId": "20000000-0000-4000-8000-000000000001",
   "operation": "line.add",
@@ -450,7 +659,7 @@ Illustrative original action:
   "snapshotId": "30000000-0000-4000-8000-000000000001",
   "capturedAt": "2026-12-12T16:04:18.000Z",
   "body": {
-    "clientLineId": "40000000-0000-4000-8000-000000000001",
+    "restaurantOrderItemId": "40000000-0000-4000-8000-000000000001",
     "itemId": "50000000-0000-4000-8000-000000000001",
     "quantity": 2,
     "unitPrice": "0.250",
@@ -459,271 +668,318 @@ Illustrative original action:
 }
 ```
 
-The complete encrypted record also includes the original scope, grant reference, opening where applicable and signed pricing evidence.
+The complete record includes scope, grant, opening, original command digest, pricing proof and applicable operation fingerprint.
 
-Represent bigint sequences as decimal strings in JSON.
+### Encryption
 
-Treat the original operation, content and identifiers as immutable.
+Use AES-256-GCM with a fresh nonce for each encryption.
 
-Changing a local projection does not modify an earlier queued action.
+Bind store, partition, primary key and format version as authenticated associated data.
 
-### Encrypted records
+Keep the personal data key wrapped by the verified cashier credential.
 
-Use AES-256-GCM with a fresh random nonce for each encryption.
+Use a fresh content key for each sealed recovery envelope. Wrap that key to a separate server recovery public key using RSA-OAEP with SHA-256.
 
-Bind partition, store, primary key and format version as associated data.
+Bind the recovery key ID, original device, complete evidence digest and action identity in the installation signature.
 
-Protect the data key through the original cashier's verified PRF-derived wrapping key.
+Keep previous recovery decryption keys available for outstanding evidence.
 
-Use a distinct server recovery envelope for each unresolved action. Its evidence must remain uploadable after revocation without exposing the cashier's decrypted partition.
-
-Do not persist a password, PIN, card credential, payment provider secret, session cookie copy or reusable sign-in token.
+Never persist passwords, payment credentials, provider secrets, raw PRF results or reusable online login secrets.
 
 ## 4. Transaction boundaries
 
-### Local order mutation
+### Local mutation
 
-1. Verify active authority, scope and available storage.
+1. Validate authority and current business scope.
 2. Obtain the installation writer.
-3. Read the current local revision and previous action.
-4. Validate permitted changes and exact prices.
-5. Allocate the device sequence and immutable action ID.
-6. Prepare encrypted payloads and recovery evidence.
-7. Open one IndexedDB read-write transaction.
-8. Compare the expected revision and counters.
-9. Write the updated projection, action and counters.
-10. Return success after transaction completion.
+3. Read the expected bill revision and device counters.
+4. Prepare exact projection and cryptographic evidence.
+5. Start a short IndexedDB transaction.
+6. Compare expected revision, counters and allowance generation.
+7. Write all affected records.
+8. Return success after transaction completion.
 
-Prepare asynchronous cryptographic work outside the short IndexedDB transaction. Recheck the original revision before committing.
+Prepare asynchronous cryptographic work outside the transaction. Reject a stale comparison before applying it.
 
-A failed comparison retries preparation against the current projection. It never accepts the stale draft twice.
+### Physical payment
 
-### Local settlement
+Persist the original payment preparation before instructing the cashier to collect cash or operate the standalone terminal.
 
-Prepare the full settlement before asking the cashier to accept money.
+Reserve its action identity, amount, original opening, protected bill and applicable submission facts.
 
-Reserve sufficient space and prepare the immutable payment attempt, receipt and any required automatic kitchen batch.
+After confirmation, atomically store payment evidence, applicable batch, local settlement, receipt and allowance consumption.
 
-Persist the protected attempt before the physical tender handoff. Preserve an uncertain attempt across a crash at the handoff boundary.
+A failed preparation leaves the bill unpaid and its held quantities unsent.
 
-After the cashier confirms receipt, atomically record the accepted payment, associated kitchen submission, consumed allowance where applicable, frozen receipt and bill protection.
+An interruption after potential money receipt preserves the original prepared attempt. Its uncertainty must survive restart and revocation.
 
-If the initial durable preparation fails, refuse collection.
+A failed final local confirmation cannot release the bill for another collection.
 
-If confirmation cannot be saved after actual physical collection, retain the prepared attempt as money potentially received. Require explicit recovery. Never offer another automatic collection.
+### Frozen handoff
 
-An unfinished preparation without physical receipt remains recoverable as an attempt. It does not become a paid bill automatically.
+Give every local disposition a revision.
 
-### Server replay
+Before first replay, persist the frozen revision, complete disposition, evidence history digest and signature.
 
-Preserve station 5.0's lock hierarchy.
+The original submission body remains immutable.
 
-1. Verify current actor, original provenance and effective scope.
-2. Resolve the permanent action identity and station 1.10 reservation.
-3. Resolve the original opening and financial branch.
-4. Lock the applicable opening before the restaurant order.
-5. Lock the existing restaurant parent or the first table claim.
-6. Lock applicable lines, kitchen headers and allocations in stable order.
-7. Acquire applicable customer and allowance locks consistently with the financial writer.
-8. Validate version, ancestry, ownership, quantities, prices and financial evidence.
-9. Execute the existing command.
-10. Store the result, business links, audit facts and completed idempotency reservation.
-11. Commit.
-12. Flush deferred effects.
+A later disposition is a separate revision. It cannot replace the first frozen evidence silently.
 
-Revalidate the exact lock order against station 5.0's merged financial writer. Use one hierarchy across online, offline and manager-resolution callers.
+### Server action
 
-A business operation failure rolls back its writes and successful reservation. Record its recoverable review state in a separate safe transaction.
+1. Establish current authorized scope.
+2. Begin the outer tenant transaction.
+3. Reserve or lock the permanent action.
+4. Compare original identities and digests.
+5. Recover matching committed results before stale checks.
+6. Inspect chain eligibility and original opening.
+7. Establish a business savepoint and separate deferred-effect collection.
+8. Execute the applicable station 1.10 reservation and station 5.0 operation.
+9. On success, release the savepoint and record the confirmed result.
+10. On definitive failure, roll back the savepoint and record the original conflict and review.
+11. Commit the outer transaction.
+12. Flush only successful committed effects.
 
-Protect concurrent first submissions with unique constraints and locked reads. On a constraint race, reload and compare the original durable result.
+A temporary failure cannot create a completed reservation.
+
+A failure to persist the review rolls back the entire outer transaction.
+
+Single-connection savepoints must preserve the transaction's tenant and branch settings.
+
+### Lock order
+
+Preserve the merged financial writer's existing hierarchy.
+
+Use the following additional rules:
+
+- Lock the permanent action before new execution.
+- Lock the original opening before the restaurant parent for financial work.
+- Lock the restaurant parent before registering or resolving protected payments.
+- Lock related lines, tables, batches and assignments in stable order.
+- Lock the customer before calculating or changing exposure.
+- Lock the device before changing its allocation generation.
+- Lock review revisions in stable order for a multi-case decision.
+
+A manager decision reserves its decision identity before stale-review rejection.
+
+Do not invert the ordering used by ordinary settlement, closure and existing return paths.
 
 ## 5. State transitions
 
-### Register authority
+### Authority
 
-| Current state | Event | Result |
-|---|---|---|
-| Unprepared | Successful enrollment | Enrolled. |
-| Enrolled | Fresh online sign-in and grant | Authorized for preparation. |
-| Authorized | Complete scoped snapshot and storage checks | Ready. |
-| Ready | Hosted service unavailable | Offline while authority remains valid. |
-| Offline | Idle interval ends | Locked. |
-| Locked | Same-user verification and valid authority | Restore authorized register. |
-| Offline | Time cannot be established | Selling suspended. |
-| Offline | Grant or maximum age expires | Stopped. Outstanding work quarantined. |
-| Any active state | Confirmed revocation or scope loss | Stopped and quarantined. |
-| Stopped | Authorized recovery and complete preparation | Ready under current authority. |
-
-A revoked device cannot transition back to ready through an ordinary snapshot.
-
-### Action outcomes
-
-| State | Meaning | Permitted next outcome |
-|---|---|---|
-| `prepared` | Durable payment attempt awaiting disposition. | Local acceptance, verified cancellation or review. |
-| `queued` | Locally accepted, no confirmed server result. | Uploading or quarantine. |
-| `uploading` | A request is outstanding. | Confirmed, unknown, blocked, conflict, rejected or quarantine. |
-| `unknown` | Delivery or response is uncertain. | Retry identical command or review. |
-| `blocked` | An earlier required action is unresolved. | Resume after its prerequisite resolves. |
-| `conflict` | Confirmed business state differs. | Manager decision or authorized refresh and correction. |
-| `rejected` | Permanent refusal. | Recorded disposition or manager correction. |
-| `pending_verification` | Electronic outcome unknown. | Approved, declined or retained pending. |
-| `quarantined` | Authority prevents ordinary replay. | Authorized review. |
-| `confirmed` | Business transaction committed. | Authorized result recovery. |
-| `resolved` | Final authorized non-replay disposition recorded. | Historical lookup. |
-
-An unanswered `uploading` action becomes `unknown` on restart.
-
-Count every distinct non-final action visible to the authorized scope. Include unanswered attempts, rejected actions and retained quarantine cases.
-
-### Payment protection
-
-| State | Checkout permitted |
+| Event | Result |
 |---|---|
-| Unpaid, no outstanding attempt | Yes, subject to eligibility. |
-| Prepared or uncertain | No. Resolve the original attempt. |
-| Locally completed | No. Reprint or sync only. |
-| Electronic pending | No. Await original verification. |
-| Confirmed sale awaiting completion | No. Recover the linked completion. |
-| Different sale already exists | No. Reconcile extra money. |
-| Verified decline with no received funds | Yes, after the original attempt is explicitly disposed. |
-| Fully reconciled | No further settlement of that sale. |
+| Successful enrollment | Enrolled. |
+| Fresh sign-in and credential verification | Grant issued. |
+| Complete scoped preparation | Ready. |
+| Service unreachable | Offline within verified authority. |
+| Idle timeout | Locked. |
+| Original credential succeeds | Resume eligible existing authority. |
+| Elapsed time uncertain | Selling suspended. |
+| Selling limit reached | Stopped. Outstanding work quarantined. |
+| Fresh original-user reauthorization | Eligible expired work released under an explicit recorded authorization. |
+| Confirmed revocation or loss of scope | Manager quarantine. |
+| Signed final disposal received | Eligible for authorized controlled clearing. |
 
-### Kitchen handoff
+### Action states
 
-| Local disposition | Confirmed processing |
+| State | Meaning |
 |---|---|
-| Saved, confirmed not handed | Deliver outstanding work through the station 5.0 send path. |
-| Handed | Preserve the original batch and mark it as locally delivered. No second original instruction. |
-| Uncertain | Preserve evidence and require verification before original reissue. |
-| Explicitly resolved | Apply the recorded disposition once. |
-| Already departed | Preserve historical observation. Never reopen automatically. |
+| `prepared` | Durable attempt before collection. |
+| `prepared_uncertain` | Interrupted financial handoff. |
+| `queued` | Accepted locally. |
+| `uploading` | Request outstanding. |
+| `unknown` | Response unavailable. |
+| `blocked` | Earlier dependency unresolved. |
+| `conflict` | Incompatible confirmed state. |
+| `rejected` | Definitive refusal awaiting disposition. |
+| `pending_verification` | Electronic evidence remains outstanding. |
+| `quarantined` | Ordinary authorization unavailable. |
+| `confirmed` | Business result committed. |
+| `resolved` | Final authorized disposition recorded. |
 
-### Review
+An interrupted `uploading` action becomes `unknown`.
 
-| Current state | Decision | Result |
-|---|---|---|
-| Open | Approve valid work | Execute or recover the original action. |
-| Open | Correct permitted association | Validate the selected association and apply once. |
-| Open | Reject without money | Record final reason and preserve evidence. |
-| Open | Reject with money | Await money disposition. |
-| Awaiting money | Approved reconciliation | Link resulting records and reduce unresolved amount. |
-| Any unresolved state | Uncertain terminal report | Remain open. |
-| Any unresolved state | Failed posting | Remain open without partial business effects. |
-| Resolved | Repeated identical decision | Return the original outcome. |
+A final action retains its original identity and result.
 
-## 6. Isolation and lifecycle
+### Terminal match states
 
-### Tenant and branch protection
+| State | Meaning |
+|---|---|
+| `awaiting_report` | No confirmed covering report. |
+| `unmatched` | Covered but absent. Manager flag required. |
+| `inconsistent` | Conflicting or ambiguous report evidence. Manager flag required. |
+| `matched_approved` | Original approval verified. Settlement or late-sale reconciliation may remain outstanding. |
+| `matched_declined` | Explicit decline verified. No received money. |
 
-Use tenant-owned tables with `tenant_id NOT NULL`.
+A match and a posted sale are separate facts.
+
+### Kitchen disposition
+
+| State | Preparation consequence |
+|---|---|
+| `unspecified` | Hold release. |
+| `handed` | Preserve recovery history. Suppress another original instruction. |
+| `not_handed` | Delivery remains required until delivered or resolved. |
+| `uncertain` | Require verification. |
+| `resolved` | Apply the recorded authorized outcome. |
+
+Departure never clears an unresolved delivery obligation.
+
+### Review decisions
+
+Every accepted change advances `revision`.
+
+A matching recorded decision returns its original durable response before a stale-revision comparison.
+
+A changed request under the same decision ID fails.
+
+A rejected monetary action remains unresolved until its full financial disposition is established.
+
+## 6. Tenant isolation and lifecycle
+
+### RLS
+
+Every new tenant table carries required `tenant_id`.
 
 Enable and force RLS.
 
-Follow the existing `tenant_isolation_policy` pattern with both `USING` and `WITH CHECK` against:
+Follow the existing `tenant_isolation_policy` pattern with `USING` and `WITH CHECK` against:
 
 ```text
 nullif(current_setting('app.tenant_id', true), '')::uuid
 ```
 
-For branch-owned rows add the existing restrictive `branch_scope_policy` pattern:
+Use restrictive branch policies on branch-owned records:
 
 ```text
 pospay_branch_scope_all()
 OR branch_id = ANY(pospay_branch_scope_ids())
 ```
 
-Apply it to reads and writes.
+Apply explicit tenant conditions in every read and write.
 
-Grant only the operations required by the application role. Deny ordinary update and delete access to append-only action events.
+Use current authenticated branch controls for normal business operations.
 
-Use existing `withAuthTenant`, `withAuthTenantTransaction`, `withTenant` and `withTenantTransaction`.
+Use company authority for configuration. Permit bounded aggregate financial reads only inside the designated existing elevation mechanism.
 
-Use `scopeOf`, `branchFilter`, `requireBranchAccess`, `visibleRow` and applicable row visibility helpers.
+Grant the application role only necessary privileges. Preserve append-only history.
 
-Register new routes and tables in the branch coverage mechanism.
+### Foreign keys
 
-The recovery intake's verified system context requires explicit tenant, device and branch predicates. It cannot act as a company-wide query interface.
+Add required tenant-qualified parent unique keys where absent.
 
-### Foreign-key deletion actions
+Use `(tenant_id, branch_id, id)` for branch-owned targets where available. Validate activity, warehouse, profile and child ancestry in the same transaction.
 
-| Relationship | Required behaviour |
+The following actions cover the new relationships.
+
+| Relationship | Delete action |
 |---|---|
-| Tenant to offline devices, actions, reviews, allocations and events | Tenant ownership cascade. |
-| Device to grants and allocations | Tenant-qualified ownership. Preserve enrollment while outstanding evidence exists. |
-| Action to reviews and events | Tenant-qualified ownership cascade. Normal application deletion prohibited. |
-| Offline action to restaurant order, kitchen batch and sale | Nullable tenant-qualified references. Clear only the reference column when an authorized lifecycle operation removes the parent. Preserve original immutable identifiers in evidence. |
-| Device to POS profile and activity | Tenant-qualified reference. Preserve ordinary deactivation. Arrange cascade or nullable historical pointers consistently with supported deletion order. |
-| Action to opening | Preserve original opening identity in evidence. Use a nullable relational pointer with column-specific `SET NULL` for lifecycle deletion. |
-| Financial links to original actor and manager | Tenant-qualified references. Preserve identity in audit evidence. Use deferred checks or column-specific nullable pointers where deletion order requires them. |
-| Customer to credit assignments | Tenant-qualified ownership. Prevent ordinary removal while outstanding exposure exists. |
-| Restaurant order to origin device | Nullable tenant-qualified reference. Preserve `client_order_id`. |
+| Every new tenant table to `tenants` | `ON DELETE CASCADE`. |
+| Devices to activity, branch, profile and enrolling or revoking users | Tenant-qualified `NO ACTION DEFERRABLE INITIALLY DEFERRED`. Explicitly delete devices before these parents during tenant deletion. |
+| Credentials to device | Tenant-qualified `ON DELETE CASCADE`. |
+| Credentials to original user | Tenant-qualified deferred `NO ACTION`. |
+| Grants to device, user, membership and credential | Tenant-qualified deferred `NO ACTION`. Delete grants before their parents. |
+| Challenges to device or user | Tenant-qualified `ON DELETE CASCADE`. |
+| Allocations to device, customer and assigning user | Tenant-qualified deferred `NO ACTION`. Delete reconciled lifecycle records before parents. |
+| Actions to device, grant, user, membership, profile, opening and warehouse | Tenant-qualified deferred `NO ACTION`. Delete action evidence first during authorized tenant deletion. |
+| Actions to allocation | Tenant-qualified deferred `NO ACTION`. |
+| Actions to restaurant order, kitchen batch and sale | Tenant-qualified deferred `NO ACTION`. Preserve original business references until authorized lifecycle deletion. |
+| Restaurant order to origin device | Tenant-qualified `ON DELETE SET NULL` for `origin_device_id` only. |
+| Restaurant order to pending action | Tenant-qualified deferred `NO ACTION`. Clear the pointer only through authorized resolution or lifecycle cleanup. |
+| Kitchen handoff actor to user | Tenant-qualified deferred `NO ACTION`. |
+| Reviews to original action | Tenant-qualified `ON DELETE CASCADE`. |
+| Reviews to reviewer and resulting sale | Tenant-qualified deferred `NO ACTION`. |
+| Events to original action or review | Tenant-qualified deferred `NO ACTION`. Delete events explicitly before reviews and actions. |
+| Events to actor, opening, closing and sale | Tenant-qualified deferred `NO ACTION`. |
+| Terminal action to report event and matching reviewer | Tenant-qualified deferred `NO ACTION`. |
+| Branch-owned child to original branch | Tenant-qualified deferred `NO ACTION` unless already guaranteed by its composite parent. |
 
-Do not use a composite `SET NULL` that clears `tenant_id` or the authoritative branch stamp.
+Use a validated tenant-qualified membership relation where the membership exists. Preserve the original membership identity in immutable evidence.
 
-Match the actual composite unique keys in `schema.ts`. Add the required tenant-qualified parent indexes in the migration where absent.
+Do not clear `tenant_id` or the required original branch through composite nulling.
 
-`src/lib/billing/delete-tenant.ts` currently deletes kitchen allocations, kitchen orders, restaurant lines and restaurant orders before sales. It later deletes customers, users and the tenant.
+The GL voucher reference is an immutable typed voucher identity. It is verified against the resulting scoped GL entries.
 
-Preserve that supported order. Use explicit tenant-qualified deletion of new dependent records in `cascadeDeleteTenant` only when ownership cascades and deferred checks cannot satisfy the existing lifecycle.
+### Tenant deletion
 
-The existing POS profile and opening omission remains a separate defect. Test supported deletion using a company without those legacy blockers. Exercise enrollment and opening reference behaviour in separate isolated fixtures.
+Integrate the correction into `src/lib/billing/delete-tenant.ts` in 5.6a.
 
-## 7. Migration discipline
+Preserve existing financial and unsettled-payment guards.
 
-Proposed initial migration:
+An ordinary deauthorization, sign-out or installation reset cannot invoke tenant deletion.
 
-```text
-drizzle/NNNN_offline_pos.sql
-```
+The authorized tenant deletion transaction must:
 
-The number is assigned by the PM.
+1. Check outstanding offline financial exposure and require its authorized disposition.
+2. Clear original restaurant pending pointers for the deleting tenant.
+3. Remove tenant-owned offline events, reviews, actions, allocations, challenges, grants, credentials and devices in dependency order.
+4. Preserve unrelated tenants and global accounts.
+5. Remove restaurant and sale dependencies in the verified merged station 5.0 order.
+6. Remove held sales, dependent payments, sale records and other original opening references.
+7. Remove closing reconciliation, closing entries, opening balances and opening entries.
+8. Remove profile payment methods, profile users, profile item groups and profiles before their remaining parents.
+9. Continue the existing tenant lifecycle.
 
-The inspected journal ends at `0159_attachment_branch_scope`. Do not reserve the next number from that observation.
+Use the existing authorized deletion transaction and explicit tenant predicates.
 
-If the shipping slices require separate migrations, use PM-assigned contiguous entries for:
+Test actual populated relationships. A fixture without profiles or openings cannot establish compatibility.
+
+## 7. Migrations
+
+Proposed journaled migrations:
 
 ```text
 drizzle/NNNN_offline_pos_devices.sql
 drizzle/NNNN_offline_pos_commands.sql
-drizzle/NNNN_offline_pos_settlement.sql
+drizzle/NNNN_offline_pos_kitchen.sql
+drizzle/NNNN_offline_pos_cash.sql
+drizzle/NNNN_offline_pos_credit_terminal.sql
 ```
 
-Update `drizzle/meta/_journal.json` with a strictly later `when` for each entry.
+The PM assigns each number in merge order.
 
-Use one journaled SQL file per assigned migration. Include no `BEGIN`, `COMMIT`, loose policy scripts or production backfill.
+The inspected journal ends at `0159_attachment_branch_scope`. Do not reserve a number from that observation.
 
-Add nullable fields for historical orders, batches and sales. Default new offline exposure to zero.
+Update `drizzle/meta/_journal.json` with contiguous entries and strictly increasing `when` values.
 
-Do not infer historical customer authorizations, device identities, receipt references or kitchen handoffs.
+Add no internal `BEGIN` or `COMMIT`.
 
-Test:
+Historical restaurant, receipt, terminal and grant identities remain null.
 
-1. Replay through the preceding migration.
-2. Seed existing orders, sales, kitchen work, customers and two tenant partitions.
-3. Apply the proposed migration inside the startup transaction boundary.
-4. Check historical values and new defaults.
-5. Exercise restricted-role RLS and foreign-key failures.
-6. Roll back a deliberately failing isolated migration transaction.
-7. Replay from an empty database.
-8. Exercise supported tenant deletion and independent pointer removal.
+Resolve new tenant setting defaults at read time. New counters start at zero. A new kitchen delivery flag defaults to false for historical batches.
 
-Describe any existing-data change explicitly in the PR.
+Describe the scope of these defaults in each PR's Data change section.
 
-## 8. Retention and clearing
+Do not infer historical offline authorizations or financial evidence.
 
-Keep permanent server order and action identities beyond ordinary idempotency cleanup.
+### Production transaction rehearsal
 
-Keep unresolved local actions without age-based deletion.
+Use `createMigratedPglite({ until })` through the predecessor.
 
-After confirmed reconciliation, retain only the locally needed recent receipt and running-bill projections. Reprint older synchronized receipts from authorized server detail.
+Apply every pending migration in order inside one outer transaction using `applyJournaledMigration`.
 
-Replace old snapshot records only when no outstanding action depends on their evidence.
+Deliberately fail the final migration in the isolated rehearsal.
 
-On sign-out or company switch, lock the original partition and remove decrypted memory. Do not submit it through another user's session.
+Verify that earlier pending schema changes, policies, indexes, moved data and journal bookkeeping from that transaction did not survive.
 
-On deauthorization, clear unnecessary synchronized customer and selling data safely. Retain protected unresolved evidence.
+Repeat successfully. Rehearse fresh migration replay and any migration-specific repeat-safe data movement.
 
-A device reset requires confirmation that every unresolved action reached protected server storage and received an authorized final decision.
+Exercise restricted-role isolation and populated two-tenant deletion after successful replay.
 
-An external browser wipe can destroy the only surviving copy. Flag detectable counter gaps or enrollment mismatches. Require new online preparation.
+## 8. Clearing and retention
+
+Keep permanent command identities, accepted results and manager decisions beyond ordinary retry cleanup.
+
+Keep unconfirmed local evidence without age-based deletion.
+
+Retain historical signed price facts while any outstanding action depends on them.
+
+Clear synchronized customer and menu data when no longer needed or after deauthorization.
+
+A switch locks the old partition. It cannot remove installation-wide outstanding consumption or expose the original cashier's records.
+
+Wipe only after durable intake, authorized final disposition and signed acknowledgement for every affected action.
+
+Physical destruction or external storage deletion can remove the only surviving copy. Detect gaps where possible and require new online preparation.

@@ -1,153 +1,147 @@
-# Restaurant settlement, receipts and kitchen recovery contract
+# Restaurant settlement, kitchen and document contract
 
-The [station 5.0 restaurant](../../002-order-to-kitchen-integrity/contracts/restaurant-orders.md), [kitchen](../../002-order-to-kitchen-integrity/contracts/kitchen.md) and [settlement](../../002-order-to-kitchen-integrity/contracts/settlement-and-reporting.md) contracts are implementation dependencies.
+The [restaurant](../../002-order-to-kitchen-integrity/contracts/restaurant-orders.md), [kitchen](../../002-order-to-kitchen-integrity/contracts/kitchen.md) and [settlement](../../002-order-to-kitchen-integrity/contracts/settlement-and-reporting.md) contracts of station 5.0 are planned dependencies.
 
-Their modules are planned. Use the actual merged operations before implementing these stations.
+Use their actual merged transaction-bound operations.
 
 ## 1. Restaurant command mapping
 
-| Queued action | Existing or planned station 5.0 operation |
+| Command | Existing or planned operation |
 |---|---|
-| `order.create` | `POST /api/restaurant-orders` with the first confirmed billable lines. |
-| `order.update` | `PUT /api/restaurant-orders/{id}` for permitted header and adjustment changes. |
+| `order.create` | `POST /api/restaurant-orders` with its first billable lines. |
+| `order.update` | `PUT /api/restaurant-orders/{id}` for permitted header adjustments. |
 | `line.add` | `POST /api/restaurant-orders/{id}/items`. |
-| `line.update` | `PUT /api/restaurant-orders/{id}/items/{itemId}` for eligible held quantities and instructions. |
-| `line.remove` | `DELETE /api/restaurant-orders/{id}/items/{itemId}` for permitted held quantities. |
+| `line.update` | `PUT /api/restaurant-orders/{id}/items/{itemId}` for permitted held portions. |
+| `line.remove` | `DELETE /api/restaurant-orders/{id}/items/{itemId}`. |
 | `kitchen.send` | Planned `POST /api/restaurant-orders/{id}/send`. |
-| `kitchen.handoff` | Original batch disposition through the transaction-bound kitchen operation. |
-| `sale.create` | `POST /api/sales` using its existing financial writer. |
-| `payment.verify` | Protected verification of recorded terminal evidence. |
-| `order.complete` | `PUT /api/restaurant-orders/{id}` with the verified sale association. |
+| `kitchen.handoff` | The original batch's transaction-bound disposition operation. |
+| `sale.create` | Existing `POST /api/sales` financial implementation. |
+| `payment.verify` | Protected terminal evidence and manager-confirmed settlement operation. |
+| `order.complete` | Versioned restaurant completion PUT with a verified sale association. |
 
-Preserve the original command method, body, key, effective permissions and business restrictions.
+Use the same permanent command identity from initial online and offline execution.
 
-The offline transport dispatches these operations inside the server application.
+Preserve original permissions and existing valid business behaviour.
 
-No operation creates a second generic held sale.
+No offline command creates a generic held sale.
 
-## 2. Order creation and version checks
+## 2. Order identity and versions
 
-**Permission.** Existing `manageRestaurantOrders` and applicable branch, profile and table permissions.
+Use effective `manageRestaurantOrders` and applicable original branch and table authority.
 
-Create a client order UUID before the first saved action.
+Assign `clientOrderId` before the first save.
 
-Include the first billable line with creation. Preserve the original service type, customer, instructions and applicable table.
+Use the first billable items with creation.
 
-For an existing confirmed bill, require its original server ID and `expectedUpdatedAt`.
+Preserve the service type, table, customer, original instructions and applicable performer shares.
 
-An offline successor action references the accepted result of its predecessor. Resolve the exact server version from that result.
+For a new offline line, require a valid UUID. Insert that exact UUID as `restaurant_order_items.id`.
 
-Do not read a newer version and silently apply an older action to it.
+Do not replace it with a generated server identity.
 
-**Response.** Confirm the client order ID, server order ID, order number, version, accepted lines, quantities, table state and applicable pricing.
+For an existing line, require its exact confirmed UUID and authorized parent.
 
-**Errors.**
+Resolve `expectedUpdatedAt` from the original confirmed bill or the accepted predecessor.
 
-- 400 for invalid quantities, instructions or selection.
-- 403 for missing operation permission.
-- 404 for concealed orders, items, customers or associations.
-- 409 for changed version, incompatible ownership or terminal state.
-- 422 for invalid identity or unsupported captured pricing.
+Use station 5.0's parent lock and exclusive table ownership.
 
-**Idempotency.** Recover the original creation and mutation results. An empty send and a repeated mutation do not add quantities.
+Return the confirmed server identity, version, quantities, accepted prices, payment protection and kitchen projection.
 
-## 3. Captured prices
+Reject stale, terminal, incorrectly associated or unauthorized mutations with the applicable 400, 403, 404, 409 or 422 response.
 
-Every offline addition carries verified historical evidence for:
+## 3. Captured pricing
 
-- Item identity.
-- Applicable profile.
+Every local addition carries verifiable signed evidence for:
+
+- Original snapshot.
+- Item and selected modifiers.
+- Applicable register profile.
 - Accepted unit price.
-- Modifier groups and accepted modifier prices.
-- Applicable adjustment and tax calculation inputs.
-- Original snapshot and scope.
+- Tax inputs and eligibility.
+- Authorized adjustment rules.
+- Stable original line UUID.
 - Original quantity and capture time.
 
-Verify the signed snapshot proof before accepting a historical price.
+Verify the historical signature and price membership before applying an offline addition.
 
-### Price difference
+Use station 5.0's accepted line semantics.
 
-When an item changed from KWD 2.500 to KWD 2.750:
+Keep current item and modifier activity checks.
+
+When a verified KWD 2.500 item becomes KWD 2.750:
 
 1. Preserve KWD 2.500 on the original line.
-2. Keep KWD 2.750 on the current menu.
-3. Record both amounts, original quantity, item, cashier, device and times.
-4. Use KWD 2.750 for future additions after refresh.
+2. Record the captured and current prices.
+3. Record quantity, original cashier, device and times.
+4. Preserve KWD 2.750 on the refreshed menu.
+5. Apply the refreshed price to future additions.
 
-Changing an existing quantity follows station 5.0's accepted-price rules.
+Deactivated items, deactivated modifiers and unverifiable prices require review.
 
-An unauthorized manual override is invalid.
+Never accept a discretionary offline override.
 
-An inactive item or modifier, missing evidence, changed currency or failed proof requires review.
+## 4. Exact settlement adapter
 
-## 4. Exact financial projection
+The inspected `src/lib/validation/schemas/sales.ts` uses numeric coercion for several sale amounts.
 
-Use station 5.0's planned `restaurant-bill.ts`.
+The inspected sales and profile code can resolve current catalogue prices.
 
-1. Load the locked restaurant order and positive lines.
-2. Resolve the original accepted price, including modifiers once.
-3. Multiply exact unit amounts by quantity.
-4. Validate authorized discounts.
-5. Sort eligible lines by stable restaurant line identity.
-6. Allocate the monetary header discount through `allocateDiscount`.
-7. Calculate taxes on discounted lines using the exact-text helpers.
-8. Preserve the applicable existing tip, tax and delivery-fee treatment.
-9. Derive the payable total and tender allocation.
-10. Compare every submitted financial amount.
+Provide an exact-text restaurant adapter before either operation can change historical accepted amounts.
 
-Use decimal text at the API boundary. Use bigint minor units for calculations.
+Validate decimal text, supported currency, precision and storage range.
+
+Reuse the merged station 5.0 `restaurant-bill.ts` financial projection.
+
+1. Lock the authoritative restaurant order.
+2. Read its accepted positive lines.
+3. Multiply exact modifier-inclusive prices by quantities.
+4. Validate the applicable header discount.
+5. Sort by the original authoritative line UUID.
+6. Allocate discount through station 5.0's planned `allocateDiscount`.
+7. Calculate exact taxes on discounted lines.
+8. Preserve applicable existing tip and delivery-fee policy.
+9. Calculate the payable total.
+10. Derive tender allocation, amount received and change.
+11. Compare the complete submitted financial evidence.
+
+The historical pricing adapter may accept only proved original prices for the approved offline command. Ordinary connected price resolution retains its current rules.
+
+Use bigint minor units and exact decimal text.
 
 | Currency | Minor digits |
 |---|---:|
-| KWD | 3 |
-| BHD | 3 |
-| OMR | 3 |
-| SAR | 2 |
-| AED | 2 |
-| QAR | 2 |
+| KWD, BHD, OMR | 3 |
+| SAR, AED, QAR | 2 |
 
-Round half-up per line. Store amounts at scale 3.
+Round half-up per line. Store monetary columns at scale 3.
 
-Reject mismatched quantities, amounts, discount allocations, taxes, total, tender, change or retained cash.
+A one-minor-unit difference fails.
 
-A one-minor-unit mismatch must fail.
+The insertion order of equal-price lines cannot change the discount remainder or tax result.
 
-Do not accept client-computed totals as authoritative.
+## 5. Offline payment rules
 
-## 5. Allowed tenders
+The owner settled the eligible methods on 2026-12-12.
 
-Use the proposed shared `allowedOfflineTender` rule.
-
-Inputs:
-
-- Owner-approved Q2 policy.
-- Applicable enabled profile methods.
-- Original cashier permissions.
-- Customer eligibility.
-- Remaining customer and device allowances.
-- Existing bill payment state.
-- Original opening.
-- Available verified authority.
-
-Return one of `complete`, `pending_verification` or `refused`, with a stable localized reason.
-
-| Tender | Required result |
+| Method | Required behaviour |
 |---|---|
-| `cash` | Complete when the opening, amount and payment guards qualify. |
-| `credit` | Complete as a receivable when both limits qualify. |
-| `card`, `knet` under A | Record pending evidence. |
-| `card`, `knet` under B | Refuse before entering terminal collection. |
-| `bank_transfer`, `gift_card`, `online` | Refuse. |
-| Mixed payment | Refuse. |
-| Store credit, customer advances or loyalty redemption | Require connectivity. |
+| Cash | Complete locally after durable preparation and confirmed collection. |
+| On-account `credit` | Complete for an eligible known customer within both authorized limits. |
+| Card | Record the standalone terminal transaction as pending verification. |
+| KNET | Record the standalone terminal transaction as pending verification. |
+| Other methods | Require connectivity. |
 
-The client and server use the same allowlist.
+Require a single eligible method per bill.
 
-The policy is an owner decision in code. Do not introduce a tenant option that changes Q2.
+Check enabled profile methods, applicable permissions, existing payment protection, original open shift, available authority and durable storage.
 
-## 6. Cash sale
+Refuse mixed offline tenders, gift cards, customer advances, loyalty redemption, refunds, post-payment voids, shift opening, shift closing and reports.
 
-Illustrative payment evidence:
+Create no deferred command for a refused operation.
+
+## 6. Cash settlement
+
+Illustrative evidence:
 
 ```json
 {
@@ -168,29 +162,35 @@ Illustrative payment evidence:
 }
 ```
 
-The original command also carries the restaurant bill evidence required by the merged financial writer.
+The actual command contains the complete restaurant and signed pricing evidence.
 
-**Permission.** Current `createSales`, restaurant access and applicable profile and financial authority. Manager reconciliation uses the authorized manager while preserving original attribution.
+### Local collection
 
-**Validation.**
+Persist the original protected preparation before instructing the cashier to accept cash.
 
-- Resolve the explicitly named opening through the existing branch and shift operation.
-- Match the original cashier, branch, profile and warehouse.
-- Require the opening to remain open for ordinary cash posting.
-- Preserve `checkOpenShiftForCash`.
-- Require sufficient tender and exact change.
-- Use the existing tender-list path without a conflicting single paid amount.
-- Preserve existing accounting, stock, customer and quota validation.
+Reserve the required action identity, receipt sequence and automatic batch facts.
 
-**Processing.**
+After confirmation, commit the accepted payment, applicable batch, bill protection, receipt and sealed evidence together.
 
-Call `planTenders` and the existing sale operation.
+If the handoff is uncertain, retain the preparation without representing it as a completed sale.
 
-Use `nextCounterNumber(tx, tenantId, 'INV')` only inside a new authorized sale transaction.
+### Ordinary server settlement
 
-Write the restaurant association, original offline reference and linked action result.
+Require original authorized `createSales`, restaurant access and applicable financial authority.
 
-The KWD 4.750 example records:
+Always supply the original `posOpeningEntryId`.
+
+Validate original tenant, cashier, profile, branch and warehouse.
+
+Preserve ordinary `checkOpenShiftForCash`.
+
+Never use fallback discovery of a newer opening for offline work.
+
+Use the existing `planTenders` path and server financial implementation.
+
+Do not combine a tender list with a conflicting single paid amount.
+
+Write:
 
 ```text
 payments.amount                 5.000
@@ -200,21 +200,24 @@ sales.change_amount             0.250
 retained drawer cash            4.750
 ```
 
-**Response.** Existing top-level sale `id`, `invoiceNo`, `restaurantOrderId`, `offlineReceiptNo`, confirmed amounts, applicable automatic batch and completion state.
+Call `nextCounterNumber(tx, tenantId, 'INV')` only when creating a new accepted sale.
 
-**Errors.** Preserve existing financial errors. Return a review result for closed original shift, competing settlement, stock conflict or invalid captured evidence.
+**Response.** Confirmed sale ID, server invoice, original receipt number, restaurant order ID, exact amounts, automatic batch identity and linked-completion state.
 
-**Idempotency.** Recover the original sale before allocating another invoice or writing another effect.
+**Idempotency.** Recover the original sale before allocating another invoice or financial effect.
 
-## 7. On-account sale
+Hold closed-opening work through the late-sale operation in the [review contract](review-and-recovery.md).
 
-Illustrative payment evidence:
+## 7. Capped on-account settlement
+
+Use the existing on-account tender method `credit`.
 
 ```json
 {
   "operation": "sale.create",
   "customerId": "20000000-0000-4000-8000-000000000001",
-  "allocationId": "30000000-0000-4000-8000-000000000001",
+  "generationId": "30000000-0000-4000-8000-000000000001",
+  "allocationId": "40000000-0000-4000-8000-000000000001",
   "currency": "KWD",
   "total": "4.750",
   "payments": [
@@ -226,319 +229,444 @@ Illustrative payment evidence:
 }
 ```
 
-**Permission.** Existing sale and applicable credit authority. Require the original approved offline allocation.
+### Local validation
 
-**Validation.**
+Require:
 
-- Existing authorized customer.
-- Matching customer, device, tenant, currency and allocation.
-- Positive customer remaining allowance.
-- Positive aggregate device remaining allowance.
-- Full bill amount within both.
-- Applicable existing credit and profile rules.
+- Existing known eligible customer.
+- Positive personal remaining credit at the original snapshot.
+- Matching authorized customer assignment and generation.
+- Positive remaining installation capacity.
+- Exact amount within both remaining limits.
 
-Reject an absent customer or allowance.
+Use one installation-wide balance across cashiers.
 
-**Processing.**
+Atomically reserve the amount against the customer assignment and installation generation.
 
-Record the receivable through the existing sales and GL writer.
+Missing assignment means zero available offline credit.
 
-The sale's paid amount remains zero for a fully on-account bill.
+### Server validation
 
-Do not write a cash payment or consume `customers.balance` as store credit.
+Acquire the customer lock and applicable allocation and installation locks.
 
-Confirm the allocation consumption in the same transaction.
+Calculate the true tenant-wide posted exposure and reservations through the rules in [data-model.md](../data-model.md#29-pos_offline_credit_allocations).
 
-**Response.** Original sale, invoice, customer, receivable amount and confirmed allocation consumption.
+Verify the original signed assignment.
+
+Consume the original reservation once in the same transaction as the sale.
+
+A changed limit or missing assignment requiring review cannot erase the original sale evidence.
+
+### Posting
+
+Use the existing receivable treatment.
+
+For a fully on-account sale, the paid amount is zero. The outstanding financial amount remains a receivable.
+
+Do not consume `customers.balance` or write a money tender for the receivable.
+
+Do not increase drawer cash.
+
+**Response.** Confirmed sale, invoice, original customer, receivable amount and allocation consumption.
 
 **Errors.** `CUSTOMER_REQUIRED`, `CREDIT_NOT_AUTHORIZED`, `CUSTOMER_CAP_EXCEEDED`, `DEVICE_CAP_EXCEEDED` or `ALLOCATION_CHANGED`.
 
-**Idempotency.** A repeated action changes the receivable and allowance once.
+**Idempotency.** One receivable and one allocation consumption per accepted financial identity.
 
-## 8. Electronic verification under Q2 A
+### Connected credit writes
 
-A pending terminal attempt belongs to the protected original bill.
+Use the same customer lock and aggregate guard for applicable connected credit increases.
 
-**Local request.**
+Apply the guard to POS sales and Orders settlement. Include other existing invoice writers when they can create customer debt against a reserved customer.
+
+The implementation inventory must cover applicable work-order, sales-order, vehicle and other sale creation paths.
+
+Coordinate payment application, cancellation, reconciliation and returns with the same exposure calculation.
+
+A connected sale cannot spend the amount reserved for an offline installation.
+
+## 8. Standalone card and KNET
+
+Record the original terminal transaction.
 
 ```json
 {
   "operation": "payment.verify",
   "method": "knet",
+  "terminalId": "TERM01",
+  "businessDate": "2026-12-12",
+  "reference": "000042",
   "amount": "4.750",
   "currency": "KWD",
-  "reference": "TERM01-20261212-0042",
-  "terminalLabel": "TERM01",
   "capturedAt": "2026-12-12T16:18:00.000Z"
 }
 ```
 
-Retain the original terminal reference and amount. Reject card credentials or unrestricted slip contents.
+Persist the protected preparation before the cashier operates the terminal.
 
-The server stores evidence and returns `pending_verification` until the report is checked.
+Require the terminal identity, original reference, terminal business date, method, amount and currency.
 
-The original order remains protected. No financial receipt, received funds, drawer entry, inventory settlement or GL posting exists solely because the attempt was recorded.
+Preserve meaningful leading zeros.
 
-### Confirm the terminal result
+Never store card numbers, security codes, tracks, provider credentials or unrestricted terminal slips.
 
-`POST /api/pos/offline/reviews/{reviewId}/verify-payment`
+### Local result
 
-**Permission.** Original branch owner or manager with effective `manageSales`, applicable collection authority and restaurant access.
+The bill becomes pending verification.
 
-**Request.**
+Display an unverified acknowledgement.
 
-```json
-{
-  "decisionId": "40000000-0000-4000-8000-000000000001",
-  "outcome": "approved",
-  "method": "knet",
-  "reference": "TERM01-20261212-0042",
-  "amount": "4.750",
-  "currency": "KWD",
-  "reportReference": "TERM01-DAY-20261212",
-  "reason": "Matched the original approval"
-}
+Do not produce a paid receipt or report received funds.
+
+Do not initiate another charge.
+
+### Server registration
+
+Resolve the original restaurant order and lock it.
+
+If a matching terminal action already exists, recover its current authorized outcome.
+
+If another settlement exists, preserve the competing physical payment evidence for reconciliation.
+
+Otherwise register the pending action and set `restaurant_orders.pending_offline_action_id` in the same transaction.
+
+Check previously confirmed report coverage.
+
+Return the applicable terminal state:
+
+- `awaiting_report`.
+- `unmatched`.
+- `inconsistent`.
+- `matched_approved`.
+- `matched_declined`.
+
+### Protection in both writers
+
+The following operations lock the same restaurant parent before collection:
+
+```text
+POST /api/sales
+PUT /api/restaurant-orders/{id}
 ```
 
-**Validation.** Verify the original reference, method, currency, amount, branch, terminal evidence and current bill state.
+Both inspect the existing invoice association and pending electronic action.
 
-Protect one verified terminal transaction against being assigned to two sales. Use a durable unique original terminal identity within the tenant and applicable terminal namespace.
+Refuse ordinary collection with 409 `PAYMENT_VERIFICATION_PENDING` when a protected attempt exists.
 
-| Report result | Business result |
-|---|---|
-| Approved | Use the original settlement identity and existing sales tender writer once. |
-| Declined | Record the original decline and leave the bill unpaid. |
-| Unknown | Preserve pending status and payment protection. |
-| Inconsistent | Hold for review. |
-| Approved but another sale exists | Preserve the additional money for reconciliation. |
+Expose the protection through running-bill list and detail responses.
 
-**Response.** 200 with the original attempt, verification outcome and linked sale when confirmed.
+Approval can settle only the matching original protected attempt.
 
-**Errors.** 403 for insufficient permission, 404 for concealed evidence, 409 for a conflicting sale or prior decision and 422 for mismatched report facts.
+A confirmed decline releases the protection under the lock.
 
-**Idempotency.** A repeated approval returns the original result. It cannot initiate another charge or posting.
+An unknown, absent or conflicting report entry leaves the bill protected.
 
-Under Q2 B, disable new offline card and KNET attempts through the tender rule. Preserve recovery of legitimate pre-existing evidence.
+### Report matching
+
+Use the manager-confirmed report operation in the [review contract](review-and-recovery.md#7-confirm-a-terminal-report).
+
+An original verified approval creates one sale using the existing `card` or `knet` tender and original reference.
+
+The existing financial writer must never invoke another terminal charge.
+
+Confirm a unique approved terminal assignment before posting.
+
+If the opening closed while the payment was pending, require M1 reconciliation before financial completion.
 
 ## 9. Original opening and F3
 
-The register cannot close an opening while it holds unresolved financial actions for that opening.
+The original register must block closing its opening while it holds unresolved financial work.
 
-The server also checks known unresolved financial records before accepting a close request.
+The server checks known applicable unresolved work under the opening lock.
 
-Keep the existing opening ownership, `createSales`, branch visibility and closing locks.
+It cannot know about disconnected commands that have never reached the server.
 
-An offline device can be invisible to another register. Do not claim global knowledge of work that has never reached the server.
+A server-known terminal attempt can remain pending when another authorized closing path or earlier close has already completed. Preserve its original opening for reconciliation.
 
-The existing F3 calculation remains authoritative.
+Use:
+
+- `loadShiftDrawerEntry`.
+- `computeShiftDrawerSummary`.
+- `computeShiftKeptByMethod`.
+
+Count actual retained cash exactly once.
 
 ```text
-Expected cash = opening cash + retained cash movements
+Opening cash                  KWD 20.000
+Retained offline cash         KWD 35.750
+Expected cash                 KWD 55.750
 ```
 
-KWD 20.000 opening cash plus KWD 35.750 retained cash gives KWD 55.750 before unrelated movements.
+On-account debt and pending or confirmed electronic payments contribute zero retained cash.
 
-On-account debt and pending terminal attempts add zero drawer cash.
+Do not insert another drawer movement outside the existing accepted financial effects.
 
-### Late cash
+Keep the submitted closing snapshot bounded by the original closing time. Qualify the closing, opening, payment and sale queries explicitly by tenant.
 
-If the explicitly named opening has closed:
+Load approved late adjustments separately.
 
-1. Preserve the original opening, cashier, register, device and amount.
-2. Create or recover a `late_cash` review.
-3. Preserve original closure and variance.
-4. Display the submitted amount, late amount and reconciliation state separately.
-5. Require the approved payments reconciliation operation.
-6. Record its resulting references and exact reconciled amount once.
+## 10. Kitchen submission
 
-Do not reopen the original shift, modify the submitted closure silently or allocate the sale to another shift.
+Use the station 5.0 transaction-bound submission operation.
 
-Manager approval cannot bypass the financial operation's own authority and open-shift requirements.
+Require effective restaurant command access in the original branch.
 
-## 10. Kitchen send
-
-**Permission.** Effective station 5.0 restaurant management access in the original branch.
-
-The local send must include all outstanding eligible quantities.
-
-Illustrative evidence:
+Submit all outstanding eligible portions once.
 
 ```json
 {
   "operation": "kitchen.send",
   "batchId": "50000000-0000-4000-8000-000000000001",
-  "clientOrderId": "60000000-0000-4000-8000-000000000001",
   "submittedAt": "2026-12-12T16:07:00.000Z",
   "items": [
     {
-      "restaurantOrderItemId": "70000000-0000-4000-8000-000000000001",
+      "restaurantOrderItemId": "60000000-0000-4000-8000-000000000001",
       "quantity": 2,
       "itemName": "Karak Tea",
       "modifiers": [],
       "notes": "Less sugar"
     }
-  ],
-  "handoff": "not_handed"
+  ]
 }
 ```
 
-Use a stable client line reference while a new line awaits confirmed mapping.
+The first saved submission has `unspecified` handoff.
 
-Validate each line against the original accepted price and preparation evidence.
+Save the batch, original quantities, accepted instructions and submitted counters atomically.
 
-Persist the local batch, submitted counters and action atomically.
+A subsequent send contains only further held portions.
 
-An empty send creates no batch.
+An empty send creates no new batch.
 
-### Cashier presentation
+### Record a disposition
 
-Use the browser document presentation planned in `specs/004-kitchen-ticket-printing/contracts/documents.md` on its parked branch.
+Each local disposition receives an increasing revision.
 
-Show:
+```json
+{
+  "batchId": "50000000-0000-4000-8000-000000000001",
+  "revision": "2",
+  "disposition": "handed",
+  "reportedAt": "2026-12-12T16:08:00.000Z"
+}
+```
 
-- Translated kitchen heading.
-- Offline order reference, service type and original submission time.
-- Stable batch reference.
-- Permitted table and assigned server.
-- Submitted quantities, item names, modifiers and preparation notes.
-- Copy or uncertainty marker where applicable.
+Allowed local dispositions are `handed`, `not_handed` and `uncertain`.
 
-Exclude prices, payment details, private contact information and unrelated lines.
+A print dialog opening, closing or cancellation cannot establish handoff.
 
-Offer browser print.
+Require explicit disposition before repeating an uncertain original instruction.
 
-A blocked dialog shows a failure. A closed dialog does not establish delivery.
+A disposition cannot change preparation status.
 
-Before another original attempt, require an explicit disposition of any uncertain previous handoff.
+### Freeze before replay
 
-### Record handoff
+Under the installation writer, capture:
 
-Use a new immutable `kitchen.handoff` action referencing the original batch.
+```json
+{
+  "batchId": "50000000-0000-4000-8000-000000000001",
+  "frozenRevision": "2",
+  "disposition": "handed",
+  "historyDigest": "sha256-hex",
+  "evidenceDigest": "sha256-hex",
+  "deviceSignature": "base64url-signature"
+}
+```
 
-Allowed dispositions are confirmed handed, confirmed not handed and uncertain.
+Include all required history through the frozen revision.
 
-A later correction preserves the previous history.
+Store the signed evidence alongside the immutable original submission.
 
-Record the reporting user and reported time.
+Require the same frozen evidence on retry.
 
-The action cannot mark an allocation preparing, ready, served or acknowledged.
+If evidence spans request boundaries, the server must receive and validate the declared revision before publishing actionable preparation.
 
-### Reconnect
+Block original reissue while frozen evidence is in flight.
 
-Resolve the complete locally recorded handoff history before exposing the batch as a new preparation instruction.
+A subsequent correction uses a new revision and explicit authorized processing.
 
-Replay the batch through station 5.0's transaction-bound submission operation.
+### Confirmed result
 
-Keep its original UUID. Assign the confirmed `batch_no` under the order lock.
+Preserve the original batch UUID and assign `batch_no` under the restaurant lock.
 
-| Handoff | Kitchen result |
+| Disposition | Confirmed kitchen result |
 |---|---|
-| Confirmed handed | Display once as recovered and previously handed off. Suppress another original preparation instruction and automatic original print. |
-| Confirmed not handed | Present outstanding preparation once when eligible. |
-| Uncertain | Present a verification-required state. Do not release a second original instruction. |
-| Already departed | Preserve recovery history without recreating an active card. |
+| `unspecified` | Hold original preparation release and require disposition. |
+| `handed` | Display recovered history once. Suppress another original instruction. |
+| `not_handed` | Preserve delivery obligation and present outstanding work once when eligible. |
+| `uncertain` | Show verification required. Prevent another original instruction. |
+| `resolved` | Apply the recorded authorized disposition once. |
 
-If a later handoff action is missing from the uploaded batch, keep the submission pending disposition until the device supplies its complete original history. Do not publish an unqualified preparation instruction during that gap.
+**Response.** Confirmed order ID, batch ID, `batchNo`, `sentQuantity`, frozen revision, confirmed disposition, delivery obligation and order version.
 
-**Response.** Confirmed batch ID, restaurant order ID, `batchNo`, `sentQuantity`, applicable disposition and confirmed order version.
+**Idempotency.** A repeated submission creates no additional header, allocation, preparation alert or original document.
 
-**Idempotency.** One original `kitchen_orders` row for a successful non-empty send. A retry adds no allocations or original alert.
+## 11. Automatic settlement batch
 
-## 11. Settlement with held quantities
+When held quantities remain at payment, reserve one automatic batch UUID and the complete required submission facts.
 
-When paying an order with held quantities, preserve the automatic kitchen submission and financial attempt as one local acceptance boundary.
+Persist them in the local settlement boundary.
 
-Reserve the original batch UUID before saving payment.
+Freeze the automatic handoff evidence through the same protocol as an explicit send.
 
-The financial command carries the automatic batch evidence. Do not enqueue an independent financial prerequisite that could publish a duplicate original batch.
+Do not create an independent original send for the same quantities.
 
-At replay:
+During confirmed settlement:
 
-1. Lock the opening and restaurant bill through the merged financial operation.
-2. Validate exact outstanding quantities.
-3. Call the shared station 5.0 submission operation within the settlement transaction.
-4. Write the sale and financial effects.
-5. Record batch and payment results.
-6. Apply station 5.0's payment visibility.
-7. Commit and flush effects.
+1. Lock the original opening and restaurant bill.
+2. Verify the accepted financial evidence.
+3. Validate the original outstanding quantities.
+4. Call station 5.0's shared submission operation inside the financial transaction.
+5. Store the original batch UUID, disposition and delivery obligation.
+6. Record the sale and financial effects.
+7. Apply payment visibility.
+8. Commit the original command result.
+9. Flush deferred effects.
 
-A failed automatic submission rolls back the financial effects.
+A failed automatic submission rolls back the sale.
 
-A later financial failure rolls back the automatic submission.
+A failed financial write rolls back the automatic submission.
 
-Preserve the complete local evidence when either fails.
+When terminal verification remains pending, preserve required kitchen work independently of claiming that payment succeeded. Use the original batch identity when eventual settlement checks remaining quantities.
 
-## 12. Payment and departure
+## 12. Departure and outstanding delivery
 
-Preserve station 5.0's rules:
+Preserve station 5.0's confirmed rules:
 
-- Earlier dine-in batches leave at qualifying settlement.
+- Earlier dine-in batches depart at qualifying settlement.
 - An automatic dine-in settlement batch retains eligible paid work.
-- Eligible takeaway and delivery batches remain until bump or full service.
-- Completed and departed preparation never reopens automatically.
-- Retractions remain available independently.
-- Preparation status and departure remain separate.
+- Eligible takeaway and delivery preparation remains until bump or full service.
+- Terminal preparation and departure do not reopen automatically.
+- Retraction evidence remains separate.
 
-A recovered handoff is an additional historical fact. It does not override these rules.
+Add an authorized outstanding-delivery projection to the existing kitchen reconciliation reads.
 
-## 13. Linked sale completion
+`GET /api/kitchen-orders?offlineDeliveryRequired=true`
 
-Preserve POS `runPostSaleSteps`.
+**Permission.** Existing effective kitchen access and original restaurant branch.
 
-Use the existing restaurant completion operation:
+Include unresolved offline delivery obligations regardless of `left_screen_at`.
+
+Return original batch identity, submission time, original quantities, surviving quantities, withdrawals, handoff state, departure and required next action.
+
+Exclude tender amounts and private customer details.
+
+A departed batch is displayed in the outstanding recovery section. It is not recreated as an active preparation card.
+
+A confirmed local handoff clears the delivery obligation without marking food prepared.
+
+An authorized kitchen delivery acknowledgement or explicit reviewed disposition clears the obligation once.
+
+Apply existing preparation, cancellation and withdrawal checks before offering delivery.
+
+An incomplete or uncertain disposition stays visible.
+
+The kitchen must discover outstanding work even if it reconnects after the entire order and settlement have committed.
+
+## 13. Durable completion
+
+Replace the prepared-register use of fire-and-forget completion in `runPostSaleSteps`.
+
+Persist one stable linked-completion command after the original sale has been confirmed.
 
 ```json
 {
   "status": "completed",
   "skipSaleCreation": true,
-  "saleId": "80000000-0000-4000-8000-000000000001",
+  "saleId": "70000000-0000-4000-8000-000000000001",
   "expectedUpdatedAt": "2026-12-12T18:06:29.456Z"
 }
 ```
 
-Require the confirmed sale association and authorized original restaurant scope.
+Retain the original sale and confirmed payment version.
 
-An interrupted completion leaves the bill paid and awaiting completion.
+Use the station 5.0 completion operation.
 
-Resume only the existing completion. Preserve accepted tip, receipt snapshots, recipe consumption, ownership and table release.
+A paid bill awaiting completion remains protected.
 
-Do not create another invoice, tender, kitchen batch or original print.
+Retry only the linked completion. Preserve the verified tip, accepted sale snapshots, recipe treatment, table ownership and release rules.
 
-## 14. Receipt and search
+A recovered completion must create no invoice, tender, submission or original print.
 
-A completed local cash or on-account sale produces its original offline reference.
+## 14. Offline receipts and kitchen documents
 
-Render the frozen bill without any hosted request.
+Render documents from frozen local facts using escaped HTML, cached fonts and localized styles.
+
+Use the browser's print presentation and the applicable existing `quickPrint` conventions.
+
+### Original receipt
 
 Include:
 
 - Translated offline heading.
-- Offline receipt number.
+- Device-prefixed receipt reference.
 - Original transaction time.
 - Branch and cashier.
-- Restaurant order reference and service type.
-- Original table and assigned server when applicable.
-- Accepted lines, quantities, modifier-inclusive prices, modifiers and notes.
-- Subtotal, discount, tax, total, tender, amount received, change and outstanding credit where applicable.
+- Original restaurant order reference.
+- Service type, table and assigned server where applicable.
+- Accepted lines, quantities, modifiers and notes.
+- Modifier-inclusive amounts.
+- Subtotal, discount, tax, total, tender, received amount, change and outstanding receivable where applicable.
 
-On-account documents identify the receivable explicitly.
+An on-account receipt identifies the unpaid receivable.
 
-Pending electronic acknowledgement carries the original attempt reference and a prominent unverified marker. It cannot display a paid receipt heading.
+A pending terminal acknowledgement identifies the original attempt and prominent unverified state.
 
-Preserve the existing `quickPrint` language, direction, escaping and supported receipt formats.
+### Kitchen ticket
 
-### Confirmed search
+Include original order and batch identity, service type, permitted table, original submission time, assigned server, quantities, item names, modifiers and preparation notes.
+
+Exclude prices, original payment amounts and private contact information.
+
+Preserve withdrawal and remaining-quantity evidence on applicable confirmed copies.
+
+### Original presentation ownership
+
+The accepted local sale owns its original offline receipt.
+
+Persist presentation state before invoking automatic browser print.
+
+A response recovery, resumed completion or synchronization cannot invoke another original print.
+
+An explicit replacement document carries a translated copy marker and preserves original facts.
+
+If browser printing cannot start, retain the document and show an actionable failure.
+
+Do not claim physical success from browser dialog closure.
+
+### Supported platforms
+
+Promise browser printing on a cashier PC or laptop with an OS-installed printer.
+
+Allow a kitchen PC to print confirmed tickets from the KDS page.
+
+Use iPads for ticket and receipt screen presentation.
+
+Do not introduce a server renderer, print queue, print agent or printer protocol.
+
+## 15. Receipt lookup and tenant isolation
 
 `GET /api/sales?search={reference}`
 
-Apply existing authenticated sale-list access and branch filtering before returning records.
+Qualify the sale query with `sales.tenantId` explicitly.
 
-Search `sales.invoice_no` and `sales.offline_receipt_no` using the existing escaped search conventions.
+Apply the authorized branch filter before search, counts and pagination.
 
-`GET /api/sales/{id}` returns both references, the original transaction time, confirmed invoice and authorized settlement details.
+Search escaped `sales.invoiceNo` and `sales.offlineReceiptNo`.
 
-**Errors.** Preserve existing authentication and concealed-resource behaviour.
+`GET /api/sales/{id}`
 
-**Idempotency.** Reads only.
+Resolve the sale by both tenant and sale ID. Apply current branch visibility before returning it.
 
-A reprint uses the original snapshot and translated copy marker. Print failure does not change payment state or allocate a new receipt.
+Qualify all touched customer, item, performer, payment, restaurant, receipt, opening and profile relationships by tenant.
+
+Preserve the existing authorized sale-detail permissions.
+
+Return the original offline reference, final invoice number, accepted snapshots and applicable settlement history.
+
+Return 404 for missing or inaccessible sales.
+
+A tenant can have the same offline reference text as another tenant. No search or count can disclose the other company's sale.
+
+Read-only operations create no payment or printing effect.

@@ -1,71 +1,111 @@
 # Conflict, quarantine and reconciliation contract
 
-Use the permanent command and review identities in the [data model](../data-model.md).
+Use the permanent command, review and event identities in the [data model](../data-model.md).
 
-## 1. Common authority
+M1 and M3 are recommended, awaiting PM.
 
-Ordinary review requires:
+## 1. Current authority
 
-- Current authenticated company session.
-- Active original tenant and applicable membership.
-- Authorized owner or manager.
-- Access to the original branch.
-- Effective permission for the underlying restaurant or financial operation.
+Use the existing effective `manageSales` permission for the reconciliation queue, unmatched flags, quarantine decisions and late-sale review.
 
-Require `manageRestaurantOrders` for restaurant decisions.
+The inspected default roles are `owner`, `manager` and `sales_manager`.
 
-Require `manageSales` and applicable sale or collection authority for financial decisions.
+Apply current company authentication, active membership and original branch access.
 
-Require `manageCustomerCredit` for credit allocation and applicable customer credit corrections.
+Do not add a role-name restriction that removes an otherwise authorized `sales_manager`.
 
-Preserve existing permissions for inventory, returns, voids and accounting. The review operation grants no additional financial privilege.
+Use the existing applicable permissions for separate restaurant administration, inventory, refund, void, accounting and configuration operations.
 
-A cashier can inspect their own authorized waiting work and retry an unchanged operation. A cashier cannot approve an exception merely because they created it.
+Use `manageCustomerCredit` for company credit configuration and allocations.
 
-Use explicit tenant predicates and current branch scope.
+Use `manageSettings` for idle configuration.
 
-Apply common 400, 401, 403, 404, 409, 422, 429 and 503 responses from the [device contract](device-and-readiness.md).
+A cashier can inspect their own accessible waiting work and retry an unchanged action. They cannot approve an exception merely because they originated it.
 
-## 2. Enter quarantine
+Use tenant transactions, current branch scope, explicit tenant predicates and concealed 404 responses.
 
-| Event | Register action |
+## 2. Review revisions and decision replay
+
+Every review has a positive increasing `revision`.
+
+Every manager operation supplies:
+
+```json
+{
+  "decisionId": "10000000-0000-4000-8000-000000000001",
+  "expectedReviewVersion": "3",
+  "reason": "Verified original restaurant evidence"
+}
+```
+
+Use a canonical digest binding the reviewer, tenant, branch, case, decision type, submitted version and complete content.
+
+After current authentication and scope verification:
+
+1. Resolve the durable decision identity.
+2. Return the original authorized result for an identical prior decision.
+3. Refuse changed content under the same identity.
+4. Lock the affected review.
+5. Compare the expected revision.
+6. Validate the current underlying business state.
+7. Apply the permitted operation.
+8. Increment the review revision.
+9. Record the original response and audit event.
+10. Commit.
+
+A multi-case decision locks cases in stable order and checks every supplied revision.
+
+A matching replay precedes stale-version rejection.
+
+| Status | Meaning |
 |---|---|
-| Network request fails | Retain existing authority and work. Check remaining time. |
-| JWT expires during outage | Continue under the valid original grant. Require online authentication for ordinary replay. |
-| Offline grant expires | Stop selling. Quarantine outstanding work. |
-| Maximum offline age reached | Stop selling. Quarantine outstanding work. |
-| Device revoked | Stop ordinary operation and preserve protected evidence. |
-| Cashier, linked account or membership deactivated | Enforce AC5. Deny disclosure and ordinary replay. |
-| Required restaurant or branch permission lost | Stop affected trading and protect unresolved commands. |
-| Tenant, activity, profile, user or branch mismatch | Lock the original partition. Do not transfer its contents. |
-| Time or authority cannot be verified | Suspend selling. Preserve evidence for authorized verification. |
-| Signed evidence fails verification | Retain it locally. Refuse business application and require recovery attention. |
+| 400 | Invalid decision structure or missing reason. |
+| 401 | Current authentication required. |
+| 403 | Missing current permission. |
+| 404 | Absent or concealed case or result. |
+| 409 | Stale version, conflicting business result or incomplete evidence. |
+| 422 | Changed decision content or inconsistent monetary evidence. |
+| 503 | Temporary failure. Retry the original decision. |
 
-A change of active company cannot cause another company's work to appear in the new register.
+## 3. Authority transitions
 
-A new login cannot relabel the original queue.
+| Event | Required outcome |
+|---|---|
+| Transport unavailable | Preserve evidence and remaining verified authority. |
+| Online JWT expired | Require current online authentication before ordinary server writes. Continue eligible local trading under the existing grant. |
+| Grant expired or 24-hour limit reached | Stop selling and protect outstanding actions. |
+| Elapsed time unreliable | Suspend selling and preserve evidence until online verification. |
+| Original user reauthorized with unchanged scope | Evaluate eligible expired work for explicit recovery authorization. |
+| Device revoked | Stop ordinary operations. Transfer protected evidence. |
+| Company user or linked account inactive | Enforce AC5. Deny normal disclosure and replay. |
+| Membership or required branch access lost | Preserve original evidence for authorized manager review. |
+| Another company or user signs in | Lock the old partition. Prevent display, ordinary submission and disposal through the new session. |
+| Interrupted physical collection | Record `prepared_uncertain`. Require verified disposition. |
+| Invalid signature or corrupt evidence | Preserve the original local state. Refuse business application. |
 
-## 3. Submit protected evidence
+A failed network request cannot establish revocation.
+
+## 4. Protected evidence intake
 
 `POST /api/pos/offline/quarantine`
 
-This is a write-only recovery operation.
+This operation accepts sealed original evidence.
 
-It cannot issue a grant, authenticate a user, read company data, create a sale or change the original restaurant order.
+It cannot sign in a user, issue a grant, read company records or post a sale.
 
-**Permission.** Verifiable original device possession and signed historical authority. An active company session is unnecessary for protected intake.
+**Permission.** Historical server-signed scope and valid enrolled installation signature. Current selling authorization is unnecessary.
 
 **Request.**
 
 ```json
 {
   "formatVersion": 1,
-  "deviceId": "10000000-0000-4000-8000-000000000001",
-  "grantId": "20000000-0000-4000-8000-000000000001",
+  "deviceId": "20000000-0000-4000-8000-000000000001",
+  "grantId": "30000000-0000-4000-8000-000000000001",
   "recoveryKeyId": "offline-recovery-01",
   "envelopes": [
     {
-      "actionId": "30000000-0000-4000-8000-000000000001",
+      "actionId": "40000000-0000-4000-8000-000000000001",
       "deviceSequence": "41",
       "wrappedKey": "base64url-wrapped-content-key",
       "nonce": "base64url-nonce",
@@ -76,30 +116,29 @@ It cannot issue a grant, authenticate a user, read company data, create a sale o
 }
 ```
 
-The encrypted evidence contains the signed historical grant, original scope, immutable action, request fingerprint and supporting business evidence.
+Include the original signed grant, actor, opening, command, immutable fingerprint, chain manifest and relevant business evidence inside the sealed payload.
 
-Use the same bounded request limits as ordinary sync.
+Include prepared-but-uncertain financial attempts and incomplete handoff facts.
+
+Use the ordinary batch and size limits.
 
 **Processing.**
 
-1. Enforce request limits and rate limits.
-2. Verify the envelope structure and authenticated encryption.
-3. Verify the historical server signature and trusted key ID.
-4. Derive tenant, branch, device and user from the verified original evidence.
-5. Load the matching enrollment under explicit tenant scope.
-6. Verify the enrolled device signature, original grant digest and request hash.
-7. Confirm that envelope routing matches the protected identity.
-8. Use the verified tenant context for a restricted recovery transaction.
-9. Insert or recover the immutable original action.
-10. Create or recover its protected review.
-11. Append an intake event.
-12. Return a durable opaque acknowledgement.
+1. Enforce bounded requests and rate limits.
+2. Decrypt and authenticate the protected envelope.
+3. Verify the trusted historical server signature and original scope.
+4. Derive the tenant and branch from verified evidence.
+5. Load only the matching enrolled installation.
+6. Verify its original installation signature and grant digest.
+7. Compare routing, action identity and immutable content.
+8. Open a narrowly justified `withTenantTransaction(systemTenant(...))` recovery context.
+9. Restrict every query by the verified tenant and original branch.
+10. Insert or recover the permanent action, review and history atomically.
+11. Return an opaque durable receipt.
 
-The recovery transaction can examine only records needed to validate and retain the original evidence.
+A revoked installation key proves historical provenance only.
 
-A revoked device key remains valid for historical signature verification. It has no current selling authority.
-
-A current session from another scope cannot instruct the endpoint to upload or inspect an old partition.
+Ordinary user permissions cannot be obtained through evidence intake.
 
 **Response.** 202.
 
@@ -107,31 +146,72 @@ A current session from another scope cannot instruct the endpoint to upload or i
 {
   "receipts": [
     {
-      "actionId": "30000000-0000-4000-8000-000000000001",
-      "receipt": "opaque-recovery-acknowledgement",
+      "actionId": "40000000-0000-4000-8000-000000000001",
+      "receipt": "signed-opaque-intake-receipt",
       "received": true
     }
   ]
 }
 ```
 
-Return no customer, restaurant, tender, invoice or manager details.
+**Errors.** 400 for malformed input. 403 for rejected proof. 413 for size. 429 for rate limiting. 503 for unavailable durable storage.
 
-**Errors.**
+**Idempotency.** Matching evidence returns the original receipt. Changed evidence cannot replace an existing action.
 
-- 400 for an unreadable envelope.
-- 403 for rejected authenticity or routing.
-- 413 for an oversized upload.
-- 429 for rate limiting.
-- 503 for unavailable durable storage.
+An intake receipt never authorizes a wipe by itself.
 
-Do not acknowledge uncommitted evidence.
+## 5. Reauthorize expired work
 
-**Idempotency.** Repeated valid envelopes return the original acknowledgement. A changed payload under an existing action identity cannot replace the original evidence.
+`POST /api/pos/offline/reauthorize`
 
-The client retains outstanding evidence after receipt. Receipt alone does not authorize a wipe.
+**Permission.** Fresh online authentication of the original company cashier on the original active installation.
 
-## 4. List review cases
+**Request.**
+
+```json
+{
+  "originalGrantId": "30000000-0000-4000-8000-000000000001",
+  "currentGrantId": "30000000-0000-4000-8000-000000000002",
+  "deviceId": "20000000-0000-4000-8000-000000000001",
+  "actionIds": [
+    "40000000-0000-4000-8000-000000000001"
+  ],
+  "challengeId": "50000000-0000-4000-8000-000000000001",
+  "deviceProof": "base64url-signature"
+}
+```
+
+Verify:
+
+- Original signed evidence and action digest.
+- Fresh current company authentication and grant.
+- Same tenant, activity, branch, device, cashier and membership.
+- Active original installation.
+- Current effective operation authority.
+- Complete authorized snapshot and applicable business prerequisites.
+- No competing manager decision.
+
+Release only expiry-related work whose original user and scope can be reauthorized.
+
+Preserve the historical grant ID and original action. Add a recovery-authorization event binding the new authority to those identities.
+
+Do not issue a new original command or payment key.
+
+A revoked device, changed membership, inactive cashier or incompatible scope remains quarantined.
+
+A closed opening remains in late-sale review.
+
+An uncertain physical payment still requires explicit disposition.
+
+**Response.** 200 with per-action `released`, `already_confirmed` or `manager_review_required`.
+
+**Errors.** 403 for inactive or foreign authority. 409 for unresolved prerequisites.
+
+**Idempotency.** Matching reauthorization returns the same recorded outcomes. Reauthorization never extends the original historical grant.
+
+## 6. Read reviews and reconciliation queues
+
+### List
 
 `GET /api/pos/offline/reviews`
 
@@ -141,6 +221,8 @@ Supported filters:
 branchId
 category
 state
+terminalMatchState
+flagged
 posOpeningEntryId
 userId
 deviceId
@@ -153,308 +235,555 @@ cursor
 pageSize
 ```
 
-Default to unresolved work in the authorized branch scope. Limit pages to 100 cases.
+**Permission.** Effective `manageSales` and access to the original branch.
 
-Use stable ordering by server receipt time and case ID.
+Apply tenant and branch filters before counts, monetary totals and pagination.
 
-Apply current permission and branch filtering before counting, paging or returning aggregates.
+Return up to 100 cases in stable server-receipt and case-ID order.
 
-**Permission.** Authorized manager of the applicable original branch. Require the permission appropriate to the visible case type.
+Include:
 
-**Response.** 200 with cases, scoped counts, unresolved monetary totals grouped by currency, confirmed amounts and the next cursor.
-
-Each case includes:
-
-- Original cashier and device label.
-- Branch, register and opening.
-- Bill and original receipt reference.
+- Original actor, installation, register and opening.
+- Bill, receipt and confirmed invoice.
 - Capture and server receipt time.
-- Reason and current state.
+- Review revision, current category and reason.
 - Original, posted and unresolved amounts.
-- Applicable kitchen batch and handoff state.
-- Permitted actions.
+- Applicable terminal, report coverage and match status.
+- Unmatched flag and age.
+- Original kitchen disposition and outstanding delivery.
+- Permitted decisions.
 
-Do not expose a full tender record to a reviewer without financial access.
+The terminal reconciliation queue includes every unverified attempt until matched. A matched approval requiring a further posting remains visible in the applicable outstanding review.
 
-**Errors.** 400 for invalid filters. Conceal inaccessible explicit targets.
+Unmatched and inconsistent cases have a persistent manager flag.
 
-**Idempotency.** Read only.
-
-## 5. Read a review case
+### Detail
 
 `GET /api/pos/offline/reviews/{reviewId}`
 
-**Permission.** Same as the original case category and branch.
+Return the original action, authorized chain, confirmed business state, signed financial evidence, relevant history and current revision.
 
-**Response.** 200 with:
+Display original and current prices, bill versions, inventory conflict, financial amounts and original kitchen evidence where applicable.
 
-- Immutable original action and relevant dependencies.
-- Original identity, register and opening.
-- Accepted local order and financial evidence.
-- Current authorized restaurant and sale projection.
-- Captured and current prices when applicable.
-- Confirmed preparation, original handoff and withdrawal history.
-- Receipt and invoice references.
-- Commercial posting status.
-- Audit history and current case version.
-- Allowed decisions.
+Return 404 for inaccessible records.
 
-Display confirmed and outstanding changes side by side where space allows.
+Both operations are read only.
 
-Show the exact unresolved monetary amount separately from posted amounts.
+## 7. Confirm a terminal report
 
-**Errors.** 404 for absent or inaccessible cases.
+`POST /api/pos/offline/terminal-reports`
 
-**Idempotency.** Read only.
+A manually reviewed standalone terminal report is sufficient for the pilot.
 
-## 6. Resolve a conflict
-
-`POST /api/pos/offline/reviews/{reviewId}/resolve`
-
-**Permission.** Authorized original branch manager with the underlying operation's effective permissions.
-
-**Request.**
-
-```json
-{
-  "decisionId": "40000000-0000-4000-8000-000000000001",
-  "expectedReviewVersion": "2026-12-12T18:20:00.000Z",
-  "decision": "correct_association",
-  "association": {
-    "tableId": "50000000-0000-4000-8000-000000000001"
-  },
-  "reason": "Confirmed the guest used the second table"
-}
-```
-
-Allowed decisions are `accept_valid_action`, `correct_association` and `reject`.
-
-Only associations permitted by the underlying station 5.0 command can be corrected.
-
-Require a non-empty reason.
-
-Use an immutable decision identity and current review version.
-
-**Processing.**
-
-1. Resolve current authorization.
-2. Lock the review and original action.
-3. Check the decision identity and original fingerprint.
-4. Lock the affected current business records through the existing command.
-5. Recheck eligibility, version, payment state and approved association.
-6. Preserve original evidence.
-7. Apply or recover the permitted operation.
-8. Record the resulting business references and manager decision.
-9. Re-evaluate dependent actions explicitly.
-
-A corrected command derives its authority from the recorded manager decision. Keep the original action and hash unchanged.
-
-**Response.** 200 with the decision, case state, business result, unresolved amount and dependent action status.
-
-**Errors.**
-
-- 403 for insufficient authority.
-- 404 for inaccessible original evidence or proposed association.
-- 409 for changed review state, occupied table, changed order or competing settlement.
-- 422 for invalid correction, missing reason or different content under a prior decision identity.
-
-**Idempotency.** Return the original recorded decision for a matching retry. Serialize competing decisions through the review lock.
-
-## 7. Conflict disposition rules
-
-| Conflict | Automatic behaviour | Authorized resolution |
-|---|---|---|
-| Verified price changed | Preserve the original ring-time price and audit both prices. | No approval needed for a verified difference. |
-| Price cannot be proved | Hold affected action and dependants. | Verify against authorized evidence or reject with financial disposition. |
-| Item or modifier deactivated | Hold the affected change. Preserve quantities, instructions and money. | Restore eligibility through the existing authorized process, correct an allowed association or reject explicitly. |
-| Table claimed elsewhere | Keep the first confirmed assignment. Preserve the competing bill separately. | Select an eligible free table or another explicitly permitted station 5.0 association. |
-| Existing bill changed | Show current confirmed bill and proposed offline change. | Accept a valid non-overwriting correction against the reviewed version, or reject. |
-| Same original settlement exists | Recover the original sale and invoice. | Complete the verified original operation if needed. |
-| Different settlement exists | Refuse another sale. Show the additional money. | Reconcile the extra amount through an authorized existing financial operation. |
-| Completed or cancelled order | Refuse automatic mutation. | Record the permitted association or rejection without rewriting terminal history. |
-| Original shift closed | Hold late cash against its original opening. | Use the approved late-cash process. |
-| Credit allocation changed | Preserve original allocation and customer evidence. | Reconcile outstanding exposure under credit authority. |
-| Stock conflict | Preserve the complete bill and accepted money. | Apply the authorized existing inventory treatment and reconcile the sale. |
-| Unknown kitchen handoff | Suppress original reissue. | Confirm actual handoff or authorize outstanding delivery. |
-
-Do not automatically merge bills, delete a competing bill, reopen a terminal order or transfer cash to another shift.
-
-If stock policy prevents the sale transaction from committing, retain the original financial evidence and display the unresolved inventory exception. Never silently drop a sale because another device sold the last item.
-
-## 8. Approve quarantine
-
-`POST /api/pos/offline/reviews/{reviewId}/approve`
-
-**Permission.** Authorized manager responsible for the original branch, with all permissions required by the proposed business effect.
+**Permission.** Effective `manageSales` and access to the original branch.
 
 **Request.**
 
 ```json
 {
   "decisionId": "60000000-0000-4000-8000-000000000001",
-  "expectedReviewVersion": "2026-12-12T18:20:00.000Z",
-  "reason": "Verified register records and cash received"
+  "branchId": "70000000-0000-4000-8000-000000000001",
+  "terminalId": "TERM01",
+  "businessDate": "2026-12-12",
+  "reportReference": "TERM01-20261212-CLOSE",
+  "coverageFrom": "2026-12-12T05:00:00.000Z",
+  "coverageTo": "2026-12-12T21:00:00.000Z",
+  "completeCoverageConfirmed": true,
+  "reviews": [
+    {
+      "reviewId": "80000000-0000-4000-8000-000000000001",
+      "expectedReviewVersion": "2"
+    }
+  ],
+  "entries": [
+    {
+      "reference": "000042",
+      "method": "knet",
+      "amount": "4.750",
+      "currency": "KWD",
+      "outcome": "approved"
+    }
+  ],
+  "reason": "Reviewed the closing report for TERM01"
 }
 ```
 
-**Processing.**
+Require the terminal identity, original business date, complete coverage interval, reviewer confirmation, current revisions and original transaction facts.
 
-Validate the original scope and historical evidence.
+Use an inclusive start and exclusive end for coverage.
 
-Approval authorizes the manager's controlled reconciliation of an original action. It does not recreate a revoked cashier session.
+Preserve the display reference and compare its canonical normalized form.
 
-Recover an existing accepted result before attempting a new effect.
+Do not retain card data, provider credentials or raw report images.
 
-Invoke the same restaurant, kitchen and sale operations as ordinary replay.
+### Processing
 
-Preserve original cashier, device, shift, submission time, financial evidence and receipt number. Record the manager independently.
+1. Validate effective authority and original branch.
+2. Resolve the decision identity and report fingerprint.
+3. Serialize confirmation for the tenant, terminal, business date and report identity.
+4. Read every outstanding attempt within the confirmed coverage.
+5. Check the complete current review set and revisions.
+6. Reject a stale or incomplete submitted review set.
+7. Compare transaction identity, method, exact amount and currency.
+8. Record coverage and the reviewed normalized facts.
+9. Record the outcome for each covered action.
+10. Flag every missing, inconsistent or ambiguous result.
+11. Preserve all unresolved payment guards.
+12. Record the original complete decision response and audit.
 
-An approved case may still require table, credit, stock, terminal or closed-shift reconciliation. Keep the affected amount unresolved until that operation succeeds.
+A single report may cover many attempts. An empty report is valid only when the authorized reviewer explicitly confirms complete coverage.
 
-**Response.** 200 with resulting records or remaining review requirement.
+Use an immutable bounded report event. Preserve enough reviewed facts to re-evaluate a later upload.
 
-**Errors.** Common errors and applicable existing financial failures.
+An attempt arriving after its report is checked against retained coverage. Flag it immediately when absent or inconsistent.
 
-**Idempotency.** Repeated approval cannot create another order, payment, posting or kitchen batch.
+Use the same terminal coverage lock for report finalization and late attempt registration.
 
-## 9. Reject quarantine
+### Outcomes
 
-`POST /api/pos/offline/reviews/{reviewId}/reject`
+| Outcome | Required result |
+|---|---|
+| Approved match | Reserve the unique terminal transaction for the original action. Permit settlement once. |
+| Explicit decline | Leave the bill unpaid. Release its protected attempt after confirmed disposition. |
+| Missing transaction | `unmatched`, flagged to a manager. |
+| Inconsistent or ambiguous transaction | `inconsistent`, flagged to a manager. |
+| No covering report | `awaiting_report`. |
+| Approved transaction with a closed opening | `matched_approved` plus late-sale review. |
+| Approved transaction with an existing different sale | Additional-money reconciliation. |
 
-**Permission.** Authorized original branch manager with the applicable restaurant and financial permissions.
+**Response.** 200 with report identity, coverage, reviewed count, matched approvals, verified declines, unmatched cases, inconsistent cases, current review revisions and outstanding follow-up.
+
+**Errors.** 409 for stale coverage, changed case set, competing confirmation or terminal assignment. 422 for inconsistent report content.
+
+**Idempotency.** Replay the original decision result. Reuse of the report identity with different evidence requires an explicit audited corrective report decision.
+
+No report confirmation initiates a terminal charge.
+
+No unmatched case is cancelled automatically.
+
+## 8. Resolve terminal evidence
+
+`POST /api/pos/offline/reviews/{reviewId}/verify-payment`
+
+**Permission.** Effective `manageSales` in the original branch.
+
+**Request.** Decision ID, expected review version, original verified report event, transaction reference, method, amount, currency, proposed matched outcome and reason.
+
+Require verified report evidence. A manager's unsupported declaration cannot manufacture approval.
+
+Lock the original restaurant parent and affected review.
+
+Check original terminal identity and unique assignment before settlement.
+
+For an approval:
+
+1. Recover any matching existing original settlement.
+2. Confirm the approved terminal assignment.
+3. Use the original protected attempt.
+4. Submit through the existing financial operation once.
+5. Preserve the original tender reference.
+6. Clear the pending pointer only with the confirmed business outcome.
+
+For a decline, record the matched decline and release the bill without received funds.
+
+For missing or conflicting evidence, preserve the protected pending state.
+
+A later corrected or supplementary report can resolve a flagged case. Preserve both reports and their review history.
+
+**Response.** Original attempt, match result, applicable sale or late-sale review and new revision.
+
+**Errors.** Common decision errors and 409 for competing original settlement or assignment.
+
+**Idempotency.** A repeated approval returns the original result. It cannot create another posting.
+
+## 9. Resolve a restaurant conflict
+
+`POST /api/pos/offline/reviews/{reviewId}/resolve`
+
+**Permission.** Effective `manageSales` and original branch responsibility. Require existing additional authority for a separate protected business correction.
 
 **Request.**
 
 ```json
 {
-  "decisionId": "70000000-0000-4000-8000-000000000001",
-  "expectedReviewVersion": "2026-12-12T18:20:00.000Z",
-  "reason": "Confirmed that this duplicated a separate guest payment"
+  "decisionId": "90000000-0000-4000-8000-000000000001",
+  "expectedReviewVersion": "3",
+  "decision": "correct_association",
+  "association": {
+    "tableId": "a0000000-0000-4000-8000-000000000001"
+  },
+  "reason": "Verified the original guest table"
 }
 ```
 
-**Response.**
+Allowed decisions:
 
-- `resolved` when no outstanding business or monetary disposition remains.
-- `awaiting_money_disposition` when money was received or remains uncertain.
+- `accept_valid_action`.
+- `correct_association`.
+- `reject`.
 
-Record the original rejected action, the reviewing actor, reason and time.
+Validate the reviewed confirmed version under the same business locks as the original operation.
 
-Rejecting a restaurant order cannot clear its payment evidence.
+Keep the original action and digest unchanged.
 
-Preserve associated kitchen observations and identify any outstanding food reconciliation.
+Record the resulting corrective operation and immutable decision.
 
-**Errors.** Common review errors.
+Re-evaluate affected dependencies explicitly.
 
-**Idempotency.** One original decision. A repeat returns its recorded state.
+| Conflict | Automatic behaviour | Resolution |
+|---|---|---|
+| Verified price changed | Preserve ring-time price and audit both prices. | No approval required for the verified difference. |
+| Price unprovable | Hold the action. | Verify authorized evidence or reject with disposition. |
+| Item or modifier deactivated | Preserve quantities, payment and kitchen evidence. | Use an authorized valid correction or rejection. |
+| Table already claimed | Preserve the first confirmed assignment. | Select an eligible association explicitly. |
+| Bill changed | Show original and current values. | Apply a reviewed valid change without overwriting unrelated work. |
+| Original settlement exists | Recover its sale. | Finish the original completion. |
+| Different settlement exists | Refuse a second sale. | Reconcile additional money. |
+| Completed or cancelled bill | Refuse automatic mutation. | Preserve evidence and record an explicit disposition. |
+| Closed opening | Hold the complete unresolved chain. | Apply the approved late-sale operation. |
+| Credit exposure changed | Retain original reservation evidence. | Reconcile under current credit authority. |
+| Stock shortage | Preserve the accepted local sale. | Resolve the applicable inventory exception. |
+| Unknown kitchen handoff | Suppress another original instruction. | Confirm historic handoff or explicitly require delivery. |
 
-## 10. Record money disposition
+Do not automatically merge bills, cancel an unmatched terminal attempt or assign late cash to another shift.
 
-`POST /api/pos/offline/reviews/{reviewId}/money-disposition`
+## 10. Approve quarantine
 
-**Permission.** Authorized original branch manager with the applicable existing financial authority.
+`POST /api/pos/offline/reviews/{reviewId}/approve`
+
+**Permission.** Effective `manageSales` in the original branch.
+
+**Request.** Decision ID, expected review version, complete chain digest and reason.
+
+### Reconciliation operation
+
+Use a dedicated server-internal transaction-bound operation.
+
+Its inputs distinguish:
+
+```text
+authenticatedReviewer
+historicalCashier
+originalMembership
+originalDevice
+originalOpening
+originalProfile
+originalBranch
+originalAction
+approvedDecision
+```
+
+Derive them from authenticated and stored records. Reject arbitrary client-supplied actor substitution.
+
+Validate historical provenance and the original opening's cashier relationship.
+
+Authenticate the current manager independently of the historical cashier.
+
+The original cashier may be deactivated. Do not create or impersonate their login session.
+
+Use the review decision as the authoritative authorization and idempotency owner.
+
+Preserve historical cashier identity on the business attribution. Record the current reviewer separately on the decision and resulting audit history.
+
+Use the same accepted restaurant projection, tender validation, inventory and GL implementation as ordinary settlement.
+
+Ordinary `resolveShiftBranch` and `checkOpenShiftForCash` remain unchanged for connected cashier commands.
+
+A manager-approved open-shift reconciliation validates the historical opening through its dedicated trusted context. It cannot be invoked as an ordinary sale request.
+
+An existing matching sale is recovered. A competing sale requires money disposition.
+
+**Response.** Original action outcome, confirmed business references, new review revision and remaining obligations.
+
+**Errors.** Common review errors and applicable financial validation failures.
+
+**Idempotency.** One manager decision and one original business effect.
+
+## 11. Closed-opening reconciliation
+
+`POST /api/pos/offline/reviews/{reviewId}/reconcile-late-sale`
+
+M1 is recommended, awaiting PM.
+
+**Permission.** Effective `manageSales` for the original branch.
 
 **Request.**
 
 ```json
 {
-  "decisionId": "80000000-0000-4000-8000-000000000001",
-  "expectedReviewVersion": "2026-12-12T18:25:00.000Z",
-  "amount": "4.750",
+  "decisionId": "b0000000-0000-4000-8000-000000000001",
+  "expectedReviewVersion": "4",
+  "chainDigest": "sha256-hex",
+  "openingEntryId": "c0000000-0000-4000-8000-000000000001",
+  "closingEntryId": "d0000000-0000-4000-8000-000000000001",
+  "cashAlreadyCounted": "4.750",
+  "cashReceivedSeparately": "0.000",
   "currency": "KWD",
-  "disposition": "linked_existing_settlement",
-  "resultRecordId": "90000000-0000-4000-8000-000000000001",
-  "reason": "Verified the original sale and reconciliation record"
+  "evidenceReference": "Drawer reconciliation 42",
+  "reason": "The original count included this late sale"
 }
 ```
 
-Validate the actual resulting financial record.
+### Scope and original order creation
 
-Permitted dispositions are limited to:
+Detect closure before the first ordinary order mutation.
 
-- Verified original settlement.
-- Confirmed absence of received funds.
-- Authorized existing return or refund record.
-- Approved late-cash reconciliation record.
-- Other existing financial reconciliation expressly permitted by the payments authority.
+Keep the complete unresolved order chain available for review. Validate its manifest and original action sequence.
 
-Do not accept an arbitrary note as proof of a money movement.
+Use a historical-opening resolver inside the approved operation.
 
-Do not implement an offline refund or a generic new ledger adjustment.
+Validate:
 
-Lock the affected case and resulting records. Prevent assigning the same financial disposition to incompatible cases.
+- Exact original tenant, activity and branch.
+- Original cashier and register assignment evidence.
+- Original opening, profile and warehouse relationship.
+- Actual submitted original closing record.
+- Confirmed financial evidence.
+- Existing order and payment association.
+- Current manager authority.
 
-Require consistent currency and exact amounts.
+Allow the approved creation operation to derive the branch from that verified historical opening even when its current status is closed.
 
-Reduce the unresolved amount only by confirmed disposition.
+Do not fall back to another opening or the default branch.
 
-**Response.** 200 with original amount, disposed amount, remaining amount, references and final case state.
+Apply unresolved creation, line and kitchen operations in their original order with their permanent identities.
 
-**Errors.** 409 for conflicting or insufficient evidence. Return 422 for invalid monetary values.
+Recover any already committed prefix.
 
-**Idempotency.** One financial effect per original disposition identity. Repeated evidence returns the recorded result.
+### Financial processing
 
-## 11. Late-cash reconciliation
+Use one atomic reviewed financial operation.
+
+1. Lock the affected review, opening, closure and restaurant records in the approved financial order.
+2. Validate current accepted prices, quantities, credit or terminal evidence.
+3. Calculate exact retained money.
+4. Validate counted and separately received cash evidence.
+5. Create or recover the original sale and business effects.
+6. Append the immutable `late_sale_reconciled` event.
+7. Post the required late-sale adjustment through the shared GL implementation.
+8. Record the original decision response.
+9. Commit.
+
+Use the dedicated late-sale voucher identity and original closing reference.
+
+Never modify the original submitted closure, its expected amount, actual amount or recorded variance.
+
+Do not reopen the shift.
+
+### Counted cash
+
+For the retained sale amount `T`:
+
+```text
+T = already counted cash + separately received cash
+```
+
+The sale supplies the ordinary retained cash effect.
+
+For cash already represented in the submitted drawer, debit Cash Over/Short and credit Cash by that evidenced amount.
+
+This reverses the duplicate cash recognition attributable to the original variance.
+
+For separately received cash, preserve the ordinary cash effect and its physical receipt evidence.
+
+Account for cumulative earlier late decisions under the closing lock. No original counted amount or financial evidence may be assigned twice.
 
 Display:
 
-| Fact | Source |
+```text
+submitted expected
+submitted actual
+submitted variance
+approved late retained cash
+approved separately received cash
+reconciled expected
+reconciled actual
+reconciled variance
+```
+
+Derive:
+
+```text
+reconciled expected = submitted expected + approved late retained cash
+
+reconciled actual = submitted actual + approved separately received cash
+
+reconciled variance = reconciled actual - reconciled expected
+```
+
+For example:
+
+```text
+Submitted expected                 KWD 20.000
+Submitted actual                   KWD 24.750
+Submitted variance                 KWD  4.750
+Late cash already counted          KWD  4.750
+Separately received cash           KWD  0.000
+Reconciled expected                KWD 24.750
+Reconciled actual                  KWD 24.750
+Reconciled variance                KWD  0.000
+```
+
+The original KWD 4.750 recorded variance remains unchanged.
+
+### Non-cash work
+
+A late on-account sale posts its original receivable and consumes its original allocation once.
+
+A card or KNET transaction verified after close posts the confirmed electronic tender once.
+
+Both use the historical opening and manager-approved late-sale reconciliation.
+
+Cash retained, already counted cash and separately received cash are zero.
+
+Do not adjust drawer cash for either operation.
+
+### Failure
+
+Missing ledger configuration, closed posting period, unresolved inventory, incompatible credit evidence or an unverified terminal outcome leaves the review open.
+
+Do not acknowledge a successful late sale when a required financial effect failed.
+
+**Response.** Confirmed original sale and invoice, append-only reconciliation identity, applicable adjustment voucher, original and derived reconciliation projections and new revision.
+
+**Idempotency.** Unique accepted reconciliation per sale. A repeated approval cannot post another adjustment.
+
+## 12. Reject evidence and dispose money
+
+### Reject
+
+`POST /api/pos/offline/reviews/{reviewId}/reject`
+
+**Permission.** Effective `manageSales` in the original branch.
+
+Require decision ID, expected version and reason.
+
+A rejection without outstanding money may resolve the business action.
+
+A rejection with received or uncertain money enters `awaiting_money_disposition`.
+
+A generic rejection cannot close an unmatched terminal attempt.
+
+Preserve original kitchen evidence and any required delivery disposition.
+
+### Money disposition
+
+`POST /api/pos/offline/reviews/{reviewId}/money-disposition`
+
+Require:
+
+- Decision ID and current review version.
+- Exact amount and currency.
+- Verified resulting financial reference.
+- Disposition type and manager reason.
+
+Allowed results include:
+
+- Verified original settlement.
+- Verified absence of funds for an interrupted prepared collection.
+- Confirmed terminal decline through the report operation.
+- Authorized existing return or refund reference.
+- Approved late-sale reconciliation.
+
+A note alone cannot establish a money movement.
+
+An absent terminal report entry cannot establish absence of funds.
+
+Validate current financial authority, original tenant, branch, resulting records and remaining undisposed amount.
+
+Apply a financial reference once. Reduce the outstanding amount only by a confirmed disposition.
+
+**Response.** Original amount, confirmed disposed amount, remaining amount, resulting references and review state.
+
+**Errors.** Common review errors and 409 for incomplete or incompatible evidence.
+
+**Idempotency.** Recover the original decision result.
+
+## 13. Resolve an interrupted prepared payment
+
+`POST /api/pos/offline/reviews/{reviewId}/resolve-preparation`
+
+**Permission.** Effective `manageSales` in the original branch.
+
+Require the immutable original payment preparation, expected revision, physical evidence and reason.
+
+Allowed outcomes:
+
+| Outcome | Effect |
 |---|---|
-| Original opening | Captured action and confirmed opening. |
-| Original cashier and device | Original action scope. |
-| Submitted expected amount | Existing closure reconciliation. |
-| Submitted actual amount | Existing closure reconciliation. |
-| Submitted variance | Existing closure reconciliation. |
-| Late cash retained | Verified offline payment evidence. |
-| Reconciled amount | Approved resulting financial operation. |
-| Remaining unresolved cash | Original late amount less confirmed disposition. |
+| Cash received | Confirm original amount and continue original settlement or late-sale reconciliation. |
+| No cash received | Record verified no-money disposition and release the protected unpaid bill. |
+| Terminal operated | Preserve original terminal identity and enter report matching. |
+| Still uncertain | Keep the payment protected and outstanding. |
 
-Preserve the submitted closure, closing time and variance.
+Never create a new original payment identity.
 
-Show the subsequent reconciliation alongside them.
+An uncertain electronic attempt cannot become an approved sale through this endpoint.
 
-The approved payments operation must define the posting method before implementation. This contract does not authorize a closed-shift sales override.
+Record the manager independently of the historical cashier.
 
-## 12. Recovery acknowledgements and reset
+## 14. Final acknowledgement and reset
 
-An active original cashier can refresh their authorized action outcomes through normal synchronization.
+`POST /api/pos/offline/quarantine/status`
 
-A manager can obtain confirmed review outcomes for the original device through the scoped review API.
+**Permission.** Enrolled installation proof and original opaque intake receipts. No business-session disclosure.
 
-A revoked device may receive only a signed acknowledgement of protected receipt or final disposal. It receives no business information.
+**Request.** Original device ID, intake receipts, fresh installation-signed challenge and original evidence digests.
 
-Require all of the following before an application-controlled wipe:
+Verify the signed receipt and installation binding.
 
-1. Confirmed transfer of every unresolved action.
-2. Confirmed authorized decision for each affected case.
-3. No undisposed financial amount.
-4. No outstanding kitchen uncertainty requiring retained evidence.
-5. Current manager authority for the original branch.
-6. Explicit confirmation of the exact installation.
+**Response.** Return only original action IDs and signed acknowledgement states:
 
-When these conditions hold, clear the original encrypted business partition and its obsolete keys. Retain the audit and permanent server identities.
+```text
+received
+review_pending
+final_disposition_confirmed
+```
 
-A sign-out or company switch cannot perform this operation implicitly.
+A final acknowledgement binds the original tenant, device, action, digest, final decision identity and server time.
 
-## 13. Audit and notifications
+Do not return customer, tender, sale or reviewer detail to a revoked installation.
 
-Every received late action has an append-only history.
+A lost response can be recovered by resubmitting the same receipt.
 
-Record:
+The endpoint cannot authorize selling or expose ordinary tenant data.
 
-- Tenant, activity, branch, profile, device and cashier.
-- Original opening when applicable.
-- Client order, restaurant order, original action and key identities.
-- Device-reported capture time.
-- Server receipt and confirmation times.
-- Request digest and outcome.
-- Original and accepted monetary facts.
-- Kitchen and receipt references.
-- Retry, replay, conflict and quarantine events.
-- Reviewer, reason, time and resulting records.
+### Controlled reset
 
-Expose authorized search by branch, opening, cashier, device, order, offline receipt and final invoice.
+Require:
 
-Use the original branch restriction before filters, totals and pagination.
+1. Confirmed durable transfer of every outstanding command and uncertain preparation.
+2. A final reviewed disposition for every affected record.
+3. Zero undisposed money.
+4. No outstanding delivery obligation requiring retained evidence.
+5. Confirmed allocation reconciliation.
+6. Verified signed final acknowledgements.
+7. Current authorized original-branch manager confirmation of the installation.
 
-Publish existing business changes only after a committed operation. Quarantine upload and ordinary review reads create no restaurant or financial notification.
+Clear the encrypted partition and obsolete key material only when all conditions hold.
+
+A sign-out, update or company switch cannot perform this operation implicitly.
+
+## 15. Audit and search
+
+Append every original late receipt, retry, recovered result, conflict, quarantine, report review, unmatched flag, financial decision and final disposition.
+
+Preserve:
+
+- Original tenant, activity, branch, device and register.
+- Historical cashier, opening and membership.
+- Current reviewer and actual authorization.
+- Device-reported capture and server receipt times.
+- Original action, key, digest and order identity.
+- Original and accepted monetary values.
+- Original offline receipt and final invoice.
+- Kitchen batch, handoff revision and delivery outcome.
+- Terminal identity, applicable report and coverage.
+- Decision identity, reason, revision and durable response.
+- Applicable financial and adjustment records.
+
+Permit authorized search by branch, shift, cashier, device, order, receipt and terminal reference.
+
+Apply current scope before search, counts and totals.
+
+Only committed business changes produce ordinary restaurant or financial events.

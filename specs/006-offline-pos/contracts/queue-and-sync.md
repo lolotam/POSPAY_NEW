@@ -1,111 +1,154 @@
 # Queue and synchronization contract
 
-Use the original restaurant and financial commands described in [settlement-and-kitchen.md](settlement-and-kitchen.md).
+Use the [device contract](device-and-readiness.md), [settlement contract](settlement-and-kitchen.md) and [review contract](review-and-recovery.md).
 
-## 1. Command identity
+## 1. Permanent command identity
 
-An accepted command contains:
+Every prepared restaurant command has the following identity from its first online or offline submission.
 
 | Field | Rule |
 |---|---|
-| `formatVersion` | Supported action structure. |
-| `actionId` | Stable UUID. |
-| `idempotencyKey` | Original UUID. |
+| `formatVersion` | Supported immutable action format. |
+| `actionId` | Permanent UUID. |
+| `idempotencyKey` | Original operation UUID. |
 | `deviceId` | Original enrolled installation. |
-| `deviceSequence` | Positive decimal-string counter. |
-| `scope` | Original tenant, activity, branch, user, profile and applicable opening. |
+| `deviceSequence` | Increasing installation counter as decimal text. |
+| `scope` | Original tenant, activity, branch, cashier, membership, profile, warehouse and applicable opening. |
 | `grantId` | Original authority reference. |
-| `snapshotId` | Original selling information when required. |
-| `clientOrderId` | Permanent device-generated or existing confirmed local identity. |
-| `restaurantOrderId` | Original confirmed UUID when available. |
-| `operation` | Explicitly supported command. |
+| `snapshotId` | Original signed selling snapshot. |
+| `clientOrderId` | Permanent local restaurant identity. |
+| `restaurantOrderId` | Confirmed original order when available. |
+| `operation` | Supported business command. |
 | `dependsOn` | Ordered prerequisite action IDs. |
-| `baseVersion` | Exact confirmed version when the command starts from server state. |
-| `capturedAt` | Device-reported instant. |
-| `body` | Immutable validated operation content. |
-| `evidence` | Required signed pricing, payment, kitchen and authority evidence. |
-| `requestHash` | Canonical immutable command digest. |
-| `deviceProof` | Signature binding the original command and scope. |
+| `baseVersion` | Original confirmed version when available. |
+| `capturedAt` | Original reported instant. |
+| `body` | Immutable operation content. |
+| `evidence` | Original authorized business facts. |
+| `commandDigest` | Hash of the canonical immutable command. |
+| `deviceProof` | Installation signature over scope and digest. |
 
-Recompute the canonical digest on the server.
+Keep the underlying operation's station 1.10 `requestHash` separate.
 
-Include operation and route-resource identity. Exclude delivery counters and mutable transport metadata.
+Array order is significant. Use exact decimal text. Exclude mutable retry counters, response status and transport challenge from the original digest.
 
-Preserve array order. Use exact monetary text.
+Freeze subsequent kitchen and payment evidence as separately signed records linked to the original identity.
 
-A different payload cannot replace an accepted action.
+## 2. First online submission
 
-## 2. Local acceptance
+The prepared POS must persist the original command in IndexedDB before its first request.
 
-Before confirming an action:
+The existing restaurant and sales routes accept the validated permanent identity through their prepared-register adapter.
 
-1. Verify the current scope and authority.
-2. Check the opening and applicable local permissions.
-3. Check that the previous local bill revision remains current.
-4. Validate the requested change.
-5. Allocate its stable identities.
-6. Prepare signed evidence.
-7. Commit the required IndexedDB records.
-8. Wait for completion.
-9. Present the confirmed local state.
+Every successful prepared online creation, header change, line change, send, settlement and completion must write its permanent result in the same transaction as the business effects.
 
-Do not clear an order, present a new kitchen instruction or report payment success before the corresponding durable state exists.
+Use one execution operation for prepared direct calls and later batch replay.
 
-Serialize double taps through the existing checkout protection and local revision.
+The direct route retains its existing business response and station 1.10 fingerprint.
 
-A competing tab uses the same durable state. It cannot allocate another accepted payment or receipt for an already protected bill.
+A lost online response therefore leaves an identical durable client action and an authoritative server outcome.
 
-## 3. Hosted-service check
+No subsequent outage can convert it into a new offline sale.
 
-`GET /api/health`
+Existing unprepared connected clients retain their supported online contract.
 
-Use the existing response with `status: "ok"`, `timestamp` and `version`.
+## 3. Local acceptance
+
+1. Verify the current actor, device, original opening and remaining authority.
+2. Verify effective local operation permission.
+3. Obtain the installation writer.
+4. Check the bill revision, protected attempt and device counters.
+5. Prepare the complete business projection, original command and encrypted recovery evidence.
+6. Commit the required IndexedDB records together.
+7. Wait for transaction completion.
+8. Display the confirmed local state.
+
+Store action identities before network delivery.
+
+Do not clear the order, show a new kitchen instruction or report an accepted payment before the corresponding durable state exists.
+
+A competing tab compares the same database revision. It cannot allocate another accepted receipt for a protected bill.
+
+## 4. Original chain boundary
+
+At synchronization, freeze a manifest for each affected order chain.
+
+Include:
+
+- Original tenant, branch, installation, cashier and opening.
+- Client order ID and confirmed order ID where available.
+- First and last action sequence.
+- Ordered action IDs and immutable digests.
+- Dependency identities.
+- Protected payment status.
+- Every included kitchen batch and frozen handoff revision.
+- Manifest digest and installation signature.
+
+Upload the manifest with the first part of the chain.
+
+A manifest describes the complete original chain at its frozen boundary. Later local changes receive new sequences and a successor boundary.
+
+Check opening state before applying the first action.
+
+When the opening has closed, retain every unresolved member for the same late-sale review. Do not attempt ordinary creation against that opening.
+
+Allow evidence transfer in bounded parts. A manager cannot approve an incomplete chain.
+
+A missing prerequisite or frozen handoff revision blocks dependent application.
+
+## 5. Hosted-service check
+
+Use the existing `GET /api/health` response with `status`, `timestamp` and `version`.
 
 Use `cache: "no-store"` and a finite timeout.
 
-The service worker does not intercept this request with a cached response.
+Check every five seconds while an active register needs loss detection.
 
-Check every five seconds while the active register needs connectivity detection. An unsuccessful check must become visible within ten seconds.
+Show the unsuccessful service check within ten seconds.
 
-`navigator.onLine`, a local network connection and an open socket are hints.
+The service worker must never answer this request with a cached result.
 
-An authenticated denial means the service responded. Resolve authentication or authority separately.
+`navigator.onLine` and socket state are hints.
 
-## 4. Upload a batch
+A successful health response establishes service reachability only.
+
+A confirmed authentication refusal requires authority recovery. A transport error alone cannot establish revocation.
+
+## 6. Upload a batch
 
 `POST /api/pos/offline/sync`
 
-**Permission.** Current authenticated company cashier matching the original action scope, enrolled device, current required permissions and valid authority.
+**Permission.** Current authenticated original company cashier, matching enrolled installation and current effective access.
 
-Check each action individually.
-
-A newly authenticated original cashier may recover an older accepted result after the grant expires. The expired grant alone cannot authorize new business writes.
-
-Outstanding expired work follows the quarantine rules.
+Verify each action against its original scope independently.
 
 **Request.**
 
 ```json
 {
   "formatVersion": 1,
-  "deviceId": "40000000-0000-4000-8000-000000000001",
-  "grantId": "50000000-0000-4000-8000-000000000001",
-  "challengeId": "30000000-0000-4000-8000-000000000004",
+  "deviceId": "10000000-0000-4000-8000-000000000001",
+  "currentGrantId": "20000000-0000-4000-8000-000000000001",
+  "challengeId": "30000000-0000-4000-8000-000000000001",
   "deviceProof": "base64url-signature",
+  "chains": [
+    {
+      "clientOrderId": "40000000-0000-4000-8000-000000000001",
+      "firstSequence": "41",
+      "lastSequence": "43",
+      "digest": "sha256-hex"
+    }
+  ],
   "actions": [
     {
-      "actionId": "10000000-0000-4000-8000-000000000011",
-      "idempotencyKey": "10000000-0000-4000-8000-000000000012",
+      "actionId": "50000000-0000-4000-8000-000000000001",
+      "idempotencyKey": "60000000-0000-4000-8000-000000000001",
       "deviceSequence": "41",
-      "clientOrderId": "20000000-0000-4000-8000-000000000001",
+      "clientOrderId": "40000000-0000-4000-8000-000000000001",
       "operation": "line.add",
-      "dependsOn": [
-        "10000000-0000-4000-8000-000000000010"
-      ],
       "capturedAt": "2026-12-12T16:04:18.000Z",
       "body": {
-        "clientLineId": "40000000-0000-4000-8000-000000000010",
-        "itemId": "50000000-0000-4000-8000-000000000010",
+        "restaurantOrderItemId": "70000000-0000-4000-8000-000000000001",
+        "itemId": "80000000-0000-4000-8000-000000000001",
         "quantity": 2,
         "unitPrice": "0.250"
       }
@@ -114,243 +157,325 @@ Outstanding expired work follows the quarantine rules.
 }
 ```
 
-The example omits repeated scope, proof and signed pricing fields for readability. They remain required.
+The example abbreviates common scope, original grant, dependencies, signed manifests and evidence.
 
-Limit a request to 50 actions and 2 MiB of encoded content. Enforce the individual action limit.
+Require the complete current action format.
 
-Reject an oversized batch before processing. A client can split it without changing original commands.
+Limit requests to 50 actions, 2 MiB encoded content and 256 KiB per action.
 
-Require increasing device sequence within the batch. Reject duplicate entries, invalid ancestry and unsupported operations.
+Allow large chains to continue across requests. Preserve original identities and manifest boundaries.
+
+Validate sequence, ancestry, supported operations and required evidence.
 
 ### Response
 
-Return 200 with one result for each processed or explicitly held action.
+Return 200 with explicit outcomes for processed and held actions.
 
 ```json
 {
   "serverTime": "2026-12-12T18:06:30.000Z",
-  "deviceId": "40000000-0000-4000-8000-000000000001",
+  "deviceId": "10000000-0000-4000-8000-000000000001",
   "results": [
     {
-      "actionId": "10000000-0000-4000-8000-000000000011",
+      "actionId": "50000000-0000-4000-8000-000000000001",
       "deviceSequence": "41",
       "outcome": "confirmed",
-      "restaurantOrderId": "60000000-0000-4000-8000-000000000001",
-      "updatedAt": "2026-12-12T18:06:29.456Z",
-      "restaurantOrderItemId": "40000000-0000-4000-8000-000000000010"
+      "restaurantOrderId": "90000000-0000-4000-8000-000000000001",
+      "restaurantOrderItemId": "70000000-0000-4000-8000-000000000001",
+      "updatedAt": "2026-12-12T18:06:29.456Z"
     }
   ],
   "refreshRequired": true
 }
 ```
 
-| Outcome | Meaning | Client action |
-|---|---|---|
-| `confirmed` | New business effect committed. | Persist result and release satisfied dependencies. |
-| `replayed` | Original result recovered. | Apply the recorded identity once. |
-| `blocked` | Required predecessor unresolved. | Hold this action. |
-| `conflict` | Incompatible confirmed business state. | Display reason and available review. |
-| `rejected` | Permanent validation or policy refusal. | Preserve evidence until disposition. |
-| `pending_verification` | Original electronic outcome remains unconfirmed. | Preserve payment protection. |
-| `quarantined` | Original authority cannot authorize replay. | Transfer to protected review. |
-| `retry` | Temporary business-service interruption. | Retry the original command. |
+| Outcome | Client behaviour |
+|---|---|
+| `confirmed` | Persist the committed business result and release eligible dependencies. |
+| `replayed` | Recover the original result without repeating its effects. |
+| `blocked` | Retain the action behind its unresolved prerequisite. |
+| `conflict` | Display the reason and authorized review operation. |
+| `rejected` | Preserve the definitive refusal and evidence. |
+| `pending_verification` | Retain payment protection and the original review reference. |
+| `quarantined` | Stop ordinary application and retain protected transfer state. |
+| `retry` | Retry the identical command after temporary failure. |
+| `resolved` | Persist the final authorized disposition. |
 
-A successful transport response does not imply every action succeeded.
+Terminal results additionally return the authorized state:
 
-An omitted, malformed or unreadable action result remains unknown.
+```text
+awaiting_report
+unmatched
+inconsistent
+matched_approved
+matched_declined
+```
 
-Return only authorized resource projections.
+A matched approval awaiting late-sale posting remains unresolved.
+
+A matched decline becomes final only after the unpaid outcome and release of payment protection are confirmed.
+
+An unmatched attempt remains visible and protected.
+
+A missing, unreadable or incomplete result remains unknown.
 
 ### Batch-level errors
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid structure, sequence or operation. |
+| 400 | Invalid request, operation or sequence. |
 | 401 | Online authentication required. |
-| 403 | Device proof invalid or confirmed access loss. |
-| 404 | Concealed device or inaccessible resource. |
-| 409 | Unsupported client format, incompatible enrollment or required recovery. |
-| 413 | Batch too large. |
-| 422 | Invalid fingerprint or key reuse. |
-| 429 | Rate limit. |
-| 503 | Temporary failure or in-progress operation. |
+| 403 | Invalid device proof or confirmed access loss. |
+| 404 | Concealed installation or unauthorized resource. |
+| 409 | Incompatible format, changed enrollment or recovery requirement. |
+| 413 | Request too large. |
+| 422 | Changed identity content or invalid immutable evidence. |
+| 429 | Rate limited. |
+| 503 | Temporary service failure or in-progress request. |
 
-A network failure after any prefix of the batch may leave committed work. Retain every unanswered identity. Retry the identical commands.
+A batch can have a committed prefix when transport is interrupted.
 
-## 5. Replay procedure
+Retain every unanswered original action.
 
-For each action:
+## 7. Server execution
 
-1. Authenticate the current caller and validate the installation.
-2. Compare the original scope with current authorization.
-3. Verify current tenant, account, user, membership and applicable permissions.
-4. Verify the device proof and original evidence.
-5. Resolve the permanent action and key.
-6. If an authorized matching accepted result exists, return it before stale-version comparison.
-7. Reject an identity or key reused with changed content.
-8. Check predecessor results.
-9. Resolve the confirmed order and applicable `expectedUpdatedAt`.
-10. Invoke the existing transaction-bound business operation.
-11. Store the durable outcome and audit record in the same transaction.
-12. Flush effects after commit.
+Use one outer tenant transaction per original command.
 
-Use station 1.10's `runIdempotentWrite` and reservation semantics for the underlying command.
+### Permanent reservation
 
-Preserve the current operation branch. If an `authorizeReplay` callback is used, it must enforce the complete required branch and resource checks.
+1. Validate original provenance and current access.
+2. Resolve the existing permanent action or reserve the missing identity.
+3. Compare device, actor, command identity, sequence and immutable digest.
+4. Reject changed content under an existing action or key.
+5. Recover a matching authorized original result before stale business checks.
+6. Check required predecessor outcomes and chain completeness.
 
-Do not call an existing API endpoint over HTTP from inside a database transaction. Extract or reuse its transaction-bound operation.
+Use unique constraints to serialize concurrent initial reservations. Re-read the winner after a uniqueness race.
 
-Each action has its own transaction. An unrelated conflict cannot roll back committed independent work.
+### Business savepoint
 
-### Dependency example
+Create a savepoint inside the current tenant transaction.
+
+Run the underlying station 1.10 reservation and restaurant or financial implementation within that boundary.
+
+Use a separate deferred-effect collection for this attempt.
+
+Preserve `runIdempotentWrite`, `resolveMembership`, `hashRequest`, original operation branch and authorization checks.
+
+Do not make an internal HTTP request or open an independent database transaction for the underlying command.
+
+### Successful result
+
+Release the savepoint.
+
+Persist the permanent result, confirmed business references and audit facts.
+
+Commit the outer transaction.
+
+Flush deferred effects only after commit.
+
+### Definitive failure
+
+Catch an applicable `AbortWrite` or classified business refusal.
+
+Roll back to the savepoint. Discard its deferred effects.
+
+Retain the permanent reservation. Record the original evidence, definitive reason, review and history inside the same outer transaction.
+
+Commit that result.
+
+A competing retry receives the recorded review outcome.
+
+### Temporary failure
+
+Roll back incomplete business work and successful reservations.
+
+Return a retryable outcome. Preserve all existing accepted identities.
+
+A failure to record a definitive conflict rolls back the outer transaction. No partial business effect or unrecorded accepted review can survive.
+
+## 8. Dependency ordering
+
+Resolve each command's actual `expectedUpdatedAt` from its original confirmed version or the result of its accepted predecessor.
+
+Never acquire an unrelated newer version to make an old mutation succeed.
 
 | Sequence | Bill | Action | Result |
 |---:|---|---|---|
-| 1 | A | Create | Confirmed |
-| 2 | A | Add deactivated item | Conflict |
-| 3 | A | Send | Blocked by 2 |
-| 4 | B | Create | Confirmed |
-| 5 | B | Settle | Confirmed |
-| 6 | A | Settle | Blocked by 2 and 3 |
+| 1 | A | Create | Confirmed. |
+| 2 | A | Add deactivated item | Conflict. |
+| 3 | A | Send | Blocked by 2. |
+| 4 | B | Create | Confirmed. |
+| 5 | B | Settle | Confirmed. |
+| 6 | A | Settle | Blocked by 2 and 3. |
 
 The server retains all six identities.
 
-Resolution of action 2 must explicitly establish which following actions remain valid.
+An authorized resolution explicitly establishes which later actions remain valid.
 
-## 6. Permanent duplicate protection
+A rejected physical payment remains a blocker until its money disposition is recorded.
 
-A tenant and client order ID identify one restaurant order forever.
+## 9. Permanent duplicate protection
 
-A tenant and action ID identify one immutable command.
+A tenant and client order ID identify one permanent restaurant order.
 
-A tenant and idempotency key identify one immutable offline command.
+A tenant and action ID identify one original command.
 
-A repeated action with the same fingerprint recovers its original result after seven-day key cleanup.
+A tenant and offline idempotency key identify one immutable command.
 
-A repeated order creation with another command identity resolves the existing order identity only after authorization and content validation. It cannot add the first lines again.
+An identical authorized retry recovers the original result beyond ordinary key cleanup.
 
-A different settlement key on an already invoiced order enters payment conflict review.
+A different creation command using the same client order identity cannot add the first lines twice.
 
-A repeated original settlement key recovers the original sale, invoice and applicable completion state.
+A matching original settlement returns the existing sale and invoice.
 
-Replaying a confirmed result does not:
+A different settlement against an invoiced order creates a financial conflict.
 
-- Allocate an invoice.
-- Create another tender.
+A replay cannot:
+
+- Allocate another invoice.
 - Consume another allowance.
-- Update customer credit again.
-- Deduct stock again.
-- Post another ledger entry.
-- Issue another kitchen batch.
-- Publish another creation event.
-- Print another original receipt.
+- Create another payment.
+- Change customer exposure again.
+- Repeat stock or recipe consumption.
+- Make another ledger posting.
+- Create another kitchen batch.
+- Republish an original creation.
+- Start another original print.
 
-Record the retry separately from the original business effect.
+Append an authorized replay history entry without repeating the business effect.
 
-## 7. Recover an interrupted online checkout
+## 10. Recover interrupted online checkout
 
-Persist the original `CheckoutAttempt` on the prepared register before calling the sales writer.
+Persist the original `CheckoutAttempt` and restaurant command before transmission.
 
-Retain `checkoutId`, method, endpoint, body, key, `startedAt`, original scope and restaurant association.
+Retain:
+
+- Original `checkoutId`.
+- Original method and endpoint.
+- Original normalized body.
+- Original key.
+- Original restaurant association.
+- Original start time and outcome.
 
 Missing legacy method metadata means POST.
 
-Preserve `sale.create`, route resources and the original normalized performer fingerprint.
+Import surviving legacy session-storage attempts before invoking the existing expiry-removing reader.
 
-The browser must recover surviving session-storage attempts before the 24-hour expiry logic removes them.
+Preserve the historical `sale.create` fingerprint, including `normalizePerformers`.
 
-On a network error, unreadable success, missing sale ID, session expiry, 5xx or interrupted response:
+An unknown response, missing sale ID, interrupted connection or ordinary authentication expiry cannot create a replacement payment.
 
-- Mark the original result unknown.
-- Protect the affected bill.
-- Preserve its original submitted contents.
-- Retry only the same command after authorization.
-- Keep independent bills available.
+Use `attemptMatchesCheckout` before clearing a visible cart.
 
-A recorded successful result can finish through station 5.0's linked completion.
+Recover a committed sale through its permanent result and verified restaurant association.
 
-Use `attemptMatchesCheckout` before clearing any visible cart.
+An old attempt lacking trustworthy proof remains available for review.
 
-A stale legacy attempt with no provable result enters review. Do not reconstruct it from the current bill.
+## 11. Durable linked completion
 
-## 8. Retry and interruption
+Before acknowledging a locally completed restaurant sale as fully synchronized, persist its required `order.complete` command.
 
-Use exponential backoff with a 30-second normal ceiling and bounded jitter.
+Use one stable completion key and the original sale ID.
 
-Honor server `Retry-After`.
+Record the confirmed payment and pending completion locally in the same result-application transaction.
 
-Retry immediately after an authorized reconnect or manual retry, subject to an existing in-flight request.
+A payment retry cannot create another completion identity.
 
-Resume when the application opens or returns to the foreground.
+A paid order awaiting completion remains protected against editing and payment.
 
-Persist the current attempt before transmission.
+Execute the versioned linked completion through station 5.0's operation.
 
-On restart, recover unanswered uploading actions as unknown.
+A lost completion response recovers the permanent completion result.
 
-Do not rely on timers surviving device suspension.
+Never call a fire-and-forget completion as the only recovery path.
 
-A brief successful service check cannot clear a grant expiry, move the last complete snapshot time or make an unanswered action confirmed.
+## 12. Retry and connection interruption
 
-## 9. Waiting count
+Use one active uploader for the installation.
 
-Compute the count from distinct original action IDs in the active authorized scope.
+Retry temporary failures after 1, 2, 4, 8, 16 and 30 seconds with bounded jitter.
 
-Include prepared uncertain payments, queued actions, uploading actions, blocked actions, unknown results, conflicts, permanent rejections, pending electronic verification and unresolved quarantined work.
+Respect a longer server `Retry-After`.
 
-Count the same action once when it has a related review case.
+Trigger immediate recovery after authorized reconnect, application launch, visibility restoration and manual retry.
 
-A transport retry does not allocate a new count.
+Coalesce simultaneous triggers.
 
-A final authorized disposition removes that action from the count.
+Changing a connection state never changes action identity.
 
-Report `synchronized` only when every visible outstanding action has a final result and the required refresh succeeded.
+An interrupted uploading action becomes unknown after restart.
 
-## 10. Refresh after reconnect
+A failed service check cannot reset maximum age or imply revocation.
 
-Refresh:
+## 13. Outcome refresh and waiting count
 
-- Current membership, restaurant access and device version.
-- Opening, register and warehouse.
-- Menu, modifiers, taxes, discounts and customer eligibility.
-- Credit allocations and confirmed consumption.
-- Running bills, order versions, table assignments and kitchen state.
-- Authorized outstanding decisions and receipt associations.
+`GET /api/pos/offline/actions?deviceId={deviceId}&cursor={cursor}`
 
-Apply a new snapshot atomically.
+**Permission.** Current authorized original cashier with matching installation proof and original scope.
 
-Do not replace unresolved original evidence or a protected local payment with the current server bill.
+Return changed outcomes for accessible original actions. Apply current branch and action checks before pagination.
 
-Use the new price for new additions. Retain authorized historical evidence for existing lines.
+Include original IDs, confirmed references, review state, terminal match state and applicable final disposition.
 
-## 11. Realtime
+Use stable ordered continuation and bounded pages.
 
-Continue the existing WebSocket and SSE delivery paths.
+Read only.
 
-Use station 5.0's planned resource-specific authorization.
+Return 401 for expired authentication, 403 for confirmed authority loss and 404 for concealed devices.
 
-A branch-scoped kitchen creation contains:
+A revoked installation uses only the protected acknowledgement contract.
 
-```json
-{
-  "type": "kitchen-order",
-  "action": "created",
-  "tenantId": "10000000-0000-4000-8000-000000000001",
-  "id": "20000000-0000-4000-8000-000000000001",
-  "restaurantOrderId": "30000000-0000-4000-8000-000000000001",
-  "timestamp": "2026-12-12T18:06:30.000Z"
-}
+Compute the visible waiting count from distinct non-final action IDs.
+
+Count each original action once even when it has a review or terminal escalation.
+
+Include unknown, rejected, blocked, pending, unresolved quarantine and uncertain prepared attempts.
+
+Retain unresolved financial amounts separately.
+
+Report synchronized only after final authorized outcomes and complete required refresh.
+
+## 14. Refresh selling information
+
+Refresh current membership, permissions, enrollment, opening, profile, menu, tax, allocation generation, running bills, kitchen state and applicable table information.
+
+Apply a new snapshot only after complete validation.
+
+Merge confirmed results with unresolved local overlays.
+
+Do not replenish a shared installation balance merely because a new cashier downloaded a snapshot.
+
+Do not overwrite an uncertain payment, original handoff or proved historical price.
+
+## 15. Events
+
+Use existing WebSocket and SSE delivery through `server.ts` and `src/lib/websocket/`.
+
+Preserve the planned station 5.0 scoped kitchen envelope.
+
+A branch-scoped recipient receives:
+
+```text
+type
+action
+tenantId
+id
+timestamp
+restaurantOrderId
+userId when present in the original event
 ```
 
-Use the exact entity and action conventions of the merged station 5.0 implementation.
+`id` identifies the kitchen batch.
 
-Preserve `userId` only when the original event has it. Do not add local prices, customer details, tender information, handoff evidence or grant data.
+Apply current membership, branch and permission checks before delivery.
 
-Check live membership, branch and applicable permission before delivery.
+Publish existing committed restaurant, kitchen, sale and opening changes through deferred effects.
 
-Company-level recipients retain the existing authorized payload.
+Do not send terminal reports, queued payloads, grants, customer balances or private review evidence.
 
-A committed business operation schedules at most one creation publication through deferred effects.
+Use persisted reads for missed notifications.
 
-A lost publication is recovered through persisted reads.
+The manager reconciliation screen refreshes its authorized queue after relevant operations, on focus and during connected reconciliation.
 
-Never treat a financial or kitchen notification as a substitute for authorized action acknowledgement.
+A socket event never confirms an outstanding client command.
