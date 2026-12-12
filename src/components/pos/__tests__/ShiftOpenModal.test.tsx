@@ -335,7 +335,30 @@ describe('ShiftOpenModal controls (T006)', () => {
       status: 'active',
       isDefault: false,
       warehouse: { id: 'wh-2', name: 'Garden Warehouse' },
-      paymentMethods: [{ id: 'pm-2', paymentMethod: 'cash', isDefault: true }],
+      paymentMethods: [{ id: 'pm-2', paymentMethod: 'card', isDefault: true }],
+    },
+  ]
+
+  // Two registers of the same name, one in each warehouse: the name alone
+  // never tells them apart.
+  const SAME_NAME_PROFILES = [
+    {
+      id: 'prof-1',
+      name: 'Register',
+      code: 'POS-1',
+      status: 'active',
+      isDefault: true,
+      warehouse: { id: 'wh-1', name: 'Main Warehouse' },
+      paymentMethods: [{ id: 'pm-1', paymentMethod: 'cash', isDefault: true }],
+    },
+    {
+      id: 'prof-2',
+      name: 'Register',
+      code: 'POS-2',
+      status: 'active',
+      isDefault: false,
+      warehouse: { id: 'wh-2', name: 'Garden Warehouse' },
+      paymentMethods: [{ id: 'pm-2', paymentMethod: 'card', isDefault: true }],
     },
   ]
 
@@ -390,13 +413,19 @@ describe('ShiftOpenModal controls (T006)', () => {
     )
 
     const trigger = await screen.findByRole('combobox', { name: 'POS Profile *' })
-    await user.click(trigger)
 
-    const option = await screen.findByRole('option', { name: /Garden Register/ })
-    await user.click(option)
+    // The keyboard picks the profile: the list opens on the chosen one and
+    // the arrow moves to the next one.
+    trigger.focus()
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
 
-    const cashInput = await screen.findByLabelText('Cash')
-    fireEvent.change(cashInput, { target: { value: '25' } })
+    // The tender of the second profile replaces the tender of the first one:
+    // the balances on the screen are never the balances of the register the
+    // list opened on.
+    const cardInput = await screen.findByLabelText('Card')
+    expect(screen.queryByLabelText('Cash')).toBeNull()
+
+    fireEvent.change(cardInput, { target: { value: '25' } })
 
     await user.click(screen.getByRole('button', { name: 'Open Shift' }))
 
@@ -407,8 +436,36 @@ describe('ShiftOpenModal controls (T006)', () => {
     )
     expect(JSON.parse(String((postCall as [string, RequestInit])[1].body))).toEqual({
       posProfileId: 'prof-2',
-      openingBalances: [{ paymentMethod: 'cash', amount: '25.000' }],
+      openingBalances: [{ paymentMethod: 'card', amount: '25.000' }],
       notes: null,
     })
+  })
+
+  it('names the warehouse of the register in the closed trigger', async () => {
+    const user = userEvent.setup({ delay: null })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ profiles: SAME_NAME_PROFILES }),
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftOpenModal isOpen onClose={jest.fn()} onShiftOpened={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const trigger = await screen.findByRole('combobox', { name: 'POS Profile *' })
+
+    // The two registers carry the same name: the warehouse of the register
+    // tells them apart.
+    await waitFor(() => expect(trigger).toHaveTextContent('Main Warehouse'))
+
+    await user.click(trigger)
+    const option = await screen.findByRole('option', { name: /Garden Warehouse/ })
+    await user.click(option)
+
+    await waitFor(() => expect(trigger).toHaveTextContent('Garden Warehouse'))
+    expect(trigger).not.toHaveTextContent('Main Warehouse')
   })
 })

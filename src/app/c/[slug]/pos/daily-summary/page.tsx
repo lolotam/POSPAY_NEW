@@ -92,22 +92,42 @@ export default function DailySummaryPage() {
     return today.toISOString().split('T')[0]
   })
   const [data, setData] = useState<DailySummaryData | null>(null)
+  // The day and the branch the numbers on the screen belong to. The print
+  // waits for them: a summary of another day is never printed under the day
+  // of the picker.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [expandedShifts, setExpandedShifts] = useState<Set<string>>(new Set())
 
+  // The number of the last read of the summary. A read that lost the race is
+  // dropped: its answer never reaches the screen.
+  const requestIdRef = useRef(0)
+  // The day the cashier chose, known before the read of that day starts, so
+  // the answer of the day before never reaches the screen either.
+  const chosenDateRef = useRef(selectedDate)
+
   const fetchSummary = useCallback(async () => {
+    const requestDate = selectedDate
+    const requestKey = `${requestDate}|${branchId ?? ''}`
+    const requestId = ++requestIdRef.current
     try {
-      const params = new URLSearchParams({ date: selectedDate })
+      const params = new URLSearchParams({ date: requestDate })
       if (branchId) params.set('branchId', branchId)
       const res = await fetch(`/api/pos-daily-summary?${params}`)
       if (res.ok) {
         const json = await res.json()
+        // A late answer belongs to a day the cashier already left: it is
+        // dropped, and the numbers on the screen stay the ones of the day in
+        // the picker.
+        if (requestId !== requestIdRef.current) return
+        if (requestDate !== chosenDateRef.current) return
         setData(json)
+        setLoadedKey(requestKey)
       }
     } catch (error) {
       console.error('Error fetching daily summary:', error)
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }, [selectedDate, branchId])
 
@@ -140,6 +160,9 @@ export default function DailySummaryPage() {
   }
 
   function handleDateChange(e: React.ChangeEvent<HTMLInputElement>) {
+    // The day of the picker is known right away: the answer of the day
+    // before is dropped even when it arrives now.
+    chosenDateRef.current = e.target.value
     setSelectedDate(e.target.value)
     setLoading(true)
   }
@@ -150,6 +173,7 @@ export default function DailySummaryPage() {
   useEffect(() => {
     if (selectedDateRef.current === selectedDate) return
     selectedDateRef.current = selectedDate
+    chosenDateRef.current = selectedDate
     void fetchSummary()
   }, [selectedDate, fetchSummary])
 
@@ -189,9 +213,12 @@ export default function DailySummaryPage() {
             className="h-auto py-1.5 xl:h-8"
           />
         </div>
+        {/* The print waits for the summary of the day in the picker: the
+            numbers it prints are never the ones of another day. */}
         <button
           onClick={() => window.print()}
-          className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 print:hidden"
+          disabled={loading || loadedKey !== `${selectedDate}|${branchId ?? ''}`}
+          className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed print:hidden"
         >
           <Printer size={14} /> {t('dailySummary.printSummary')}
         </button>
@@ -365,35 +392,43 @@ export default function DailySummaryPage() {
                     {/* Expanded reconciliation */}
                     {isExpanded && shift.reconciliation.length > 0 && (
                       <div className="px-4 pb-4 ps-12">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="text-xs text-pp-fg-muted border-b">
-                              <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.expected')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.actual')}</th>
-                              <th className="text-end py-2 font-medium">{t('dailySummary.variance')}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {shift.reconciliation.map((rec, idx) => (
-                              <tr key={idx} className="border-b last:border-0">
-                                <td className="py-2 text-pp-fg">
-                                  {methodLabel(rec.paymentMethod)}
-                                </td>
-                                <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: 'code' })}</td>
-                                <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: 'code' })}</td>
-                                <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: 'code' })}</td>
-                                <td className={`py-2 text-end font-medium ${
-                                  isZeroMoney(rec.variance, currency) ? 'text-pp-fg-muted' :
-                                  compareMoney(rec.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
-                                }`}>
-                                  {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: 'code' })}
-                                </td>
+                        {/* The table keeps every column and the box scrolls
+                            sideways on a phone: the table never turns into
+                            cards. */}
+                        <div
+                          className="overflow-x-auto"
+                          data-testid="shift-reconciliation-scroll"
+                        >
+                          <table className="w-full text-xs sm:text-sm">
+                            <thead>
+                              <tr className="text-xs text-pp-fg-muted border-b">
+                                <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.expected')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.actual')}</th>
+                                <th className="text-end py-2 font-medium">{t('dailySummary.variance')}</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody>
+                              {shift.reconciliation.map((rec, idx) => (
+                                <tr key={idx} className="border-b last:border-0">
+                                  <td className="py-2 text-pp-fg">
+                                    {methodLabel(rec.paymentMethod)}
+                                  </td>
+                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: 'code' })}</td>
+                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: 'code' })}</td>
+                                  <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: 'code' })}</td>
+                                  <td className={`py-2 text-end font-medium ${
+                                    isZeroMoney(rec.variance, currency) ? 'text-pp-fg-muted' :
+                                    compareMoney(rec.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
+                                  }`}>
+                                    {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: 'code' })}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
                   </div>

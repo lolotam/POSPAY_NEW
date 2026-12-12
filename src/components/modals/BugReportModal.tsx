@@ -181,15 +181,20 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
                 variant="outline"
                 onClick={() => setSeverity(value)}
                 aria-pressed={severity === value}
-                className={`h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm rounded border text-start transition-colors ${
+                className={`h-auto min-h-[44px] xl:min-h-0 flex-col items-start whitespace-normal min-w-0 px-3 py-2 text-sm rounded border text-start transition-colors ${
                   severity === value
                     ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                     : 'border-pp-border hover:border-pp-border-strong hover:bg-pp-surface-2'
                 }`}
               >
-                <span className="font-medium">{t(`bugReport.severity.${value}`)}</span>
-                <span className="block text-xs text-pp-fg-muted mt-0.5">
-                  {t(`bugReport.severityDescription.${value}`)}
+                {/* The caption and the description stack in a column that
+                    wraps: the card never grows out of its cell of the grid,
+                    at the width of a tablet or of a phone. */}
+                <span className="flex w-full min-w-0 flex-col items-start text-start gap-0.5">
+                  <span className="font-medium">{t(`bugReport.severity.${value}`)}</span>
+                  <span className="block text-xs text-pp-fg-muted">
+                    {t(`bugReport.severityDescription.${value}`)}
+                  </span>
                 </span>
               </Button>
             ))}

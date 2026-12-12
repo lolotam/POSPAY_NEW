@@ -52,10 +52,14 @@ export function CancellationReasonModal({
 }: CancellationReasonModalProps) {
   const t = useTranslations('sales')
   // The restaurant carries its own reasons (the seed of the setup): they are
-  // known to this product, so they carry a caption. Every other tenant keeps
-  // its own reasons as they are.
+  // known to this product, so they carry a caption. The caption belongs to
+  // the order of the restaurant: it is seeded for the sales order of a
+  // restaurant tenant. A document of another kind (a purchase order, an
+  // invoice, a work order) keeps the text the tenant gave it, the way it
+  // does for every other tenant.
   const company = useCompanyOptional()
-  const isRestaurant = company?.businessType === 'restaurant'
+  const isRestaurantOrder =
+    company?.businessType === 'restaurant' && documentType === 'sales_order'
   const [selectedId, setSelectedId] = useState('')
   const [customReason, setCustomReason] = useState('')
   const [tenantReasons, setTenantReasons] = useState<string[] | null>(null)
@@ -116,12 +120,12 @@ export function CancellationReasonModal({
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Tenant reasons render and submit exactly as the tenant entered them. The
-  // reasons a restaurant tenant knows by name carry their caption; a reason
-  // the tenant typed keeps its own text.
+  // reasons of the order of the restaurant carry their caption; a reason of
+  // another document keeps its own text.
   const options = useMemo<ReasonOption[]>(() => {
     const base = tenantReasons
       ? tenantReasons.map((reason, index) => {
-          const key = isRestaurant ? restaurantReasonKey(reason) : null
+          const key = isRestaurantOrder ? restaurantReasonKey(reason) : null
           return {
             id: `tenant:${index}`,
             value: reason,
@@ -135,7 +139,7 @@ export function CancellationReasonModal({
       ...base,
       { id: FREE_TEXT_ID, value: '', label: t('cancellation.other'), source: 'builtin', freeText: true },
     ]
-  }, [tenantReasons, builtinOptions, t, isRestaurant])
+  }, [tenantReasons, builtinOptions, t, isRestaurantOrder])
 
   // Derive reason from the selected option and customReason
   const reason = useMemo(() => {

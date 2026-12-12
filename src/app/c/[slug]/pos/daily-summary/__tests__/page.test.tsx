@@ -6,7 +6,7 @@
  * convention as the register: the code of the currency, not its symbol.
  */
 
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -24,15 +24,20 @@ jest.mock('next-auth/react', () => ({
 }))
 
 jest.mock('@/hooks/useRealtimeData', () => {
-  const { useEffect } = jest.requireActual('react')
+  const { useEffect, useRef } = jest.requireActual('react')
   return {
-    // The hook reads the data of the surface when it mounts: the test needs
-    // that read, and it needs it to be the only one.
+    // The real hook reads the data of the surface once, when it mounts, and it
+    // keeps the last callback in a ref: a new callback does not start another
+    // read. The mock behaves the same way, so a page that stops reading the
+    // summary of the chosen date fails the test below.
     useRealtimeData: (fetchFn: () => void) => {
-      const read = fetchFn
+      const read = useRef(fetchFn)
       useEffect(() => {
-        read()
-      }, [read])
+        read.current = fetchFn
+      })
+      useEffect(() => {
+        read.current()
+      }, [])
       return { refresh: jest.fn(), isRealtime: false, isConnected: false }
     },
   }
@@ -308,5 +313,218 @@ describe('DailySummaryPage breadcrumb and currency', () => {
 
     expect((await screen.findAllByText('KWD 12.500')).length).toBeGreaterThan(0)
     expect(screen.queryByText(/د\.ك/)).toBeNull()
+  })
+})
+
+/**
+ * A summary of a day where every amount is the same, so the screen tells the
+ * day it shows.
+ */
+function summaryFor(date: string, amount: string) {
+  return {
+    date,
+    totalShifts: 1,
+    summary: {
+      totalSales: amount,
+      totalReturns: '0.000',
+      netSales: amount,
+      totalTransactions: 3,
+      totalVariance: '0.000',
+    },
+    paymentMethodBreakdown: [
+      {
+        paymentMethod: 'cash',
+        openingAmount: '0.000',
+        expectedAmount: amount,
+        actualAmount: amount,
+        variance: '0.000',
+      },
+    ],
+    shifts: [
+      {
+        id: `shift-${date}`,
+        entryNumber: `POS-OPEN-${date}`,
+        posProfile: { id: 'p-1', name: 'Main' },
+        user: { id: 'u-1', name: 'Amina' },
+        openingTime: `${date}T08:00:00.000Z`,
+        closingTime: `${date}T16:00:00.000Z`,
+        totalSales: amount,
+        totalReturns: '0.000',
+        netSales: amount,
+        totalTransactions: 3,
+        status: 'submitted',
+        reconciliation: [
+          {
+            paymentMethod: 'cash',
+            openingAmount: '0.000',
+            expectedAmount: amount,
+            actualAmount: amount,
+            variance: '0.000',
+          },
+        ],
+      },
+    ],
+  }
+}
+
+function okResponse(payload: unknown) {
+  return { ok: true, status: 200, json: async () => payload } as Response
+}
+
+describe('DailySummaryPage reads the day it shows', () => {
+  const fetchMock = jest.fn()
+  const today = new Date().toISOString().split('T')[0]
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    Element.prototype.scrollIntoView = jest.fn()
+    HTMLElement.prototype.checkVisibility = function checkVisibility() {
+      if (this.closest('[hidden]')) return false
+      const style = getComputedStyle(this)
+      return style.display !== 'none' && style.visibility !== 'hidden'
+    }
+    global.CSS = {
+      ...(global.CSS || {}),
+      supports: () => false,
+    } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+    localStorage.clear()
+  })
+
+  it('keeps the totals of the chosen day when two reads answer out of order', async () => {
+    const pending: { url: string; resolve: (value: Response) => void }[] = []
+    fetchMock.mockImplementation((url: string) => new Promise<Response>((resolve) => {
+      pending.push({ url: String(url), resolve })
+    }))
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <DailySummaryPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    // The read of the day the screen opens with answers first, so the date
+    // field is on the screen.
+    await act(async () => {
+      pending
+        .find((p) => p.url.includes(`date=${today}`))!
+        .resolve(okResponse(summaryFor(today, '5.000')))
+    })
+    expect((await screen.findAllByText('KWD 5.000')).length).toBeGreaterThan(0)
+
+    const date = await screen.findByLabelText('Summary date')
+
+    // Two days in a row: the read of the 5th and the read of the 6th are in
+    // the air at the same time.
+    fireEvent.change(date, { target: { value: '2026-12-05' } })
+    fireEvent.change(date, { target: { value: '2026-12-06' } })
+
+    await waitFor(() => {
+      expect(pending.some((p) => p.url.includes('date=2026-12-05'))).toBe(true)
+      expect(pending.some((p) => p.url.includes('date=2026-12-06'))).toBe(true)
+    })
+
+    // The read of the 6th answers first.
+    await act(async () => {
+      pending
+        .find((p) => p.url.includes('date=2026-12-06'))!
+        .resolve(okResponse(summaryFor('2026-12-06', '20.000')))
+    })
+
+    expect((await screen.findAllByText('KWD 20.000')).length).toBeGreaterThan(0)
+
+    // The read of the 5th answers last: its answer is dropped, the screen
+    // keeps the day the cashier chose.
+    await act(async () => {
+      pending
+        .find((p) => p.url.includes('date=2026-12-05'))!
+        .resolve(okResponse(summaryFor('2026-12-05', '10.000')))
+    })
+
+    expect(screen.queryByText('KWD 10.000')).toBeNull()
+    expect(screen.getAllByText('KWD 20.000').length).toBeGreaterThan(0)
+  })
+
+  it('keeps the print off while the summary on the screen is not the chosen day', async () => {
+    const pending: { url: string; resolve: (value: Response) => void }[] = []
+    fetchMock.mockImplementation((url: string) => new Promise<Response>((resolve) => {
+      pending.push({ url: String(url), resolve })
+    }))
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <DailySummaryPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    // The read of the day the screen opens with answers first, so the date
+    // field and the print are on the screen.
+    await act(async () => {
+      pending
+        .find((p) => p.url.includes(`date=${today}`))!
+        .resolve(okResponse(summaryFor(today, '5.000')))
+    })
+    expect((await screen.findAllByText('KWD 5.000')).length).toBeGreaterThan(0)
+
+    const date = await screen.findByLabelText('Summary date')
+    const print = screen.getByRole('button', { name: 'Print Summary' })
+    expect(print).toBeEnabled()
+
+    // Another day: the print waits for the read of that day.
+    fireEvent.change(date, { target: { value: '2026-12-06' } })
+    await waitFor(() => expect(print).toBeDisabled())
+
+    await act(async () => {
+      pending
+        .find((p) => p.url.includes('date=2026-12-06'))!
+        .resolve(okResponse(summaryFor('2026-12-06', '20.000')))
+    })
+
+    await waitFor(() => expect(print).toBeEnabled())
+  })
+
+  it('scrolls the reconciliation of an open shift sideways on a phone', async () => {
+    const user = userEvent.setup({ delay: null })
+    fetchMock.mockResolvedValue(okResponse(SUMMARY))
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <DailySummaryPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await screen.findAllByText('KWD 12.500')
+    await user.click(screen.getByRole('button', { name: /POS-OPEN-1/ }))
+
+    const wrapper = await screen.findByTestId('shift-reconciliation-scroll')
+    expect(wrapper).toHaveClass('overflow-x-auto')
+
+    // Every column stays in the table: the box scrolls sideways, the table
+    // never turns into cards.
+    expect(wrapper.querySelectorAll('thead th')).toHaveLength(5)
+
+    // The font of the table is smaller on the phone.
+    expect(wrapper.querySelector('table')).toHaveClass('text-xs')
   })
 })

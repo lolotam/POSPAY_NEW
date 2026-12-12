@@ -444,4 +444,43 @@ describe('sales namespace — restaurant cancellation reasons (T011)', () => {
 
     expect(onConfirm).toHaveBeenCalledWith('Wrong order')
   })
+
+  it('keeps the caption of a purchase order of a restaurant tenant as the tenant wrote it', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onConfirm = jest.fn()
+
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { reason: 'Customer request' },
+        { reason: 'Supplier issue' },
+        { reason: 'Kitchen issue' },
+      ],
+    })
+
+    renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={onConfirm}
+        documentType="purchase_order"
+      />,
+      'ar',
+      'restaurant',
+    )
+
+    // The reasons of a purchase order keep the text of the tenant: the
+    // caption of the restaurant belongs to the order of the restaurant.
+    expect(await screen.findByRole('button', { name: 'Supplier issue' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kitchen issue' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Customer request' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'مشكلة في المطبخ' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'طلب العميل' })).toBeNull()
+
+    // The value that reaches the document is the one the tenant wrote.
+    await user.click(screen.getByRole('button', { name: 'Kitchen issue' }))
+    await user.click(screen.getByRole('button', { name: 'نعم، ألغِ المستند' }))
+
+    expect(onConfirm).toHaveBeenCalledWith('Kitchen issue')
+  })
 })

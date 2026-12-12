@@ -245,6 +245,17 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
 
   const selectedProfile = profiles.find(p => p.id === selectedProfileId)
 
+  /**
+   * The caption of a register: its name and the warehouse it belongs to. Two
+   * registers of the same name in two warehouses are told apart by the
+   * warehouse, and the closed trigger says which one is chosen.
+   */
+  function profileLabel(profile: POSProfile): string {
+    return profile.warehouse
+      ? `${profile.name} - ${profile.warehouse.name}`
+      : profile.name
+  }
+
   return (
     <Modal
       isOpen={isOpen}
@@ -314,11 +325,11 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
                   <SelectItem
                     key={profile.id}
                     value={profile.id}
-                    label={profile.name}
+                    label={profileLabel(profile)}
                     className="px-3 py-2 min-h-[44px] cursor-pointer text-sm flex items-center gap-2 outline-none data-highlighted:bg-pp-surface-2"
                   >
                     <span className="flex-1 truncate">
-                      {profile.name} {profile.warehouse ? `(${profile.warehouse.name})` : ''}
+                      {profileLabel(profile)}
                     </span>
                     <SelectItemIndicator className="text-pp-accent">
                       <Check size={14} aria-hidden="true" />
