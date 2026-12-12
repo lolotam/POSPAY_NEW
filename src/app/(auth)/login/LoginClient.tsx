@@ -236,7 +236,7 @@ function LoginForm() {
                   <Input
                     id="password"
                     name="password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     placeholder={t('accountLogin.passwordPlaceholder')}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

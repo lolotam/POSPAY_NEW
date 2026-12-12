@@ -107,6 +107,23 @@ describe('the account login', () => {
     expect(arabic[0]).toMatch(/[\u0600-\u06FF]/)
   }, 60000)
 
+  it('shows the password when the eye is pressed, and hides it again', async () => {
+    const messages = enMessages
+    renderWithIntl(<LoginClient />, { locale: 'en' })
+
+    const user = userEvent.setup({ delay: null })
+    const password = await screen.findByLabelText(messages.common.password)
+
+    // The password is masked until the eye is pressed.
+    expect(password).toHaveAttribute('type', 'password')
+
+    await user.click(screen.getByRole('button', { name: messages.common.showPassword }))
+    expect(password).toHaveAttribute('type', 'text')
+
+    await user.click(screen.getByRole('button', { name: messages.common.hidePassword }))
+    expect(password).toHaveAttribute('type', 'password')
+  }, 30000)
+
   it('shows the failure of the request apart from the refusal of the credentials', async () => {
     mockSignIn.mockRejectedValue(new Error('network down'))
 

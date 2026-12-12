@@ -143,6 +143,10 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   'src/lib/ai/anomaly-detector.ts',
   // The import job reads every branch of the company it imports into.
   'src/lib/import-export/run-import-job.ts',
+  // The language of the recipient of a message is read by the system: the
+  // message of the company goes out without a session of a person, and the
+  // row of the staff member belongs to the company of the sender.
+  'src/lib/notifications/recipient-locale.ts',
   // The accounting configuration check has no session of a person.
   'src/lib/accounting/validate-config.ts',
   // The signed webhook of the provider carries no person: the payment of the

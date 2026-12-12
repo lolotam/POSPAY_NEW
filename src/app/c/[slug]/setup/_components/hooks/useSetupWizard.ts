@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { errorContractHeaders } from '@/lib/errors/contract'
@@ -124,6 +124,11 @@ export function useSetupWizard(companySlug: string) {
 
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const t = useTranslations('onboarding')
+
+  // The language of the setup screen. It decides the language of the
+  // initial values of the new company (the letter head, the print templates
+  // and the footer), so the server is told which screen provisioned it.
+  const locale = useLocale()
 
   /**
    * The sentence of the failure, in the language of the screen.
@@ -287,7 +292,9 @@ export function useSetupWizard(companySlug: string) {
       const response = await fetch(`/api/c/${companySlug}/setup/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
-        body: JSON.stringify(wizardData)
+        // The language of the screen travels with the request: it decides
+        // the language of the initial values of the new company.
+        body: JSON.stringify({ ...wizardData, locale })
       })
 
       if (!response.ok) {
@@ -311,7 +318,7 @@ export function useSetupWizard(companySlug: string) {
     } finally {
       setIsCompleting(false)
     }
-  }, [companySlug, wizardData, readFailure, networkFailure, t])
+  }, [companySlug, wizardData, locale, readFailure, networkFailure, t])
 
   /** A message of the screen itself replaces the failure of a request. */
   const setError = useCallback((message: string | null) => {

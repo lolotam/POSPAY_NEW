@@ -10,6 +10,8 @@ import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { logError } from '@/lib/ai/error-logger'
 import { sendStaffInviteEmail } from '@/lib/email/system-email'
 import { resolveRecipientLocale, savedLocaleOfAccountEmail } from '@/lib/notifications/recipient-locale'
+import { savedLocaleOfAccountId } from '@/lib/notifications/account-locale'
+import { DEFAULT_LOCALE, toAppLocale } from '@/i18n/config'
 import { validateBody } from '@/lib/validation/helpers'
 import { setupCompleteSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -31,6 +33,18 @@ export async function POST(
     const parsed = await validateBody(request, setupCompleteSchema)
     if (!parsed.success) return parsed.response
     const body = parsed.data
+
+    // The language of the setup screen decides the language of the
+    // initial values of the new company (the letter head, the print
+    // templates and the footer). A screen that sends no language, or one
+    // that sends a language the product does not offer, falls back to the
+    // language of the account that runs the setup, and then to the
+    // default of the product.
+    const screenLocale = toAppLocale(body.locale)
+    const accountLocale = screenLocale
+      ? null
+      : await savedLocaleOfAccountId(session.user.accountId)
+    const locale = screenLocale ?? accountLocale ?? DEFAULT_LOCALE
 
     // Execute everything in a transaction with FOR UPDATE lock to prevent double-submission
     const transactionResult = await db.transaction(async (tx) => {
@@ -156,7 +170,8 @@ export async function POST(
         tenant.businessType, // Always use tenant's actual business type
         wizardData,
         tenant.currency,
-        ownerUser.id
+        ownerUser.id,
+        locale, // The language of the screen that provisioned the company
       )
 
       // Process user invitations after setup data is created.

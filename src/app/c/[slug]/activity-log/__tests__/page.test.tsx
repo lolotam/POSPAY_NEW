@@ -431,10 +431,23 @@ describe('ActivityLogPage', () => {
     await user.click(screen.getByRole('button', { name: 'Export' }))
 
     await waitFor(() => {
+      // The URL of the count request is the contract of the screen: the
+      // entity, the count and the filters of the page. The request carries
+      // the error-contract header beside the URL since station 2.6g, so the
+      // second argument is accepted whatever it holds.
       expect(global.fetch).toHaveBeenCalledWith(
         expect.stringContaining('/api/export?entity=activity-logs&countOnly=true&entityType=sale'),
+        expect.anything(),
       )
     })
+
+    // The header of the error contract travels with the request.
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/export?entity=activity-logs&countOnly=true&entityType=sale'),
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'X-PosPay-Error-Contract': '1' }),
+      }),
+    )
   })
 
   it('renders Access Denied when session role lacks viewReports permission', async () => {

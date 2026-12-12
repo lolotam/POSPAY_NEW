@@ -7,19 +7,34 @@
 let mockSelectResults: Array<Array<Record<string, unknown>>> = []
 let mockSelectError: Error | null = null
 
-jest.mock('@/lib/db', () => ({
-  db: {
-    select: jest.fn(() => ({
-      from: jest.fn(() => ({
-        where: jest.fn(() => ({
-          limit: jest.fn(async () => {
-            if (mockSelectError) throw mockSelectError
-            return mockSelectResults.shift() ?? []
-          }),
-        })),
+/**
+ * The chain of a select that answers with the queued rows. The tenant
+ * transaction and the unscoped connection share it, so the rows of a test
+ * are read in the order they were queued.
+ */
+function mockSelectChain() {
+  return {
+    from: jest.fn(() => ({
+      where: jest.fn(() => ({
+        limit: jest.fn(async () => {
+          if (mockSelectError) throw mockSelectError
+          return mockSelectResults.shift() ?? []
+        }),
       })),
     })),
+  }
+}
+
+jest.mock('@/lib/db', () => ({
+  db: {
+    select: jest.fn(() => mockSelectChain()),
   },
+  // The row of a staff member is read inside a tenant transaction, so the
+  // read of the test runs on the tenant client.
+  withTenant: jest.fn(
+    async (_context: unknown, callback: (db: unknown) => Promise<unknown>) =>
+      callback({ select: jest.fn(() => mockSelectChain()) }),
+  ),
 }))
 
 import {
@@ -186,6 +201,25 @@ describe('the language of a recipient', () => {
           contact: 'someone@example.com',
         }),
       ).resolves.toBeNull()
+    })
+
+    test('the row of the staff member is read inside a tenant transaction', async () => {
+      const { withTenant } = jest.requireMock('@/lib/db') as { withTenant: jest.Mock }
+      mockSelectResults = [[{ email: 'staff@example.com', accountId: 'acc-1' }]]
+
+      await savedLocaleOfRecipient({
+        tenantId: 'tenant-1',
+        type: 'staff',
+        id: 'user-1',
+        contact: 'staff@example.com',
+      })
+
+      // The row is a row of the company, so it is read under the policy
+      // of the table and not with the unscoped connection.
+      expect(withTenant).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId: 'tenant-1' }),
+        expect.any(Function),
+      )
     })
 
     test('a row of another company is not read', async () => {
