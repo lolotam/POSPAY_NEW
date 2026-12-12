@@ -80,7 +80,7 @@ export function ScrollStage({ children }: { children: ReactNode }) {
         // was before, with every band visible.
       })
 
-    function stop() {
+    const stop = () => {
       stopped = true
       if (frame) {
         window.cancelAnimationFrame(frame)
