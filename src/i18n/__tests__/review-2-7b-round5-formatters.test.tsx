@@ -181,3 +181,11 @@ describe('2.7b GitHub bot P3: a bare time honours the seconds option', () => {
     expect(formatting.formatDateTime('14:30:45', { seconds: true })).toContain('45')
   })
 })
+
+describe('2.7b GitHub bot P2: an offset with out-of-range minutes is not an instant', () => {
+  it.each(['2026-01-02T12:00:00+02:60', '2026-01-02T12:00:00+00:99'])('rejects %s', (value) => {
+    const formatting = createFormatting(CONTEXT)
+    expect(formatting.formatInstant(value)).toBe('-')
+    expect(formatting.formatRelativeTime(value)).toBe('-')
+  })
+})

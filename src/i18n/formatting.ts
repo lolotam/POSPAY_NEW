@@ -330,6 +330,8 @@ export function parseInstant(value: string): Date | null {
   if (!isRealDay(year, month, day)) return null
   if (hour > 23 || minute > 59 || second > 59) return null
 
+  if (zone !== 'Z' && Number(zone.slice(-2)) > 59) return null
+
   const offsetMinutes =
     zone === 'Z'
       ? 0
