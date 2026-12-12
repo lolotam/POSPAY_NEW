@@ -11,15 +11,11 @@
  * answer depends on the parser of the driver.
  */
 
-import { sql, type SQL } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { absThousandths, addThousandths, sumThousandths } from './money'
-
-/** The rows a raw statement returns. */
-async function rowsOf<T>(db: TenantDb, query: SQL): Promise<T[]> {
-  const result = await db.execute(query)
-  return ((result as { rows?: unknown[] }).rows ?? []) as T[]
-}
+import { absThousandths, addThousandths, classifyApprovalResult, fromThousandths, sumThousandths, toThousandths } from './money'
+import { rowsOf } from './repository'
+import { salonStatementReviewDigest } from './review'
 
 /** The lifecycle of a statement, as the API speaks it. */
 export type SalonStatementState = 'DRAFT' | 'APPROVED' | 'PAID'
@@ -73,12 +69,12 @@ const HEADER_COLUMNS = sql`
   period_start::text AS period_start, period_end::text AS period_end,
   edition, status, commissions_count, total_amount::text AS total_amount,
   disposition, approved_by,
-  to_char(approved_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at,
+  to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at,
   paid_by,
-  to_char(paid_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at,
+  to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS paid_at,
   payment_method, payment_reference, settled_amount::text AS settled_amount,
   auto_posted, posting_note, created_by,
-  to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
 `
 
 interface TotalsRow {
@@ -92,6 +88,13 @@ async function totalsOf(db: TenantDb, tenantId: string, ids: string[]): Promise<
   const totals = new Map<string, TotalsRow>()
   if (ids.length === 0) return totals
 
+  // One bound parameter per identifier: a driver that binds an array as one
+  // text value cannot be read as a uuid[] by the server.
+  const identifiers = sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )
+
   const rows = await rowsOf<TotalsRow>(
     db,
     sql`
@@ -104,7 +107,7 @@ async function totalsOf(db: TenantDb, tenantId: string, ids: string[]): Promise<
         LEFT JOIN commission_payouts c
           ON c.tenant_id = l.tenant_id AND c.id = l.carry_from_id
        WHERE l.tenant_id = ${tenantId}
-         AND l.payout_id = ANY(${ids}::uuid[])
+         AND l.payout_id IN (${identifiers})
        GROUP BY l.payout_id
     `,
   )
@@ -197,25 +200,26 @@ export async function listSalonStatements(
   }
 }
 
-interface EventEvidenceRow {
+/** One event of the evidence of a statement (contracts/api.md section 6). */
+export interface SalonStatementEvent {
   id: string
   kind: string
-  commission_amount: string
-  statement_month: string
-  posted_at: string
-  business_date: string
-  branch_id: string
-  earning_branch_id: string
-  source_sale_id: string
-  source_line_id: string
-  event_sale_id: string
-  event_line_id: string
-  item_id: string
-  share_bps: number
-  claimed: boolean
+  postedAt: string
+  businessDate: string
+  postingZone: string
+  earningBranchId: string
+  eventBranchId: string
+  sourceSaleId: string
+  sourceLineId: string
+  itemId: string
+  shareBps: number
+  commissionAmount: string
+  parentId: string | null
+  originalEarningDate: string | null
 }
 
-interface CarryEvidenceRow {
+/** One incoming carried source of a statement. */
+export interface SalonStatementCarrySource {
   id: string
   number: string
   month: string
@@ -224,45 +228,57 @@ interface CarryEvidenceRow {
   claimed: boolean
 }
 
+/** One approved destination that consumed the carry of this statement. */
+export interface SalonStatementCarryDestination {
+  id: string
+  number: string
+  month: string
+  edition: number
+}
+
 export interface SalonStatementDetail {
   id: string
   number: string
-  state: SalonStatementState
-  edition: number
+  employee: { id: string; name: string }
   month: string
-  periodStart: string
-  periodEnd: string
+  edition: number
   currency: string
-  employeeId: string
-  employeeName: string
-  eventCount: number
-  gross: string
-  deductions: string
-  net: string
-  carryIn: string
-  due: string
-  headerTotal: string
+  status: SalonStatementState
   disposition: string | null
+  eventCount: number
+  totals: {
+    gross: string
+    deductions: string
+    net: string
+    carryIn: string
+    due: string
+    payable: string | null
+    settled: string | null
+    difference: string | null
+  }
+  carrySources: SalonStatementCarrySource[]
+  carryDestinations: SalonStatementCarryDestination[]
+  events: { items: SalonStatementEvent[]; page: number; pageSize: number; total: number }
   approvalEligible: boolean
-  approvedBy: string | null
-  approvedAt: string | null
-  paidBy: string | null
-  paidAt: string | null
-  paymentMethod: string | null
-  paymentReference: string | null
-  settledAmount: string | null
-  autoPosted: boolean | null
-  postingNote: string | null
+  approval: { actorId: string; at: string } | null
+  payment: {
+    actorId: string
+    at: string
+    method: string | null
+    reference: string | null
+    settledAmount: string | null
+    autoPosted: boolean | null
+    postingNote: string | null
+  } | null
   createdBy: string
   createdAt: string
-  events: { items: EventEvidenceRow[]; page: number; pageSize: number; total: number }
-  carry: CarryEvidenceRow[]
+  reviewDigest: string
 }
 
 /**
  * One statement of the company, with its exact totals, its paginated event
- * evidence and its carried sources. Null when the statement is not one of this
- * company.
+ * evidence, its carried sources and its deterministic review digest. Null when
+ * the statement is not one of this company.
  */
 export async function readSalonStatement(
   db: TenantDb,
@@ -281,11 +297,16 @@ export async function readSalonStatement(
   )
   if (!header) return null
 
-  const [eventTotals] = await rowsOf<{ gross: string; deductions: string; net: string; events: number }>(
+  const [aggregates] = await rowsOf<{
+    gross: string
+    deductions: string
+    net: string
+    events: number
+  }>(
     db,
     sql`
-      SELECT COALESCE(SUM(CASE WHEN e.kind = 'earn' THEN e.commission_amount ELSE 0 END), 0)::text AS gross,
-             COALESCE(SUM(CASE WHEN e.kind <> 'earn' THEN e.commission_amount ELSE 0 END), 0)::text AS deductions,
+      SELECT COALESCE(SUM(CASE WHEN e.kind = 'earn' THEN e.commission_amount END), 0)::text AS gross,
+             COALESCE(SUM(CASE WHEN e.kind <> 'earn' THEN e.commission_amount END), 0)::text AS deductions,
              COALESCE(SUM(e.commission_amount), 0)::text AS net,
              count(*)::int AS events
         FROM salon_statement_lines l
@@ -295,10 +316,17 @@ export async function readSalonStatement(
     `,
   )
 
-  const carry = await rowsOf<CarryEvidenceRow>(
+  const carrySources = await rowsOf<{
+    id: string
+    number: string
+    period_start: string
+    edition: number
+    amount: string
+    claimed: boolean
+  }>(
     db,
     sql`
-      SELECT l.carry_from_id AS id, p.payout_no AS number, p.period_start::text AS month,
+      SELECT l.carry_from_id AS id, p.payout_no AS number, p.period_start::text AS period_start,
              p.edition, p.total_amount::text AS amount, l.claimed
         FROM salon_statement_lines l
         JOIN commission_payouts p
@@ -308,65 +336,175 @@ export async function readSalonStatement(
     `,
   )
 
-  const events = await rowsOf<EventEvidenceRow>(
+  // Only an approved destination consumed the carry; a draft preview consumes
+  // nothing and is never named here.
+  const carryDestinations = await rowsOf<{
+    id: string
+    number: string
+    period_start: string
+    edition: number
+  }>(
+    db,
+    sql`
+      SELECT l.payout_id AS id, p.payout_no AS number, p.period_start::text AS period_start, p.edition
+        FROM salon_statement_lines l
+        JOIN commission_payouts p
+          ON p.tenant_id = l.tenant_id AND p.id = l.payout_id
+       WHERE l.tenant_id = ${tenantId} AND l.carry_from_id = ${id} AND l.claimed
+       ORDER BY p.period_start, p.edition, p.id
+    `,
+  )
+
+  const events = await rowsOf<{
+    id: string
+    kind: string
+    commission_amount: string
+    posted_at: string
+    business_date: string
+    posting_zone: string
+    earning_branch_id: string
+    event_branch_id: string
+    source_sale_id: string
+    source_line_id: string
+    item_id: string
+    share_bps: number
+    parent_id: string | null
+    original_earning_date: string | null
+  }>(
     db,
     sql`
       SELECT l.event_id AS id, e.kind, e.commission_amount::text AS commission_amount,
-             e.statement_month::text AS statement_month,
-             to_char(e.posted_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS posted_at,
+             to_char(e.posted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS posted_at,
              e.business_date::text AS business_date,
-             e.branch_id, e.earning_branch_id, e.source_sale_id, e.source_line_id,
-             e.event_sale_id, e.event_line_id, e.item_id, e.share_bps, l.claimed
+             e.posting_zone, e.earning_branch_id, e.branch_id AS event_branch_id,
+             e.source_sale_id, e.source_line_id, e.item_id, e.share_bps, e.parent_id,
+             p.business_date::text AS original_earning_date
         FROM salon_statement_lines l
         JOIN salon_commission_entries e
           ON e.tenant_id = l.tenant_id AND e.id = l.event_id
+        LEFT JOIN salon_commission_entries p
+          ON p.tenant_id = e.tenant_id AND p.id = e.parent_id
        WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
        ORDER BY e.posted_at, e.id
        LIMIT ${pagination.pageSize} OFFSET ${(pagination.page - 1) * pagination.pageSize}
     `,
   )
 
-  const net = eventTotals?.net ?? '0.000'
-  const carryIn = sumThousandths(carry.map((source) => source.amount))
+  // The whole membership feeds the digest: the page of the answer is a view of
+  // the evidence, the digest covers all of it.
+  const reviewed = await rowsOf<{ id: string; amount: string; posting_zone: string }>(
+    db,
+    sql`
+      SELECT e.id, e.commission_amount::text AS amount, e.posting_zone
+        FROM salon_statement_lines l
+        JOIN salon_commission_entries e
+          ON e.tenant_id = l.tenant_id AND e.id = l.event_id
+       WHERE l.tenant_id = ${tenantId} AND l.payout_id = ${id}
+       ORDER BY e.posted_at, e.id
+    `,
+  )
+
+  const state = stateOf(header.status)
+  const gross = aggregates?.gross ?? '0.000'
+  const deductions = absThousandths(aggregates?.deductions ?? '0.000')
+  const net = aggregates?.net ?? '0.000'
+  const carryIn = sumThousandths(carrySources.map((source) => source.amount))
+  const due = addThousandths(net, carryIn)
+
+  const payable =
+    state === 'APPROVED' && header.disposition === 'payable'
+      ? classifyApprovalResult(due, header.currency).payable
+      : null
+  const settled = header.settled_amount
+  const difference =
+    state === 'PAID' && settled !== null
+      ? fromThousandths(toThousandths(settled) - toThousandths(due))
+      : null
+
+  const reviewDigest = salonStatementReviewDigest({
+    tenantId,
+    statementId: header.id,
+    employeeId: header.user_id,
+    employeeName: header.employee_name,
+    currency: header.currency,
+    periodStart: header.period_start,
+    periodEnd: header.period_end,
+    edition: header.edition,
+    events: reviewed.map((event) => ({
+      id: event.id,
+      amount: event.amount,
+      postingZone: event.posting_zone,
+    })),
+    carrySources: carrySources.map((source) => ({ id: source.id, amount: source.amount })),
+    totals: { gross, deductions, net, carryIn, due },
+  })
 
   return {
     id: header.id,
     number: header.payout_no,
-    state: stateOf(header.status),
-    edition: header.edition,
+    employee: { id: header.user_id, name: header.employee_name },
     month: header.period_start.slice(0, 7),
-    periodStart: header.period_start,
-    periodEnd: header.period_end,
+    edition: header.edition,
     currency: header.currency,
-    employeeId: header.user_id,
-    employeeName: header.employee_name,
-    eventCount: Number(eventTotals?.events ?? 0),
-    gross: eventTotals?.gross ?? '0.000',
-    deductions: absThousandths(eventTotals?.deductions ?? '0.000'),
-    net,
-    carryIn,
-    due: addThousandths(net, carryIn),
-    headerTotal: header.total_amount,
+    status: state,
     disposition: header.disposition,
-    approvalEligible: header.status === 'draft',
-    approvedBy: header.approved_by,
-    approvedAt: header.approved_at,
-    paidBy: header.paid_by,
-    paidAt: header.paid_at,
-    paymentMethod: header.payment_method,
-    paymentReference: header.payment_reference,
-    settledAmount: header.settled_amount,
-    autoPosted: header.auto_posted,
-    postingNote: header.posting_note,
-    createdBy: header.created_by,
-    createdAt: header.created_at,
+    eventCount: Number(aggregates?.events ?? 0),
+    totals: { gross, deductions, net, carryIn, due, payable, settled, difference },
+    carrySources: carrySources.map((source) => ({
+      id: source.id,
+      number: source.number,
+      month: source.period_start.slice(0, 7),
+      edition: source.edition,
+      amount: source.amount,
+      claimed: source.claimed,
+    })),
+    carryDestinations: carryDestinations.map((destination) => ({
+      id: destination.id,
+      number: destination.number,
+      month: destination.period_start.slice(0, 7),
+      edition: destination.edition,
+    })),
     events: {
-      items: events,
+      items: events.map((event) => ({
+        id: event.id,
+        kind: event.kind,
+        postedAt: event.posted_at,
+        businessDate: event.business_date,
+        postingZone: event.posting_zone,
+        earningBranchId: event.earning_branch_id,
+        eventBranchId: event.event_branch_id,
+        sourceSaleId: event.source_sale_id,
+        sourceLineId: event.source_line_id,
+        itemId: event.item_id,
+        shareBps: event.share_bps,
+        commissionAmount: event.commission_amount,
+        parentId: event.parent_id,
+        originalEarningDate: event.original_earning_date,
+      })),
       page: pagination.page,
       pageSize: pagination.pageSize,
-      total: Number(eventTotals?.events ?? 0),
+      total: Number(aggregates?.events ?? 0),
     },
-    carry,
+    approvalEligible: state === 'DRAFT',
+    approval:
+      header.approved_by && header.approved_at
+        ? { actorId: header.approved_by, at: header.approved_at }
+        : null,
+    payment:
+      header.paid_by && header.paid_at
+        ? {
+            actorId: header.paid_by,
+            at: header.paid_at,
+            method: header.payment_method,
+            reference: header.payment_reference,
+            settledAmount: header.settled_amount,
+            autoPosted: header.auto_posted,
+            postingNote: header.posting_note,
+          }
+        : null,
+    createdBy: header.created_by,
+    createdAt: header.created_at,
+    reviewDigest,
   }
 }
 
@@ -486,7 +624,7 @@ export async function listPayableSalonStatements(
     sql`
       SELECT id, payout_no, user_id, employee_name, period_start::text AS period_start,
              edition, currency, total_amount::text AS total_amount,
-             to_char(approved_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
+             to_char(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
         FROM commission_payouts
        WHERE ${where}
        ORDER BY period_start, edition, id

@@ -4,6 +4,8 @@ import { withTenant } from '@/lib/db/tenant-context'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateParams, validateSearchParams } from '@/lib/validation/helpers'
+import { invalidRequest, moneyRangeExceeded, statementNotFound } from '@/lib/commissions/statements/http'
+import { SalonStatementAmountError } from '@/lib/commissions/statements/money'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { salonStatementDetailSchema } from '@/lib/validation/schemas/salon-statements'
 import { authorizeSalonStatementOperation } from '@/lib/commissions/statements/access'
@@ -39,20 +41,24 @@ export async function GET(
       if (access.refusal) return access.refusal
 
       const paramsParsed = validateParams(await params, idParamSchema)
-      if (!paramsParsed.success) return paramsParsed.response
+      if (!paramsParsed.success) return await invalidRequest(paramsParsed.response)
 
       const parsed = validateSearchParams(request, salonStatementDetailSchema)
-      if (!parsed.success) return parsed.response
+      if (!parsed.success) return await invalidRequest(parsed.response)
 
-      const statement = await readSalonStatement(
-        db,
-        session.user.tenantId,
-        paramsParsed.data.id,
-        parsed.data,
-      )
-      if (!statement) {
-        return NextResponse.json({ error: 'Statement not found' }, { status: 404 })
+      let statement: Awaited<ReturnType<typeof readSalonStatement>>
+      try {
+        statement = await readSalonStatement(
+          db,
+          session.user.tenantId,
+          paramsParsed.data.id,
+          parsed.data,
+        )
+      } catch (error) {
+        if (error instanceof SalonStatementAmountError) return moneyRangeExceeded()
+        throw error
       }
+      if (!statement) return statementNotFound()
 
       return NextResponse.json(statement, { headers: NO_STORE })
     })

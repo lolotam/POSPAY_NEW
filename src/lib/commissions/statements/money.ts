@@ -7,18 +7,25 @@
  * decimal is rounded away because a currency happens to use two.
  *
  * The helpers take and return the text PostgreSQL gives back for a
- * `numeric(14,3)` column.
+ * `numeric(14,3)` column, and refuse an amount that leaves the supported range
+ * of data-model.md section 5.1 before any row is written.
  */
+
+import { parseMoney } from '@/lib/commissions/engine/domain'
+import { formatMinorUnits } from '@/lib/commissions/rules'
+import { currencyDecimals, isSupportedCurrency } from '@/lib/money/currencies'
 
 // The project compiles to `ES2017`, where bigint literals do not exist, so every
 // bigint here is built with a `BigInt(...)` call (src/lib/money/money.ts).
-const THOUSANDTHS = BigInt(1000)
 const ZERO = BigInt(0)
+const ONE = BigInt(1)
+const TWO = BigInt(2)
+const TEN = BigInt(10)
 
 /** A decimal with at most three fractional digits, with an optional sign. */
 const DECIMAL_PATTERN = /^([+-]?)(\d+)(?:\.(\d{1,3}))?$/
 
-/** A statement amount that is not a decimal with at most three decimals. */
+/** A statement amount that is not a decimal, or that leaves the supported range. */
 export class SalonStatementAmountError extends Error {
   constructor(message: string) {
     super(message)
@@ -28,32 +35,38 @@ export class SalonStatementAmountError extends Error {
 
 /** The exact value of a scale-three decimal string, in thousandths. */
 export function toThousandths(value: string): bigint {
-  const match = DECIMAL_PATTERN.exec(String(value).trim())
-  if (!match) {
+  const text = String(value).trim()
+  try {
+    // `parseMoney` carries the range of data-model.md section 5.1 through
+    // `assertMoney`: -99,999,999,999.999 through 99,999,999,999.999.
+    return parseMoney(text.replace(/^\+/, ''))
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new SalonStatementAmountError(
+        `The amount "${text}" exceeds the supported range of a statement amount`,
+      )
+    }
     throw new SalonStatementAmountError(
-      `A statement amount is not a decimal with at most three decimals: "${String(value)}"`,
+      `A statement amount is not a decimal with at most three decimals: "${text}"`,
     )
   }
-
-  const [, sign, whole, fraction = ''] = match
-  const units = BigInt(whole) * THOUSANDTHS + BigInt(fraction.padEnd(3, '0'))
-  return sign === '-' ? -units : units
 }
 
 /** The scale-three decimal string of a number of thousandths. */
 export function fromThousandths(units: bigint): string {
-  const negative = units < ZERO
-  const absolute = negative ? -units : units
-  const whole = absolute / THOUSANDTHS
-  const fraction = (absolute % THOUSANDTHS).toString().padStart(3, '0')
-  return `${negative ? '-' : ''}${whole.toString()}.${fraction}`
+  return formatMinorUnits(units)
+}
+
+/** The exact sum of a list of amounts, in thousandths. */
+function sumUnits(values: readonly string[]): bigint {
+  let total = ZERO
+  for (const value of values) total += toThousandths(value)
+  return total
 }
 
 /** The exact sum of scale-three amounts; an empty list sums to `0.000`. */
 export function sumThousandths(values: readonly string[]): string {
-  let total = ZERO
-  for (const value of values) total += toThousandths(value)
-  return fromThousandths(total)
+  return fromThousandths(sumUnits(values))
 }
 
 /** The exact sum of two scale-three amounts. */
@@ -79,6 +92,98 @@ export function isZeroThousandths(value: string): boolean {
 
 /** True when the amount fits the eleven whole digits of `numeric(14,3)`. */
 export function fitsStatementColumn(value: string): boolean {
-  const whole = fromThousandths(toThousandths(value)).split('.')[0].replace('-', '')
-  return whole.length <= 11
+  const match = DECIMAL_PATTERN.exec(String(value).trim())
+  if (!match) return false
+  return match[2].replace(/^0+(?=\d)/, '').length <= 11
+}
+
+/** Refuses an amount that leaves the supported range of data-model.md 5.1. */
+export function assertStatementAmount(value: string): string {
+  toThousandths(value)
+  return value
+}
+
+/** The signed amount of one included event of the ledger. */
+export interface SalonStatementEventAmount {
+  kind: string
+  amount: string
+}
+
+/** The derived financial model of data-model.md section 5. */
+export interface SalonStatementTotals {
+  gross: string
+  deductions: string
+  net: string
+  carryIn: string
+  due: string
+}
+
+/**
+ * The exact totals of a membership: the earnings, the absolute value of the
+ * reversals, the signed net of the events, the signed incoming carry and the
+ * amount due. Every total is refused when it leaves the supported range.
+ */
+export function statementTotalsOf(
+  events: readonly SalonStatementEventAmount[],
+  carryAmounts: readonly string[],
+): SalonStatementTotals {
+  const grossUnits = sumUnits(
+    events.filter((event) => event.kind === 'earn').map((event) => event.amount),
+  )
+  const deductionUnits = sumUnits(
+    events.filter((event) => event.kind !== 'earn').map((event) => event.amount),
+  )
+  const netUnits = sumUnits(events.map((event) => event.amount))
+  const carryUnits = sumUnits(carryAmounts)
+
+  const totals: SalonStatementTotals = {
+    gross: fromThousandths(grossUnits),
+    deductions: fromThousandths(deductionUnits < ZERO ? -deductionUnits : deductionUnits),
+    net: fromThousandths(netUnits),
+    carryIn: fromThousandths(carryUnits),
+    due: fromThousandths(netUnits + carryUnits),
+  }
+
+  for (const value of Object.values(totals)) assertStatementAmount(value)
+  return totals
+}
+
+/** The disposition of an approved statement (data-model.md sections 2.2 and 5.2). */
+export type SalonStatementDisposition = 'payable' | 'closed_zero' | 'carry_forward'
+
+/** The result of the classification of an exact amount due. */
+export interface SalonStatementApprovalResult {
+  disposition: SalonStatementDisposition
+  /** The currency-rounded amount the bank transfer settles, or null. */
+  payable: string | null
+}
+
+/** The positive amount rounded half-up to the minor unit of the currency. */
+function roundedToCurrency(units: bigint, decimals: 2 | 3): bigint {
+  if (decimals === 3) return units
+  const quotient = units / TEN
+  const remainder = units % TEN
+  return remainder * TWO >= TEN ? quotient + ONE : quotient
+}
+
+/**
+ * Classifies the exact amount due of a statement the way an approval does:
+ * a negative result and a positive result that would settle to zero are
+ * carried, an exact zero closes the month, anything else is payable.
+ */
+export function classifyApprovalResult(due: string, currency: string): SalonStatementApprovalResult {
+  if (!isSupportedCurrency(currency)) {
+    throw new SalonStatementAmountError(`An unsupported currency cannot settle a statement: "${currency}"`)
+  }
+
+  const units = toThousandths(due)
+  if (units === ZERO) return { disposition: 'closed_zero', payable: null }
+  if (units < ZERO) return { disposition: 'carry_forward', payable: null }
+
+  const rounded = roundedToCurrency(units, currencyDecimals(currency))
+  if (rounded === ZERO) return { disposition: 'carry_forward', payable: null }
+
+  const payable = fromThousandths(rounded)
+  assertStatementAmount(payable)
+  return { disposition: 'payable', payable }
 }

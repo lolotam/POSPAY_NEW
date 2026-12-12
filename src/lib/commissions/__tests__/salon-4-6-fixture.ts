@@ -178,7 +178,12 @@ export interface Salon46Fixture {
     quantity?: string
     itemId?: string
   }): Promise<{ saleId: string; lineId: string }>
-  /** Posts a salon return (or a full void when the quantity is the sold one) through station 4.5. */
+  /**
+   * Posts a salon return through station 4.5. The ledger then carries a
+   * `return` event even when the quantity is the whole sold one; a `void`
+   * event comes from the void path of 4.5 (prepareSalonVoidReversals and
+   * postSalonReversals), which a suite drives itself.
+   */
   postReturn(input: {
     tenantId: string
     originalSaleId: string
