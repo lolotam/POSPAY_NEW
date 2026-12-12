@@ -1,3 +1,5 @@
+> Review tier: every part in this file is **heavy** (see plan.md "Review tier per part"); each part's review tasks follow the heavy path.
+
 ---
 description: "Task list for Station 2.7 — Numbers, dates, relative times and currency in Arabic and English"
 ---
