@@ -272,6 +272,8 @@ interface SeedFixture {
   warehouseId: string
   customerId: string
   itemId: string
+  posProfileId: string
+  shiftId: string
 }
 
 async function seedBaseTenant(pool: Pool): Promise<SeedFixture> {
@@ -282,6 +284,8 @@ async function seedBaseTenant(pool: Pool): Promise<SeedFixture> {
   const warehouseId = randomUUID()
   const customerId = randomUUID()
   const itemId = randomUUID()
+  const posProfileId = randomUUID()
+  const shiftId = randomUUID()
   const slug = `deadlock-f1-${tenantId.slice(0, 8)}`
 
   const client = await pool.connect()
@@ -322,6 +326,25 @@ async function seedBaseTenant(pool: Pool): Promise<SeedFixture> {
        VALUES ($1, $2, 'Test Item', $3, '5.000', '10.000', false, false)`,
       [itemId, tenantId, `SKU-${itemId.slice(0, 8)}`],
     )
+    // A cash sale needs an open shift of its cashier (guard of 2026-12-11,
+    // station-qa-shift-prefill). The fixture opens one, or the sale is refused
+    // before it reaches the lock order this test measures.
+    await client.query(
+      `INSERT INTO pos_profiles (id, tenant_id, name, code, is_default, warehouse_id, branch_id)
+       VALUES ($1, $2, 'Main Register', 'MAIN', true, $3, $4)`,
+      [posProfileId, tenantId, warehouseId, branchId],
+    )
+    // The cashier of the shift is assigned to the register of the shift.
+    await client.query(
+      `INSERT INTO pos_profile_users (id, tenant_id, pos_profile_id, user_id, is_default)
+       VALUES ($1, $2, $3, $4, true)`,
+      [randomUUID(), tenantId, posProfileId, userId],
+    )
+    await client.query(
+      `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, branch_id, status)
+       VALUES ($1, $2, 'SHIFT-0001', $3, $4, $5, $6, 'open')`,
+      [shiftId, tenantId, posProfileId, userId, warehouseId, branchId],
+    )
     await client.query('COMMIT')
   } catch (err) {
     await client.query('ROLLBACK')
@@ -330,7 +353,7 @@ async function seedBaseTenant(pool: Pool): Promise<SeedFixture> {
     client.release()
   }
 
-  return { tenantId, activityId, branchId, userId, warehouseId, customerId, itemId }
+  return { tenantId, activityId, branchId, userId, warehouseId, customerId, itemId, posProfileId, shiftId }
 }
 
 async function cleanupTenant(
@@ -356,6 +379,9 @@ async function cleanupTenant(
       await client.query('DELETE FROM vehicle_makes WHERE id = $1', [makeId])
     }
     await client.query('DELETE FROM sales WHERE tenant_id = $1', [tenantId])
+    await client.query('DELETE FROM pos_opening_entries WHERE tenant_id = $1', [tenantId])
+    await client.query('DELETE FROM pos_profile_users WHERE tenant_id = $1', [tenantId])
+    await client.query('DELETE FROM pos_profiles WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM sales_order_items WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM sales_orders WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM layaway_items WHERE tenant_id = $1', [tenantId])

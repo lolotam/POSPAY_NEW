@@ -30,6 +30,9 @@ module.exports = {
     '/.next/',
     '/e2e/',
     '<rootDir>/src/lib/commissions/engine/__tests__/(engine-ii-fixtures|period-input-fixtures)\\.ts$',
+    // Station 4.6: the shared fixture of the salon commission statement lives in
+    // __tests__ without a .test suffix, like the fixtures of the engine above.
+    '<rootDir>/src/lib/commissions/__tests__/salon-4-6-fixture\\.ts$',
   ],
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',

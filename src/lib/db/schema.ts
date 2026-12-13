@@ -3351,7 +3351,123 @@ export const commissionPayouts = pgTable('commission_payouts', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   salarySlipId: uuid('salary_slip_id'),
-})
+
+  // ---- Station 4.6: the salon commission statement (data-model.md section 2) ----
+  //
+  // The header of the auto-service payout keeps every column it had. The salon
+  // statement shares the payout identity, the numbering and the lifecycle enum,
+  // and adds the columns below; they stay NULL on a legacy row, and the salon
+  // constraints of drizzle/0160_salon_commission_statements.sql only apply when
+  // origin is 'salon'.
+  //
+  // origin: 'legacy' for every payout that existed before the station and for
+  // every payout the auto-service workflow writes; 'salon' for a statement.
+  origin: text('origin').notNull().default('legacy'),
+  // The name of the employee, frozen at approval.
+  employeeName: text('employee_name'),
+  // One of the six GCC currencies.
+  currency: varchar('currency', { length: 3 }),
+  // 1 for the primary statement of a month, 2 and up for its supplements.
+  edition: integer('edition'),
+  // Null in draft, then 'payable', 'closed_zero' or 'carry_forward'.
+  disposition: text('disposition'),
+  // The exact amount the bank transfer settled, at the precision of the currency.
+  settledAmount: decimal('settled_amount', { precision: 14, scale: 3 }),
+  // True when the settlement posted its voucher, false when auto-post was off.
+  autoPosted: boolean('auto_posted'),
+  // Exactly 'posting skipped: auto-post off' when no voucher was posted.
+  postingNote: text('posting_note'),
+}, (table) => [
+  // The target of the tenant-qualified foreign keys of salon_statement_lines.
+  uniqueIndex('salon_payout_tenant_id_uq').on(table.tenantId, table.id),
+  // One edition of a month per employee and currency.
+  uniqueIndex('salon_payout_edition_uq')
+    .on(table.tenantId, table.userId, table.currency, table.periodStart, table.edition)
+    .where(sql`${table.origin} = 'salon'`),
+  // One active draft per employee, currency and month.
+  uniqueIndex('salon_payout_active_draft_uq')
+    .on(table.tenantId, table.userId, table.currency, table.periodStart)
+    .where(sql`${table.origin} = 'salon' AND ${table.status} = 'draft'::payout_status`),
+  // The lifecycle and the state combinations of a salon statement
+  // (data-model.md section 2). The very same definition lives in
+  // drizzle/0160_salon_commission_statements.sql: the database enforces it,
+  // and the schema of the repository declares it, so the definition of the
+  // constraint does not live in one of them only (P2-2 of the review of the
+  // station).
+  //
+  // The check is total: a NULL never passes it, so a statement without a
+  // currency, without a disposition or without the note of a skipped posting
+  // is refused and not stored.
+  check(
+    'salon_payout_statement_ck',
+    sql`${table.origin} IN ('legacy', 'salon')
+      AND (
+        ${table.origin} = 'legacy'
+        OR (
+          ${table.employeeName} IS NOT NULL AND length(btrim(${table.employeeName})) > 0
+          AND ${table.currency} IS NOT NULL
+          AND ${table.currency} IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
+          AND ${table.periodStart} IS NOT NULL AND ${table.periodEnd} IS NOT NULL
+          AND extract(day FROM ${table.periodStart}) = 1
+          AND ${table.periodEnd} = (date_trunc('month', ${table.periodStart}::timestamp) + interval '1 month' - interval '1 day')::date
+          AND ${table.edition} IS NOT NULL AND ${table.edition} >= 1
+          AND ${table.commissionsCount} >= 1
+          AND ${table.createdBy} IS NOT NULL
+          AND ${table.salarySlipId} IS NULL
+          AND ${table.status} IN ('draft', 'approved', 'paid')
+          AND (
+            (
+              ${table.status} = 'draft'
+              AND ${table.approvedBy} IS NULL AND ${table.approvedAt} IS NULL
+              AND ${table.disposition} IS NULL
+              AND ${table.paidBy} IS NULL AND ${table.paidAt} IS NULL
+              AND ${table.paymentMethod} IS NULL AND ${table.paymentReference} IS NULL
+              AND ${table.settledAmount} IS NULL
+              AND ${table.autoPosted} IS NULL AND ${table.postingNote} IS NULL
+            )
+            OR (
+              ${table.status} = 'approved'
+              AND ${table.approvedBy} IS NOT NULL AND ${table.approvedAt} IS NOT NULL
+              AND ${table.disposition} IS NOT NULL
+              AND ${table.disposition} IN ('payable', 'closed_zero', 'carry_forward')
+              AND ${table.paidBy} IS NULL AND ${table.paidAt} IS NULL
+              AND ${table.paymentMethod} IS NULL AND ${table.paymentReference} IS NULL
+              AND ${table.settledAmount} IS NULL
+              AND ${table.autoPosted} IS NULL AND ${table.postingNote} IS NULL
+            )
+            OR (
+              -- A paid statement settles an amount: it is PAYABLE and never
+              -- carried forward.
+              ${table.status} = 'paid'
+              AND ${table.approvedBy} IS NOT NULL AND ${table.approvedAt} IS NOT NULL
+              AND ${table.disposition} IS NOT NULL AND ${table.disposition} = 'payable'
+              AND ${table.paidBy} IS NOT NULL AND ${table.paidAt} IS NOT NULL
+              AND ${table.paymentMethod} IS NOT NULL
+              AND ${table.paymentMethod} = 'bank_transfer'
+              AND ${table.paymentReference} IS NOT NULL
+              AND ${table.paymentReference} = btrim(${table.paymentReference})
+              AND length(${table.paymentReference}) BETWEEN 1 AND 255
+              AND ${table.settledAmount} IS NOT NULL AND ${table.settledAmount} > 0
+              -- The settled amount is the exact approved amount rounded at the
+              -- precision of the currency of the statement: the three decimals
+              -- of KWD, BHD and OMR, the two of SAR, AED and QAR. A settlement
+              -- may never settle another amount (P2-3 of the review of the
+              -- station).
+              AND ${table.settledAmount} = round(${table.totalAmount}, CASE WHEN ${table.currency} IN ('KWD', 'BHD', 'OMR') THEN 3 ELSE 2 END)
+              AND ${table.autoPosted} IS NOT NULL
+              AND (
+                (${table.autoPosted} AND ${table.postingNote} IS NULL)
+                OR (
+                  NOT ${table.autoPosted} AND ${table.postingNote} IS NOT NULL
+                  AND ${table.postingNote} = 'posting skipped: auto-post off'
+                )
+              )
+            )
+          )
+        )
+      )`,
+  ),
+])
 
 // ==================== COMMISSION PLANS (station 4.4) ====================
 
@@ -4135,6 +4251,63 @@ export const salonCommissionEntries = pgTable('salon_commission_entries', {
   ),
   index('sc_event_branch').on(table.tenantId, table.branchId, table.businessDate),
   index('sc_earning_branch').on(table.tenantId, table.earningBranchId, table.businessDate),
+  // The target of the tenant-qualified foreign key of salon_statement_lines.
+  uniqueIndex('salon_entry_tenant_id_uq').on(table.tenantId, table.id),
+])
+
+// The membership of a salon commission statement (station 4.6, data-model.md
+// section 3).
+//
+// A row is either the claim of an immutable station 4.5 event or the claim of
+// the carry of an earlier approved statement, never both. The row carries no
+// surrogate identifier on purpose: the two partial unique identities below are
+// the identity of a line.
+//
+// claimed is false while the line is the preview of a draft and true once the
+// statement is approved: a claimed line is evidence and is immutable for every
+// ordinary session (the guards live in the station migration).
+export const salonStatementLines = pgTable('salon_statement_lines', {
+  tenantId: uuid('tenant_id').notNull(),
+  payoutId: uuid('payout_id').notNull(),
+  eventId: uuid('event_id'),
+  carryFromId: uuid('carry_from_id'),
+  claimed: boolean('claimed').notNull().default(false),
+}, (table) => [
+  foreignKey({
+    name: 'salon_line_payout_fk',
+    columns: [table.tenantId, table.payoutId],
+    foreignColumns: [commissionPayouts.tenantId, commissionPayouts.id],
+  }),
+  foreignKey({
+    name: 'salon_line_event_fk',
+    columns: [table.tenantId, table.eventId],
+    foreignColumns: [salonCommissionEntries.tenantId, salonCommissionEntries.id],
+  }),
+  foreignKey({
+    name: 'salon_line_carry_fk',
+    columns: [table.tenantId, table.carryFromId],
+    foreignColumns: [commissionPayouts.tenantId, commissionPayouts.id],
+  }),
+  // Exactly one of the two sources.
+  check(
+    'salon_line_one_source_ck',
+    sql`(${table.eventId} IS NOT NULL) <> (${table.carryFromId} IS NOT NULL)`,
+  ),
+  // The identity of a line inside its statement.
+  uniqueIndex('salon_line_event_identity_uq')
+    .on(table.tenantId, table.payoutId, table.eventId)
+    .where(sql`${table.eventId} IS NOT NULL`),
+  uniqueIndex('salon_line_carry_identity_uq')
+    .on(table.tenantId, table.payoutId, table.carryFromId)
+    .where(sql`${table.carryFromId} IS NOT NULL`),
+  // A claimed source is consumed once: the safeguard against a double recovery.
+  uniqueIndex('salon_line_event_claim_uq')
+    .on(table.tenantId, table.eventId)
+    .where(sql`${table.eventId} IS NOT NULL AND ${table.claimed}`),
+  uniqueIndex('salon_line_carry_claim_uq')
+    .on(table.tenantId, table.carryFromId)
+    .where(sql`${table.carryFromId} IS NOT NULL AND ${table.claimed}`),
+  index('salon_line_by_payout').on(table.tenantId, table.payoutId),
 ])
 
 // ==================== HR & PAYROLL ====================

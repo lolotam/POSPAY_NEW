@@ -6,7 +6,7 @@ import { withTenant, withTenantTransaction } from '@/lib/db'
 import { payrollRuns, salarySlips } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { reverseGLEntries } from '@/lib/accounting/gl'
+import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { cancelPayrollRunSchema } from '@/lib/validation/schemas/hr'
@@ -63,32 +63,54 @@ export async function POST(
         return { error: NextResponse.json({ error: 'Payroll run is already cancelled' }, { status: 400 }) }
       }
 
-      // Reverse GL entries if the run was completed (had GL entries posted)
-      if (run.status === 'completed') {
-        try {
-          await reverseGLEntries(db, session.user.tenantId, 'payroll_run', id)
-        } catch (glError) {
-          logError('api/payroll-runs/[id]/cancel/gl-reversal', glError)
-          // Don't block cancellation if GL reversal fails — log for manual correction
-        }
-      }
-
-      // Cancel all associated salary slips
+      // The slips of the run are read BEFORE the first write of the ledger:
+      // the plan of the transaction must know every voucher it reverses.
       const slips = await db.query.salarySlips.findMany({
         where: eq(salarySlips.payrollRunId, id),
       })
 
+      // The ledger writes of this transaction span every fiscal year of the
+      // vouchers it reverses: the voucher of the run and the vouchers of the
+      // slips that were submitted on their own.
+      //
+      // The plan of the transaction collects them BEFORE the first write, so
+      // the locks are taken in ONE order (the years by identifier, then the
+      // accounts by identifier). A transaction that took an account and then
+      // the row of a year would wait for the closing of that year while the
+      // closing waits for the account (P1 of the review of PR 168).
+      const glVouchers: { voucherType: string; voucherId: string }[] = []
+      if (run.status === 'completed') {
+        glVouchers.push({ voucherType: 'payroll_run', voucherId: id })
+      }
+      for (const slip of slips) {
+        if (slip.status === 'submitted') {
+          glVouchers.push({ voucherType: 'salary_slip', voucherId: slip.id })
+        }
+      }
+      await planGLReversals(db, session.user.tenantId, glVouchers)
+
+      // Reverse GL entries if the run was completed (had GL entries posted).
+      //
+      // A reversal that cannot be written is NOT swallowed: the transaction
+      // of the cancellation rolls back and the route answers an error, so the
+      // ledger never keeps the movement of a payroll run that was cancelled.
+      // Nothing to reverse is not a failure: the writer answers an empty list
+      // when the run never posted a voucher.
+      if (run.status === 'completed') {
+        await reverseGLEntries(db, session.user.tenantId, 'payroll_run', id)
+      }
+
+      // Cancel all associated salary slips
       const slipIds: string[] = []
       for (const slip of slips) {
         if (slip.status !== 'cancelled') {
           // Reverse individual GL entries if this slip was submitted independently
           // (slips submitted via payroll run process have GL under 'payroll_run' voucher, already reversed above)
           if (slip.status === 'submitted') {
-            try {
-              await reverseGLEntries(db, session.user.tenantId, 'salary_slip', slip.id)
-            } catch {
-              // No individual GL entries for this slip — posted via run consolidation
-            }
+            // The reversal is not swallowed either: a slip that cannot be
+            // reversed cancels nothing (the writer answers an empty list when
+            // the slip never posted a voucher of its own).
+            await reverseGLEntries(db, session.user.tenantId, 'salary_slip', slip.id)
           }
 
           await db

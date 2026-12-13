@@ -33,6 +33,7 @@ describe('the settings module for a manager of the commissions', () => {
       '/settings/commissions',
       '/settings/commission-plans',
       '/settings/commission-service-overrides',
+      '/settings/salon-statements',
     ])
   })
 
@@ -42,6 +43,7 @@ describe('the settings module for a manager of the commissions', () => {
       '/settings/commissions',
       '/settings/commission-plans',
       '/settings/commission-service-overrides',
+      '/settings/salon-statements',
     ])
   })
 
