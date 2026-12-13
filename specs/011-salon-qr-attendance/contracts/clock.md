@@ -11,11 +11,11 @@ Privileged manager correction is defined separately in [manager-correction.md](.
 
 ## Authorization
 
-Require an authenticated company session, existing active local user, applicable active membership, active employee profile, current branch scope and an active salon branch and activity.
+Require an authenticated company session, existing active local user, applicable active membership, active employee profile, current branch scope and active salon branch and activity.
 
 No display, HR-management, cashier or POS assignment permission is required.
 
-The authenticated employee is always the attendance subject and recorder for this endpoint.
+The authenticated employee is always the attendance subject and recorder.
 
 ## Headers
 
@@ -24,7 +24,7 @@ Content-Type: application/json
 Idempotency-Key: 11111111-2222-4333-8444-555555555555
 ```
 
-The application generates a distinct UUID for every deliberate attendance operation.
+Generate a distinct UUID for every deliberate operation.
 
 Preserve station 1.10 optional-header behavior.
 
@@ -55,17 +55,13 @@ Invalid, empty or repeated header values return `400`.
 
 Use a strict discriminated union.
 
-Clock Out requires `expectedAttendanceId`.
-
-Clock In rejects `expectedAttendanceId`.
+Clock Out requires `expectedAttendanceId`. Clock In rejects it.
 
 Require valid UUID identifiers and a non-empty signed token of at most 2048 characters.
 
-Reject additional fields, including employee identifiers, substitute actors, tenant identifiers, timestamps, source, recorder, reason, coordinates, duration, manual codes and images.
+Reject additional fields, including employee identifiers, substitute actors, tenant identifiers, timestamps, timezone, business date, source, recorder, reason, coordinates, duration, manual codes and images.
 
-The only accepted attendance evidence on this endpoint is the complete authenticated QR challenge.
-
-No employee-entered code or alternative-code endpoint exists.
+The only accepted attendance evidence is the authenticated QR challenge.
 
 ## Success
 
@@ -100,6 +96,40 @@ All responses use:
 Cache-Control: private, no-store
 ```
 
+## Business Date and Endpoint Evidence
+
+**PM decision, 2026-12-13**
+
+Obtain timezone candidates from the authorized branch and tenant.
+
+Reuse the existing `resolveEffectiveTimeZone({ branchTimeZone, tenantTimeZone })` exported by `src/lib/utils/date-format.ts`.
+
+Use the configured valid branch timezone, otherwise the tenant timezone, with existing resolver validation and fallback behavior.
+
+For every new QR Clock In or Clock Out:
+
+```text
+occurredAt = recordedAt = authoritative database instant
+
+timeZone = resolved effective timezone
+
+localDate = Gregorian date of recordedAt in timeZone
+localTime = wall-clock time of recordedAt in timeZone
+offsetMinutes = applicable UTC offset at recordedAt
+```
+
+Resolve independently for each new endpoint.
+
+Preserve previously recorded Clock In evidence when closing an interval.
+
+Employee QR actions cannot supply an earlier effective time.
+
+A Clock Out after local midnight can close an interval opened on an earlier business day.
+
+QR validity uses authenticated absolute window boundaries. A local date transition never resets the window or permits a second consumption.
+
+Committed authorized replays return original stored calendar evidence.
+
 ## Request Identity and Replay
 
 Use operation scope `attendance.clock.v1`.
@@ -108,12 +138,12 @@ Bind the reservation to:
 
 - Tenant.
 - Local user.
-- Membership ID when applicable.
+- Applicable membership ID.
 - Confirmed branch.
 - Expected attendance ID when applicable.
 - Canonical action, resources and complete QR evidence through the request fingerprint.
 
-Persist the request hash, successful response, attendance resource ID and actual branch.
+Persist request hash, successful response, attendance resource ID and actual branch.
 
 Exclude complete challenges, signing material, correction details and employee profile data from stored response bodies.
 
@@ -123,11 +153,11 @@ An identical authorized replay returns:
 Idempotent-Replay: true
 ```
 
-Reauthorize the persisted branch and interval before disclosure.
+Reauthorize persisted branch and interval before disclosure.
 
-Refresh current personal status separately because the successful operation may subsequently have been followed by another transition.
+Refresh current personal status separately because another transition may have occurred since the original success.
 
-An otherwise eligible same-actor request changing the retained intent, QR, branch or expected attendance ID returns `422`.
+An otherwise eligible same-actor request changing retained intent, QR, branch or expected attendance ID returns `422`.
 
 Never expose the stored result to another actor.
 
@@ -136,19 +166,20 @@ Never expose the stored result to another actor.
 1. Authenticate the company session and validate request structure.
 2. Resolve the active local actor and applicable membership.
 3. Commit the actor-specific scan allowance.
-4. Start the attendance transaction and revalidate current identity, employment and scope.
-5. Reserve the idempotency key or authorize an existing result.
-6. For a new write, authenticate the signed QR.
-7. Verify tenant, intended branch and current salon eligibility.
-8. Lock applicable attendance and branch-window state in the common order defined in `data-model.md` §9.
-9. Capture authoritative time.
-10. Verify the signed duration, boundaries and established window.
-11. Enforce personal consumption and the requested transition across both sources.
-12. Commit interval, QR consumption and applicable successful response together.
+4. Start the protected attendance transaction and acquire participating user locks.
+5. Revalidate current identity, employment, branch scope and active salon eligibility.
+6. Reserve the idempotency key or authorize an existing result.
+7. For a new write, authenticate the challenge.
+8. Verify tenant and intended branch.
+9. Lock branch-window and attendance state in the order defined in `data-model.md` §9.
+10. Obtain current authorized timezone candidates and capture authoritative recording time.
+11. Resolve the effective timezone using the existing shared resolver.
+12. Verify signed duration, boundaries and established window.
+13. Enforce personal consumption and requested transition across both sources.
+14. Construct effective calendar evidence.
+15. Commit interval, QR consumption and applicable successful response together.
 
 ## Persistence
-
-The successful endpoint has:
 
 ```text
 source = 'qr'
@@ -169,7 +200,7 @@ The manager correction path cannot change this evidence.
 | Valid Clock In without an open interval | Insert one interval and one QR consumption |
 | Accessible open interval and another Clock In | Refuse duplicate |
 | Valid Clock Out for expected open interval | Close once and insert one QR consumption |
-| Expected open interval was manually opened | Close if otherwise authorized and eligible |
+| Expected open interval manually opened | Close when eligible |
 | No open interval | Refuse Clock Out |
 | Changed expected interval | Refuse stale target |
 | Wrong branch | Refuse without switching branches |
@@ -179,13 +210,13 @@ The manager correction path cannot change this evidence.
 | Uncommitted request after expiry | Require fresh scan |
 | Inaccessible open interval | Return assistance without hidden details |
 
-After challenge validity and branch authorization, an existing personal consumption takes precedence over ordinary duplicate-transition conflicts.
+After challenge validity and branch authorization, existing personal consumption takes precedence over ordinary duplicate-transition conflicts.
 
-An inaccessible open attendance must never disclose its identifier, branch or timestamps.
+Never disclose inaccessible interval identifiers, branches or timestamps.
 
 ## Rate Limit
 
-Twelve scan attempts per tenant and local employee per 60-second period.
+Twelve scan attempts per tenant and local employee per 60 seconds.
 
 Return a positive whole-second `Retry-After` with `429`.
 
@@ -238,7 +269,7 @@ Diagnostic detail remains server-side.
 
 Offline status before submission prevents the request.
 
-A lost response after submission produces an uncertain outcome.
+A lost response produces an uncertain outcome.
 
 Keep the original request and key only in volatile memory while recovery remains possible.
 
@@ -252,11 +283,11 @@ Never persist or queue attendance challenges.
 
 Camera denial, unavailability and decoder failure are client-side recovery states.
 
-No clock or correction request is issued automatically for those states.
+No clock or correction request is issued automatically.
 
 Offer translated retry, permission guidance, suitable-device guidance and personal status refresh.
 
-Camera denial and unavailability must explicitly tell the employee to ask their manager to record attendance when scanning is unavailable.
+Camera denial and unavailability must explicitly direct the employee to ask their manager to record attendance.
 
 Manual codes, pasted challenges and image uploads remain unavailable.
 

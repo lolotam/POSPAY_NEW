@@ -9,13 +9,15 @@
 
 Resolve an existing tenant-local `users.id` inside the authenticated tenant transaction.
 
-An account-backed actor requires exactly one matching local user and exactly one active current tenant membership, with ambiguous membership data refused.
+An account-backed actor requires exactly one matching local user and one unambiguous active tenant membership.
 
 A legacy local actor must resolve the existing session user within the current tenant.
 
-Require `employee_profiles.employment_status = 'active'` for clock operations and personal history.
+Require `employee_profiles.employment_status = 'active'` for attendance subjects and personal history.
 
 Do not create or link users during attendance.
+
+An authorized manager may record another eligible employee's attendance without having an employee profile.
 
 ### Repository evidence
 
@@ -37,9 +39,9 @@ Add `displayAttendanceQr` to the existing permission matrix, labels and categori
 | `hr_manager` | Granted |
 | Other built-in roles | Denied |
 
-Preserve company overrides and custom-role precedence.
+Preserve company overrides, custom-role precedence and existing owner semantics.
 
-Use existing management paths.
+Use existing management paths:
 
 - `src/app/api/role-permissions/route.ts`
 - `src/app/api/custom-roles/route.ts`
@@ -48,9 +50,9 @@ Use existing management paths.
 
 Use `requireFreshPermission()` from `src/lib/auth/require-fresh-permission.ts` for issuance and settings.
 
-The attendance permission operates independently of HR management and payroll browsing.
+Display permission operates independently of HR management and payroll browsing.
 
-Verify fresh permission behavior against the existing permission matrix and company overrides.
+Manager correction uses the existing `manageEmployees` permission.
 
 No role-override backfill is required.
 
@@ -58,17 +60,17 @@ No role-override backfill is required.
 
 Use current local identity and station 1.9 authorization.
 
-Company scope covers eligible branches of the tenant.
+Company scope covers eligible tenant branches.
 
 Activity grants expand to their branches. Direct grants cover the authorized branch.
 
-Empty resolved scope permits no branch action.
-
-Unresolved scope fails closed.
+Resolved empty scope permits no branch action. Unresolved scope fails closed.
 
 Independently enforce active branch, active parent activity and `activities.business_type = 'salon'`.
 
 Support mixed-business companies.
+
+For correction, require current manager branch authorization and current subject eligibility at the selected branch.
 
 ### Repository evidence
 
@@ -77,9 +79,9 @@ Support mixed-business companies.
 - `src/lib/branches/staff.ts`
 - `src/lib/db/tenant-context.ts`
 
-The tenant context can reuse request scope between transactions. Attendance must explicitly obtain current scope inside the transaction responsible for the protected operation after any preceding limiter transaction.
+The tenant context can reuse request scope between transactions. Explicitly obtain current scope inside the transaction responsible for each protected operation after any preceding limiter transaction.
 
-Existing generic branch option endpoints require unrelated permissions. Attendance supplies its own scoped options.
+Existing generic branch option endpoints require unrelated permissions. Attendance supplies scoped options.
 
 ## 4. Rotation and Window Coordination
 
@@ -87,24 +89,24 @@ Support numeric `30 | 45 | 60`, default 30.
 
 Store tenant defaults and branch overrides in `attendance_qr_settings`.
 
-The branch row retains the current issued window.
+The branch row retains the coordinated current submission window.
 
 ### Resolution algorithm
 
-1. Establish the tenant-default row when required for coordination.
+1. Establish the tenant-default row when required.
 2. Acquire the tenant-default read lock.
-3. Establish the branch row using conflict-safe insertion.
+3. Establish the branch row through conflict-safe insertion.
 4. Acquire the branch row lock.
-5. Capture authoritative database time.
-6. Reuse a currently valid window.
+5. Capture authoritative time after required blocking locks.
+6. Reuse a valid established window.
 7. Otherwise resolve branch override, tenant default or 30.
 8. Calculate the next aligned window.
 9. Persist its start and duration.
-10. Sign the challenge and return actual boundaries.
+10. Sign and return a challenge for authorized display issuance only.
 
-Use Unix epoch alignment for the first window.
+Authorized manager correction may establish or reuse this window without QR signing.
 
-For later issuance, use the previous window end as anchor.
+Use Unix epoch alignment for the first window. For later coordination, use the previous window end as anchor.
 
 ```text
 anchor = previousWindowEnd
@@ -112,9 +114,9 @@ start = anchor + floor((serverNow - anchor) / N) * N
 end = start + N
 ```
 
-Use whole-second boundaries and full-precision authoritative validity comparisons.
+Use whole-second boundaries and full-precision validity comparisons.
 
-Reject authoritative time that precedes the retained window start.
+Reject authoritative time preceding the retained start.
 
 ### Example
 
@@ -123,12 +125,12 @@ Reject authoritative time that precedes the retained window start.
 | 09:00:00 | Issue a 30-second window |
 | 09:00:12 | Configure 45 seconds |
 | 09:00:20 | Original window remains valid |
-| 09:00:30 | Next issued window uses 45 seconds |
+| 09:00:30 | Next established window uses 45 seconds |
 | 09:01:15 | Following window begins |
 
-The same branch window is reused across operators, displays and signing-key changes.
+Operators, displays, signing-key changes and authorized corrections share branch window boundaries.
 
-Changing configuration never resets the personal consumption resource.
+Configuration changes and local midnight never reset personal consumption.
 
 ## 5. Token Format and Signing
 
@@ -136,7 +138,7 @@ Use Node.js `crypto` with dedicated server-controlled HMAC-SHA256 signing materi
 
 | Configuration | Purpose |
 |---|---|
-| `ATTENDANCE_QR_HMAC_KEYS` | Server-only mapping of signing key identifiers to independently generated base64-encoded key material |
+| `ATTENDANCE_QR_HMAC_KEYS` | Server-only mapping of key identifiers to independently generated base64-encoded signing material |
 | `ATTENDANCE_QR_ACTIVE_KID` | Active issuance key identifier |
 
 Require at least 32 decoded random bytes per key.
@@ -168,60 +170,112 @@ Reject unsupported versions, purposes, malformed claims and unavailable key iden
 
 Use constant-time comparison for valid equal-length signature representations.
 
-Require the following conditions.
-
 ```text
 windowSeconds ∈ {30, 45, 60}
 windowEnd - windowStart = windowSeconds
 windowStart <= serverNow < windowEnd
 ```
 
-For new transitions, match the authenticated claims to the established branch window.
-
-Never substitute a newly configured duration for the signed duration.
+Match new QR transitions to the established branch window. Preserve signed duration after settings changes.
 
 ### Key lifecycle
 
 1. Provision a replacement key with a distinct identifier.
-2. Make verification available across all application instances.
+2. Make verification available across all instances.
 3. Switch issuance to the replacement.
 4. Retain the previous key only through its final authorized window, bounded by 60 seconds after last issuance.
 5. Remove the retired key consistently.
 
 A compromised key requires immediate revocation.
 
-Missing or invalid configuration prevents new issuance and new transitions.
+Missing or invalid configuration prevents new QR issuance and QR transitions.
 
-An authorized retained idempotency response may still be recovered without processing the retired challenge again.
+Authorized retained idempotency responses remain recoverable without reprocessing retired challenges.
+
+Manager correction is independent of signing configuration.
 
 ### Repository evidence
 
 - `src/lib/admin/device-cookie.ts`
 - `src/lib/security/internal-secret.ts`
 
-## 6. Authoritative Time
+## 6. Authoritative Time and Business Date
+
+**Decision**: PM, 2026-12-13. Manager correction approved. Backdating is restricted to the current business day.
 
 Use PostgreSQL `clock_timestamp()` after relevant blocking locks.
 
-Use the same captured instant for validity, endpoint evidence and consumption.
+Use one captured recording instant for validity, submission-window membership and recording evidence.
 
-Do not rely on transaction-start time after a lock wait.
+### Existing timezone implementation
 
-Resolve the endpoint timezone independently.
+| Source | Finding |
+|---|---|
+| `src/lib/db/schema.ts:324` | `tenants.timezone` is non-null with default `Asia/Kuwait` |
+| `src/lib/db/schema.ts:894` | `branches.timezone` is nullable `text` |
+| `src/lib/branches/timezone.ts:10` | `isValidTimeZone` supplies shared IANA validation |
+| `src/lib/utils/date-format.ts:48` | `resolveEffectiveTimeZone` delegates to the station 2.7 formatting resolver |
+| `src/i18n/formatting.ts` | Resolves valid candidates and uses the station 1.7 validator |
 
-1. Valid branch IANA timezone.
-2. Valid tenant IANA timezone.
-3. `Asia/Kuwait`.
+Reuse the existing resolver unchanged:
 
-Persist the authoritative instant, timezone, Gregorian local date, local time and offset.
+```ts
+import { resolveEffectiveTimeZone } from '@/lib/utils/date-format'
 
-A later Clock Out can have different effective timezone evidence.
+const effectiveTimeZone = resolveEffectiveTimeZone({
+  branchTimeZone: branch.timezone,
+  tenantTimeZone: tenant.timezone,
+})
+```
 
-Use `src/lib/branches/timezone.ts`, `src/i18n/formatting.ts` and `src/i18n/formatting-server.ts`.
+Pass only the authorized branch and tenant candidates.
+
+The resolver handles valid branch precedence, tenant fallback and its existing deterministic final fallback.
+
+`isValidTimeZone` validates one candidate. It does not implement the branch-to-tenant resolution policy.
+
+`detectCountryFromTimezone()` in `src/lib/utils/countries.ts` is unrelated to business-date authorization.
+
+No additional timezone resolver or extension to the existing function is required.
+
+### Calendar semantics
+
+Use the Gregorian calendar date in the effective timezone.
+
+QR actions use database recording time as effective time.
+
+Manager actions use the supplied offset-bearing effective instant or recording time when omitted.
+
+For a new manager mutation:
+
+```text
+occurredAt <= recordedAt
+
+localDate(occurredAt, effectiveTimeZone)
+  = localDate(recordedAt, effectiveTimeZone)
+```
+
+Apply append-only chronological validation independently.
+
+The beginning of the local business date is inclusive. Earlier local dates remain excluded even when less than 24 hours old.
+
+Do not compare UTC date prefixes, browser-local dates or rolling elapsed durations.
+
+Use after-lock database time to handle requests delayed across midnight.
+
+Persist the effective instant, timezone, Gregorian local date, local time and actual offset for each endpoint.
+
+A later Clock Out can have different timezone evidence. Preserve prior endpoint evidence.
+
+The business-date rule does not alter absolute QR expiry, rotation or rate-counter periods.
+
+### Deferred scope
+
+Earlier-business-day corrections require later attendance reporting and payroll treatment. Record the follow-up for 4.8/4.9 without implementing additional correction modes in 4.7.
 
 ## 7. Atomic Attendance State
 
-Use an interval table and separate immutable personal consumption records.
+Use an interval table and separate immutable action consumption records.
 
 | Current state | Requested action | Outcome |
 |---|---|---|
@@ -233,15 +287,19 @@ Use an interval table and separate immutable personal consumption records.
 | Personal window already consumed | Either | Refuse |
 | Inaccessible open interval | Either | Assistance required without hidden details |
 
-Serialize attendance transitions using the tenant-local user row.
+Serialize attendance through tenant-local subject user rows.
 
-Enforce one open interval with a partial unique index.
+Lock multiple participating users in deterministic identifier order.
 
-Enforce personal consumption with a unique constraint across tenant, user, branch and window start.
+Enforce one open interval through a partial unique index.
 
-Clock Out uses the expected interval identifier obtained from personal status.
+Enforce personal consumption uniqueness across tenant, subject, branch and window start.
 
-Repeat tenant, user, branch, expected interval and open-state predicates in the conditional update.
+Clock Out uses the expected interval identifier from authorized personal or manager selection state.
+
+Repeat tenant, subject, branch, expected interval, chronology and open-state predicates in the conditional update.
+
+Preserve independent QR and manual endpoint evidence across mixed-source intervals.
 
 ## 8. Request Idempotency
 
@@ -255,25 +313,28 @@ Reuse `src/lib/idempotency/server.ts`.
 - `operationBranch`
 - `AbortWrite`
 
-Use common scope `attendance.clock.v1`.
+| Operation | Scope | Key |
+|---|---|---|
+| QR attendance | `attendance.clock.v1` | Optional under station 1.10 |
+| Manager correction | `attendance.manager-correction.v1` | Mandatory UUID |
 
-Bind the fingerprint to the complete validated semantic body, including signed QR evidence.
+Generate one UUID per deliberate operation.
 
-Store only the resulting hash for the request content.
+Bind fingerprints to the complete validated semantic body. Include authenticated QR evidence for scanning and normalized reason plus effective-time intent for correction.
 
-Persist authorized result evidence, resource ID and actual operation branch.
+Preserve omitted effective-time intent in the correction fingerprint.
 
-Retain station 1.10 optional-header behavior.
+Store the request hash, authorized result evidence, resource ID and actual operation branch.
 
-The application always generates a UUID per deliberate operation.
+Unkeyed QR operations retain database uniqueness guarantees.
 
-Unkeyed operations retain database-enforced attendance and consumption guarantees.
+Perform current replay authorization against persisted actor, membership, subject, interval and branch. Manager replay additionally requires fresh authority and target eligibility.
 
-Perform current replay authorization against the persisted actor, membership, interval and branch.
+The custom `authorizeReplay` callback explicitly checks stored branch scope.
 
-The custom `authorizeReplay` callback must perform the stored-branch check explicitly.
+A committed authorized replay preserves original evidence after midnight and avoids a repeated correction audit.
 
-The existing cleanup path retains completed keys according to `src/app/api/cron/cleanup-idempotency-keys/route.ts`.
+Use existing retention cleanup in `src/app/api/cron/cleanup-idempotency-keys/route.ts`.
 
 ## 9. Rate Limiting
 
@@ -287,23 +348,26 @@ The existing cleanup path retains completed keys according to `src/app/api/cron/
 
 Introduce `attendance_rate_limits` under standard tenant RLS.
 
-Use one persistent counter per tenant, local actor and category.
+Use one persistent counter per tenant, authenticated local actor and category.
 
 | Category | Allowance | Period |
 |---|---:|---:|
 | `attendance-issue` | 20 | 60 seconds |
 | `attendance-scan` | 12 | 60 seconds |
 | `attendance-settings` | 10 | 60 seconds |
+| `attendance-correction` | 10 | 60 seconds |
 
-Use authoritative database time and an atomic upsert.
+Use authoritative database time and atomic upsert.
 
-Start a new counter period when the preceding period has elapsed.
+Start a new period when the preceding period has elapsed.
 
 Calculate a positive whole-second `Retry-After` for exhausted allowances.
 
 Commit the allowance decision before entering the attendance mutation transaction.
 
-Refused scans consume admission allowance without consuming attendance windows.
+Refused operations consume admission allowance without consuming attendance windows.
+
+Correction limits belong to the recorder and span all selected branches and subjects.
 
 Limiter failure returns `503`.
 
@@ -313,7 +377,7 @@ Do not introduce privileged attendance access, platform grant changes or shared 
 
 ### Rendering
 
-Render QR directly to a canvas using `bwip-js/browser`.
+Render QR directly to canvas using `bwip-js/browser`.
 
 Avoid external renderers, persistent image data and token-bearing URLs.
 
@@ -323,21 +387,21 @@ Use monotonic elapsed time and conservatively account for transit time.
 
 ### Decoding
 
-Request camera access only after the employee chooses an action and confirms the intended branch.
+Request camera access only after deliberate action and branch confirmation.
 
-Use native `BarcodeDetector` when available with `qr_code` support.
+Use native `BarcodeDetector` with `qr_code` support when available.
 
-If native QR detection is unavailable, unsupported or fails operationally, load the approved local decoder through a dynamic import inside the active scanner fallback.
+If native QR detection is unavailable, unsupported or fails operationally, load the approved local decoder through dynamic import inside the active scanner fallback.
 
 An ordinary frame containing no readable QR does not trigger a decoder switch.
 
 Do not statically import the decoder runtime.
 
-Decode synchronously or asynchronously within the active client scanning lifecycle without retaining frames.
+Decode within the active client lifecycle without retaining frames.
 
 Stop after the first accepted decode.
 
-Release all camera tracks and invalidate outstanding callbacks on completion, cancellation, navigation, unmount or visibility loss.
+Release camera tracks and invalidate outstanding callbacks on completion, cancellation, navigation, unmount or visibility loss.
 
 Never navigate to decoded text.
 
@@ -345,16 +409,16 @@ Never navigate to decoded text.
 
 | Condition | Required recovery |
 |---|---|
-| Permission denied | Translated browser-permission guidance, retry and status refresh |
-| No available camera | Translated device guidance, another supported device and status refresh |
-| Camera busy or hardware failure | Translated recovery, release resources and retry |
+| Permission denied | Translated permission guidance, retry, status refresh and manager assistance |
+| No available camera | Translated device guidance, another supported device, status refresh and manager assistance |
+| Camera busy or hardware failure | Translated recovery, resource release, retry and manager assistance |
 | Native detector unsupported | Dynamic local decoder fallback |
 | Decoder cannot load | Translated retry and supported-device guidance |
 | Connectivity unavailable | Explain online requirement and avoid queueing |
 
-Manual code entry, clipboard submission and image upload are forbidden.
+Manual code entry, clipboard submission and image upload remain forbidden.
 
-A short manual code would introduce another transferable attendance representation without an established equivalent protection mechanism.
+Manager correction uses a separate authenticated interface.
 
 ### Repository evidence
 
@@ -367,14 +431,14 @@ A short manual code would introduce another transferable attendance representati
 
 Approved dependency: `jsqr@1.4.0`.
 
-The published [jsqr 1.4.0 LICENSE](https://unpkg.com/jsqr@1.4.0/LICENSE) identifies Apache License Version 2.0.
+The existing research records the [published jsqr 1.4.0 license](https://unpkg.com/jsqr@1.4.0/LICENSE) as Apache License Version 2.0.
 
-Require the implementation to verify:
+Require implementation verification that:
 
 - `package.json` contains the exact version without a range.
 - `package-lock.json` resolves `1.4.0` with integrity metadata.
-- The installed package identifies the expected version.
-- The distributed license agrees with `Apache-2.0`.
+- Installed package metadata identifies the expected version.
+- Distributed license agrees with `Apache-2.0`.
 - Required distribution notices are preserved.
 - No additional decoder dependency is introduced.
 
@@ -398,30 +462,33 @@ Do not record pending implementation checks as passed.
 
 Check the production build using `scripts/check-attendance-bundle.mjs`.
 
-Obtain module-to-chunk ownership from the installed Next.js build tooling or a local analysis build with equivalent production splitting.
+Obtain module-to-chunk ownership from installed Next.js tooling or a local analysis build with equivalent production splitting.
 
-The check must fail if:
+Fail verification when:
 
 - Decoder ownership cannot be identified.
 - `jsqr` appears in an initial application or route chunk.
 - Its runtime is reachable through an eager import.
 - The fallback chunk is automatically fetched before it is needed.
-- The native successful path fetches the decoder.
+- Successful native scanning loads the decoder.
+- Manager correction loads the decoder.
 - Unsupported-native fallback cannot decode a valid current QR.
 
 Keep analysis artifacts local and exclude sensitive source maps from deployment.
 
 ## 13. Audit and Privacy
 
-Successful consumption provides durable personal attendance evidence.
+Successful consumption provides durable personal evidence.
 
-Write an `activity_logs` entry for each actual settings change in the configuration transaction.
+Write an `activity_logs` entry for each actual settings change in the configuration transaction, including actor, tenant, scope, previous value, new value and server time.
 
-Include actor, tenant, affected scope, previous value, new value and server time.
+Await `logActivityTx` for each committed manual correction using the attendance transaction.
 
-Use sanitized diagnostic classifications for authentication failures, invalid challenges, denied scope, consumption conflicts, idempotency conflicts, throttling and signing availability.
+Require exactly one audit per successful manual action and none on rejection or committed replay.
 
-Never emit raw QR payloads, signing material, camera frames, unfiltered request bodies or raw exception objects.
+Use sanitized diagnostic classifications for authentication failures, invalid challenges, denied scope, consumption conflicts, idempotency conflicts, date-bound rejection, throttling and signing availability.
+
+Exclude raw QR payloads, signing material, camera frames, correction reasons, unfiltered request bodies and raw exception objects.
 
 Avoid generic attendance broadcasts.
 
@@ -429,15 +496,15 @@ Avoid generic attendance broadcasts.
 
 Extend `cascadeDeleteTenant` before referenced users and branches are deleted.
 
-Remove attendance retry rows, counters, consumption, records and settings in dependency order.
+Remove attendance retry rows, counters, consumptions, intervals and settings in dependency order.
 
-Exercise active employee profiles and dependent HR references.
+Cover correction and configuration audits, active employee profiles and dependent HR references.
 
 Existing fixtures in `src/lib/billing/__tests__/delete-tenant-salon-commissions.pglite.test.ts` document a `track_storage` issue.
 
 Run a complete normal-trigger deletion test as the acceptance test.
 
-An isolated ordering fixture may diagnose foreign-key dependencies but cannot establish SC-010.
+An isolated ordering fixture may diagnose foreign-key dependencies. SC-010 requires the complete deletion flow.
 
 An inherited failure requires an explicit blocker and separately scoped resolution if it exceeds attendance ownership.
 
@@ -445,7 +512,7 @@ An inherited failure requires an explicit blocker and separately scoped resoluti
 
 An eligible employee can receive a photograph of a current challenge remotely.
 
-The feature establishes identity, authorization, valid issuance, authoritative timing and personal consumption.
+Station 4.7 establishes identity, authorization, valid issuance, authoritative timing and personal consumption.
 
-Physical-presence verification belongs to station 4.8.
+Physical-presence verification remains outside this station.
 

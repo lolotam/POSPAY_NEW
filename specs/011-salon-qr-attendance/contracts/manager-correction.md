@@ -3,7 +3,8 @@
 **Methods**: `GET /api/attendance/manager-correction`, `POST /api/attendance/manager-correction`  
 **Handler**: `src/app/api/attendance/manager-correction/route.ts`  
 **Story**: US6 — Priority P2  
-**Decision**: PM 2026-12-13, subject to owner override
+**Decision**: Approved by PM, 2026-12-13  
+**Historical bound**: Current business day only
 
 ## Purpose
 
@@ -11,7 +12,9 @@ Allow an authenticated manager to record a missing Clock In or Clock Out for ano
 
 This operation supports camera denial, camera failure and equivalent circumstances requiring manager assistance.
 
-It creates a missing attendance endpoint. It cannot edit, delete or replace existing endpoint evidence.
+It creates a missing endpoint. Existing endpoint evidence cannot be edited, deleted or replaced.
+
+Earlier-business-day corrections are excluded from station 4.7 and deferred to 4.8/4.9 attendance reporting and payroll follow-up.
 
 No attendance code, QR challenge, camera operation or uploaded image is accepted.
 
@@ -28,8 +31,7 @@ Require on every request:
 
 Require for every selected employee:
 
-- Existing user in the current tenant.
-- Active local user.
+- Existing active local user in the current tenant.
 - Active `employee_profiles.employment_status`.
 - Active, unambiguous membership where account-backed.
 - Authorization to work at the selected branch under station 1.9.
@@ -39,23 +41,40 @@ The manager does not require an employee profile, `displayAttendanceQr`, a POS p
 
 A display operator without `manageEmployees` cannot use this operation.
 
-Resolve the authenticated recorder independently of the submitted employee identifier.
+Resolve the recorder independently of the submitted employee identifier.
 
-Never provision or link an employee as part of this operation.
+Never provision or link employees.
 
-All reads and writes use authenticated tenant wrappers and explicit tenant predicates.
+Use authenticated tenant wrappers and explicit tenant predicates.
+
+## Shared Business Timezone
+
+Use `resolveEffectiveTimeZone` from `src/lib/utils/date-format.ts:48`.
+
+```ts
+const effectiveTimeZone = resolveEffectiveTimeZone({
+  branchTimeZone: branch.timezone,
+  tenantTimeZone: tenant.timezone,
+})
+```
+
+Use the authorized branch's configured valid timezone. Otherwise use the tenant timezone.
+
+The existing resolver provides station 1.7 IANA validation and deterministic final fallback behavior.
+
+Both GET and POST use the same existing resolver as employee QR Clock In and Clock Out.
+
+Client-supplied timezone, calendar date and device settings cannot determine authorization.
 
 ## GET — Correction Selection
 
 ### Request
 
-Accept only the following query combinations.
-
 | Query | Purpose |
 |---|---|
 | No parameters | Return authorized active salon branches |
 | `branchId` | Return eligible employees for that authorized branch |
-| `branchId` and `employeeUserId` | Return the selected employee's permitted action and applicable expected interval ID |
+| `branchId` and `employeeUserId` | Return permitted action and applicable expected interval ID |
 
 Use UUID validation.
 
@@ -81,9 +100,11 @@ Reauthorize every lookup independently.
 }
 ```
 
-A resolved empty branch scope returns an empty branch list.
+`timeZone` contains the resolved effective timezone for each authorized branch.
 
-An unresolved scope fails closed.
+A resolved empty branch scope returns an empty list.
+
+Unresolved scope fails closed.
 
 ### Employees response
 
@@ -105,7 +126,7 @@ Return each eligible employee once.
 
 Exclude the authenticated recorder.
 
-Do not return salaries, employment documents, role details, payroll fields, unselected attendance or correction history.
+Omit salaries, employment documents, role details, payroll fields, unselected attendance and correction history.
 
 ### Selected employee response
 
@@ -123,15 +144,19 @@ Do not return salaries, employment documents, role details, payroll fields, unse
 }
 ```
 
+Derive `serverNow` from authoritative database time.
+
+Derive `businessDate` from `serverNow` in the resolved effective timezone.
+
 When no interval is open, return `allowedActions: ["clock_in"]` and `expectedAttendanceId: null`.
 
 When an open interval exists at another branch, return `allowedActions: []`, `expectedAttendanceId: null` and `reason: "ASSISTANCE_REQUIRED"`.
 
-Do not expose another branch's identifier, interval identifier or timestamps through this response.
+Do not disclose another branch's identifier, interval identifier or timestamps.
 
-The selection response does not reserve the interval or guarantee a subsequent write.
+The selection response does not reserve an interval, freeze the current date or guarantee a subsequent write.
 
-The application must revalidate all conditions on POST.
+Revalidate all conditions on POST.
 
 ## POST — Record a Missing Action
 
@@ -142,9 +167,9 @@ Content-Type: application/json
 Idempotency-Key: 11111111-2222-4333-8444-555555555555
 ```
 
-A valid single UUID idempotency key is mandatory.
+Require a single valid UUID idempotency key.
 
-The application generates a new UUID for every deliberate correction and retains the same key for an identical retry.
+Generate a new UUID per deliberate correction and retain the key for an identical retry.
 
 Reject missing, invalid, empty or repeated key values.
 
@@ -183,7 +208,7 @@ Use a strict discriminated union.
 | `employeeUserId` | Required UUID of another eligible local employee |
 | `expectedAttendanceId` | Required UUID for Clock Out. Forbidden for Clock In |
 | `reason` | Required string, trimmed, 1–500 Unicode code points |
-| `occurredAt` | Optional valid RFC 3339 instant with `Z` or an explicit numeric UTC offset |
+| `occurredAt` | Optional valid RFC 3339 instant with `Z` or explicit numeric UTC offset |
 
 Reject:
 
@@ -192,33 +217,34 @@ Reject:
 - Invalid calendar values or timezone-less timestamps.
 - Unknown fields.
 - `tenantId`, `recordedBy`, `recordedAt`, `source`, `token`, signing details, duration, coordinates, images and alternative codes.
+- Caller-supplied `timeZone`, `branchTimeZone`, `tenantTimeZone` or `businessDate`.
 - Supplied employee identifiers equal to the authenticated recorder.
 
-Use the same whitespace normalization and Unicode code-point counting rules documented in `data-model.md` §3.
+Use the normalization and Unicode code-point rules in `data-model.md` §3.
 
-Never infer the correction action by toggling the current state.
+Never infer the correction action by toggling state.
 
 ### Effective-time bound
 
-**Choice, subject to owner override**: Same business day in the effective branch timezone.
+**Approved PM decision, 2026-12-13**
 
-The business day is the Gregorian local calendar date beginning at local midnight.
+Backdating is allowed only within the current business day.
 
-Resolve valid branch timezone, tenant timezone, then `Asia/Kuwait`.
+The business day is the Gregorian local calendar date beginning at midnight in the effective timezone returned by the shared resolver.
 
-Capture PostgreSQL `clock_timestamp()` after blocking locks.
+For a new mutation, capture PostgreSQL `clock_timestamp()` after blocking locks.
 
 Use that instant as `recordedAt`.
 
 If `occurredAt` is omitted, use `recordedAt` as the effective instant.
 
-For new writes require:
+Require:
 
 ```text
 occurredAt <= recordedAt
 
-localDate(occurredAt, effectiveTimezone)
-  = localDate(recordedAt, effectiveTimezone)
+localDate(occurredAt, effectiveTimeZone)
+  = localDate(recordedAt, effectiveTimeZone)
 
 occurredAt >= latest effective endpoint
   when previous attendance exists
@@ -230,13 +256,43 @@ For Clock Out also require:
 occurredAt >= clockInAt
 ```
 
-A Clock In recorded yesterday may be closed today using an effective instant within today's bound.
+Apply the following outcomes after authorization.
 
-Do not calculate the limit as a rolling 24-hour period.
+| Condition | Outcome |
+|---|---|
+| Effective instant equals recording instant | Eligible |
+| Earlier instant on current business day | Eligible when chronological |
+| First instant of current business day | Eligible when chronological |
+| One representable instant before current business day | `422 CORRECTION_OUTSIDE_BUSINESS_DAY` |
+| Earlier local business date within the preceding 24 hours | `422 CORRECTION_OUTSIDE_BUSINESS_DAY` |
+| Future instant on current or later local date | `422 CORRECTION_IN_FUTURE` |
+| Earlier than latest effective endpoint | `409 INVALID_CHRONOLOGY` |
+| Clock Out preceding Clock In | `409 INVALID_CHRONOLOGY` |
+| Yesterday's open interval closed with today's valid instant | Eligible |
+| Lock wait crosses midnight | Evaluate against post-lock recording time |
+| Committed authorized replay after midnight | Return original committed evidence |
 
-An explicit offset identifies the supplied instant. The branch timezone determines its business date regardless of that supplied offset.
+Use actual instants for chronological comparisons.
 
-Re-evaluate the business date after lock waits.
+An explicit offset identifies the supplied instant. The resolved business timezone determines its calendar date irrespective of the supplied offset.
+
+Do not compare UTC date prefixes, apply a rolling 24-hour allowance, use client-local dates or trust a previous GET response.
+
+### Calendar example
+
+The tenant uses `Asia/Kuwait`. The selected branch uses `Asia/Dubai`.
+
+```text
+recordedAt = 2026-12-12T20:05:00Z
+occurredAt = 2026-12-12T19:59:59Z
+```
+
+| Effective timezone | Recording local date | Effective local date | Result |
+|---|---|---|---|
+| `Asia/Dubai` | 2026-12-13 | 2026-12-12 | Reject |
+| `Asia/Kuwait` through null branch fallback | 2026-12-12 | 2026-12-12 | Eligible when chronological |
+
+The same pair of instants demonstrates why branch precedence must apply to the business-date comparison.
 
 ### Success
 
@@ -261,9 +317,11 @@ Re-evaluate the business date after lock waits.
 
 Clock In returns `action: "clock_in"` and `status: "clocked_in"`.
 
+Derive local date, time and offset from `occurredAt` in the resolved timezone.
+
 Return only confirmed committed evidence.
 
-Do not return the reason, recorder's account identity, employee profile or signing information.
+Omit reason, recorder account identity, employee profile and signing information.
 
 All responses use:
 
@@ -273,30 +331,32 @@ Cache-Control: private, no-store
 
 ## Transaction and Concurrency
 
-1. Authenticate the manager and validate request structure and required idempotency key.
+1. Authenticate and validate request structure and required key.
 2. Resolve the existing local recorder.
 3. Commit the independent recorder-specific correction allowance.
 4. Enter the authenticated tenant transaction.
-5. Lock participating user rows in deterministic order, including the attendance subject.
-6. Revalidate current recorder identity, membership, `manageEmployees`, branch scope, employee eligibility and salon hierarchy.
+5. Lock participating user rows in deterministic order, including the subject.
+6. Revalidate recorder identity, membership, `manageEmployees`, branch scope, employee eligibility and salon hierarchy.
 7. Reserve the key or authorize a completed result through station 1.10.
 8. For new writes, lock applicable settings and attendance state.
-9. Capture authoritative recording time.
-10. Reuse or establish the current coordinated submission window without generating a QR.
-11. Validate effective time, chronology, personal consumption and the requested transition.
-12. Insert or conditionally close the interval.
-13. Insert one immutable manual endpoint consumption.
-14. Await `logActivityTx` on the same transaction.
-15. Complete the successful retry reservation.
-16. Commit all effects together.
+9. Obtain current authorized branch and tenant timezone candidates.
+10. Capture authoritative recording time.
+11. Resolve the effective timezone using the existing resolver.
+12. Establish or reuse the current coordinated submission window without generating a QR.
+13. Validate effective time, current business date, chronology, personal consumption and requested transition.
+14. Insert or conditionally close the interval.
+15. Insert one immutable manual consumption.
+16. Await `logActivityTx` on the same transaction.
+17. Complete the successful retry reservation.
+18. Commit all effects together.
 
-Use the same transition service, subject serialization, conditional closure and database uniqueness guarantees as QR.
+Use the same transition service, subject serialization, conditional closure and database uniqueness guarantees as QR attendance.
 
-A correction cannot bypass an already consumed submission window.
+A correction cannot bypass an already consumed window.
 
-An independent employee may act in the same branch window.
+Independent employees may act in the same branch window.
 
-Manual evidence must contain:
+Manual evidence:
 
 ```text
 source = 'manual'
@@ -317,9 +377,7 @@ No active display, QR token or signing configuration is required.
 
 Import `logActivityTx` from `src/lib/utils/activity-log.ts`.
 
-Await the call with the transaction used for the attendance mutation.
-
-Use the existing supported activity action enum.
+Await the call using the attendance transaction.
 
 ```ts
 await logActivityTx(tx, {
@@ -340,13 +398,13 @@ await logActivityTx(tx, {
 })
 ```
 
-Preserve application timestamp precision consistently when serializing the audit and response.
+Preserve application timestamp precision consistently in audit and response serialization.
 
-An activity-log insertion failure must abort the entire attendance transaction.
+An activity-log insertion failure aborts the entire attendance transaction.
 
 Never use `logActivity`, an independent audit transaction or an exception handler that suppresses audit failures.
 
-Never emit the reason through generic diagnostics or analytics.
+Never emit reasons through generic diagnostics or analytics.
 
 ## Idempotency and Recovery
 
@@ -360,36 +418,37 @@ Bind the reservation to:
 - Authorized branch.
 - Employee subject.
 - Explicit action.
-- Expected attendance ID when applicable.
+- Expected interval when applicable.
 - Normalized mandatory reason.
 - Explicit effective instant or an explicit representation of its omission.
 
 Use `hashRequest` over the canonical validated request.
 
-Do not replace an omitted time with a newly generated timestamp before hashing.
+Do not replace omitted time with a newly generated timestamp before hashing.
 
-Persist the successful response, interval resource ID and actual branch.
+Persist successful response, interval resource ID and actual branch.
 
-Use `authorizeReplay` to verify the stored branch, resource, subject, current recorder permission, memberships and eligibility.
+Use `authorizeReplay` to verify stored branch, resource, subject, current recorder permission, memberships and eligibility.
 
-An authorized identical committed retry returns the original result with:
+An identical committed authorized retry returns the original result with:
 
 ```http
 Idempotent-Replay: true
 ```
 
-A successful replay:
+Successful replay:
 
-- Does not reapply the business-date bound to the original committed action.
+- Preserves original business-date evidence.
+- Does not reapply the current business-date bound.
 - Does not insert another consumption.
 - Does not create another activity-log entry.
 - Does not change the original reason or effective time.
 
-A different request under the same retained actor key returns `422`.
+A changed request under the same retained actor key returns `422`.
 
 Another actor cannot obtain the stored result.
 
-After an uncertain outcome, retain the identical request and key in volatile memory only. Offer identical retry and an authenticated selection refresh.
+After an uncertain outcome, retain the identical request and key in volatile memory only. Offer identical retry and authenticated selection refresh.
 
 Never queue an automatic correction or submit an opposite action.
 
@@ -399,7 +458,7 @@ Ten attempts per tenant and authenticated local recorder per 60-second period.
 
 Use category `attendance-correction`.
 
-Selecting another employee or branch does not reset the allowance.
+Changing employee or branch does not reset the allowance.
 
 GET does not consume the correction-write allowance.
 
@@ -407,7 +466,7 @@ Return a positive whole-second `Retry-After` on `429`.
 
 Limiter failure returns `503`.
 
-The independently committed admission counter survives a rejected mutation.
+The independently committed admission counter survives rejected mutations.
 
 ## Errors
 
@@ -425,7 +484,7 @@ The independently committed admission counter survives a rejected mutation.
 | 400 | `INVALID_REASON` | Missing, blank, invalid or overlength reason |
 | 400 | `INVALID_OCCURRED_AT` | Invalid or timezone-less effective instant |
 | 401 | `UNAUTHENTICATED` | Company session unavailable |
-| 403 | `CORRECTION_FORBIDDEN` | Missing current manager permission or self-correction |
+| 403 | `CORRECTION_FORBIDDEN` | Missing manager permission or self-correction |
 | 403 | `BRANCH_FORBIDDEN` | Branch outside current scope |
 | 403 | `SCOPE_UNAVAILABLE` | Authorization cannot be resolved |
 | 403 | `REPLAY_FORBIDDEN` | Stored result no longer authorized |
@@ -434,23 +493,23 @@ The independently committed admission counter survives a rejected mutation.
 | 409 | `WINDOW_ALREADY_USED` | Personal submission window consumed |
 | 409 | `ALREADY_CLOCKED_IN` | Subject already has an accessible open interval |
 | 409 | `NO_OPEN_ATTENDANCE` | No interval available to close |
-| 409 | `ATTENDANCE_CHANGED` | Expected interval is stale or no longer open |
+| 409 | `ATTENDANCE_CHANGED` | Expected interval stale or no longer open |
 | 409 | `BRANCH_MISMATCH` | Accessible interval belongs to a different branch |
 | 409 | `ASSISTANCE_REQUIRED` | Open interval cannot be safely disclosed or operated on |
-| 409 | `INVALID_CHRONOLOGY` | Effective instant would precede existing attendance evidence |
-| 422 | `CORRECTION_OUTSIDE_BUSINESS_DAY` | Earlier local business date |
+| 409 | `INVALID_CHRONOLOGY` | Effective instant precedes existing attendance evidence |
+| 422 | `CORRECTION_OUTSIDE_BUSINESS_DAY` | Earlier effective business date |
 | 422 | `CORRECTION_IN_FUTURE` | Effective instant exceeds authoritative recording time |
 | 422 | `IDEMPOTENCY_CONFLICT` | Retained key reused with changed intent |
 | 429 | `RATE_LIMITED` | Correction allowance exhausted |
-| 503 | `REQUEST_IN_PROGRESS` | Existing request has no recoverable completed result yet |
+| 503 | `REQUEST_IN_PROGRESS` | No recoverable completed result yet |
 | 503 | `CLOCK_UNAVAILABLE` | Authoritative time cannot be established |
 | 503 | `SERVICE_UNAVAILABLE` | Limiter, persistence or transactional audit failure |
 
-For an effective instant that is both future and on a different date, return `CORRECTION_IN_FUTURE`.
+Future-instant rejection takes precedence over a different-date rejection.
 
-After authorization and time validation, an existing personal consumption takes precedence over ordinary duplicate-transition conflicts.
+After authorization and time validation, existing personal consumption takes precedence over ordinary duplicate-transition conflicts.
 
-Do not reveal inaccessible employee or attendance details through error messages.
+Do not expose inaccessible employee or attendance details.
 
 ## Interface Requirements
 
@@ -463,15 +522,19 @@ The form must:
 - Discard stale selection responses.
 - Require deliberate action selection and confirmation.
 - Require a reason and display the maximum length.
-- Identify the branch timezone.
+- Identify the resolved business timezone and business date.
 - Default to server-now behavior.
-- Reject nonexistent branch-local times.
-- Resolve ambiguous local times with explicit offset selection.
+- Restrict backdating to the current displayed business date.
+- Reject nonexistent local times.
+- Resolve ambiguous local times through explicit offset selection.
 - Display effective and recording times after success.
+- Refresh date and selection state after date-bound rejection.
 - Support identical retry and refresh.
 - Use Arabic RTL and English LTR translations.
 
-The employee scanner must display equivalent translated guidance when camera access is denied.
+Server validation remains authoritative.
+
+The employee scanner must display translated guidance when camera access is denied.
 
 **English**
 
@@ -481,7 +544,7 @@ The employee scanner must display equivalent translated guidance when camera acc
 
 > تم رفض إذن استخدام الكاميرا. اسمح باستخدام الكاميرا وحاول مرة أخرى، أو اطلب من مديرك تسجيل حضورك أو انصرافك.
 
-For unavailable hardware, replace the permission-restoration instruction with suitable-device guidance while retaining manager assistance.
+For unavailable hardware, replace permission-restoration instructions with suitable-device guidance while retaining manager assistance.
 
 Employee recovery must never automatically call the manager correction endpoint.
 

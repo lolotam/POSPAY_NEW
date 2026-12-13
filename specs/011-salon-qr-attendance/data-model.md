@@ -25,7 +25,22 @@ An active employee profile determines current subject eligibility.
 
 The authenticated manager is a separate company user and does not require an employee profile to record a correction.
 
-Existing identity, authorization and audit tables retain their existing schema.
+Existing identity, authorization, timezone and audit tables retain their existing schema.
+
+### Existing timezone columns
+
+| Field | PostgreSQL definition | Source |
+|---|---|---|
+| `branches.timezone` | Nullable `text` | `src/lib/db/schema.ts:894` |
+| `tenants.timezone` | `varchar(50) NOT NULL DEFAULT 'Asia/Kuwait'` | `src/lib/db/schema.ts:324` |
+
+Read these fields from the authorized branch and its current tenant.
+
+Use existing `resolveEffectiveTimeZone({ branchTimeZone, tenantTimeZone })` from `src/lib/utils/date-format.ts:48`.
+
+The resolver already handles valid branch precedence, tenant fallback and existing station 1.7 IANA validation.
+
+Neither existing column requires a migration.
 
 ## 2. `attendance_records`
 
@@ -41,12 +56,12 @@ One row represents one attendance interval.
 | `branch_id` | `uuid` | No | Branch of both actions |
 | `clock_in_at` | `timestamptz` | No | Effective start instant |
 | `clock_in_timezone` | `text` | No | Non-empty effective IANA timezone |
-| `clock_in_local_date` | `date` | No | Gregorian start date |
+| `clock_in_local_date` | `date` | No | Gregorian start business date |
 | `clock_in_local_time` | `time` | No | Start wall-clock time |
 | `clock_in_offset_minutes` | `smallint` | No | UTC offset between -720 and 840 inclusive |
 | `clock_out_at` | `timestamptz` | Yes | Effective end instant |
 | `clock_out_timezone` | `text` | Yes | Non-empty effective end timezone when closed |
-| `clock_out_local_date` | `date` | Yes | Gregorian end date |
+| `clock_out_local_date` | `date` | Yes | Gregorian end business date |
 | `clock_out_local_time` | `time` | Yes | End wall-clock time |
 | `clock_out_offset_minutes` | `smallint` | Yes | UTC offset between -720 and 840 inclusive when closed |
 
@@ -61,7 +76,7 @@ One row represents one attendance interval.
 - `clock_out_at IS NULL OR clock_out_at >= clock_in_at`.
 - All five Clock Out evidence fields are null together or populated together.
 - Require non-empty timezone names and applicable offset ranges.
-- Derive endpoint evidence on the server from the effective instant.
+- Derive endpoint evidence on the server from the effective instant and shared resolver result.
 
 ### Indexes
 
@@ -80,21 +95,19 @@ Open   = clock_out_at IS NULL
 Closed = clock_out_at IS NOT NULL
 ```
 
-Permit only initial insertion and a single authorized conditional closure.
+Permit initial insertion and a single authorized conditional closure.
 
 Preserve all start fields and original identity during closure.
 
-A new Clock In cannot precede the latest recorded effective endpoint for the same tenant and subject. Enforce this while holding the subject lock.
+A new Clock In cannot precede the latest effective endpoint for the same tenant and subject. Enforce this while holding the subject lock.
 
-Source attribution belongs to individual endpoints in §3.
+Resolve each new endpoint independently using the current branch and tenant timezone candidates. Source attribution belongs to individual endpoints in §3.
 
 ## 3. `attendance_window_consumptions`
 
 **Drizzle export**: `attendanceWindowConsumptions`
 
 One immutable row records a successful attendance endpoint and consumes its personal submission window.
-
-QR and manager-recorded actions share this table and its uniqueness guarantees.
 
 | Column | PostgreSQL type | Nullable | Definition |
 |---|---|---|---|
@@ -112,8 +125,8 @@ QR and manager-recorded actions share this table and its uniqueness guarantees.
 | `window_start` | `timestamptz` | No | Whole-second coordinated submission-window start |
 | `window_end` | `timestamptz` | No | Whole-second coordinated submission-window end |
 | `window_seconds` | `smallint` | No | Coordinated duration of 30, 45 or 60 |
-| `signing_key_id` | `varchar(64)` | Yes | Verified non-empty key identifier for QR. Null for manual actions |
-| `token_version` | `smallint` | Yes | Supported version `1` for QR. Null for manual actions |
+| `signing_key_id` | `varchar(64)` | Yes | Verified non-empty QR key identifier. Null for manual actions |
+| `token_version` | `smallint` | Yes | Supported QR version `1`. Null for manual actions |
 
 ### Keys and constraints
 
@@ -124,7 +137,7 @@ QR and manager-recorded actions share this table and its uniqueness guarantees.
 - `(tenant_id, branch_id)` references `branches(tenant_id, id)` with `ON DELETE NO ACTION`.
 - `(tenant_id, attendance_id, user_id, branch_id)` references `attendance_records(tenant_id, id, user_id, branch_id)` with `ON DELETE NO ACTION`.
 
-Required SQL CHECK predicates follow.
+Required SQL CHECK predicates:
 
 ```sql
 CHECK (action IN ('clock_in', 'clock_out'))
@@ -183,7 +196,7 @@ CHECK (
 
 Explicit null checks are required because PostgreSQL CHECK constraints accept an unknown result.
 
-The trimming set matches ECMAScript `String.prototype.trim()` whitespace and line terminators. Validate the trimmed string using Unicode code-point length before insertion. Do not use JavaScript UTF-16 code-unit length for the 500-character acceptance boundary.
+The trimming set matches ECMAScript `String.prototype.trim()` whitespace and line terminators. Validate trimmed Unicode code-point length. JavaScript UTF-16 code-unit length is unsuitable for the acceptance boundary.
 
 ### Source semantics
 
@@ -191,7 +204,7 @@ The trimming set matches ECMAScript `String.prototype.trim()` whitespace and lin
 |---|---|---|
 | Subject | Authenticated employee | Selected eligible employee |
 | Recorder | Same employee | Different authenticated manager |
-| Effective instant | Database recording instant | Validated effective instant |
+| Effective instant | Database recording instant | Validated current-business-day instant |
 | Recording instant | Database time | Database time |
 | Reason | Null | Required |
 | Signing evidence | Required | Null |
@@ -200,11 +213,9 @@ The trimming set matches ECMAScript `String.prototype.trim()` whitespace and lin
 
 The submission window contains `recorded_at` for both sources.
 
-For QR, `occurred_at` equals `recorded_at`, preserving the original QR validity constraint.
+A manual effective instant may precede its submission window. It cannot precede the current authorized business date or latest effective endpoint.
 
-A manual effective instant may precede its submission window. It cannot precede the authorized business date or the latest effective endpoint for that subject.
-
-Do not invent a historical signed window or signing-key identity for a correction.
+Do not invent a historical signed window or signing-key identity for correction.
 
 ### Indexes
 
@@ -218,49 +229,69 @@ Do not invent a historical signed window or signing-key identity for a correctio
 
 Exclude action, source, recorder, device identity, signing key and retry key from personal-window uniqueness.
 
-Ordering by effective instant and recording time resolves equal effective endpoints in their recording order. Use the primary key as the final deterministic tie-breaker.
+Order equal effective endpoints by recording time, followed by primary key for deterministic ordering.
 
-Never store the raw QR, signature bytes, signing secret or complete decoded payload.
+Never store raw QR, signature bytes, signing secrets or complete decoded payloads.
 
 ### Business-day validation
 
-**Implementation choice, subject to owner override**: The current Gregorian calendar date in the effective branch timezone.
+**Approved PM rule, 2026-12-13**
 
-Resolve the effective timezone using:
+For each new endpoint, obtain the current authorized branch and tenant timezone candidates.
 
-1. Valid `branches.timezone`.
-2. Valid `tenants.timezone`.
-3. `Asia/Kuwait`.
+```ts
+const effectiveTimeZone = resolveEffectiveTimeZone({
+  branchTimeZone: branch.timezone,
+  tenantTimeZone: tenant.timezone,
+})
+```
 
-Evaluate the following in the protected transaction.
+Import the resolver from `src/lib/utils/date-format.ts`. Reuse its existing IANA validation and fallback behavior unchanged.
+
+The business day is the Gregorian local calendar date in `effectiveTimeZone`.
+
+For QR actions:
 
 ```text
-effective_at = supplied occurredAt or recorded_at
+occurred_at = recorded_at
 
-effective_at <= recorded_at
+endpoint_local_date =
+  date(recorded_at in effectiveTimeZone)
+```
 
-date(effective_at in effective_timezone)
-  = date(recorded_at in effective_timezone)
+For manager actions:
 
-effective_at >= latest_effective_endpoint
+```text
+occurred_at = supplied occurredAt or recorded_at
+
+occurred_at <= recorded_at
+
+date(occurred_at in effectiveTimeZone)
+  = date(recorded_at in effectiveTimeZone)
+
+occurred_at >= latest_effective_endpoint
   when a previous endpoint exists
 ```
 
-Clock Out must additionally satisfy `effective_at >= clock_in_at`.
+Clock Out must additionally satisfy `occurred_at >= clock_in_at`.
 
-Use absolute instant comparison for chronology.
+Compare absolute instants for chronology and resolved Gregorian calendar dates for the business-day bound.
 
-The business-day and eligibility rules require current external rows and belong in the transactional service. Do not introduce a cross-table CHECK dependent on mutable timezone configuration.
+A Clock In from a previous business day can receive an eligible Clock Out today. Preserve the Clock In evidence.
 
-The stored endpoint timezone and calendar evidence remain immutable after a configuration change.
+Capture `recorded_at` after blocking locks. Re-evaluate a request delayed across midnight.
+
+The business-date and eligibility rules require current external rows and belong in the transactional service. Do not introduce a cross-table CHECK dependent on mutable timezone configuration.
+
+Do not introduce a historical correction flag, alternate timezone policy, additional timezone column or separate calendar configuration table.
+
+Stored endpoint instant, timezone, date, local time and offset remain immutable after configuration changes.
 
 ## 4. `attendance_qr_settings`
 
 **Drizzle export**: `attendanceQrSettings`
 
 One optional tenant default row and one optional row per branch.
-
-Branch rows coordinate issuance and submission windows.
 
 | Column | PostgreSQL type | Nullable | Definition |
 |---|---|---|---|
@@ -336,24 +367,19 @@ CHECK (
 
 ### Concurrent configuration and coordination
 
-Use a consistent lock order.
+Lock the tenant default row before the branch settings row.
 
-1. Tenant default row.
-2. Branch settings row.
+Establish missing rows through conflict-safe insertion.
 
-Establish missing coordination rows through conflict-safe insertion.
-
-Issuers and corrections share the tenant-default read lock and serialize on the branch row.
-
-Tenant-default changes obtain the corresponding configuration write lock.
+Issuers and corrections share the tenant-default read lock and serialize on the branch row. Tenant-default changes obtain the corresponding write lock.
 
 Branch override changes preserve established window fields.
 
-Only the shared window coordinator modifies current-window fields. Its callers are authorized issuance and authorized correction.
+Only the shared window coordinator modifies current-window fields. Its callers are authorized issuance and correction.
 
 QR submissions validate an already established window.
 
-Use Unix epoch alignment for the first window. For subsequent windows, preserve the previous window end as the alignment anchor.
+Use Unix epoch alignment for the first window. For later windows, preserve the previous window end as the alignment anchor.
 
 ```text
 anchor = previousWindowEnd
@@ -363,7 +389,7 @@ end = start + duration
 
 Window maintenance preserves configuration audit fields.
 
-An active window cannot be replaced or extended by a correction.
+An active window cannot be replaced or extended by a correction, timezone change or local midnight.
 
 When authoritative time precedes the retained start, refuse the operation.
 
@@ -378,7 +404,7 @@ One tenant-owned row per actor and operation category.
 | `tenant_id` | `uuid` | No | Owning tenant |
 | `user_id` | `uuid` | No | Existing local authenticated actor |
 | `category` | `text` | No | One of the four categories below |
-| `window_started_at` | `timestamptz` | No | Authoritative start of the current 60-second counter period |
+| `window_started_at` | `timestamptz` | No | Authoritative start of current 60-second period |
 | `attempts` | `integer` | No | Positive attempt count, initially 1 |
 
 ### Keys and constraints
@@ -403,9 +429,7 @@ CHECK (
 
 Use an atomic upsert inside an authenticated tenant transaction.
 
-Start a new counter period when the previous period has elapsed.
-
-Otherwise increment the existing count, including refused attempts. A bounded saturated count above the applicable limit may be retained.
+Start a new period when the previous period has elapsed. Otherwise increment the existing count, including refused attempts. A bounded saturated count above the applicable limit may be retained.
 
 | Category | Maximum admitted requests per 60 seconds |
 |---|---:|
@@ -414,13 +438,11 @@ Otherwise increment the existing count, including refused attempts. A bounded sa
 | `attendance-settings` | 10 |
 | `attendance-correction` | 10 |
 
-Commit the allowance decision independently of the attendance operation.
+Commit admission independently of the attendance operation.
 
-Correction counters belong to the authenticated manager. Recording for a different employee cannot reset the manager's allowance.
+Correction counters belong to the authenticated manager. Changing subject or branch cannot reset the allowance.
 
-No branch identifier is required because the counter applies across the actor's branches.
-
-This table has no relationship to `rate_limit_attempts` and requires no platform privilege changes.
+Preserve existing `rate_limit_attempts` grants.
 
 ## 6. Signing Key Identity
 
@@ -434,7 +456,7 @@ No keyring database table or foreign key is introduced.
 
 Key retirement preserves historical attendance evidence.
 
-Missing signing configuration prevents new QR issuance and QR actions. It does not prevent an independently authorized manager correction.
+Missing signing configuration prevents new QR issuance and QR actions. Independently authorized correction remains available.
 
 ## 7. Standard Tenant Isolation
 
@@ -458,7 +480,7 @@ WITH CHECK (
 );
 ```
 
-Repeat for consumption, settings and rate counters.
+Repeat for consumptions, settings and counters.
 
 Follow `drizzle/0142_activities_branches.sql` for grants and revocations.
 
@@ -471,11 +493,11 @@ Follow `drizzle/0142_activities_branches.sql` for grants and revocations.
 
 Revoke unnecessary DELETE, TRUNCATE, TRIGGER and REFERENCES privileges.
 
-Prevent ordinary modification of historical consumption and original attendance evidence. Restrict interval updates to the closure columns through the applicable grants or equivalent database enforcement.
+Restrict interval updates to closure evidence through applicable grants or equivalent database enforcement.
 
-The existing authorized tenant deletion path retains its established responsibility.
+Preserve the existing authorized tenant deletion path.
 
-No attendance-specific privileged connection, `SECURITY DEFINER` function, RLS exemption or RESTRICTIVE branch policy is introduced.
+Introduce no attendance-specific privileged connection, `SECURITY DEFINER` function, RLS exemption or RESTRICTIVE branch policy.
 
 Every tenant query explicitly identifies its tenant.
 
@@ -487,13 +509,11 @@ Add the following exports to `BRANCH_STAMPED_TABLES` and `NON_RLS_BRANCH_TABLES`
 
 | Export | Application enforcement |
 |---|---|
-| `attendanceRecords` | Personal identity predicates, scoped manager correction, branch filtering and protected subject open-state checks |
-| `attendanceWindowConsumptions` | Personal history, scoped manager actions and immutable endpoint evidence |
-| `attendanceQrSettings` | Branch-authorized configuration, issuance and shared window coordination |
+| `attendanceRecords` | Personal filtering, scoped correction and protected subject open-state checks |
+| `attendanceWindowConsumptions` | Personal history, scoped manager actions and immutable evidence |
+| `attendanceQrSettings` | Branch-authorized configuration, issuance and window coordination |
 
-`attendanceRateLimits` is tenant and actor scoped. It carries no branch stamp.
-
-Register handler dispositions.
+`attendanceRateLimits` is tenant and actor scoped.
 
 | Handler | Disposition |
 |---|---|
@@ -505,17 +525,11 @@ Register handler dispositions.
 | `src/app/api/attendance/manager-correction/route.ts#GET` | `F` |
 | `src/app/api/attendance/manager-correction/route.ts#POST` | `B` |
 
-The settings PUT tenant-default variant additionally enforces company scope.
+The tenant-default settings PUT additionally requires company scope.
 
-Use actual branch authorization markers or registered scope-aware libraries with demonstrated enforcement.
+Use actual authorization markers or registered scope-aware libraries with demonstrated enforcement.
 
-Preserve:
-
-- Empty `UNFILTERED_READ_ALLOWLIST`.
-- Existing `RLS_EXEMPT_TABLES`.
-- Existing privileged database exceptions.
-- Existing system-tenant exceptions.
-- `src/__tests__/fixtures/tenant-isolation-allowlist.json` bypass boundaries.
+Preserve the empty `UNFILTERED_READ_ALLOWLIST`, existing `RLS_EXEMPT_TABLES`, privileged database exceptions, system-tenant exceptions and `src/__tests__/fixtures/tenant-isolation-allowlist.json` boundaries.
 
 ## 9. Atomic Transition Algorithm
 
@@ -524,28 +538,28 @@ Preserve:
 Within `withTenantTransaction`:
 
 1. Resolve the authenticated tenant-local actor and attendance subject.
-2. Lock participating local user rows in deterministic identifier order. Always lock the subject.
-3. Revalidate current identity, applicable memberships, subject employment and branch scope.
+2. Lock participating user rows in deterministic identifier order. Always lock the subject.
+3. Revalidate identity, memberships, subject employment and branch scope.
 4. For correction, verify fresh `manageEmployees`, distinct actor and subject, and target branch eligibility.
 5. Build the station 1.10 reservation using the authenticated actor.
 6. Call `runIdempotentWrite`.
 7. For completed reservations, authorize persisted resource, branch and subject before replay.
-8. For a new QR operation, authenticate the challenge and validate tenant and intended branch.
-9. Validate the active salon hierarchy.
-10. Lock applicable tenant settings, branch coordination state and attendance state in consistent order.
-11. Capture authoritative recording time after required blocking locks.
-12. Validate the QR window or establish/reuse the authorized correction submission window.
-13. Resolve the effective instant and validate applicable business-date and chronology rules.
-14. Check personal consumption and transition eligibility.
-15. Insert or conditionally close the interval.
-16. Insert the immutable consumption using source-specific evidence.
-17. For correction, await the transactional activity-log insertion.
-18. Complete the successful retry result when applicable.
-19. Commit together.
+8. For a new QR action, authenticate the challenge and validate tenant and intended branch.
+9. Validate active salon hierarchy.
+10. Lock applicable tenant settings, branch coordination and attendance state.
+11. Obtain current authorized branch and tenant timezone inputs.
+12. Capture authoritative recording time after required blocking locks.
+13. Resolve the effective timezone through the existing shared resolver.
+14. Validate the QR window or establish/reuse the correction submission window.
+15. Resolve the effective instant and enforce business-date and chronology rules.
+16. Check personal consumption and transition eligibility.
+17. Insert or conditionally close the interval with effective calendar evidence.
+18. Insert immutable source-specific consumption.
+19. For correction, await transactional activity-log insertion.
+20. Complete the successful retry result when applicable.
+21. Commit together.
 
-Any failed attendance mutation, consumption, correction audit or retry completion rolls back the entire attendance transaction.
-
-Map named database conflicts outside an aborted transaction.
+Map named constraint conflicts outside an aborted transaction.
 
 The independently committed limiter remains unaffected.
 
@@ -570,7 +584,7 @@ A stale identifier cannot close a replacement interval.
 
 Use `logActivityTx` from `src/lib/utils/activity-log.ts` on the current transaction.
 
-| Existing activity-log value | Required content |
+| Activity-log value | Required content |
 |---|---|
 | `tenantId` | Current tenant |
 | `userId` | Authenticated manager |
@@ -585,9 +599,7 @@ Use `logActivityTx` from `src/lib/utils/activity-log.ts` on the current transact
 | `metadata.occurredAt` | Effective instant |
 | `metadata.recordedAt` | Authoritative recording instant |
 
-Do not issue another transaction for the audit.
-
-Do not swallow an insertion failure.
+Audit insertion failure aborts the transaction.
 
 No audit is created on rejection or committed replay.
 
@@ -599,17 +611,17 @@ Use existing station 1.10 storage.
 
 - QR scope `attendance.clock.v1`.
 - Correction scope `attendance.manager-correction.v1`.
-- The actor is the authenticated local recorder.
-- Bind the applicable account membership.
-- Bind the subject, branch, action and expected interval.
-- Hash the complete canonical request, including the normalized reason and any explicit effective instant.
+- Bind authenticated local recorder and applicable membership.
+- Bind subject, branch, action and expected interval.
+- Hash the complete canonical request, including normalized reason and explicit effective instant where applicable.
 - Preserve omission of `occurredAt` in the fingerprint when server-now behavior is requested.
-- Persist the successful response, actual branch and interval ID.
-- Never persist the raw correction request or reason in the retry response.
+- Persist successful response, actual branch and interval ID.
+- Never persist raw correction request or reason in the retry response.
+- Reauthorize completed results without recalculating original calendar evidence or applying a new correction-date bound.
 
 ## 10. Tenant Deletion
 
-Extend `src/lib/billing/delete-tenant.ts` within the existing authorized deletion transaction and safeguards.
+Extend `src/lib/billing/delete-tenant.ts` within existing authorized deletion safeguards.
 
 Delete target-owned data in dependency order.
 
@@ -629,20 +641,21 @@ Exercise the complete flow with normal triggers enabled and mixed-source attenda
 
 ## 11. Migration Verification
 
-- M-47 has a number assigned by PM.
+- PM assigns the M-47 number.
 - Add a contiguous SQL migration in `drizzle/`.
 - Add its journal entry with increasing `when`.
 - Generate the applicable snapshot.
 - Apply from an empty PGlite database.
 - Verify transaction compatibility without migration-local BEGIN or COMMIT.
 - Verify four tables, constraints, indexes, grants and RLS.
-- Verify both source branches of the CHECK constraints with valid, invalid and null combinations.
-- Verify the composite recorder foreign key rejects a foreign-tenant recorder.
+- Verify valid, invalid and null combinations for both source branches.
+- Verify composite recorder references reject foreign-tenant recorders.
 - Verify QR actions cannot carry manual reasons.
 - Verify manual actions cannot carry signing evidence or identify the subject as recorder.
 - Verify source-independent submission-window uniqueness.
 - Verify existing platform grants remain unchanged.
+- Verify existing timezone column definitions remain unchanged.
 - Confirm clean schema generation.
 - Do not backfill attendance or permission overrides.
-- Confirm absent configuration resolves to 30 seconds.
+- Confirm absent rotation configuration resolves to 30 seconds.
 
