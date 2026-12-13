@@ -374,6 +374,18 @@ interface SeedInput {
   autoPosted?: boolean
   postingNote?: string | null
   edition?: number
+  /**
+   * The membership of the statement: the events it reports and the carried
+   * sources it consumes.
+   *
+   * The membership is written while the statement is a DRAFT: a line is
+   * inserted only into a draft, and the claim of an approved statement is
+   * written by the approval.
+   */
+  eventIds?: readonly string[]
+  carrySourceIds?: readonly string[]
+  /** Whether the lines of the membership are claimed. */
+  claimed?: boolean
 }
 
 /** A salon statement written with the columns of data-model.md section 2. */
@@ -405,6 +417,26 @@ async function seedStatement(input: SeedInput): Promise<string> {
       '2026-11-01T08:00:00.000Z',
     ],
   )
+  // The membership of the statement is written while it is a DRAFT: a line
+  // is inserted only into a draft, and the claim of an approved statement is
+  // written by the approval.
+  const tenantId = input.tenantId ?? ids.tenantA
+  const claimed = input.claimed ?? false
+  for (const eventId of input.eventIds ?? []) {
+    await fixture.query(
+      'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, claimed)' +
+        ' VALUES ($1, $2, $3, $4)',
+      [tenantId, id, eventId, claimed],
+    )
+  }
+  for (const sourceId of input.carrySourceIds ?? []) {
+    await fixture.query(
+      'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, carry_from_id, claimed)' +
+        ' VALUES ($1, $2, $3, $4)',
+      [tenantId, id, sourceId, claimed],
+    )
+  }
+
   if (approved) {
     await fixture.query(
       "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
@@ -435,34 +467,6 @@ async function seedStatement(input: SeedInput): Promise<string> {
     )
   }
   return id
-}
-
-async function linkEvents(
-  statementId: string,
-  eventIds: readonly string[],
-  claimed: boolean,
-  tenantId: string = ids.tenantA,
-): Promise<void> {
-  for (const eventId of eventIds) {
-    await fixture.query(
-      'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, claimed)' +
-        ' VALUES ($1, $2, $3, $4)',
-      [tenantId, statementId, eventId, claimed],
-    )
-  }
-}
-
-async function linkCarry(
-  statementId: string,
-  sourceId: string,
-  claimed: boolean,
-  tenantId: string = ids.tenantA,
-): Promise<void> {
-  await fixture.query(
-    'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, carry_from_id, claimed)' +
-      ' VALUES ($1, $2, $3, $4)',
-    [tenantId, statementId, sourceId, claimed],
-  )
 }
 
 const ACCOUNTING = {
@@ -522,8 +526,9 @@ async function seedPayable(amounts: readonly string[]): Promise<string> {
     status: 'approved',
     disposition: 'payable',
     totalAmount: sumThousandths(entries.map((entry) => entry.amount)),
+      eventIds: entries.map((entry) => entry.id),
+      claimed: true,
   })
-  await linkEvents(id, entries.map((entry) => entry.id), true)
   return id
 }
 
@@ -576,8 +581,9 @@ describe('station 4.6 US4: the CSV export contract and its authorization (PGlite
       status: 'approved',
       disposition: 'payable',
       totalAmount: sumThousandths(entries.map((entry) => entry.amount)),
+      eventIds: entries.map((entry) => entry.id),
+      claimed: true,
     })
-    await linkEvents(id, entries.map((entry) => entry.id), true)
 
     const response = await exportCsv(id, '?page=1&pageSize=1')
     expect(response.status).toBe(200)
@@ -650,8 +656,9 @@ describe('station 4.6 US4: the CSV export contract and its authorization (PGlite
       status: 'approved',
       disposition: 'payable',
       totalAmount: sumThousandths(frozen.map((entry) => entry.amount)),
+      eventIds: frozen.map((entry) => entry.id),
+      claimed: true,
     })
-    await linkEvents(id, frozen.map((entry) => entry.id), true)
 
     // The ledger moves on after the approval.
     fixture.setOperationInstant('2026-11-20T09:00:00.000Z')
@@ -680,8 +687,9 @@ describe('station 4.6 US4: the CSV export contract and its authorization (PGlite
       payoutNo: 'PAY-000903',
       status: 'draft',
       totalAmount: sumThousandths(entries.map((entry) => entry.amount)),
+      eventIds: entries.map((entry) => entry.id),
+      claimed: false,
     })
-    await linkEvents(id, entries.map((entry) => entry.id), false)
 
     const { text } = await fileOf(await exportCsv(id))
     const records = recordsOf(text)
@@ -774,10 +782,10 @@ describe('station 4.6 US4: the CSV export contract and its authorization (PGlite
       status: 'approved',
       disposition: 'payable',
       totalAmount: '5.500',
+      carrySourceIds: [source, second],
+      eventIds: entries.map((entry) => entry.id),
+      claimed: true,
     })
-    await linkEvents(id, entries.map((entry) => entry.id), true)
-    await linkCarry(id, source, true)
-    await linkCarry(id, second, true)
 
     const { text } = await fileOf(await exportCsv(id))
     const records = recordsOf(text)
@@ -954,8 +962,9 @@ describe('station 4.6 US4: the CSV export contract and its authorization (PGlite
       status: 'approved',
       disposition: 'payable',
       totalAmount: sumThousandths(entries.map((entry) => entry.amount)),
+      eventIds: entries.map((entry) => entry.id),
+      claimed: true,
     })
-    await linkEvents(mine, entries.map((entry) => entry.id), true)
 
     const foreign = await seedStatement({
       payoutNo: 'PAY-000914',

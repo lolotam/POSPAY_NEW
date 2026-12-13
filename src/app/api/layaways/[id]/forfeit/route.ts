@@ -6,8 +6,8 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { addMoney, compareMoney, parseMoneyInput, percentOf, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { postLayawayForfeitToGL } from '@/lib/accounting/auto-post'
-import { reverseGLEntries } from '@/lib/accounting/gl'
+import { planLayawayForfeitPosting, postLayawayForfeitToGL } from '@/lib/accounting/auto-post'
+import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -157,6 +157,20 @@ export async function POST(
         refundProcessed = true
       }
     }
+
+    // The ledger writes of this transaction span TWO fiscal years: the year
+    // of the deposit that is reversed, and the year of the forfeit that is
+    // posted (the current year of the company).
+    //
+    // The plan of the transaction collects them BEFORE the first write, so the
+    // locks are taken in ONE order (the years by identifier, then the accounts
+    // by identifier). A transaction that took an account and then the row of a
+    // year would wait for the closing of that year while the closing waits
+    // for the account (P1 of the review of PR 168).
+    await planGLReversals(tx, session.user.tenantId, [
+      { voucherType: 'layaway_payment', voucherId: id },
+    ])
+    await planLayawayForfeitPosting(tx, session.user.tenantId)
 
     // Reverse original layaway payment GL entries (Dr Cash, Cr Advance).
     //

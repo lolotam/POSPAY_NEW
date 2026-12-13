@@ -6,7 +6,7 @@ import { withTenant, withTenantTransaction } from '@/lib/db'
 import { payrollRuns, salarySlips } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { reverseGLEntries } from '@/lib/accounting/gl'
+import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { cancelPayrollRunSchema } from '@/lib/validation/schemas/hr'
@@ -63,6 +63,32 @@ export async function POST(
         return { error: NextResponse.json({ error: 'Payroll run is already cancelled' }, { status: 400 }) }
       }
 
+      // The slips of the run are read BEFORE the first write of the ledger:
+      // the plan of the transaction must know every voucher it reverses.
+      const slips = await db.query.salarySlips.findMany({
+        where: eq(salarySlips.payrollRunId, id),
+      })
+
+      // The ledger writes of this transaction span every fiscal year of the
+      // vouchers it reverses: the voucher of the run and the vouchers of the
+      // slips that were submitted on their own.
+      //
+      // The plan of the transaction collects them BEFORE the first write, so
+      // the locks are taken in ONE order (the years by identifier, then the
+      // accounts by identifier). A transaction that took an account and then
+      // the row of a year would wait for the closing of that year while the
+      // closing waits for the account (P1 of the review of PR 168).
+      const glVouchers: { voucherType: string; voucherId: string }[] = []
+      if (run.status === 'completed') {
+        glVouchers.push({ voucherType: 'payroll_run', voucherId: id })
+      }
+      for (const slip of slips) {
+        if (slip.status === 'submitted') {
+          glVouchers.push({ voucherType: 'salary_slip', voucherId: slip.id })
+        }
+      }
+      await planGLReversals(db, session.user.tenantId, glVouchers)
+
       // Reverse GL entries if the run was completed (had GL entries posted).
       //
       // A reversal that cannot be written is NOT swallowed: the transaction
@@ -75,10 +101,6 @@ export async function POST(
       }
 
       // Cancel all associated salary slips
-      const slips = await db.query.salarySlips.findMany({
-        where: eq(salarySlips.payrollRunId, id),
-      })
-
       const slipIds: string[] = []
       for (const slip of slips) {
         if (slip.status !== 'cancelled') {

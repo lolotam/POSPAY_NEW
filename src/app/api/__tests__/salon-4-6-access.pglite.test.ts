@@ -1133,4 +1133,61 @@ describe('station 4.6 foundation: the access and replay boundaries of the salon 
       await setRole(ids.payerA, 'accounts_manager')
     }
   }, 300_000)
+
+  // ---------------------------------------------------------------------
+  // Station 4.6, P3 of the review of PR 168: the actor of an operation is
+  // resolved from the row of the person in the company. A session of the
+  // account portal carries the id of the ACCOUNT, and the resolver of the
+  // application takes the FIRST row of that account it finds: an account
+  // that names several rows of the company has no decided role, and the
+  // operation must be refused as AMBIGUOUS_ACTOR.
+  // ---------------------------------------------------------------------
+
+  it('refuses the approval and the settlement when the account of the session names several rows of the company', async () => {
+    // A second row of the same account, with another role.
+    const second = randomUUID()
+    await fixture.query(
+      'INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role,' +
+        ' access_mode, is_active, account_id)' +
+        " VALUES ($1, $2, 'dual-second@salon46a.test', 'h', 'Dual actor second', 'cashier'," +
+        " 'company', true, $3)",
+      [second, ids.tenantA, ids.accountDualA],
+    )
+    try {
+      // The session of the account portal carries the id of the ACCOUNT, and
+      // the row of the person is found through the account.
+      const account = await fixture.session(ids.dualA, ids.tenantA)
+      const session = { ...account, user: { ...account.user, id: ids.accountDualA } }
+      mockAuthWithCompany.mockResolvedValue(session)
+      // The resolver of the application finds ONE row of the account (the
+      // first one), and the route passes it as the actor of the operation.
+      mockResolveUserIdRequired.mockResolvedValue(ids.dualA)
+
+      const approve = await callRoute(
+        APPROVE_ROUTE,
+        'POST',
+        postRequest('/api/salon-statements/' + UNKNOWN_STATEMENT + '/approve', {
+          reviewDigest: UNREVIEWED_DIGEST,
+        }),
+        { id: UNKNOWN_STATEMENT },
+      )
+      expect(approve.status).toBe(403)
+      expect(String(((await approve.json()) as Record<string, unknown>).code ?? '')).toBe(
+        'AMBIGUOUS_ACTOR',
+      )
+
+      const pay = await callRoute(
+        PAY_ROUTE,
+        'POST',
+        postRequest('/api/salon-statements/' + UNKNOWN_STATEMENT + '/pay', TRANSFER),
+        { id: UNKNOWN_STATEMENT },
+      )
+      expect(pay.status).toBe(403)
+      expect(String(((await pay.json()) as Record<string, unknown>).code ?? '')).toBe(
+        'AMBIGUOUS_ACTOR',
+      )
+    } finally {
+      await fixture.query('DELETE FROM public.users WHERE id = $1', [second])
+    }
+  }, 300_000)
 })

@@ -1379,10 +1379,24 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
       if (!text.includes('UPDATE commission_payouts')) return
       if (!text.includes('approved')) return
       injected = true
+      // The competing claim is written the way the APPROVAL writes it: the
+      // line joins the draft of the other statement, the statement is
+      // approved afterwards, and the claim follows the approval. An ordinary
+      // session never inserts a claimed line, and a line is inserted only
+      // into a draft.
       await client.query(
         'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, claimed)' +
-          ' VALUES ($1, $2, $3, true)',
+          ' VALUES ($1, $2, $3, false)',
         [ids.tenantA, other, eventId],
+      )
+      await client.query(
+        "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+          " approved_at = $3::timestamptz, disposition = 'payable' WHERE id = $1",
+        [other, ids.managerA, '2026-12-15T07:00:00.000Z'],
+      )
+      await client.query(
+        'UPDATE public.salon_statement_lines SET claimed = true WHERE tenant_id = $1 AND payout_id = $2',
+        [ids.tenantA, other],
       )
     }
 

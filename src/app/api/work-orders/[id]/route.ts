@@ -8,7 +8,7 @@ import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/uti
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { reverseGLEntries } from '@/lib/accounting/gl'
+import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
@@ -491,18 +491,52 @@ export async function PUT(
       // When work order is cancelled, clear links from appointments and estimate items
       // This allows users to re-convert from the same appointment/estimate
       if (status === 'cancelled') {
+        // Issue 12: Void all associated payments
+        // Station 1.9, K6: the payments and the invoice of the work order
+        // carry the branch of the work order, which was checked above, so
+        // they are inside the scope of the person as well.
+        //
+        // The payments are voided BEFORE the plan of the locks of the ledger,
+        // because the plan must know every voucher the transaction reverses.
+        const voidedPayments =
+          currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided
+            ? await tx.update(payments)
+                .set({ voidedAt: eventTime })
+                .where(eq(payments.saleId, sale.id))
+                .returning({ id: payments.id })
+            : []
+
+        // The ledger writes of this transaction span every fiscal year of the
+        // vouchers it reverses: the sale, its gift card, its payments, the
+        // credit payment and the two WIP vouchers of the work order.
+        //
+        // The plan of the transaction collects them BEFORE the first write, so
+        // the locks are taken in ONE order (the years by identifier, then the
+        // accounts by identifier). A transaction that took an account and then
+        // the row of a year would wait for the closing of that year while the
+        // closing waits for the account (P1 of the review of PR 168).
+        const glVouchers: { voucherType: string; voucherId: string }[] = []
+        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
+          glVouchers.push(
+            { voucherType: 'sale', voucherId: sale.id },
+            { voucherType: 'gift_card_sale', voucherId: sale.id },
+            { voucherType: 'payment', voucherId: sale.id },
+            ...voidedPayments.map((payment) => ({
+              voucherType: 'payment',
+              voucherId: payment.id,
+            })),
+            { voucherType: 'credit_payment', voucherId: sale.id },
+          )
+        }
+        glVouchers.push({ voucherType: 'work_order_part', voucherId: id })
+        if (!saleAlreadyVoided) {
+          glVouchers.push({ voucherType: 'work_order_invoice', voucherId: id })
+        }
+        await planGLReversals(tx, session.user.tenantId, glVouchers)
+
         // If cancelling an invoiced work order, void the sale and reverse credit transactions
         if (currentWorkOrder.status === 'invoiced') {
           if (sale && !saleAlreadyVoided) {
-            // Issue 12: Void all associated payments
-            // Station 1.9, K6: the payments and the invoice of the work order
-            // carry the branch of the work order, which was checked above, so
-            // they are inside the scope of the person as well.
-            const voidedPayments = await tx.update(payments)
-              .set({ voidedAt: eventTime })
-              .where(eq(payments.saleId, sale.id))
-              .returning({ id: payments.id })
-
             // Reverse GL entries for the sale (all voucher types)
             await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
             await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)

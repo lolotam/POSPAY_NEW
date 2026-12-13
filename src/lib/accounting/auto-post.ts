@@ -1,7 +1,7 @@
 // Auto-posting functions for sales, purchases, and payments
 // Called from existing API routes to create GL entries automatically
 
-import { createGLEntries, reverseGLEntries, type GLEntryInput } from './gl'
+import { createGLEntries, planGLPosting, reverseGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
@@ -2000,6 +2000,30 @@ interface LayawayForfeitPostingData {
   forfeitedAmount: number
   customerId: string
   costCenterId?: string | null
+}
+
+/**
+ * Declares the fiscal year and the accounts of the forfeit of a layaway in the
+ * plan of the locks of the transaction.
+ *
+ * The forfeit is posted in the CURRENT fiscal year of the company, and the
+ * deposit it reverses sits in the year of the deposit. A transaction that
+ * writes both must know the two years BEFORE its first write, or it takes an
+ * account and then the row of a year, and it waits for the closing of that
+ * year while the closing waits for the account (P1 of the review of PR 168).
+ *
+ * @param tx - The transaction of the caller
+ * @param tenantId - The company of the layaway
+ */
+export async function planLayawayForfeitPosting(tx: DbOrTx, tenantId: string): Promise<void> {
+  const config = await getAccountingConfig(tx, tenantId)
+  if (!config || !config.autoPostSales) return
+  if (!config.currentFiscalYearId) return
+
+  planGLPosting(tx, {
+    fiscalYearIds: [config.currentFiscalYearId],
+    accountIds: [config.defaultAdvanceReceivedAccountId, config.defaultIncomeAccountId],
+  })
 }
 
 export async function postLayawayForfeitToGL(

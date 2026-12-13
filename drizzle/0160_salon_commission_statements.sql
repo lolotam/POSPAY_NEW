@@ -329,6 +329,24 @@ DECLARE
   source public.commission_payouts%ROWTYPE;
   destination_status text;
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    -- A claimed line is EVIDENCE: it is written by the APPROVAL of its
+    -- statement, which claims the lines of the draft it approves. An
+    -- ordinary session never inserts a claimed line.
+    --
+    -- The privileged path (the login that bypasses RLS) is the one the
+    -- controlled erasure of the tenant uses, and it is the one the DELETE
+    -- branch of this guard exempts: it is the only one that may write a
+    -- claimed line by hand.
+    IF NEW.claimed AND NOT EXISTS (
+      SELECT 1 FROM pg_roles
+      WHERE rolname = current_user AND (rolsuper OR rolbypassrls)
+    ) THEN
+      RAISE EXCEPTION 'A claimed statement line is refused: it is written by the approval of its statement, never inserted (payout %)', NEW.payout_id
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
   IF TG_OP = 'DELETE' THEN
     IF NOT EXISTS (
       SELECT 1 FROM pg_roles
@@ -377,6 +395,17 @@ BEGIN
     IF destination.origin <> 'salon' THEN
       RAISE EXCEPTION 'A statement line is refused on a payout that is not a salon statement (payout %)', NEW.payout_id
         USING ERRCODE = '23514';
+    END IF;
+
+    -- A line belongs to a DRAFT: the membership of an approved statement is
+    -- evidence, and it is never extended by an insert (the approval claims
+    -- the lines of a draft, it never adds one).
+    --
+    -- The rule holds for every session, the privileged path of the erasure
+    -- included: the evidence of an approved statement is frozen.
+    IF TG_OP = 'INSERT' AND destination.status <> 'draft' THEN
+      RAISE EXCEPTION 'A statement line is refused on a statement that is not a draft: the membership of an approved statement is evidence (payout %)', NEW.payout_id
+        USING ERRCODE = '42501';
     END IF;
 
     -- The claim of a line is written by the APPROVAL of its statement, and

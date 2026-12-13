@@ -80,6 +80,25 @@ function permissionRefusal(surface: SalonStatementSurface): NextResponse {
 }
 
 /**
+ * The refusal of an account that names SEVERAL people of the company.
+ *
+ * The role of the person is not decided when the account of the session has
+ * several rows in the company, and the refusal says so with its own code:
+ * AMBIGUOUS_ACTOR is the code the helper of the fresh permission answers
+ * with, and the caller of the helper must not hide it behind FORBIDDEN.
+ */
+function ambiguousActorRefusal(): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        'This account has several people in the company, so the role of the person is not decided. Ask an administrator of the company to fix it.',
+      code: 'AMBIGUOUS_ACTOR',
+    },
+    { status: 403 },
+  )
+}
+
+/**
  * The refusal of an actor whose membership is no longer active. The error
  * table names one code for both refusals, so the answer carries FORBIDDEN too
  * and explains the corrective action.
@@ -143,8 +162,15 @@ async function effectivePermissionRefusal(
  * The id of the session is the row of the person when the company has a row
  * with that id. It is not always: a session of the account portal carries the
  * id of the ACCOUNT, and the row of the person is then found through the
- * account (P1-1 of the fourth review). The account that names several rows
- * is left to the helper, which refuses it as ambiguous.
+ * account (P1-1 of the fourth review).
+ *
+ * An account that names SEVERAL rows of the company leaves the role of the
+ * person undecided, and every row counts, active or not. The refusal is
+ * AMBIGUOUS_ACTOR, the code of the helper of the fresh permission, and it
+ * is answered BEFORE the row a caller resolved on its own: the resolver of
+ * the application takes the FIRST row of the account it finds, and the row it
+ * takes must never decide the role of the person (P3 of the review of PR
+ * 168).
  *
  * @param db - The tenant handle of the request
  * @param session - The company session of the actor
@@ -154,8 +180,31 @@ async function resolveActorId(
   db: SalonStatementGuardDb,
   session: CompanySession,
   given?: string | null,
-): Promise<string | null> {
+): Promise<ActorResolution> {
   const tenantId = session.user.tenantId
+  const accountId = session.user.accountId
+
+  // The rows of the account of the session, in this company.
+  const accountRows = accountId
+    ? await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
+    : []
+
+  // The id of the session is the row of the person when the company has a
+  // row with that id: the person is named, and the account of the session is
+  // never a second chance for a row that does not exist.
+  const [sessionRow] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.id, session.user.id)))
+    .limit(1)
+
+  if (!sessionRow && accountRows.length > 1) {
+    return { kind: 'ambiguous' }
+  }
+
   const candidates = [...new Set([given, session.user.id].filter((value): value is string => Boolean(value)))]
   for (const candidate of candidates) {
     const [row] = await db
@@ -163,21 +212,20 @@ async function resolveActorId(
       .from(users)
       .where(and(eq(users.tenantId, tenantId), eq(users.id, candidate)))
       .limit(1)
-    if (row) return row.id
+    if (row) return { kind: 'resolved', id: row.id }
   }
 
-  const accountId = session.user.accountId
-  if (!accountId) return null
-
-  const rows = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
-
-  // Several rows of the same account are refused by the helper itself, which
-  // knows the difference between an active row and a deactivated one.
-  return rows.length === 1 ? rows[0].id : null
+  // The account that names exactly one row of the company: that row is the
+  // person. An account that names none has no person at all.
+  if (accountRows.length === 1) return { kind: 'resolved', id: accountRows[0].id }
+  return { kind: 'unknown' }
 }
+
+/** The row of the person, or the reason there is none. */
+type ActorResolution =
+  | { kind: 'resolved'; id: string }
+  | { kind: 'ambiguous' }
+  | { kind: 'unknown' }
 
 /**
  * Authorizes one operation of the station against the current state of the
@@ -198,12 +246,19 @@ export async function authorizeSalonStatementOperation(
   // The row of the person is resolved inside this transaction: the session
   // may carry the id of the ACCOUNT, and the row of the person is then found
   // through the account (P1-1 of the fourth review).
-  const actorId = await resolveActorId(db, session, userId)
-  if (!actorId) {
+  const resolution = await resolveActorId(db, session, userId)
+  if (resolution.kind === 'ambiguous') {
+    // The account of the session names several people of the company: the
+    // role of the person is not decided, and the operation is refused with
+    // its own code.
+    return { refusal: ambiguousActorRefusal(), actor: null }
+  }
+  if (resolution.kind === 'unknown') {
     // The helper refuses a person it cannot name; this is the second lock on
     // the same door.
     return { refusal: permissionRefusal(surface), actor: null }
   }
+  const actorId = resolution.id
 
   // The effective permission is read from the database, inside this
   // transaction, before anything is read or written.
@@ -269,8 +324,10 @@ export function salonStatementReplayGuard(
     // The row of the person is resolved again: the person who asks for the
     // stored answer may be a session of the account (P1-1 of the fourth
     // review).
-    const actorId = await resolveActorId(db, session)
-    if (!actorId) return permissionRefusal(surface)
+    const resolution = await resolveActorId(db, session)
+    if (resolution.kind === 'ambiguous') return ambiguousActorRefusal()
+    if (resolution.kind === 'unknown') return permissionRefusal(surface)
+    const actorId = resolution.id
 
     // The effective permission is read again, from the database, before the
     // stored answer is released to the person who asks for it now.

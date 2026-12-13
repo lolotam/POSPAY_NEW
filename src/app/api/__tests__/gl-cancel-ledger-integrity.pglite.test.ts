@@ -35,15 +35,45 @@ jest.setTimeout(900_000)
 
 let pglite: PGliteType
 
+/**
+ * The statements of the session, in the order they ran.
+ *
+ * The order of the locks of the ledger is read from them: a fiscal year is
+ * locked with a KEY SHARE, an account with a NO KEY UPDATE, and the closing
+ * of a year takes the row of the year with FOR UPDATE. A transaction that
+ * writes two years must lock BOTH of them before its first account, or it
+ * waits for the closing of the second year while it holds an account, and
+ * the closing waits for the account (P1 of the review of PR 168).
+ */
+const mockRecordedSql: string[] = []
+
 jest.mock('@/lib/db/pool', () => {
+  const textOf = (q: unknown): string =>
+    typeof q === 'string' ? q : String((q as { text?: string } | null)?.text ?? '')
   const makePool = () => {
     const pool = pgliteAsPool(pglite)
     return {
       ...pool,
-      query: async (
-        q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
-        v?: unknown[],
-      ) => (await pool.connect()).query(q, v),
+      connect: async () => {
+        const client = await pool.connect()
+        const original = client.query.bind(client)
+        return {
+          ...client,
+          query: async (q: unknown, v?: unknown[]) => {
+            mockRecordedSql.push(textOf(q))
+            return original(q as string, v)
+          },
+        }
+      },
+      query: async (q: unknown, v?: unknown[]) => {
+        const client = await pool.connect()
+        try {
+          mockRecordedSql.push(textOf(q))
+          return await client.query(q as string, v)
+        } finally {
+          client.release()
+        }
+      },
     }
   }
   return {
@@ -205,6 +235,30 @@ async function stockMovementCount(): Promise<number> {
     .from(schema.stockMovements)
     .where(eq(schema.stockMovements.tenantId, TENANT_ID))
   return rows.length
+}
+
+/**
+ * Every fiscal year of the transaction is locked before its first account.
+ *
+ * The order of the locks is the safety net against the closing of a year: the
+ * closing takes the row of the year and then the accounts, so a transaction
+ * that takes an account and then the row of a year would wait for the closing
+ * while the closing waits for the account (P1 of the review of PR 168).
+ */
+function expectYearsLockedBeforeAccounts(): void {
+  const years = mockRecordedSql
+    .map((text, index) => ({ text, index }))
+    .filter(({ text }) => /fiscal_years/i.test(text) && /for key share/i.test(text))
+    .map(({ index }) => index)
+  const firstAccount = mockRecordedSql.findIndex(
+    (text) => /chart_of_accounts/i.test(text) && /for no key update/i.test(text),
+  )
+
+  expect(years.length).toBeGreaterThan(0)
+  expect(firstAccount).toBeGreaterThanOrEqual(0)
+  for (const year of years) {
+    expect(year).toBeLessThan(firstAccount)
+  }
 }
 
 function jsonRequest(url: string, body: unknown): NextRequest {
@@ -408,6 +462,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('work_order_part', workOrderId, '2025-06-30', FY2025)
     await seedVoucher('work_order_invoice', workOrderId, '2026-02-28', FY2026)
 
+    mockRecordedSql.length = 0
     const response = await updateWorkOrder(
       jsonRequest(`http://localhost/api/work-orders/${workOrderId}`, {
         status: 'cancelled',
@@ -420,6 +475,8 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     // Both reversals are written: the year of 2025 and the year of 2026.
     expect(await reversalLegs('work_order_part')).toBe(2)
     expect(await reversalLegs('work_order_invoice')).toBe(2)
+    // The two years are locked before the first account of the transaction.
+    expectYearsLockedBeforeAccounts()
 
     const [workOrder] = await db
       .select()
@@ -446,6 +503,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     })
     await seedVoucher('layaway_payment', layawayId, '2025-06-30', FY2025)
 
+    mockRecordedSql.length = 0
     const response = await forfeitLayaway(
       postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
         refundPercentage: 0,
@@ -458,6 +516,9 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     // The deposit of 2025 is reversed, and the forfeit of 2026 is posted.
     expect(await reversalLegs('layaway_payment')).toBe(2)
     expect(await voucherLegs('layaway_forfeit', layawayId)).toBe(2)
+    // The year of the deposit and the year of the forfeit are locked before
+    // the first account of the transaction.
+    expectYearsLockedBeforeAccounts()
 
     const [layaway] = await db
       .select()
@@ -501,6 +562,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('payroll_run', runId, '2025-06-30', FY2025)
     await seedVoucher('salary_slip', slipId, '2026-02-28', FY2026)
 
+    mockRecordedSql.length = 0
     const response = await cancelPayrollRun(
       postRequest(`http://localhost/api/payroll-runs/${runId}/cancel`, {
         cancellationReason: 'The run was wrong',
@@ -511,6 +573,8 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(response?.status).toBe(200)
     expect(await reversalLegs('payroll_run')).toBe(2)
     expect(await reversalLegs('salary_slip')).toBe(2)
+    // The two years are locked before the first account of the transaction.
+    expectYearsLockedBeforeAccounts()
 
     const [run] = await db
       .select()
@@ -538,6 +602,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('sale', saleId, '2025-06-30', FY2025)
     await seedVoucher('payment', saleId, '2026-02-28', FY2026)
 
+    mockRecordedSql.length = 0
     const response = await voidSale(
       jsonRequest(`http://localhost/api/sales/${saleId}`, { voidReason: 'The customer returned it' }),
       { params: Promise.resolve({ id: saleId }) },
@@ -546,6 +611,8 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(response?.status).toBe(200)
     expect(await reversalLegs('sale')).toBe(2)
     expect(await reversalLegs('payment')).toBe(2)
+    // The two years are locked before the first account of the transaction.
+    expectYearsLockedBeforeAccounts()
 
     const [sale] = await db.select().from(schema.sales).where(eq(schema.sales.id, saleId))
     expect(sale.status).toBe('void')

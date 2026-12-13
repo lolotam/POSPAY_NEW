@@ -220,6 +220,23 @@ async function insertLine(input: {
   )
 }
 
+/**
+ * A CLAIMED line of a draft, written on the privileged path.
+ *
+ * The guard of the membership refuses an insert of a claimed line by an
+ * ordinary session: the claim is written by the approval of the statement.
+ * The privileged path (the login that bypasses RLS) is the one the guard
+ * exempts, and it is the one this helper uses.
+ */
+async function insertClaimedLine(input: {
+  tenantId: string
+  payoutId: string
+  eventId?: string | null
+  carryFromId?: string | null
+}): Promise<void> {
+  await insertLine({ ...input, claimed: true })
+}
+
 describe('station 4.6 foundation: the migration and the persistence of the salon commission statement (PGlite)', () => {
   const legacyPayoutA = '0000d001-1111-4111-8111-111111114601'
   const legacyPayoutB = '0000d002-1111-4111-8111-111111114602'
@@ -481,26 +498,27 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
         disposition: 'carry_forward',
       })
 
-      await insertLine({ tenantId: ids.tenantA, payoutId: first, eventId: eventA, claimed: true })
+      await insertClaimedLine({ tenantId: ids.tenantA, payoutId: first, eventId: eventA })
 
       // The same event twice in the same statement.
       await expectRefused(() =>
         insertLine({ tenantId: ids.tenantA, payoutId: first, eventId: eventA }),
       )
       // The same event claimed by another statement: the double recovery of a claim.
+      // The refusal is the double claim of the event, not the guard of the
+      // membership: the privileged path writes the claim.
       await expectRefused(() =>
-        insertLine({ tenantId: ids.tenantA, payoutId: second, eventId: eventA, claimed: true }),
+        insertClaimedLine({ tenantId: ids.tenantA, payoutId: second, eventId: eventA }),
       )
       // A preview of an already claimed event stays possible in another draft.
       await expect(
         insertLine({ tenantId: ids.tenantA, payoutId: second, eventId: eventA, claimed: false }),
       ).resolves.toBeUndefined()
 
-      await insertLine({
+      await insertClaimedLine({
         tenantId: ids.tenantA,
         payoutId: first,
         carryFromId: carriedSource,
-        claimed: true,
       })
       // The same carried source twice in the same statement.
       await expectRefused(() =>
@@ -508,11 +526,89 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
       )
       // The same carried source consumed by a second destination.
       await expectRefused(() =>
-        insertLine({
+        insertClaimedLine({
           tenantId: ids.tenantA,
           payoutId: second,
           carryFromId: carriedSource,
-          claimed: true,
+        }),
+      )
+    })
+
+    it('refuses the insert of a claimed line by an application role', async () => {
+      const statementId = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000311',
+        userId: ids.stylistA,
+        periodStart: '2026-02-01',
+        periodEnd: '2026-02-28',
+      })
+      const sale = await fixture.postEarn({
+        tenantId: ids.tenantA,
+        branchId: ids.branchKuwait,
+        performers: [{ userId: ids.stylistA, shareBps: 10000 }],
+        amount: '30.000',
+      })
+      const [entry] = await fixture.query<{ id: string }>(
+        'SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1 AND source_sale_id = $2',
+        [ids.tenantA, sale.saleId],
+      )
+
+      // The claim of a line is written by the APPROVAL of its statement: an
+      // ordinary session never inserts a claimed line.
+      await expectRefusedWhateverTheWording(() =>
+        fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
+          run(
+            'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed)' +
+              ' VALUES ($1, $2, $3, NULL, true)',
+            [ids.tenantA, statementId, entry.id],
+          ),
+        ),
+      )
+
+      // The same line, unclaimed, is accepted by the same session: the
+      // preview of a draft is written by the preparation.
+      await expect(
+        fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) =>
+          run(
+            'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed)' +
+              ' VALUES ($1, $2, $3, NULL, false)',
+            [ids.tenantA, statementId, entry.id],
+          ),
+        ),
+      ).resolves.toBeDefined()
+    })
+
+    it('refuses the insert of a line into a statement that is not a draft', async () => {
+      const approved = await insertSalonStatement({
+        tenantId: ids.tenantA,
+        payoutNo: 'PAY-000312',
+        userId: ids.stylistA,
+        periodStart: '2026-03-01',
+        periodEnd: '2026-03-31',
+        status: 'approved',
+        disposition: 'payable',
+        approvedBy: ids.managerA,
+        approvedAt: '2026-09-01T07:00:00.000Z',
+      })
+      const sale = await fixture.postEarn({
+        tenantId: ids.tenantA,
+        branchId: ids.branchKuwait,
+        performers: [{ userId: ids.stylistA, shareBps: 10000 }],
+        amount: '40.000',
+      })
+      const [entry] = await fixture.query<{ id: string }>(
+        'SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1 AND source_sale_id = $2',
+        [ids.tenantA, sale.saleId],
+      )
+
+      // The membership of an approved statement is EVIDENCE: it is never
+      // extended by an insert, not even by the privileged path of the
+      // controlled erasure.
+      await expectRefusedWhateverTheWording(() =>
+        insertLine({
+          tenantId: ids.tenantA,
+          payoutId: approved,
+          eventId: entry.id,
         }),
       )
     })
@@ -746,11 +842,10 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
         'SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1 AND source_sale_id = $2',
         [ids.tenantA, ownSale.saleId],
       )
-      await insertLine({
+      await insertClaimedLine({
         tenantId: ids.tenantA,
         payoutId: statementId,
         eventId: ownEntry.id,
-        claimed: true,
       })
 
       // An ordinary session may neither modify nor delete claimed evidence.

@@ -151,6 +151,45 @@ async function voidSale(saleId: string, branchId: string, instant: string): Prom
   })
 }
 
+/**
+ * A statement of the company with a CLAIMED line, written the way the
+ * approval of the station writes it.
+ *
+ * The guard of the membership refuses an insert of a claimed line, and a line
+ * is inserted only into a draft: the line joins the draft, the statement is
+ * approved afterwards, and the claim follows the approval.
+ */
+async function insertApprovedStatementWithClaim(input: {
+  payoutNo: string
+  userId: string
+  periodStart: string
+  periodEnd: string
+  eventId: string
+  totalAmount: string
+  disposition?: 'payable' | 'closed_zero' | 'carry_forward'
+}): Promise<string> {
+  const id = await insertSalonStatement({
+    payoutNo: input.payoutNo,
+    userId: input.userId,
+    periodStart: input.periodStart,
+    periodEnd: input.periodEnd,
+    status: 'draft',
+    totalAmount: input.totalAmount,
+    disposition: input.disposition,
+  })
+  await insertLine({ payoutId: id, eventId: input.eventId })
+  await fixture.query(
+    "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+      " approved_at = $3::timestamptz, disposition = $4 WHERE id = $1",
+    [id, ids.managerA, '2026-12-01T07:00:00.000Z', input.disposition ?? 'payable'],
+  )
+  await fixture.query(
+    'UPDATE public.salon_statement_lines SET claimed = true WHERE tenant_id = $1 AND payout_id = $2',
+    [ids.tenantA, id],
+  )
+  return id
+}
+
 /** The membership of a statement, in the order of the ledger. */
 async function membershipOf(payoutId: string): Promise<Array<{ kind: string; claimed: boolean }>> {
   return fixture.query<{ kind: string; claimed: boolean }>(
@@ -439,16 +478,18 @@ describe('station 4.6 US1: the ledger and the aggregates of a prepared statement
     )
 
     // An approved edition of the month that claimed the event of November.
-    const frozen = await insertSalonStatement({
+    //
+    // The membership of an approved statement is evidence: the line joins the
+    // draft, the statement is approved afterwards, and the claim follows the
+    // approval.
+    const frozen = await insertApprovedStatementWithClaim({
       payoutNo: 'PAY-000801',
       userId: ids.stylistA,
       periodStart: '2026-11-01',
       periodEnd: '2026-11-30',
-      status: 'approved',
-      disposition: 'payable',
+      eventId: firstEvent.id,
       totalAmount: '12.500',
     })
-    await insertLine({ payoutId: frozen, eventId: firstEvent.id, claimed: true })
 
     // No unclaimed event: the month is empty for a new statement.
     const none = await prepare({ userId: ids.stylistA, month: '2026-11' })
