@@ -167,6 +167,7 @@ import { DELETE as deleteInspection } from '@/app/api/work-orders/[id]/inspectio
 import { POST as uploadPhoto } from '@/app/api/work-orders/[id]/inspections/[inspectionId]/photos/route'
 import { PUT as updateWorkOrder, DELETE as deleteWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as createInvoice } from '@/app/api/work-orders/[id]/invoice/route'
+import { PUT as updateAppointment } from '@/app/api/appointments/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -200,6 +201,15 @@ const LINE_REJECTED = '0c000000-0000-4000-8000-0000000000c5'
 const WORK_ORDER_INVOICE = '0c000000-0000-4000-8000-0000000000d1'
 const SERVICE_LINE = '0c000000-0000-4000-8000-0000000000d2'
 const PART_LINE = '0c000000-0000-4000-8000-0000000000d3'
+
+/**
+ * The work order, its service line and the appointment that is linked to
+ * it: the pair the invoice of a work order and the update of an
+ * appointment both take a lock on.
+ */
+const WORK_ORDER_APPOINTMENT = '0c000000-0000-4000-8000-0000000000f1'
+const SERVICE_LINE_APPOINTMENT = '0c000000-0000-4000-8000-0000000000f2'
+const APPOINTMENT_INVOICE = '0c000000-0000-4000-8000-0000000000f3'
 
 /**
  * The two estimates of the case of the de-duplication: the one that receives
@@ -578,6 +588,56 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
   }
 
   /**
+   * A draft work order with one service and the appointment that is
+   * linked to it.
+   *
+   * The invoice of the work order completes the linked appointment, and
+   * the update of the appointment consults the status of the linked work
+   * order: the two requests take a lock on both rows of the pair.
+   */
+  async function seedAppointmentInvoiceCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.workOrders).values({
+        id: WORK_ORDER_APPOINTMENT,
+        tenantId: IDS.tenantA,
+        orderNo: 'WO-LOCK-APPOINTMENT',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        branchId: IDS.branchA1,
+        status: 'draft',
+        createdBy: IDS.ownerA,
+        subtotal: '100.000',
+        taxAmount: '0.000',
+        total: '100.000',
+      })
+      await tx.insert(schema.workOrderServices).values({
+        id: SERVICE_LINE_APPOINTMENT,
+        tenantId: IDS.tenantA,
+        workOrderId: WORK_ORDER_APPOINTMENT,
+        serviceTypeId: IDS.serviceTypeA,
+        description: 'Alpha Alignment',
+        hours: '1.00',
+        rate: '100.000',
+        amount: '100.000',
+      })
+      await tx.insert(schema.appointments).values({
+        id: APPOINTMENT_INVOICE,
+        tenantId: IDS.tenantA,
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        serviceTypeId: IDS.serviceTypeA,
+        scheduledDate: '2026-12-20',
+        scheduledTime: '09:00',
+        durationMinutes: 60,
+        status: 'arrived',
+        workOrderId: WORK_ORDER_APPOINTMENT,
+        branchId: IDS.branchA1,
+      })
+    })
+  }
+
+  /**
    * Two draft estimates and the file row that holds the bytes of the upload
    * on the second one: the source of a de-duplication.
    *
@@ -730,6 +790,10 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
 
   function workOrderUrl(id: string): string {
     return 'http://localhost/api/work-orders/' + id
+  }
+
+  function appointmentUrl(id: string): string {
+    return 'http://localhost/api/appointments/' + id
   }
 
   /** The number of deadlocks PostgreSQL detected in the database of the suite. */
@@ -1191,6 +1255,66 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
       // owns, not a file row it never owned.
       expect(rows).toHaveLength(2)
       expect(rows.filter((row) => row.attachedToId === ESTIMATE_LINK)).toHaveLength(1)
+    }, 60_000)
+  })
+
+  describe('CB-R5-01: the work order is locked before the appointment', () => {
+    it('the update of an appointment against the invoice of its work order', async () => {
+      await seedAppointmentInvoiceCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: updated, second: invoiced } = await runRace({
+        // The first lock of the update: the linked work order after the fix,
+        // the appointment before it. The barrier accepts both, so the same
+        // case proves the deadlock of the old order and the quiet of the new
+        // one.
+        afterLock: [
+          /from "work_orders"[\s\S]*for share/i,
+          /from "appointments"[\s\S]*for update/i,
+        ],
+        first: () =>
+          updateAppointment(
+            jsonRequest(appointmentUrl(APPOINTMENT_INVOICE), 'PUT', {
+              notes: 'Updated while the invoice waited',
+            }),
+            idParams(APPOINTMENT_INVOICE),
+          ),
+        second: () =>
+          createInvoice(
+            jsonRequest(workOrderUrl(WORK_ORDER_APPOINTMENT) + '/invoice', 'POST', {
+              paymentMethod: 'card',
+              paidAmount: 0,
+              creditAmount: 5,
+            }),
+            idParams(WORK_ORDER_APPOINTMENT),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The update held the work order of its appointment, and wrote its
+      // notes.
+      expect(updated.status).toBe(200)
+
+      // The invoice waited for the work order the update held, and completed
+      // the linked appointment.
+      expect(invoiced.status).toBe(200)
+
+      const state = await withoutTenant(async (tx) => {
+        const [order] = await tx
+          .select({ status: schema.workOrders.status, saleId: schema.workOrders.saleId })
+          .from(schema.workOrders)
+          .where(eq(schema.workOrders.id, WORK_ORDER_APPOINTMENT))
+        const [appointment] = await tx
+          .select({ status: schema.appointments.status, notes: schema.appointments.notes })
+          .from(schema.appointments)
+          .where(eq(schema.appointments.id, APPOINTMENT_INVOICE))
+        return { order, appointment }
+      })
+      expect(state.order?.status).toBe('invoiced')
+      expect(state.order?.saleId).toBeTruthy()
+      expect(state.appointment?.status).toBe('completed')
+      expect(state.appointment?.notes).toBe('Updated while the invoice waited')
     }, 60_000)
   })
 })

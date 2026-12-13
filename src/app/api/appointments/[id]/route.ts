@@ -124,6 +124,63 @@ export async function PUT(
 
     const userId = await resolveUserId(session)
 
+    // Spec 007, review round 5, finding CB-R5-01: the work order is locked
+    // BEFORE the appointment.
+    //
+    // The invoice of a work order locks the work order first and the
+    // appointments of that work order afterwards. This update locked the
+    // appointment first and the linked work order afterwards, so two requests
+    // that shared the pair took the two rows in the opposite order and
+    // PostgreSQL answered one of them with 40P01.
+    //
+    // The link of the appointment is therefore read WITHOUT a lock, the work
+    // order it names is locked next, and the appointment is locked after it.
+    // The link is verified again under that lock.
+    const [appointmentPreview] = await db
+      .select({
+        id: appointments.id,
+        workOrderId: appointments.workOrderId,
+        branchId: appointments.branchId,
+      })
+      .from(appointments)
+      .where(and(
+        eq(appointments.id, id),
+        eq(appointments.tenantId, session.user.tenantId),
+      ))
+
+    // Station 1.9b, B27: fail when RLS hides the appointment.
+    assertRowFoundInScope(scopeOf(session), appointmentPreview)
+
+    const parsed = await validateBody(request, updateAppointmentSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const body = parsed.data
+
+    const { customerId, vehicleId, serviceTypeId, scheduledDate, scheduledTime, durationMinutes, status, notes, createWorkOrder, warehouseId, workOrderId, cancellationReason, expectedUpdatedAt } = body
+
+    // The work orders of this request are locked before the appointment.
+    //
+    // The linked work order is only read (its status decides whether the
+    // details of the appointment may still be edited), so a share lock is
+    // enough for it.
+    const workOrderReferences: TenantReference[] = []
+    if (appointmentPreview.workOrderId) {
+      workOrderReferences.push({ kind: 'workOrder', id: appointmentPreview.workOrderId })
+    }
+    if (workOrderId) {
+      // The work order the request supplies is written by this update (its
+      // complaint is copied onto it), so it is locked for update. It is
+      // written only when the appointment has no link yet and the request is
+      // not a conversion: an appointment that has a link is refused before
+      // anything is written, and a conversion creates a work order of its own.
+      const writtenByThisUpdate = !appointmentPreview.workOrderId && !createWorkOrder
+      workOrderReferences.push({
+        kind: 'workOrder',
+        id: workOrderId,
+        lock: writtenByThisUpdate ? 'update' : 'share',
+      })
+    }
+    await assertReferencesAvailable(db, session, workOrderReferences)
+
     // Lock appointment row
     const [currentAppointment] = await db
       .select()
@@ -137,11 +194,17 @@ export async function PUT(
     // Station 1.9b, B27: fail when RLS hides the appointment.
     assertRowFoundInScope(scopeOf(session), currentAppointment)
 
-    const parsed = await validateBody(request, updateAppointmentSchema)
-    if (!parsed.success) return { error: parsed.response }
-    const body = parsed.data
-
-    const { customerId, vehicleId, serviceTypeId, scheduledDate, scheduledTime, durationMinutes, status, notes, createWorkOrder, warehouseId, workOrderId, cancellationReason, expectedUpdatedAt } = body
+    // The link is verified under the lock of the appointment: an appointment
+    // whose link changed while this request waited for its work order names a
+    // work order this request did not lock, so the update is refused with the
+    // answer of the concurrent modification instead of writing against a
+    // link that is stale.
+    if ((currentAppointment.workOrderId ?? null) !== (appointmentPreview.workOrderId ?? null)) {
+      return { error: NextResponse.json({
+        error: 'Appointment was modified by another user. Please refresh and try again.',
+        code: 'CONFLICT'
+      }, { status: 409 }) }
+    }
 
     if (createWorkOrder) {
       const lockedAppointment = currentAppointment
@@ -347,23 +410,23 @@ export async function PUT(
       }
     }
 
-    // Spec 007 (WSR-012): every relationship this update supplies, and the
-    // linked work order it consults, is checked against the authenticated
-    // tenant and the effective scope before any business comparison and
-    // before the first write. A refusal throws through the transaction
-    // boundary, so the appointment keeps its stored relationships.
+    // Spec 007 (WSR-012): every relationship this update supplies is checked
+    // against the authenticated tenant and the effective scope before any
+    // business comparison and before the first write. A refusal throws
+    // through the transaction boundary, so the appointment keeps its stored
+    // relationships.
+    //
+    // The work orders of this request are not part of this list: they are
+    // locked and checked before the appointment, and a second lock of them
+    // here would only upgrade a lock this transaction already holds.
     const supplied: TenantReference[] = []
     if (customerId) supplied.push({ kind: 'customer', id: customerId })
     if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
     if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
-    // The linked work order is written by this update, so it is locked for
-    // update at its first read.
-    if (workOrderId) supplied.push({ kind: 'workOrder', id: workOrderId, lock: 'update' })
     // The schema of this update accepts a stock location. The ordinary update
     // does not write it, but the request still supplies it, so it is checked
     // like every other supplied relationship instead of being ignored.
     if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
-    if (currentAppointment.workOrderId) supplied.push({ kind: 'workOrder', id: currentAppointment.workOrderId })
     // Spec 007, review round 1 (R1-12): the customer the notification of the
     // confirmation carries is the customer this update stores, and it is
     // checked when the notification fires. A customer the operation does not
