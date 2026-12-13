@@ -15,8 +15,9 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateInsuranceEstimateSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, assertRowInScope, requireCompanyScreen } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import {
   lockReferences,
   referenceErrorResponse,
@@ -915,7 +916,18 @@ export async function DELETE(
         // delete leaves no orphaned row. Each row is guarded against a
         // reference of another company before it is removed (CX-R3-01).
         const estimateFiles = await tx
-          .select({ id: files.id, fileUrl: files.fileUrl, privateFileUrl: files.privateFileUrl, isFolder: files.isFolder })
+          .select({
+            id: files.id,
+            tenantId: files.tenantId,
+            fileUrl: files.fileUrl,
+            privateFileUrl: files.privateFileUrl,
+            isFolder: files.isFolder,
+            attachedToType: files.attachedToType,
+            attachedToId: files.attachedToId,
+            branchId: files.branchId,
+            linkSourceBranchId: files.linkSourceBranchId,
+            linkedFromFileId: files.linkedFromFileId,
+          })
           .from(files)
           .where(and(
             eq(files.tenantId, session.user.tenantId),
@@ -924,10 +936,22 @@ export async function DELETE(
           ))
           .orderBy(files.id)
           .for('update')
+        // PR #167 bot review: the scope of the source of every file row is
+        // checked like the single attachment delete does it (a row can stay
+        // in another branch after the stock location of the estimate moved),
+        // and every check runs before the first delete.
         for (const fileRow of estimateFiles) {
+          const fileScope = await resolveAttachmentBranch(tx, fileRow, session.user.tenantId)
+          if (fileScope.kind === 'branch') {
+            assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+          } else if (fileScope.kind === 'company-only') {
+            requireCompanyScreen(scopeOf(session))
+          }
           if (await hasForeignFileDependencies(tx, fileRow.id)) {
             throw new Error('FOREIGN_FILE_DEPENDENCY')
           }
+        }
+        for (const fileRow of estimateFiles) {
           await tx.delete(files)
             .where(and(eq(files.id, fileRow.id), eq(files.tenantId, session.user.tenantId)))
           if (fileRow.isFolder) continue

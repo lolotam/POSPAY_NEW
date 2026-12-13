@@ -1046,6 +1046,41 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       expect(left).toEqual([])
     })
 
+    it('refuses a branch person when a file of the estimate stayed in another branch, and deletes nothing', async () => {
+      const fileId = '0a000000-0000-4000-8000-0000000004a2'
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.files).values({
+          id: fileId,
+          tenantId: IDS.tenantA,
+          fileName: 'other-branch.png',
+          fileUrl: 'https://r2.test/alpha-garage/aa/other-branch.png',
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: 'd'.repeat(64),
+          isPrivate: false,
+          isFolder: false,
+          attachedToType: 'estimate',
+          attachedToId: LOCAL.draftEstimate,
+          // A linked row keeps the branch of its source after the stock
+          // location of the estimate moved.
+          branchId: IDS.branchA2,
+          linkSourceBranchId: IDS.branchA2,
+          category: 'damage',
+          uploadedBy: IDS.ownerA,
+        })
+      })
+      actAs(branchActorA())
+      const [request, context] = deleteRequest(LOCAL.draftEstimate)
+      const raw = await readRaw(await deleteEstimate(request, context))
+      expect(raw.status).toBe(403)
+
+      expect(await readEstimate(LOCAL.draftEstimate)).toBeDefined()
+      const left = await withoutTenant(async (tx) =>
+        tx.select({ id: schema.files.id }).from(schema.files).where(eq(schema.files.id, fileId)),
+      )
+      expect(left).toHaveLength(1)
+    })
+
     it('answers an estimate of another tenant like an estimate that does not exist and deletes nothing', async () => {
       actAs(companyActorA())
       const before = await businessState()

@@ -15,6 +15,8 @@
  *   CB-R5-02  the upload of an attachment of an estimate against the upload
  *             of an attachment of the estimate that owns the source of the
  *             bytes                          the source of a reuse never waits
+ *   CB-R6-01  the invoice of a work order against a sale of the register
+ *             that sells the same item                       counter -> item
  *
  * Why this file is a `*.pg.test.ts` (constitution III, rule K2):
  *
@@ -128,6 +130,17 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 
 jest.mock('@/lib/audit/realtime-hooks', () => ({
   auditWorkOrderInvoiceIntegrity: jest.fn(),
+  auditSaleIntegrity: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
 }))
 
 // The objects of the bucket of the test.
@@ -176,6 +189,7 @@ import { DELETE as deleteInspection } from '@/app/api/work-orders/[id]/inspectio
 import { POST as uploadPhoto } from '@/app/api/work-orders/[id]/inspections/[inspectionId]/photos/route'
 import { PUT as updateWorkOrder, DELETE as deleteWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as createInvoice } from '@/app/api/work-orders/[id]/invoice/route'
+import { POST as createSale } from '@/app/api/sales/route'
 import { PUT as updateAppointment } from '@/app/api/appointments/[id]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -907,6 +921,10 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
     return 'http://localhost/api/appointments/' + id
   }
 
+  function salesUrl(): string {
+    return 'http://localhost/api/sales'
+  }
+
   /** The number of deadlocks PostgreSQL detected in the database of the suite. */
   async function deadlockCount(): Promise<number> {
     const { rows } = await adminPool.query<{ deadlocks: string }>(
@@ -1560,6 +1578,80 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
       expect(secondRows).toHaveLength(2)
       expect(firstRows.some((row) => row.contentHash === UPLOAD_HASH)).toBe(true)
       expect(secondRows.some((row) => row.contentHash === UPLOAD_HASH_SECOND)).toBe(true)
+    }, 60_000)
+  })
+
+  describe('CB-R6-01: the counter of the invoice comes before the lock of the items', () => {
+    it('the invoice of a work order against a sale of the same item', async () => {
+      await seedInvoiceCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: invoiced, second: sold } = await runRace({
+        // The first lock of the invoice: the INV counter after the fix, the
+        // item row before it. The barrier accepts both, so the same case
+        // proves the deadlock of the old order and the quiet of the new one.
+        //
+        // With the old order the invoice held the item row and asked for the
+        // counter, and the sale held the counter and asked for the item row:
+        // the two asks closed a cycle, and PostgreSQL answered one of the
+        // two requests with 40P01.
+        afterLock: [
+          /pg_advisory_xact_lock/i,
+          /from "items"[\s\S]*for share/i,
+        ],
+        first: () =>
+          createInvoice(
+            jsonRequest(workOrderUrl(WORK_ORDER_INVOICE) + '/invoice', 'POST', {
+              paymentMethod: 'card',
+              paidAmount: 0,
+              creditAmount: 5,
+            }),
+            idParams(WORK_ORDER_INVOICE),
+          ),
+        second: () =>
+          createSale(
+            jsonRequest(salesUrl(), 'POST', {
+              warehouseId: IDS.warehouseA1,
+              cartItems: [
+                { itemId: IDS.itemA, name: 'Alpha Shock Absorber', quantity: 1, unitPrice: 45 },
+              ],
+              paymentMethod: 'card',
+              subtotal: 45,
+              discount: 0,
+              tax: 0,
+              total: 45,
+              amountPaid: 45,
+              creditAmount: 0,
+            }),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The invoice held the counter, and the sale waited for it: the two
+      // requests are answered, and neither of them met a deadlock.
+      expect(invoiced.status).toBe(200)
+      expect(sold.status).toBe(200)
+
+      const state = await withoutTenant(async (tx) => {
+        const writtenSales = await tx.select({ id: schema.sales.id }).from(schema.sales)
+        const [order] = await tx
+          .select({ status: schema.workOrders.status, saleId: schema.workOrders.saleId })
+          .from(schema.workOrders)
+          .where(eq(schema.workOrders.id, WORK_ORDER_INVOICE))
+        const [stock] = await tx
+          .select({ currentStock: schema.warehouseStock.currentStock })
+          .from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.warehouseId, IDS.warehouseA1))
+        return { sales: writtenSales.length, order, stock: stock?.currentStock }
+      })
+
+      // The invoice of the work order and the sale of the register both
+      // wrote their sale, and both took their part of the stock of the item.
+      expect(state.sales).toBe(2)
+      expect(state.order?.status).toBe('invoiced')
+      expect(state.order?.saleId).toBeTruthy()
+      expect(Number(state.stock)).toBe(97)
     }, 60_000)
   })
 })
