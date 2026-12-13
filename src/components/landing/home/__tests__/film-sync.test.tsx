@@ -96,7 +96,7 @@ describe.each(['ar', 'en'] as const)('Hero chips follow the film (%s)', (locale)
       expect(play).toHaveBeenCalledTimes(1)
       expect(video.muted).toBe(true)
       expect(video.loop).toBe(true)
-      expect(screen.getByRole('button', { name: labels.controls.unmute })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: labels.controls.mute })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: labels.controls.play })).toBeInTheDocument()
     } finally {
       play.mockRestore()

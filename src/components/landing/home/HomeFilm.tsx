@@ -149,9 +149,12 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
     if (!row || !chip || typeof row.scrollTo !== 'function') return
     if (row.scrollWidth <= row.clientWidth) return
 
-    const target = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2
+    const rowBox = row.getBoundingClientRect()
+    const chipBox = chip.getBoundingClientRect()
+    const target = row.scrollLeft + (chipBox.left + chipBox.width / 2) - (rowBox.left + rowBox.width / 2)
+    const calm = window.matchMedia?.(REDUCED_MOTION).matches
 
-    row.scrollTo({ left: target, behavior: 'smooth' })
+    row.scrollTo({ left: target, behavior: calm ? 'auto' : 'smooth' })
   }, [active])
 
   /** Moves the film to a chapter and lets it play from there. */
@@ -213,6 +216,7 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
               loop
               muted
               playsInline
+              controls={!alive}
               aria-label={labels.videoLabel}
               onTimeUpdate={follow}
               onSeeked={follow}
@@ -258,8 +262,8 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
               <Button
                 className="lp-film__control"
                 data-variant="secondary"
-                aria-label={muted ? labels.controls.unmute : labels.controls.mute}
-                aria-pressed={!muted}
+                aria-label={labels.controls.mute}
+                aria-pressed={muted}
                 onClick={toggleMute}
               >
                 {muted ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
