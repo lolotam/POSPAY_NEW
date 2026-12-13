@@ -133,6 +133,35 @@ describe.each(['ar', 'en'] as const)('Hero chips follow the film (%s)', (locale)
     }
   })
 
+  it('never turns the sound on again by a gesture after the visitor muted by hand', async () => {
+    window.matchMedia = media
+    const play = jest
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined)
+    try {
+      render(<Hero locale={locale} />)
+      const video = document.querySelector('video')!
+
+      await waitFor(() => expect(video.muted).toBe(true))
+      act(() => {
+        fireEvent.play(video)
+      })
+      // unmute with the button, then mute with the same button
+      fireEvent.click(screen.getByRole('button', { name: labels.controls.mute }))
+      expect(video.muted).toBe(false)
+      fireEvent.click(screen.getByRole('button', { name: labels.controls.mute }))
+      expect(video.muted).toBe(true)
+
+      fireEvent.pointerDown(document.body)
+      fireEvent.keyDown(document.body, { key: 'a' })
+
+      expect(video.muted).toBe(true)
+    } finally {
+      play.mockRestore()
+    }
+  })
+
   it('stops on the last frame after the end: replay button, no chip lit, no sound pill', () => {
     const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
     try {

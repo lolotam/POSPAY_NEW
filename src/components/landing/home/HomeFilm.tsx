@@ -78,6 +78,9 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [ended, setEnded] = useState(false)
+  // The first gesture turns the sound on at most once per page load, and any
+  // choice of the visitor (mute or unmute) ends that help for good.
+  const gestureSpent = useRef(false)
   const [salonLinkFocused, setSalonLinkFocused] = useState(false)
   const active = chapterAt(time)
   // The chapter of the salon shows the way to the page of the salon in the
@@ -154,12 +157,14 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
   // The first touch, click or key anywhere on the page turns the sound on, once,
   // while the film still plays muted. The buttons of the film handle themselves.
   useEffect(() => {
-    if (!muted || !playing) return
+    if (!muted || !playing || gestureSpent.current) return
 
     const unmuteOnGesture = (event: Event) => {
       const target = event.target
 
       if (target instanceof Element && target.closest('[data-film-ui]')) return
+
+      gestureSpent.current = true
 
       const video = videoRef.current
 
@@ -238,6 +243,7 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
 
     if (!video) return
 
+    gestureSpent.current = true
     video.muted = !video.muted
     setMuted(video.muted)
   }
