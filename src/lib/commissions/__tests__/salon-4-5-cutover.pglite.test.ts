@@ -314,6 +314,9 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
     // drizzle-kit migrate applies them.
     await applyJournaledMigration(pglite, '0157_payment_shift')
     await applyJournaledMigration(pglite, '0158_salon_automatic_commission')
+    // A sale writes the tip the invoice records (0164), so the column has to
+    // exist before the first salon sale of the suite.
+    await applyJournaledMigration(pglite, '0164_sales_tip_amount')
 
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
