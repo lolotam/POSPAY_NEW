@@ -9,6 +9,11 @@ import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { Car, DollarSign, Settings2, Info } from 'lucide-react'
+import {
+  buildVehiclePayload,
+  validateVehicleForm,
+  vehicleFieldErrors,
+} from './vehicle-inventory-payload'
 
 type TabType = 'basic' | 'details' | 'pricing'
 
@@ -39,6 +44,7 @@ interface EditableVehicleItem {
   condition?: string
   bodyType?: string | null
   engine?: string | null
+  engineType?: string | null
   transmission?: string | null
   fuelType?: string | null
   drivetrain?: string | null
@@ -56,6 +62,7 @@ interface VehicleInventoryFormModalProps {
   onSuccess: () => void
   editItem?: EditableVehicleItem | null
 }
+
 
 const initialFormData = {
   stockNo: '',
@@ -87,6 +94,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
   const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [activeTab, setActiveTab] = useState<TabType>('basic')
   const [formData, setFormData] = useState(initialFormData)
 
@@ -124,6 +132,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
 
   useEffect(() => {
     if (isOpen) {
+      setFieldErrors({})
       fetchMakes()
       if (editItem) {
         const makeId = editItem.makeId || ''
@@ -141,7 +150,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
           mileage: editItem.mileage != null ? String(editItem.mileage) : '',
           condition: editItem.condition || 'used',
           bodyType: editItem.bodyType || '',
-          engine: editItem.engine || '',
+          engine: editItem.engineType || editItem.engine || '',
           transmission: editItem.transmission || '',
           fuelType: editItem.fuelType || '',
           drivetrain: editItem.drivetrain || '',
@@ -163,6 +172,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
     setFormData(initialFormData)
     setActiveTab('basic')
     setError('')
+    setFieldErrors({})
     setModels([])
   }
 
@@ -195,14 +205,14 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
-    if (!formData.make && !formData.makeId) {
-      setError('Make is required')
+    const refused = validateVehicleForm(formData)
+    if (Object.keys(refused).length > 0) {
+      setFieldErrors(refused)
+      setError('')
+      setActiveTab('basic')
       return
     }
-    if (!formData.model && !formData.modelId) {
-      setError('Model is required')
-      return
-    }
+    setFieldErrors({})
 
     setSaving(true)
     setError('')
@@ -215,29 +225,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          stockNo: formData.stockNo || null,
-          make: formData.make || (makes.find(m => m.id === formData.makeId)?.name || ''),
-          model: formData.model || (models.find(m => m.id === formData.modelId)?.name || ''),
-          year: formData.year ? parseInt(formData.year) : null,
-          trim: formData.trim || null,
-          exteriorColor: formData.exteriorColor || null,
-          interiorColor: formData.interiorColor || null,
-          vin: formData.vin || null,
-          mileage: formData.mileage ? parseInt(formData.mileage) : null,
-          condition: formData.condition,
-          bodyType: formData.bodyType || null,
-          engine: formData.engine || null,
-          transmission: formData.transmission || null,
-          fuelType: formData.fuelType || null,
-          drivetrain: formData.drivetrain || null,
-          purchasePrice: formData.purchasePrice ? parseFloat(formData.purchasePrice) : null,
-          askingPrice: formData.askingPrice ? parseFloat(formData.askingPrice) : null,
-          minimumPrice: formData.minimumPrice ? parseFloat(formData.minimumPrice) : null,
-          location: formData.location || null,
-          description: formData.description || null,
-          status: formData.status,
-        }),
+        body: JSON.stringify(buildVehiclePayload(formData)),
       })
 
       if (res.ok) {
@@ -245,8 +233,11 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
         onSuccess()
         handleClose()
       } else {
-        const data = await res.json()
-        setError(data.error || 'Failed to save vehicle')
+        const data = await res.json().catch(() => ({}))
+        const refusedFields = vehicleFieldErrors(data)
+        setFieldErrors(refusedFields)
+        if (Object.keys(refusedFields).length > 0) setActiveTab('basic')
+        setError(Object.keys(refusedFields).length > 0 ? 'Check the highlighted fields.' : (data.error || 'Failed to save vehicle'))
       }
     } catch {
       setError('Failed to save vehicle')
@@ -288,7 +279,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
         </div>
       }
     >
-      <form id="vehicle-inventory-form" onSubmit={handleSubmit} className="flex flex-col h-full">
+      <form id="vehicle-inventory-form" noValidate onSubmit={handleSubmit} className="flex flex-col h-full">
         {error && (
           <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
@@ -358,6 +349,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </FormSelect>
+                  {fieldErrors.makeId && <p id="makeId-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.makeId}</p>}
                 </div>
                 <div>
                   <FormLabel htmlFor="modelId">Model *</FormLabel>
@@ -372,12 +364,13 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </FormSelect>
+                  {fieldErrors.modelId && <p id="modelId-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.modelId}</p>}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <FormLabel htmlFor="year">Year</FormLabel>
+                  <FormLabel htmlFor="year">Year *</FormLabel>
                   <FormInput
                     id="year"
                     type="number"
@@ -386,7 +379,11 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                     placeholder="e.g., 2024"
                     min="1900"
                     max="2100"
+                    required
+                    aria-invalid={fieldErrors.year ? true : undefined}
+                    aria-describedby={fieldErrors.year ? 'year-error' : undefined}
                   />
+                  {fieldErrors.year && <p id="year-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.year}</p>}
                 </div>
                 <div>
                   <FormLabel htmlFor="trim">Trim</FormLabel>
