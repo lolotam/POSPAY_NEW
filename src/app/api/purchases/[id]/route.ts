@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchases, purchaseItems, purchasePayments, suppliers, warehouses, users, purchaseOrders, purchaseOrderItems, items as itemsTable, warehouseStock, stockMovements, supplierBalanceAudit, itemSerialNumbers, serialNumberMovements, itemSupplierCosts, itemCostHistory } from '@/lib/db/schema'
+import { purchases, purchaseItems, purchasePayments, suppliers, warehouses, users, purchaseOrders, purchaseOrderItems, items as itemsTable, warehouseStock, stockMovements, supplierBalanceAudit, itemSerialNumbers, serialNumberMovements, itemSupplierCosts, itemCostHistory, branches } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPurchaseToGL, postVoidToGL } from '@/lib/accounting/auto-post'
@@ -33,6 +33,8 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    const { tenantId } = session.user
+
     // QA-022/035: a purchase invoice is a purchasing read.
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
@@ -42,6 +44,7 @@ export async function GET(
       .select({
         id: purchases.id,
         branchId: purchases.branchId,
+        branchTimeZone: branches.timezone,
         purchaseNo: purchases.purchaseNo,
         purchaseOrderId: purchases.purchaseOrderId,
         purchaseOrderNo: purchaseOrders.orderNo,
@@ -70,11 +73,12 @@ export async function GET(
         updatedAt: purchases.updatedAt,
       })
       .from(purchases)
+      .leftJoin(branches, and(eq(purchases.branchId, branches.id), eq(branches.tenantId, tenantId)))
       .leftJoin(suppliers, eq(purchases.supplierId, suppliers.id))
       .leftJoin(warehouses, eq(purchases.warehouseId, warehouses.id))
       .leftJoin(users, eq(purchases.createdBy, users.id))
       .leftJoin(purchaseOrders, eq(purchases.purchaseOrderId, purchaseOrders.id))
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, tenantId)))
 
     // Station 1.9b, disposition D: an invoice of a branch outside the scope of
     // the person answers like an invoice that does not exist.
@@ -116,7 +120,8 @@ export async function GET(
       .leftJoin(users, eq(purchasePayments.createdBy, users.id))
       .where(eq(purchasePayments.purchaseId, id))
 
-    return { data: { ...purchase, items, payments } }
+    const currencyCode = await getTenantCurrency(db, tenantId)
+    return { data: { ...purchase, items, payments, currencyCode } }
   })
 
   if (!result) {

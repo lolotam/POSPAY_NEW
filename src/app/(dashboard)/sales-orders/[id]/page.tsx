@@ -54,6 +54,8 @@ interface LinkedInvoice {
 }
 
 interface SalesOrder {
+  branchTimeZone?: string | null
+  currencyCode?: string
   id: string
   orderNo: string
   customerId: string | null
@@ -1423,6 +1425,8 @@ export default function SalesOrderDetailPage() {
           isOpen={showPrintPreview}
           onClose={() => setShowPrintPreview(false)}
           documentType="sales_order"
+          branchTimeZone={order.branchTimeZone}
+          currencyCode={order.currencyCode}
           title={t('salesOrderDetail.printTitle', { orderNo: order.orderNo })}
         >
           <SalesOrderTemplate
@@ -1455,7 +1459,6 @@ export default function SalesOrderDetailPage() {
             }}
             settings={DEFAULT_PRINT_SETTINGS.sales_order}
             businessName={tenantName}
-            currencyCode={currency}
           />
         </PrintPreview>
       )}

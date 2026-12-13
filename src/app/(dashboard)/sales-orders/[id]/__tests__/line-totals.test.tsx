@@ -8,7 +8,7 @@
  * added them, so it showed 1.173 — a total the order never carries.
  */
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
@@ -45,11 +45,6 @@ jest.mock('@/components/modals', () => ({
   CreateSalesInvoiceModal: () => null,
 }))
 
-jest.mock('@/components/print', () => ({
-  PrintPreview: () => null,
-  SalesOrderTemplate: () => null,
-}))
-
 jest.mock('@/components/ui/document-comments', () => ({
   DocumentCommentsAndActivity: () => null,
 }))
@@ -83,6 +78,7 @@ const KWD_COMPANY: CompanyContext = {
   currency: 'KWD',
   dateFormat: 'DD/MM/YYYY',
   timeFormat: '12h',
+  timezone: 'Asia/Kuwait',
 }
 
 /** The two lines of the order, before the cashier changes the quantity. */
@@ -143,14 +139,16 @@ const ORDER = {
   taxAmount: '0.000',
   total: '0.510',
   status: 'draft' as const,
-  notes: null,
+  notes: null as string | null,
   createdBy: null,
   createdByName: null,
   confirmedBy: null,
   confirmedAt: null,
   cancellationReason: null,
   cancelledAt: null,
-  createdAt: '2026-01-01T09:00:00.000Z',
+  createdAt: '2026-01-01T20:30:00.000Z',
+  branchTimeZone: 'Asia/Dubai',
+  currencyCode: 'BHD',
   updatedAt: '2026-01-01T10:00:00.000Z',
   items: ORDER_ITEMS,
   linkedInvoices: [],
@@ -182,6 +180,7 @@ function routeTotalOf(items: Array<Record<string, unknown>>, currency: string): 
 }
 
 const fetchMock = jest.fn()
+let orderResponse: typeof ORDER
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
@@ -212,15 +211,45 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  orderResponse = ORDER
   fetchMock.mockReset()
   global.fetch = fetchMock as unknown as typeof fetch
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()
     if (url === '/api/sales-orders/so-1' && (!init?.method || init.method === 'GET')) {
-      return { ok: true, status: 200, json: async () => ORDER } as Response
+      return { ok: true, status: 200, json: async () => orderResponse } as Response
     }
     return { ok: true, status: 200, json: async () => [] } as Response
   })
+})
+
+it('keeps the sales order print currency through a currency switch and captures the new read on reopening', async () => {
+  const user = userEvent.setup({ delay: null })
+  const page = (company: CompanyContext) => (
+    <CompanyContextProvider value={company}><SalesOrderDetailPage /></CompanyContextProvider>
+  )
+  const { rerender } = renderWithIntl(page(KWD_COMPANY), { locale: 'en' })
+  await screen.findByRole('heading', { name: 'SO-0001' })
+
+  const openPreview = async () => {
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    await user.click(screen.getByRole('button', { name: 'Print' }))
+    return within(await screen.findByRole('dialog'))
+  }
+  const preview = await openPreview()
+  expect(await preview.findByText(/02\/01\/2026 12:30 AM/)).toBeVisible()
+  expect(preview.getAllByText('BHD 0.510').length).toBeGreaterThan(0)
+
+  const newCompany = { ...KWD_COMPANY, currency: 'AED' }
+  rerender(page(newCompany))
+  expect(preview.getAllByText('BHD 0.510').length).toBeGreaterThan(0)
+
+  await user.click(preview.getByRole('button', { name: 'Close print preview' }))
+  orderResponse = { ...ORDER, currencyCode: 'SAR', notes: 'Refreshed order' }
+  await user.click(screen.getByRole('button', { name: 'Refresh' }))
+  await screen.findByDisplayValue('Refreshed order')
+  const reopened = await openPreview()
+  expect(await reopened.findAllByText('SAR 0.51')).not.toHaveLength(0)
 })
 
 afterEach(() => {

@@ -661,7 +661,7 @@ function renderDocument(ui: ReactElement, locale: 'en' | 'ar' = 'en') {
 }
 
 describe('the captured context of the seven printed documents (station 2.7h)', () => {
-  it('prints the branch day on both documents and keeps the work order part scale', () => {
+  it('prints the branch day on both documents and trims work order part quantities', () => {
     const createdAt = '2026-12-12T20:30:00Z'
     const context = capturePrintContext({
       locale: 'en', dateFormat: 'DD.MM.YYYY', timeFormat: '24h',
@@ -670,7 +670,10 @@ describe('the captured context of the seven printed documents (station 2.7h)', (
     renderWithIntl(
       <PrintFormattingProvider value={context}>
         <WorkOrderTemplate workOrder={{
-          ...WORK_ORDER, createdAt, parts: [{ ...WORK_ORDER.parts[0], quantity: '0.500' }],
+          ...WORK_ORDER, createdAt, parts: [
+            { ...WORK_ORDER.parts[0], quantity: '0.500' },
+            { ...WORK_ORDER.parts[0], id: 'part-2', quantity: '2.000' },
+          ],
         }} settings={DEFAULT_PRINT_SETTINGS.work_order} businessName="Smart POS" />
         <EstimateTemplate estimate={{ ...ESTIMATE, createdAt, incidentDate: '2026-12-12' }}
           settings={DEFAULT_PRINT_SETTINGS.estimate} businessName="Smart POS" />
@@ -680,7 +683,9 @@ describe('the captured context of the seven printed documents (station 2.7h)', (
     expect(screen.getByText('13.12.2026 00:30')).toBeInTheDocument()
     expect(screen.getByText('Date: 13.12.2026')).toBeInTheDocument()
     expect(screen.getByText('12.12.2026')).toBeInTheDocument()
-    expect(screen.getByRole('cell', { name: '0.500' })).toBeInTheDocument()
+    const partRows = screen.getAllByRole('row', { name: /Brake pad set/ })
+    expect(within(partRows[0]).getByRole('cell', { name: '0.5' })).toBeInTheDocument()
+    expect(within(partRows[1]).getByRole('cell', { name: '2' })).toBeInTheDocument()
   })
 
   it('writes the date of the receipt in the pattern and in the clock of the tenant', () => {

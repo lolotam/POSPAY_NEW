@@ -111,6 +111,10 @@ describe('the widths of the printed receipt (station 2.7h)', () => {
   it('keeps the direction of a mixed code in an Arabic receipt', () => {
     expect(renderReceipt('a4', 'ar')).toMatch(/<bdi[^>]*>OIL-5W30-AB<\/bdi>/)
   })
+
+  it.each(['thermal_58mm', 'thermal_80mm'] as const)('uses the shared currency text in an Arabic %s receipt', (paperSize) => {
+    expect(renderReceipt(paperSize, 'ar').replaceAll('\u200e', '')).toContain('د.ك 99,999,999,999.999')
+  })
 })
 
 // Opt in with PRINT_LAYOUT_BROWSER=1 and run this file with Jest. No web server or database is used.
@@ -138,10 +142,24 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
 
       const measured = await page.locator('body > .print-content > .print-content').evaluate((receipt) => {
         const bounds = receipt.getBoundingClientRect()
+        const direction = getComputedStyle(receipt).direction
         const walker = document.createTreeWalker(receipt, NodeFilter.SHOW_TEXT)
         const amounts = []
+        let symbolAtStart = false
         while (walker.nextNode()) {
           const node = walker.currentNode
+          const sample = 'د.ك \u200e99,999,999,999.999'
+          const offset = node.textContent?.indexOf(sample) ?? -1
+          if (offset !== -1) {
+            const range = document.createRange()
+            range.setStart(node, offset)
+            range.setEnd(node, offset + 3)
+            const symbol = range.getBoundingClientRect()
+            range.setEnd(node, offset + sample.length)
+            range.setStart(node, offset + 5)
+            const number = range.getBoundingClientRect()
+            symbolAtStart = direction === 'rtl' ? symbol.left >= number.right : symbol.right <= number.left
+          }
           for (const match of (node.textContent ?? '').matchAll(/(?<![\d.,])-?\d[\d,]*\.\d{3}(?![\d.])/g)) {
             const range = document.createRange()
             range.setStart(node, match.index)
@@ -164,14 +182,16 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
         }
         return {
           width: bounds.width,
-          direction: getComputedStyle(receipt).direction,
+          direction,
           overflow: receipt.scrollWidth - receipt.clientWidth,
           amounts,
+          symbolAtStart,
         }
       })
       expect(measured.width).toBeCloseTo(printableWidth * 96 / 25.4, 1)
       expect(measured.direction).toBe(locale === 'ar' ? 'rtl' : 'ltr')
       expect(measured.overflow).toBeLessThanOrEqual(1)
+      expect(measured.symbolAtStart).toBe(true)
       expect(measured.amounts.map(amount => amount.value)).toEqual(expect.arrayContaining([
         '99,999,999,999.999', '9,999,999,999,999.999', '-1,234.500', '0.500',
       ]))

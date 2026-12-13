@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
-import { purchaseOrders, purchaseOrderItems, purchases, suppliers, warehouses, users, items as itemsTable } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { purchaseOrders, purchaseOrderItems, purchases, suppliers, warehouses, users, items as itemsTable, branches } from '@/lib/db/schema'
+import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -10,6 +10,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // Valid status transitions
 // Note: 'partially_received' and 'fully_received' are set by the /receive endpoint, not direct status changes
@@ -34,6 +35,8 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    const { tenantId } = session.user
+
     // QA-022/035: a purchase order is a purchasing read.
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
@@ -43,6 +46,7 @@ export async function GET(
       .select({
         id: purchaseOrders.id,
         branchId: purchaseOrders.branchId,
+        branchTimeZone: branches.timezone,
         orderNo: purchaseOrders.orderNo,
         supplierId: purchaseOrders.supplierId,
         supplierName: suppliers.name,
@@ -65,10 +69,11 @@ export async function GET(
         updatedAt: purchaseOrders.updatedAt,
       })
       .from(purchaseOrders)
+      .leftJoin(branches, and(eq(purchaseOrders.branchId, branches.id), eq(branches.tenantId, tenantId)))
       .leftJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
       .leftJoin(warehouses, eq(purchaseOrders.warehouseId, warehouses.id))
       .leftJoin(users, eq(purchaseOrders.createdBy, users.id))
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, tenantId)))
 
     // Station 1.9b, disposition D: an order of a branch outside the scope of
     // the person answers like an order that does not exist.
@@ -107,7 +112,8 @@ export async function GET(
       .from(purchases)
       .where(eq(purchases.purchaseOrderId, id))
 
-    return { data: { ...order, items, linkedInvoices } }
+    const currencyCode = await getTenantCurrency(db, tenantId)
+    return { data: { ...order, items, linkedInvoices, currencyCode } }
   })
 
   if (!result) {

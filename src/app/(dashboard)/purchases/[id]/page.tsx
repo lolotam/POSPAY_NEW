@@ -53,6 +53,8 @@ interface Payment {
 }
 
 interface Purchase {
+  branchTimeZone?: string | null
+  currencyCode?: string
   id: string
   purchaseNo: string
   purchaseOrderId: string | null
@@ -1921,6 +1923,8 @@ export default function PurchaseDetailPage() {
         isOpen={showPrintPreview}
         onClose={() => setShowPrintPreview(false)}
         documentType="purchase_invoice"
+        branchTimeZone={purchase.branchTimeZone}
+        currencyCode={purchase.currencyCode}
         title={t('purchases.detail.printTitle', { purchaseNo: purchase.purchaseNo })}
       >
         <PurchaseInvoiceTemplate
@@ -1964,7 +1968,6 @@ export default function PurchaseDetailPage() {
           }}
           settings={DEFAULT_PRINT_SETTINGS.purchase_invoice}
           businessName={tenantName}
-          currencyCode={currency}
         />
       </PrintPreview>
     </div>

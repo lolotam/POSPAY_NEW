@@ -254,7 +254,7 @@ export function WorkOrderTemplate({
                 <tr key={part.id} className="border-b">
                   <td className="py-2 px-2">{part.item?.name || part.partName || '-'}</td>
                   <td className="py-2 px-2">{part.item?.sku || '-'}</td>
-                  <td className="text-end py-2 px-2">{formatting.formatQuantity(part.quantity)}</td>
+                  <td className="text-end py-2 px-2">{formatQuantity(part.quantity)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(part.unitPrice)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(part.totalPrice)}</td>
                 </tr>
