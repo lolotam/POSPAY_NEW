@@ -101,6 +101,7 @@ export function workOrderScreenTotals(input: {
   tax: string
   exclusiveTax: string
   total: string
+  taxBreakdown: TaxBreakdownItem[]
 } {
   const { currency } = input
   const templates = input.templates ?? new Map<string, ResolvedTaxTemplate>()
@@ -154,5 +155,6 @@ export function workOrderScreenTotals(input: {
     tax,
     exclusiveTax,
     total: addMoney(subtotal, exclusiveTax, currency),
+    taxBreakdown: breakdown,
   }
 }

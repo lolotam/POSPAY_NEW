@@ -168,12 +168,10 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/warehouses/route.ts', table: 'warehouses', mutations: 1 },
   { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'appointments', mutations: 1 },
   { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'workOrders', mutations: 1 },
-  { file: 'src/app/api/work-orders/[id]/parts/route.ts', table: 'workOrders', mutations: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'appointments', mutations: 4 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'payments', mutations: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrders', mutations: 2 },
-  { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrders', mutations: 1 },
   { file: 'src/lib/accounting/payment-entry.ts', table: 'purchases', mutations: 1 },
   { file: 'src/lib/accounting/payment-entry.ts', table: 'sales', mutations: 1 },
   // The payment of the customer is applied to the sale: the sale is paid in
@@ -181,6 +179,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
+  { file: 'src/lib/work-orders/server-totals.ts', table: 'workOrders', mutations: 1 },
 ]
 
 /**
