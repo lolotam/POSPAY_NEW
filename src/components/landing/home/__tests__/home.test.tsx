@@ -39,8 +39,8 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
     expect(film).not.toHaveAttribute('controls')
     expect(film).toHaveAttribute('playsinline')
     expect(film).not.toHaveAttribute('autoplay')
-    expect(film?.muted).toBe(true)
-    expect(film).toHaveProperty('loop', true)
+    expect(film?.muted).toBe(false)
+    expect(film).not.toHaveAttribute('loop')
     for (const lang of ['ar', 'en']) {
       expect(film?.querySelector(`track[srclang="${lang}"]`)).toHaveAttribute(
         'src', `/landing/tour-${lang}.vtt`,

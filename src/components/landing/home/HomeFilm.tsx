@@ -6,6 +6,7 @@ import {
   Car,
   Pause,
   Play,
+  RotateCcw,
   Scissors,
   Shirt,
   ShoppingBag,
@@ -58,13 +59,15 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
  * The film of the hero: one short master that shows the seven kinds of
  * business the product serves, in a tilted device frame.
  *
- * The film plays by itself, muted and in a loop, unless the visitor asked for
- * less motion: then it waits on its poster. The play and mute buttons sit in
+ * The film plays once by itself, with its sound, unless the visitor asked for
+ * less motion: then it waits on its poster. A browser that refuses sound before a
+ * gesture gets it muted, with a pill to turn the sound on; at the end it stays on
+ * the last frame and the play button becomes a replay button. The play and mute buttons sit in
  * the top corner, because the film carries its own text in the lower part.
  *
  * The chips under the screen follow the film: the one of the chapter on the
  * screen is lit, with a thin bar of its progress, and nothing is lit between
- * the end of the last chapter and the end of the loop. A chip seeks the film
+ * the end of the last chapter and the end of the film. A chip seeks the film
  * to the start of its chapter and plays it, also with reduced motion.
  */
 export function HomeFilm({ locale, labels }: HomeFilmProps) {
@@ -73,7 +76,8 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
   const chipRefs = useRef(new Map<FilmChapterId, HTMLElement>())
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [muted, setMuted] = useState(true)
+  const [muted, setMuted] = useState(false)
+  const [ended, setEnded] = useState(false)
   const [salonLinkFocused, setSalonLinkFocused] = useState(false)
   const active = chapterAt(time)
   // The chapter of the salon shows the way to the page of the salon in the
@@ -133,12 +137,46 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
 
     if (!video || window.matchMedia?.(REDUCED_MOTION).matches) return
 
+    // The film plays once, with its sound. A browser that refuses sound before a
+    // gesture gets the same film muted, with a pill to turn the sound on.
+    video.muted = false
     const started = video.play()
 
     if (started) {
-      started.catch(() => undefined)
+      started.catch(() => {
+        video.muted = true
+        setMuted(true)
+        video.play()?.catch(() => undefined)
+      })
     }
   }, [])
+
+  // The first touch, click or key anywhere on the page turns the sound on, once,
+  // while the film still plays muted. The buttons of the film handle themselves.
+  useEffect(() => {
+    if (!muted || !playing) return
+
+    const unmuteOnGesture = (event: Event) => {
+      const target = event.target
+
+      if (target instanceof Element && target.closest('[data-film-ui]')) return
+
+      const video = videoRef.current
+
+      if (video) {
+        video.muted = false
+        setMuted(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', unmuteOnGesture, { once: true })
+    document.addEventListener('keydown', unmuteOnGesture, { once: true })
+
+    return () => {
+      document.removeEventListener('pointerdown', unmuteOnGesture)
+      document.removeEventListener('keydown', unmuteOnGesture)
+    }
+  }, [muted, playing])
 
   // On a phone the row scrolls sideways: bring the lit chip into view without
   // moving the page.
@@ -182,6 +220,8 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
 
     if (!video) return
 
+    if (video.ended) video.currentTime = 0
+
     if (video.paused) {
       const started = video.play()
 
@@ -213,15 +253,21 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
               src="/landing/pospay-tour.mp4"
               poster="/landing/pospay-tour.webp"
               preload="none"
-              loop
-              muted
               playsInline
               controls={!alive}
               aria-label={labels.videoLabel}
               onTimeUpdate={follow}
               onSeeked={follow}
-              onPlay={() => setPlaying(true)}
+              onPlay={() => {
+                setEnded(false)
+                setPlaying(true)
+              }}
               onPause={() => setPlaying(false)}
+              onEnded={() => {
+                setEnded(true)
+                setPlaying(false)
+                follow()
+              }}
             >
               <track
                 kind="captions"
@@ -250,14 +296,32 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
           >
             {labels.salonLink}
           </Link>
-          <div className="lp-film__controls">
+          {muted && !ended ? (
+            <Button
+              className="lp-film__sound"
+              data-variant="secondary"
+              data-film-ui=""
+              onClick={toggleMute}
+            >
+              <VolumeX size={18} aria-hidden="true" />
+              <span>{labels.controls.soundOn}</span>
+            </Button>
+          ) : null}
+          <div className="lp-film__controls" data-film-ui="">
             <Button
               className="lp-film__control"
               data-variant="secondary"
-              aria-label={playing ? labels.controls.pause : labels.controls.play}
-              onClick={togglePlay}
-            >
-              {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+              aria-label={ended ? labels.controls.replay : playing ? labels.controls.pause : labels.controls.play}
+                data-state={ended ? 'ended' : undefined}
+                onClick={togglePlay}
+              >
+                {ended ? (
+                  <RotateCcw size={18} aria-hidden="true" />
+                ) : playing ? (
+                  <Pause size={18} aria-hidden="true" />
+                ) : (
+                  <Play size={18} aria-hidden="true" />
+                )}
             </Button>
             <Button
               className="lp-film__control"

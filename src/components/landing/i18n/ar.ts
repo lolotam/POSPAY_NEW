@@ -93,7 +93,7 @@ export const ar: LandingDictionary = {
     chaptersLabel: 'فصول الفيلم',
     captionsArabic: 'العربية',
     captionsEnglish: 'English',
-    controls: { play: 'تشغيل الفيلم', pause: 'إيقاف الفيلم مؤقتاً', mute: 'كتم الصوت', unmute: 'تشغيل الصوت' },
+    controls: { play: 'تشغيل الفيلم', pause: 'إيقاف الفيلم مؤقتاً', mute: 'كتم الصوت', unmute: 'تشغيل الصوت', replay: 'إعادة تشغيل الفيلم', soundOn: 'تشغيل الصوت' },
     chapters: [
       { id: 'restaurant', label: 'المطاعم' },
       { id: 'laundry', label: 'المغاسل' },

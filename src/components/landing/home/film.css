@@ -333,3 +333,28 @@
     font-size: 14px;
   }
 }
+
+/* The pill that turns the sound on while the film plays muted. */
+.lp-root .lp-film__sound[data-slot='button'][data-variant='secondary'] {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 48px;
+  padding-inline: 20px;
+  border-radius: 999px;
+  background:
+    linear-gradient(135deg, rgb(249 162 115 / 0.45), rgb(214 64 32 / 0.3)),
+    rgb(10 15 31 / 0.55);
+  border: 1px solid rgb(249 162 115 / 0.8);
+  color: #fffdf9;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* After the end the play button is a clear replay button. */
+.lp-root .lp-film__controls .lp-film__control[data-state='ended'] {
+  border-color: rgb(249 162 115 / 0.85);
+  box-shadow: 0 0 24px rgb(249 162 115 / 0.55);
+}
