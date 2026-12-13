@@ -33,22 +33,33 @@
  *
  * The decision itself:
  *
- *   1. the person: the row of the user of the company, active, and linked to
- *      the account of the session when the session carries one. The id of the
+ *   1. the person: the row of the user of the company, active. The id of the
  *      user is used alone when it is given; the account is the fallback when
  *      it is not, and several rows of the same account are refused
- *      (P2-3 of the third review);
- *   2. the overrides that apply: the explicit permission of the custom role,
- *      and the explicit permission of the role the custom role is based on.
- *      When several apply, the most restrictive one wins: a refusal is never
- *      overridden by a grant (owner decision, 2026-12-13);
- *   3. the default of the system for the role, when no override applies;
+ *      (P2-3 of the third review). The refusal counts EVERY row of the
+ *      account, active or not: a deactivated row of the same account still
+ *      leaves the role of the person undecided (P1-2 of the fourth review);
+ *   2. the membership of the account of the session in the company, read in
+ *      the same snapshot: a membership that was DELETED (no row at all) and
+ *      a membership that was DEACTIVATED both refuse the operation
+ *      (P1-2 of the fourth review);
+ *   3. the overrides that apply, in the order of hasPermission
+ *      (src/lib/auth/roles.ts): the explicit permission of the custom role
+ *      comes FIRST, the explicit permission of the role the custom role is
+ *      based on comes SECOND, and the default of the system comes LAST. A
+ *      level that carries rows decides alone: the most restrictive row of
+ *      that level wins, but a refusal of one level is never overridden by a
+ *      grant of another level (owner decision, 2026-12-13);
  *   4. the module that carries the permission: only an explicit row that
  *      closes the module for the role refuses it. A module with no row is
  *      enabled, exactly as the interface reads it.
  *
  * The owner holds every permission and it cannot be overridden, as
  * hasPermission (src/lib/auth/roles.ts) says.
+ *
+ * The helper and hasPermission answer the SAME question, so they answer it
+ * the SAME way: the suite of the two of them runs one fixture matrix and
+ * compares the two answers (the fourth review of the station).
  */
 
 import { sql } from 'drizzle-orm'
@@ -142,6 +153,8 @@ export type FreshPermissionRefusalCode =
   | 'NO_TENANT_CONTEXT'
   | 'NO_ACTIVE_ACTOR'
   | 'AMBIGUOUS_ACTOR'
+  | 'MEMBERSHIP_MISSING'
+  | 'MEMBERSHIP_INACTIVE'
   | 'PERMISSION_NOT_HELD'
   | 'MODULE_DISABLED'
   | 'PERMISSION_UNREADABLE'
@@ -157,9 +170,13 @@ export interface FreshPermissionRequest {
    */
   userId?: string | null
   /**
-   * The account of the person, used only when no user id is given. Several
+   * The account of the person.
+   *
+   * It is the fallback of the person when no user id is given, and several
    * rows of the same account are refused: the role of the person would
-   * otherwise be picked by the order of the rows.
+   * otherwise be picked by the order of the rows. It is also the account
+   * whose membership in the company the helper reads, so a membership that
+   * was deleted or deactivated refuses the operation.
    */
   accountId?: string | null
 }
@@ -193,18 +210,37 @@ export type FreshPermissionDecision = FreshPermissionGranted | FreshPermissionRe
 interface FreshSnapshot {
   /** The transaction carries the company of the request. */
   hasTenant: boolean
-  /** The rows of the person that match the request. */
+  /** The ACTIVE rows of the request: the person may be one of them. */
   actorCount: number
+  /**
+   * Every row of the request, active or not.
+   *
+   * The account of a session is the fallback of the person, and a company
+   * that wrote a second row for it (a deactivated one, for instance) leaves
+   * the role of the person undecided: the count of this field is the count
+   * that refuses the request.
+   */
+  candidateCount: number
   /** The role of the person. */
   actorRole: UserRole | null
   /** The custom role of the person, when it has one. */
   actorCustomRoleId: string | null
   /** The role the permission is decided on. */
   effectiveRole: UserRole | null
-  /** The overrides that refuse the permission. */
-  denials: number
-  /** The overrides that grant the permission. */
-  grants: number
+  /** The explicit rows of the custom role of the person that refuse it. */
+  customDenials: number
+  /** The explicit rows of the custom role of the person that grant it. */
+  customGrants: number
+  /** The explicit rows of the role of the decision that refuse it. */
+  roleDenials: number
+  /** The explicit rows of the role of the decision that grant it. */
+  roleGrants: number
+  /**
+   * The membership of the account of the session in the company: null when
+   * the company has NO row for it (the membership was deleted), and the
+   * membership is active or not.
+   */
+  membershipActive: boolean | null
   /**
    * The state of the module that carries the permission for the role of the
    * person: null when the company has no row for it, and the module is
@@ -278,17 +314,16 @@ async function readSnapshot(
     ctx AS (
       SELECT nullif(current_setting('app.tenant_id', true), '')::uuid AS tenant_id
     ),
-    actor AS (
-      SELECT u.id, u.role::text AS role, u.custom_role_id
+    candidates AS (
+      SELECT u.id, u.role::text AS role, u.custom_role_id, u.is_active
         FROM public.users u
         JOIN ctx ON ctx.tenant_id = u.tenant_id
         JOIN params p ON TRUE
-       WHERE u.is_active
-         AND (
-           (p.user_id IS NOT NULL AND u.id = p.user_id)
-           OR (p.user_id IS NULL AND p.account_id IS NOT NULL AND u.account_id = p.account_id)
-         )
-         AND (p.account_id IS NULL OR u.account_id = p.account_id)
+       WHERE (p.user_id IS NOT NULL AND u.id = p.user_id)
+          OR (p.user_id IS NULL AND p.account_id IS NOT NULL AND u.account_id = p.account_id)
+    ),
+    actor AS (
+      SELECT * FROM candidates WHERE is_active
     ),
     custom_role AS (
       SELECT cr.base_role::text AS base_role
@@ -302,13 +337,27 @@ async function readSnapshot(
                (SELECT role FROM actor LIMIT 1)
              )::text AS role
     ),
-    overrides AS (
+    custom_overrides AS (
       SELECT DISTINCT ro.id, ro.is_granted
         FROM public.role_permission_overrides ro
         JOIN ctx ON ctx.tenant_id = ro.tenant_id
         JOIN params p ON p.permission_key = ro.permission_key
-       WHERE (ro.role IS NULL AND ro.custom_role_id = (SELECT custom_role_id FROM actor LIMIT 1))
-          OR ro.role::text = (SELECT role FROM effective)
+       WHERE ro.role IS NULL
+         AND ro.custom_role_id = (SELECT custom_role_id FROM actor LIMIT 1)
+    ),
+    role_overrides AS (
+      SELECT DISTINCT ro.id, ro.is_granted
+        FROM public.role_permission_overrides ro
+        JOIN ctx ON ctx.tenant_id = ro.tenant_id
+        JOIN params p ON p.permission_key = ro.permission_key
+       WHERE ro.role IS NOT NULL
+         AND ro.role::text = (SELECT role FROM effective)
+    ),
+    membership AS (
+      SELECT at.is_active
+        FROM public.account_tenants at
+        JOIN ctx ON ctx.tenant_id = at.tenant_id
+        JOIN params p ON p.account_id IS NOT NULL AND at.account_id = p.account_id
     ),
     module_state AS (
       SELECT ma.is_enabled
@@ -320,11 +369,15 @@ async function readSnapshot(
     SELECT
       (SELECT count(*)::int FROM ctx WHERE tenant_id IS NOT NULL) AS has_tenant,
       (SELECT count(*)::int FROM actor) AS actor_count,
+      (SELECT count(*)::int FROM candidates) AS candidate_count,
       (SELECT role FROM actor LIMIT 1) AS actor_role,
       (SELECT custom_role_id::text FROM actor LIMIT 1) AS actor_custom_role_id,
       (SELECT role FROM effective) AS effective_role,
-      (SELECT count(*)::int FROM overrides WHERE NOT is_granted) AS denials,
-      (SELECT count(*)::int FROM overrides WHERE is_granted) AS grants,
+      (SELECT count(*)::int FROM custom_overrides WHERE NOT is_granted) AS custom_denials,
+      (SELECT count(*)::int FROM custom_overrides WHERE is_granted) AS custom_grants,
+      (SELECT count(*)::int FROM role_overrides WHERE NOT is_granted) AS role_denials,
+      (SELECT count(*)::int FROM role_overrides WHERE is_granted) AS role_grants,
+      (SELECT is_active FROM membership LIMIT 1) AS membership_active,
       (SELECT is_enabled FROM module_state LIMIT 1) AS module_enabled
   `)
 
@@ -334,11 +387,18 @@ async function readSnapshot(
   return {
     hasTenant: Number(row.has_tenant ?? 0) > 0,
     actorCount: Number(row.actor_count ?? 0),
+    candidateCount: Number(row.candidate_count ?? 0),
     actorRole: (row.actor_role as UserRole | null) ?? null,
     actorCustomRoleId: (row.actor_custom_role_id as string | null) ?? null,
     effectiveRole: (row.effective_role as UserRole | null) ?? null,
-    denials: Number(row.denials ?? 0),
-    grants: Number(row.grants ?? 0),
+    customDenials: Number(row.custom_denials ?? 0),
+    customGrants: Number(row.custom_grants ?? 0),
+    roleDenials: Number(row.role_denials ?? 0),
+    roleGrants: Number(row.role_grants ?? 0),
+    membershipActive:
+      row.membership_active === null || row.membership_active === undefined
+        ? null
+        : row.membership_active === true,
     moduleEnabled:
       row.module_enabled === null || row.module_enabled === undefined
         ? null
@@ -352,6 +412,7 @@ async function readSnapshot(
 function decide(
   snapshot: FreshSnapshot,
   permission: Permission,
+  request: FreshPermissionRequest,
 ): FreshPermissionDecision {
   if (!snapshot.hasTenant) {
     return refused(
@@ -369,7 +430,12 @@ function decide(
     )
   }
 
-  if (snapshot.actorCount > 1) {
+  // The account of the session is the fallback of the person, and it is
+  // never resolved by the order of the rows: a company that wrote a second
+  // row for the account (a deactivated one, for instance) leaves the role of
+  // the person undecided, so the count that refuses is the count of EVERY
+  // row of the account, active or not.
+  if (snapshot.candidateCount > 1) {
     return refused(
       permission,
       'AMBIGUOUS_ACTOR',
@@ -389,20 +455,50 @@ function decide(
   const customRoleId = snapshot.actorCustomRoleId
   const effectiveRole = snapshot.effectiveRole ?? actorRole
 
+  // The membership of the account of the session, read in the SAME snapshot
+  // as the role and the overrides: a membership that was deleted (no row at
+  // all) and a membership that was deactivated both refuse the operation.
+  // A session without an account (a local user of the company) has no
+  // membership to read.
+  if (request.accountId) {
+    if (snapshot.membershipActive === null) {
+      return refused(
+        permission,
+        'MEMBERSHIP_MISSING',
+        'The access of the account to this company no longer exists.',
+      )
+    }
+    if (snapshot.membershipActive === false) {
+      return refused(
+        permission,
+        'MEMBERSHIP_INACTIVE',
+        'The access of the account to this company is no longer active.',
+      )
+    }
+  }
+
   // The owner holds every permission, and it cannot be overridden. The matrix
   // of the modules still applies to the owner: the interface hides a module
   // of the owner when the company closes it for the owner.
   //
-  // Otherwise the most restrictive override wins: a refusal is never
-  // overridden by a grant of another row (owner decision, 2026-12-13).
+  // The order of the levels is the order of hasPermission
+  // (src/lib/auth/roles.ts): the explicit permission of the CUSTOM role
+  // decides alone, the explicit permission of the role the custom role is
+  // based on decides alone when the custom role carries no row, and the
+  // default of the system answers when no level carries a row. Inside one
+  // level the most restrictive row wins (owner decision, 2026-12-13).
   const holds =
     actorRole === 'owner' && !customRoleId
       ? true
-      : snapshot.denials > 0
+      : snapshot.customDenials > 0
         ? false
-        : snapshot.grants > 0
+        : snapshot.customGrants > 0
           ? true
-          : (ROLE_PERMISSIONS[permission] as readonly string[]).includes(effectiveRole)
+          : snapshot.roleDenials > 0
+            ? false
+            : snapshot.roleGrants > 0
+              ? true
+              : (ROLE_PERMISSIONS[permission] as readonly string[]).includes(effectiveRole)
 
   if (!holds) {
     return refused(
@@ -468,7 +564,7 @@ async function readPermission(
 
   try {
     const snapshot = await readSnapshot(tx, request, moduleKey)
-    const decision = decide(snapshot, permission)
+    const decision = decide(snapshot, permission, request)
     await tx.execute(sql`RELEASE SAVEPOINT ${sql.raw(savepoint)}`)
     return decision
   } catch {

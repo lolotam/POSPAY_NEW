@@ -17,7 +17,9 @@
  */
 
 import { NextResponse } from 'next/server'
+import { and, eq } from 'drizzle-orm'
 import type { CompanySession } from '@/lib/auth'
+import { users } from '@/lib/db/schema'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import type { Permission } from '@/lib/auth/roles'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
@@ -120,16 +122,61 @@ async function effectivePermissionRefusal(
   db: SalonStatementGuardDb,
   session: CompanySession,
   surface: SalonStatementSurface,
+  actorId: string | null,
 ): Promise<NextResponse | null> {
   const decision = await requireFreshPermission(db, {
     permission: salonStatementPermission(surface),
-    // The id of the person is the row the helper reads; the account is the
-    // fallback of a session that carries no id of its own.
-    userId: session.user.id || null,
+    // The RESOLVED row of the person is what the helper reads; the account
+    // of the session is the fallback of a session that names no row of the
+    // company.
+    userId: actorId,
     accountId: session.user.accountId ?? null,
   })
 
   return decision.kind === 'granted' ? null : permissionRefusal(surface)
+}
+
+/**
+ * The row of the person in the company, read inside the transaction of the
+ * request.
+ *
+ * The id of the session is the row of the person when the company has a row
+ * with that id. It is not always: a session of the account portal carries the
+ * id of the ACCOUNT, and the row of the person is then found through the
+ * account (P1-1 of the fourth review). The account that names several rows
+ * is left to the helper, which refuses it as ambiguous.
+ *
+ * @param db - The tenant handle of the request
+ * @param session - The company session of the actor
+ * @param given - The row of the person a caller resolved on its own
+ */
+async function resolveActorId(
+  db: SalonStatementGuardDb,
+  session: CompanySession,
+  given?: string | null,
+): Promise<string | null> {
+  const tenantId = session.user.tenantId
+  const candidates = [...new Set([given, session.user.id].filter((value): value is string => Boolean(value)))]
+  for (const candidate of candidates) {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, candidate)))
+      .limit(1)
+    if (row) return row.id
+  }
+
+  const accountId = session.user.accountId
+  if (!accountId) return null
+
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.accountId, accountId)))
+
+  // Several rows of the same account are refused by the helper itself, which
+  // knows the difference between an active row and a deactivated one.
+  return rows.length === 1 ? rows[0].id : null
 }
 
 /**
@@ -146,14 +193,30 @@ export async function authorizeSalonStatementOperation(
   session: CompanySession,
   db: SalonStatementGuardDb,
   surface: SalonStatementSurface,
-  userId: string,
+  userId?: string | null,
 ): Promise<SalonStatementAuthorization> {
+  // The row of the person is resolved inside this transaction: the session
+  // may carry the id of the ACCOUNT, and the row of the person is then found
+  // through the account (P1-1 of the fourth review).
+  const actorId = await resolveActorId(db, session, userId)
+  if (!actorId) {
+    // The helper refuses a person it cannot name; this is the second lock on
+    // the same door.
+    return { refusal: permissionRefusal(surface), actor: null }
+  }
+
   // The effective permission is read from the database, inside this
   // transaction, before anything is read or written.
-  const permissionError = await effectivePermissionRefusal(db, session, surface)
+  const permissionError = await effectivePermissionRefusal(db, session, surface, actorId)
   if (permissionError) return { refusal: permissionError, actor: null }
 
   const membership = await resolveMembership(db, session.user.accountId, session.user.tenantId)
+  // A membership that was DELETED (no row at all) refuses the operation as
+  // well: the helper read the membership in the same snapshot (P1-2 of the
+  // fourth review), and this check is the second lock on the same door.
+  if (session.user.accountId && !membership) {
+    return { refusal: membershipRefusal(), actor: null }
+  }
   if (membership && !membership.isActive) {
     return { refusal: membershipRefusal(), actor: null }
   }
@@ -161,7 +224,7 @@ export async function authorizeSalonStatementOperation(
   return {
     refusal: null,
     actor: {
-      userId,
+      userId: actorId,
       membershipId: membership?.id ?? null,
       membershipActive: membership?.isActive ?? true,
     },
@@ -203,9 +266,15 @@ export function salonStatementReplayGuard(
   surface: SalonStatementSurface,
 ): AuthorizeReplay {
   return async () => {
+    // The row of the person is resolved again: the person who asks for the
+    // stored answer may be a session of the account (P1-1 of the fourth
+    // review).
+    const actorId = await resolveActorId(db, session)
+    if (!actorId) return permissionRefusal(surface)
+
     // The effective permission is read again, from the database, before the
     // stored answer is released to the person who asks for it now.
-    const permissionError = await effectivePermissionRefusal(db, session, surface)
+    const permissionError = await effectivePermissionRefusal(db, session, surface, actorId)
     if (permissionError) return permissionError
 
     try {
@@ -217,6 +286,7 @@ export function salonStatementReplayGuard(
     }
 
     const membership = await resolveMembership(db, session.user.accountId, session.user.tenantId)
+    if (session.user.accountId && !membership) return membershipRefusal()
     if (membership && !membership.isActive) return membershipRefusal()
 
     return null

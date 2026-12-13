@@ -204,7 +204,11 @@ export async function PUT(
       const result = await db.transaction(async (tx) => {
         const [updated] = await tx.update(commissionPayouts)
           .set(updateData)
-          .where(eq(commissionPayouts.id, id))
+          // Station 4.6: the legacy lifecycle never writes a salon
+          // statement, and the filter of the origin is on the write itself
+          // and not only on the read that precedes it (P2 of the fourth
+          // review).
+          .where(and(eq(commissionPayouts.id, id), eq(commissionPayouts.origin, 'legacy')))
           .returning()
 
         // Update linked commissions status if payout is paid or cancelled

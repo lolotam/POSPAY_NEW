@@ -456,3 +456,92 @@ describe('station 4.6 P2-5: the completion of an operation refreshes the page th
     expect(requested[requested.length - 1]).toBe(2)
   })
 })
+
+describe('station 4.6 P1-3: the refresh of a stale review re-prepares the draft', () => {
+  const originalFetch = global.fetch
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('prepares the draft again before it reads the statement, so the next approval is not stale again', async () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = []
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const parsed = new URL(url, 'http://localhost')
+      const method = init?.method ?? 'GET'
+      calls.push({ method, path: parsed.pathname, body: init?.body })
+
+      if (method === 'POST' && parsed.pathname.endsWith('/approve')) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            code: 'STALE_REVIEW',
+            error: 'The statement changed. Refresh and review it.',
+          }),
+        } as Response
+      }
+
+      if (method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: STATEMENT_ID, reviewDigest: 'fresh' }),
+        } as Response
+      }
+
+      const page = Number(parsed.searchParams.get('page') ?? '1')
+      const pageSize = Number(parsed.searchParams.get('pageSize') ?? '25')
+      return {
+        ok: true,
+        status: 200,
+        json: async () => statementBody(page, pageSize),
+      } as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<SalonStatementDetailScreen />)
+    expect(await screen.findByText('+1.000')).toBeInTheDocument()
+
+    // The reviewer approves the statement: the evidence changed under them.
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('salonStatements.approval.confirm') }),
+    )
+    expect(
+      await screen.findByText(message('salonStatements.approval.stale.title')),
+    ).toBeInTheDocument()
+
+    // The refresh of a stale review prepares the draft again: a read alone
+    // would leave the draft as it is, and every approval would answer 409.
+    fireEvent.click(
+      screen.getByRole('button', { name: message('salonStatements.approval.refresh') }),
+    )
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) => call.method === 'POST' && call.path === '/api/salon-statements',
+        ),
+      ).toBe(true),
+    )
+    const prepareIndex = calls.findIndex(
+      (call) => call.method === 'POST' && call.path === '/api/salon-statements',
+    )
+    const prepare = calls[prepareIndex]
+    expect(JSON.parse(String(prepare.body))).toEqual({
+      userId: 'employee-1',
+      month: '2026-11',
+      currency: 'KWD',
+    })
+
+    // The read of the statement comes AFTER the preparation of the draft.
+    const lastRead = calls
+      .map((call) => call.path)
+      .lastIndexOf('/api/salon-statements/' + STATEMENT_ID)
+    expect(lastRead).toBeGreaterThan(prepareIndex)
+  })
+})

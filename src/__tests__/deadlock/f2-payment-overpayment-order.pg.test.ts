@@ -252,6 +252,8 @@ interface SeedFixture {
   customerId: string
   itemId: string
   pendingSaleId: string
+  posProfileId: string
+  shiftId: string
 }
 
 async function seedFixture(pool: Pool): Promise<SeedFixture> {
@@ -263,6 +265,8 @@ async function seedFixture(pool: Pool): Promise<SeedFixture> {
   const customerId = randomUUID()
   const itemId = randomUUID()
   const pendingSaleId = randomUUID()
+  const posProfileId = randomUUID()
+  const shiftId = randomUUID()
   const slug = `deadlock-f2-${tenantId.slice(0, 8)}`
 
   const client = await pool.connect()
@@ -303,6 +307,25 @@ async function seedFixture(pool: Pool): Promise<SeedFixture> {
        VALUES ($1, $2, 'Test Item', $3, '5.000', '10.000', false, false)`,
       [itemId, tenantId, `SKU-${itemId.slice(0, 8)}`],
     )
+    // A cash sale needs an open shift of its cashier (guard of 2026-12-11,
+    // station-qa-shift-prefill). The fixture opens one, or the sale is refused
+    // before it reaches the lock order this test measures.
+    await client.query(
+      `INSERT INTO pos_profiles (id, tenant_id, name, code, is_default, warehouse_id, branch_id)
+       VALUES ($1, $2, 'Main Register', 'MAIN', true, $3, $4)`,
+      [posProfileId, tenantId, warehouseId, branchId],
+    )
+    // The cashier of the shift is assigned to the register of the shift.
+    await client.query(
+      `INSERT INTO pos_profile_users (id, tenant_id, pos_profile_id, user_id, is_default)
+       VALUES ($1, $2, $3, $4, true)`,
+      [randomUUID(), tenantId, posProfileId, userId],
+    )
+    await client.query(
+      `INSERT INTO pos_opening_entries (id, tenant_id, entry_number, pos_profile_id, user_id, warehouse_id, branch_id, status)
+       VALUES ($1, $2, 'SHIFT-0001', $3, $4, $5, $6, 'open')`,
+      [shiftId, tenantId, posProfileId, userId, warehouseId, branchId],
+    )
     await client.query(
       `INSERT INTO sales (id, tenant_id, invoice_no, customer_id, warehouse_id, branch_id, subtotal, total, paid_amount, status, created_by)
        VALUES ($1, $2, 'INV-SEED-0001', $3, $4, $5, '10.000', '10.000', '0.000', 'pending', $6)`,
@@ -316,7 +339,7 @@ async function seedFixture(pool: Pool): Promise<SeedFixture> {
     client.release()
   }
 
-  return { tenantId, activityId, branchId, userId, warehouseId, customerId, itemId, pendingSaleId }
+  return { tenantId, activityId, branchId, userId, warehouseId, customerId, itemId, pendingSaleId, posProfileId, shiftId }
 }
 
 async function cleanupTenant(pool: Pool, tenantId: string): Promise<void> {
@@ -329,6 +352,9 @@ async function cleanupTenant(pool: Pool, tenantId: string): Promise<void> {
     await client.query('DELETE FROM payments WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM sale_items WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM sales WHERE tenant_id = $1', [tenantId])
+    await client.query('DELETE FROM pos_opening_entries WHERE tenant_id = $1', [tenantId])
+    await client.query('DELETE FROM pos_profile_users WHERE tenant_id = $1', [tenantId])
+    await client.query('DELETE FROM pos_profiles WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM document_counters WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM customers WHERE tenant_id = $1', [tenantId])
     await client.query('DELETE FROM items WHERE tenant_id = $1', [tenantId])

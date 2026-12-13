@@ -156,9 +156,19 @@ export function StatementSettlement({
 
   const typeReference = useCallback(
     (value: string) => {
-      setConfirmation((current) =>
-        current === null || current.id !== statement.id ? current : { ...current, reference: value },
-      )
+      setConfirmation((current) => {
+        if (current === null || current.id !== statement.id) return current
+        // The reference is PART of the request: a change of it after an
+        // attempt is another request, and it needs a key of its own. The
+        // same key with another reference would answer a conflict of the
+        // key instead of settling (P2 of the fourth review).
+        const changed = current.reference.trim() !== value.trim()
+        return {
+          ...current,
+          reference: value,
+          key: changed && current.failed ? newIdempotencyKey() : current.key,
+        }
+      })
     },
     [statement.id],
   )

@@ -125,6 +125,14 @@ async function seedCompany(): Promise<SeededCompany> {
       ' VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9)',
     [userId, tenantId, email, 'h', 'Person', 'cashier', 'company', customRoleId, accountId],
   )
+  // The account of the person is a member of the company: the helper reads
+  // the membership in the same snapshot as the role and the overrides.
+  await privileged(
+    pool,
+    'INSERT INTO public.account_tenants (id, account_id, tenant_id, role, is_owner,' +
+      " is_active) VALUES ($1, $2, $3, 'cashier', false, true)",
+    [randomUUID(), accountId, tenantId],
+  )
 
   return { pool, tenantId, accountId, userId, customRoleId }
 }

@@ -1344,4 +1344,99 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
     expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
   })
+
+  it('answers a REAL conflict of the claim with STALE_REVIEW when another statement claims the event between the review and the write', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const headerBefore = await headerOf(draft.id)
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
+
+    const lines = await linesOf(draft.id)
+    const eventId = lines.find((line) => line.event_id !== null)?.event_id
+    expect(eventId).toBeTruthy()
+
+    // The other statement of the company that competes for the same event.
+    const other = await insertSalonStatement({
+      payoutNo: 'PAY-000851',
+      userId: ids.stylistA,
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+      status: 'draft',
+      totalAmount: '12.500',
+    })
+
+    // The competing claim is written BETWEEN the read of the candidate and
+    // the write of the claim: the claim of the approval then collides with a
+    // REAL violation of the partial unique index of the database, and not
+    // with an error the suite made up (the fourth review of the station).
+    let injected = false
+    statementObserver = async (text, client) => {
+      if (injected) return
+      if (!text.includes('UPDATE commission_payouts')) return
+      if (!text.includes('approved')) return
+      injected = true
+      await client.query(
+        'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, claimed)' +
+          ' VALUES ($1, $2, $3, true)',
+        [ids.tenantA, other, eventId],
+      )
+    }
+
+    let response: Response
+    try {
+      response = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    } finally {
+      statementObserver = null
+    }
+
+    // The competing claim was really written.
+    expect(injected).toBe(true)
+
+    // The conflict is a stale review, never a failure of the server.
+    expect(response.status).toBe(409)
+    expect(String((await jsonOf(response)).code ?? '')).toBe('STALE_REVIEW')
+
+    // The header and the membership of the statement are exactly what they
+    // were: the conflict happened at the claim, and nothing survived it.
+    expect(await headerOf(draft.id)).toEqual(headerBefore)
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
+  })
+
+
+  it('writes the name of the employee at the approval and freezes it', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    // The name of the draft is wrong: the approval writes the name it
+    // decided on, so the approved statement carries the name of the employee
+    // and not the name of the draft (P1-3 of the fourth review).
+    await fixture.query(
+      "UPDATE public.commission_payouts SET employee_name = 'Wrong Name' WHERE id = $1",
+      [draft.id],
+    )
+
+    const response = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(response.status).toBe(200)
+    expect((await headerOf(draft.id)).employee_name).toBe('Stylist One')
+
+    // The name is frozen: a later write is refused by the guard of the
+    // payouts.
+    await expect(
+      fixture.query(
+        "UPDATE public.commission_payouts SET employee_name = 'Someone Else' WHERE id = $1",
+        [draft.id],
+      ),
+    ).rejects.toThrow()
+  })
+
 })

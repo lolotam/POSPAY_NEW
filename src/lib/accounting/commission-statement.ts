@@ -169,7 +169,9 @@ function assertAccountCurrency(account: ExactGLAccountRow, currency: string, rol
  *
  * The mapping is LOCKED: the account the transfer leaves is fixed for the
  * rest of the transaction, so a change of the payment method waits for the
- * settlement instead of crossing it.
+ * settlement instead of crossing it. The lock is a SHARE: it holds the row
+ * against a change of the mapping, and it never blocks a payment that names
+ * the method in a foreign key (P1-5 of the fourth review).
  */
 async function resolveBankAccountId(
   db: TenantDb,
@@ -184,7 +186,7 @@ async function resolveBankAccountId(
        WHERE tenant_id = ${tenantId}::uuid AND method_key = 'bank_transfer'
        ORDER BY created_at, id
        LIMIT 1
-         FOR UPDATE
+         FOR SHARE
     `,
   )
 
@@ -266,7 +268,7 @@ async function assertOpenPeriod(
       SELECT id, name, start_date::text AS start_date, end_date::text AS end_date, is_closed
         FROM fiscal_years
        WHERE tenant_id = ${tenantId}::uuid AND id = ${fiscalYearId}::uuid
-         FOR UPDATE
+         FOR SHARE
     `,
   )
   if (!period) {

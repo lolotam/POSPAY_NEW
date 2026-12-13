@@ -12,6 +12,7 @@ import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstan
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
+import { planGLReversals } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { voidSaleSchema } from '@/lib/validation/schemas/sales'
@@ -831,6 +832,26 @@ export async function PUT(
             restoredSalesOrderId = sale.salesOrderId
           }
         }
+
+        // The ledger writes of this transaction span every fiscal year of the
+        // vouchers that are reversed. The plan of the transaction collects them
+        // BEFORE the first write, so the locks are taken in one order (the
+        // years by identifier, then the accounts by identifier) and the
+        // transaction never waits for the closing of a year while it holds an
+        // account (P1-2 of the fourth review).
+        await planGLReversals(tx, session.user.tenantId, [
+          { voucherType: 'sale', voucherId: id },
+          { voucherType: 'gift_card_sale', voucherId: id },
+          { voucherType: 'payment', voucherId: id },
+          ...voidedPayments.map((payment) => ({
+            voucherType: 'payment',
+            voucherId: payment.id,
+          })),
+          { voucherType: 'credit_payment', voucherId: id },
+          ...(sale.workOrderId
+            ? [{ voucherType: 'work_order_invoice', voucherId: sale.workOrderId }]
+            : []),
+        ])
 
         // Reverse GL entries for all voucher types associated with this sale
         await postVoidToGL(tx, session.user.tenantId, 'sale', id)

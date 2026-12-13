@@ -4,7 +4,8 @@ import { withTenant } from '@/lib/db/tenant-context'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
-import { invalidRequest } from '@/lib/commissions/statements/http'
+import { invalidRequest, moneyRangeExceeded } from '@/lib/commissions/statements/http'
+import { SalonStatementAmountError } from '@/lib/commissions/statements/money'
 import { salonStatementsPayableSchema } from '@/lib/validation/schemas/salon-statements'
 import { authorizeSalonStatementOperation } from '@/lib/commissions/statements/access'
 import { listPayableSalonStatements } from '@/lib/commissions/statements/read'
@@ -38,7 +39,16 @@ export async function GET(request: NextRequest) {
       const parsed = validateSearchParams(request, salonStatementsPayableSchema)
       if (!parsed.success) return await invalidRequest(parsed.response)
 
-      const payable = await listPayableSalonStatements(db, session.user.tenantId, parsed.data)
+      let payable: Awaited<ReturnType<typeof listPayableSalonStatements>>
+      try {
+        payable = await listPayableSalonStatements(db, session.user.tenantId, parsed.data)
+      } catch (error) {
+        // The amount of a statement leaves the supported range: the answer
+        // is a refusal of the request, and not a failure of the server
+        // (P2 of the fourth review).
+        if (error instanceof SalonStatementAmountError) return moneyRangeExceeded()
+        throw error
+      }
       return NextResponse.json(payable, { headers: NO_STORE })
     })
   } catch (error) {

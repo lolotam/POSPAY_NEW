@@ -59,7 +59,16 @@ export async function GET(request: NextRequest) {
       const parsed = validateSearchParams(request, salonStatementsListSchema)
       if (!parsed.success) return await invalidRequest(parsed.response)
 
-      const statements = await listSalonStatements(db, session.user.tenantId, parsed.data)
+      let statements: Awaited<ReturnType<typeof listSalonStatements>>
+      try {
+        statements = await listSalonStatements(db, session.user.tenantId, parsed.data)
+      } catch (error) {
+        // The amount of a statement leaves the supported range: the answer
+        // is a refusal of the request, and not a failure of the server
+        // (P2 of the fourth review).
+        if (error instanceof SalonStatementAmountError) return moneyRangeExceeded()
+        throw error
+      }
       return NextResponse.json(statements, { headers: NO_STORE })
     })
   } catch (error) {

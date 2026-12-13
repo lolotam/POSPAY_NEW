@@ -300,7 +300,11 @@ export async function approveSalonStatement(
                approved_at = (${instant}::timestamptz AT TIME ZONE 'UTC'),
                disposition = ${result.disposition},
                total_amount = ${totals.due},
-               commissions_count = ${events.length}
+               commissions_count = ${events.length},
+               -- The name of the employee is FROZEN by the approval: it is the
+               -- snapshot of the approval, and the guard of the payouts refuses
+               -- every later write of it (P1-3 of the fourth review).
+               employee_name = ${employee.name}
          WHERE tenant_id = ${tenantId} AND id = ${statementId} AND status = 'draft'
          RETURNING to_char(approved_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS approved_at
       `,

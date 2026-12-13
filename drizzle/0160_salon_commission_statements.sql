@@ -327,14 +327,28 @@ AS $func$
 DECLARE
   destination public.commission_payouts%ROWTYPE;
   source public.commission_payouts%ROWTYPE;
+  destination_status text;
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    IF OLD.claimed AND NOT EXISTS (
+    IF NOT EXISTS (
       SELECT 1 FROM pg_roles
       WHERE rolname = current_user AND (rolsuper OR rolbypassrls)
     ) THEN
-      RAISE EXCEPTION 'A claimed statement line is immutable: only the tenant erasure removes it (payout %)', OLD.payout_id
-        USING ERRCODE = '42501';
+      IF OLD.claimed THEN
+        RAISE EXCEPTION 'A claimed statement line is immutable: only the tenant erasure removes it (payout %)', OLD.payout_id
+          USING ERRCODE = '42501';
+      END IF;
+
+      -- The membership of a DRAFT is refreshed by the preparation of the
+      -- statement. The membership of an approved statement is evidence, and
+      -- only the controlled erasure removes it (P1-4 of the fourth review).
+      SELECT p.status INTO destination_status
+        FROM public.commission_payouts p
+       WHERE p.tenant_id = OLD.tenant_id AND p.id = OLD.payout_id;
+      IF FOUND AND destination_status <> 'draft' THEN
+        RAISE EXCEPTION 'The membership of an approved statement is evidence: only the tenant erasure removes it (payout %)', OLD.payout_id
+          USING ERRCODE = '42501';
+      END IF;
     END IF;
     RETURN OLD;
   END IF;
@@ -362,6 +376,16 @@ BEGIN
   IF FOUND THEN
     IF destination.origin <> 'salon' THEN
       RAISE EXCEPTION 'A statement line is refused on a payout that is not a salon statement (payout %)', NEW.payout_id
+        USING ERRCODE = '23514';
+    END IF;
+
+    -- The claim of a line is written by the APPROVAL of its statement, and
+    -- the approval writes the header of the statement first (P1-4 of the
+    -- fourth review). A line of a statement that was never approved is
+    -- never claimed.
+    IF TG_OP = 'UPDATE' AND NEW.claimed AND NOT OLD.claimed
+       AND destination.status <> 'approved' THEN
+      RAISE EXCEPTION 'A statement line is claimed only by the approval of its statement (payout %)', NEW.payout_id
         USING ERRCODE = '23514';
     END IF;
 

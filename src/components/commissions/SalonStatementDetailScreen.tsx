@@ -162,6 +162,33 @@ export function SalonStatementDetailScreen() {
     [loadPage],
   )
 
+  // The refresh of a stale review re-prepares the draft before it reads it
+  // again: the membership of a draft is the evidence the reviewer approved,
+  // and a draft that no longer describes the candidate is refreshed by the
+  // preparation of the station (P1-3 of the fourth review). A read alone
+  // would leave the draft as it is, and every approval would answer 409
+  // again.
+  const refreshAfterStaleReview = useCallback(async () => {
+    if (!detail) {
+      await refresh()
+      return
+    }
+    try {
+      await fetch('/api/salon-statements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: detail.employee.id,
+          month: detail.month,
+          currency: detail.currency,
+        }),
+      })
+    } catch {
+      // The read that follows shows the state of the draft anyway.
+    }
+    await refresh()
+  }, [detail, refresh])
+
   useRealtimeData(load, { entityType: 'commission-payout', enabled: id !== '' })
 
   // The realtime hook reads the statement at the mount; the screen asks for
@@ -377,7 +404,7 @@ export function SalonStatementDetailScreen() {
               earliestApprovalAt: detail.earliestApprovalAt,
             }}
             showIdentity={false}
-            onRefresh={() => void refresh()}
+            onRefresh={() => void refreshAfterStaleReview()}
             onApproved={() => void refresh()}
           />
 

@@ -1,7 +1,7 @@
 // Core General Ledger functions
 // Creates, validates, and reverses GL entries using double-entry bookkeeping
 
-import { eq, and, sql, lte, inArray, type SQL } from 'drizzle-orm'
+import { eq, and, or, sql, lte, inArray, type SQL } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -82,6 +82,216 @@ export function validateDoubleEntry(
 }
 
 /**
+ * The lock plan of the general ledger, on the level of the transaction.
+ *
+ * The order of the locks of the ledger is always the same: every fiscal year
+ * of the transaction, by identifier, and then every account of the
+ * transaction, by identifier. A transaction that writes two vouchers of two
+ * years would otherwise lock an account of the first year and then the year
+ * of the second one, while the closing of that year locks the year and then
+ * the accounts: the two transactions would wait for each other, and
+ * PostgreSQL would abort one of them with 40P01 (P1-2 of the fourth review).
+ *
+ * The plan is collected BEFORE the first write of the transaction: a caller
+ * that writes several vouchers declares them all, and the locks are taken
+ * once, in that order.
+ */
+interface GLLockPlan {
+  /** Every fiscal year of the transaction. */
+  fiscalYearIds: Set<string>
+  /** Every account of the transaction. */
+  accountIds: Set<string>
+  /** The years whose lock is already taken. */
+  lockedFiscalYearIds: Set<string>
+  /** The accounts whose lock is already taken. */
+  lockedAccountIds: Set<string>
+  /** The locked years, as they were read. */
+  fiscalYears: Map<string, GLFiscalYearRow>
+  /** The locked accounts, as they were read. */
+  accounts: Map<string, GLAccountRow>
+  /** True when the transaction already holds an account lock. */
+  accountsTaken: boolean
+}
+
+/** A fiscal year, as the plan reads it on the locked row. */
+interface GLFiscalYearRow {
+  id: string
+  name: string
+  startDate: string
+  endDate: string
+  isClosed: boolean
+}
+
+/** An account, as the plan reads it on the locked row. */
+interface GLAccountRow {
+  id: string
+  name: string
+  isActive: boolean
+}
+
+/** The plan of every transaction of the process. */
+const glLockPlans = new WeakMap<object, GLLockPlan>()
+
+/** The plan of one transaction. */
+function glLockPlanOf(tx: DbOrTx): GLLockPlan {
+  const existing = glLockPlans.get(tx as object)
+  if (existing) return existing
+  const plan: GLLockPlan = {
+    fiscalYearIds: new Set<string>(),
+    accountIds: new Set<string>(),
+    lockedFiscalYearIds: new Set<string>(),
+    lockedAccountIds: new Set<string>(),
+    fiscalYears: new Map<string, GLFiscalYearRow>(),
+    accounts: new Map<string, GLAccountRow>(),
+    accountsTaken: false,
+  }
+  glLockPlans.set(tx as object, plan)
+  return plan
+}
+
+/** The fiscal years and the accounts a transaction is going to write. */
+export interface GLPostingPlan {
+  /** The fiscal years of the writes of the transaction. */
+  fiscalYearIds?: readonly (string | null | undefined)[]
+  /** The accounts of the writes of the transaction. */
+  accountIds?: readonly (string | null | undefined)[]
+}
+
+/**
+ * Declares the fiscal years and the accounts a transaction is going to write.
+ *
+ * A caller that writes several vouchers in ONE transaction declares them all
+ * before the first write: the locks are then taken once, the years by
+ * identifier and then the accounts by identifier, and the transaction never
+ * waits for another one on the way (P1-2 of the fourth review).
+ *
+ * @param tx - The transaction of the caller
+ * @param plan - The fiscal years and the accounts of the writes
+ */
+export function planGLPosting(tx: DbOrTx, plan: GLPostingPlan): void {
+  const state = glLockPlanOf(tx)
+  for (const id of plan.fiscalYearIds ?? []) {
+    if (id) state.fiscalYearIds.add(id)
+  }
+  for (const id of plan.accountIds ?? []) {
+    if (id) state.accountIds.add(id)
+  }
+}
+
+/**
+ * Declares the vouchers a transaction is going to reverse.
+ *
+ * The fiscal years and the accounts of the reversals are read from the
+ * entries of the vouchers, so the plan of the transaction holds every year
+ * of the transaction before its first write.
+ *
+ * @param tx - The transaction of the caller
+ * @param tenantId - The company of the vouchers
+ * @param vouchers - The vouchers the transaction is going to reverse
+ */
+export async function planGLReversals(
+  tx: DbOrTx,
+  tenantId: string,
+  vouchers: readonly { voucherType: string; voucherId: string }[],
+): Promise<void> {
+  if (vouchers.length === 0) return
+
+  const rows = await tx
+    .select({
+      fiscalYearId: glEntries.fiscalYearId,
+      accountId: glEntries.accountId,
+    })
+    .from(glEntries)
+    .where(
+      and(
+        eq(glEntries.tenantId, tenantId),
+        or(
+          ...vouchers.map((voucher) =>
+            and(
+              eq(glEntries.voucherType, voucher.voucherType),
+              eq(glEntries.voucherId, voucher.voucherId),
+            ),
+          ),
+        ),
+      ),
+    )
+
+  planGLPosting(tx, {
+    fiscalYearIds: rows.map((row: { fiscalYearId: string | null }) => row.fiscalYearId),
+    accountIds: rows.map((row: { accountId: string }) => row.accountId),
+  })
+}
+
+/**
+ * Takes the locks of the plan of the transaction: the years by identifier,
+ * then the accounts by identifier.
+ *
+ * The rows are read on the locked row, so the state the caller decides on is
+ * the state at the instant of the write.
+ *
+ * @param tx - The transaction of the caller
+ */
+async function acquireGLLocks(tx: DbOrTx): Promise<GLLockPlan> {
+  const plan = glLockPlanOf(tx)
+
+  const years = [...plan.fiscalYearIds]
+    .filter((id) => !plan.lockedFiscalYearIds.has(id))
+    .sort()
+
+  if (years.length > 0) {
+    if (plan.accountsTaken) {
+      throw new Error(
+        'The fiscal years of a transaction must be declared before its first ledger write: ' +
+          'a write that locks an account and then a year waits for the closing of that year, ' +
+          'which waits for the account.',
+      )
+    }
+
+    const rows = await tx
+      .select({
+        id: fiscalYears.id,
+        name: fiscalYears.name,
+        startDate: fiscalYears.startDate,
+        endDate: fiscalYears.endDate,
+        isClosed: fiscalYears.isClosed,
+      })
+      .from(fiscalYears)
+      .where(inArray(fiscalYears.id, years))
+      .orderBy(fiscalYears.id)
+      .for('key share')
+
+    for (const row of rows) {
+      plan.fiscalYears.set(row.id, row as GLFiscalYearRow)
+      plan.lockedFiscalYearIds.add(row.id)
+    }
+  }
+
+  const accounts = [...plan.accountIds]
+    .filter((id) => !plan.lockedAccountIds.has(id))
+    .sort()
+
+  if (accounts.length > 0) {
+    const rows = await tx
+      .select({
+        id: chartOfAccounts.id,
+        name: chartOfAccounts.name,
+        isActive: chartOfAccounts.isActive,
+      })
+      .from(chartOfAccounts)
+      .where(inArray(chartOfAccounts.id, accounts))
+      .orderBy(chartOfAccounts.id)
+      .for('no key update')
+
+    for (const row of rows) {
+      plan.accounts.set(row.id, row as GLAccountRow)
+      plan.lockedAccountIds.add(row.id)
+    }
+    plan.accountsTaken = true
+  }
+
+  return plan
+}
+/**
  * Creates GL entries within a transaction. Validates double-entry before inserting.
  * Also updates account running balances.
  */
@@ -104,20 +314,23 @@ export async function createGLEntries(
     throw new Error(`Double-entry validation failed: debits and credits differ by ${validation.difference}`)
   }
 
-  // The fiscal year of the entry is LOCKED before the accounts, and its
-  // state is read on the locked row.
+  // The plan of the transaction collects every fiscal year and every account
+  // of the ledger writes of the transaction, and the locks are taken in ONE
+  // order: the years by identifier, then the accounts by identifier.
   //
-  // The order of the locks is always the year, then the accounts: the closing
-  // of a year locks the row of the year and then the accounts, and a voucher
-  // that waits for the accounts while the closing waits for the year is a
-  // deadlock (P1-2 of the third review). The lock of the year is a KEY SHARE:
-  // it waits for a closing that holds the row, and it never makes two
-  // vouchers of the same year wait for each other.
-  if (fiscalYearId) {
-    const [fy] = await tx.select().from(fiscalYears)
-      .where(eq(fiscalYears.id, fiscalYearId))
-      .for('key share')
+  // The closing of a year locks the row of the year and then the accounts,
+  // and a transaction that took an account and then a year would wait for the
+  // closing while the closing waits for the account: a deadlock (P1-2 of the
+  // fourth review). The lock of the year is a KEY SHARE: it waits for a
+  // closing that holds the row, and it never makes two vouchers of the same
+  // year wait for each other.
+  const uniqueAccountIds = [...new Set(entries.map(e => e.accountId))]
+  planGLPosting(tx, { fiscalYearIds: [fiscalYearId], accountIds: uniqueAccountIds })
+  const plan = await acquireGLLocks(tx)
 
+  // The state of the fiscal year is read on the locked row.
+  if (fiscalYearId) {
+    const fy = plan.fiscalYears.get(fiscalYearId)
     if (!fy) {
       throw new Error('Fiscal year not found')
     }
@@ -145,20 +358,11 @@ export async function createGLEntries(
   // every draft that names the account, and a draft that names two accounts
   // would wait for a voucher that holds the first one (P1-3 of the third
   // review).
-  const uniqueAccountIds = [...new Set(entries.map(e => e.accountId))]
-  const accountStatuses = await tx.select({
-    id: chartOfAccounts.id,
-    name: chartOfAccounts.name,
-    isActive: chartOfAccounts.isActive,
-  })
-    .from(chartOfAccounts)
-    .where(inArray(chartOfAccounts.id, uniqueAccountIds))
-    .orderBy(chartOfAccounts.id)
-    .for('no key update')
-
-  const inactiveAccounts = accountStatuses.filter((a: { isActive: boolean }) => !a.isActive)
+  const inactiveAccounts = uniqueAccountIds
+    .map((id) => plan.accounts.get(id))
+    .filter((account): account is GLAccountRow => !!account && !account.isActive)
   if (inactiveAccounts.length > 0) {
-    const names = inactiveAccounts.map((a: { name: string }) => a.name).join(', ')
+    const names = inactiveAccounts.map((a) => a.name).join(', ')
     throw new Error(`Cannot post to inactive account(s): ${names}`)
   }
 
@@ -468,8 +672,12 @@ export async function createExactGLEntries(
   // the date. The row is LOCKED until the commit of the transaction: an
   // accountant who closes the year while the voucher is written must not
   // leave a PAID statement with a voucher outside the closing (P1-4 of the
-  // review of the station). The closing path takes the same lock on the same
-  // row, so the two paths serialize on one lock.
+  // review of the station). The closing path takes the same row with FOR
+  // UPDATE, so the two paths serialize on one lock: the SHARE of the writer
+  // waits for the closing, and the closing waits for the writer. The lock is
+  // a SHARE and not an UPDATE: it holds the year against a change without
+  // blocking the drafts that name it in a foreign key (P1-5 of the fourth
+  // review).
   if (fiscalYearId) {
     const [period] = await exactRowsOf<{
       id: string
@@ -483,7 +691,7 @@ export async function createExactGLEntries(
         SELECT id, name, start_date::text AS start_date, end_date::text AS end_date, is_closed
           FROM fiscal_years
          WHERE tenant_id = ${tenantId}::uuid AND id = ${fiscalYearId}::uuid
-           FOR UPDATE
+           FOR SHARE
       `,
     )
     if (!period) throw new Error('The fiscal year of the voucher is not one of this company')

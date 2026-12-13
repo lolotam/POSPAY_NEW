@@ -512,6 +512,30 @@ describe('station 4.6 US3: the payer interaction of the salon commission stateme
     expect(onPaid).toHaveBeenCalledTimes(1)
   })
 
+
+  it('gives a change of the reference after a failed payment a key of its own', async () => {
+    mockApi({
+      status: 409,
+      body: { code: 'CURRENCY_MISMATCH', error: 'The company currency cannot settle SAR.' },
+    })
+    await renderSettlement(APPROVED)
+
+    fireEvent.click(await screen.findByRole('button', { name: label('pay') }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: REFERENCE } })
+    fireEvent.click(await screen.findByRole('button', { name: label('confirm') }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+
+    // The payer corrects the reference: the request is another request, and
+    // it carries a key of its own (the same key with another body would
+    // answer a conflict of the key instead of settling).
+    mockApi({ status: 200, body: PAID_ON })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'BANK-20261201-019' } })
+    fireEvent.click(await screen.findByRole('button', { name: label('confirm') }))
+
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    expect(posts()[1].headers['idempotency-key']).not.toBe(posts()[0].headers['idempotency-key'])
+    expect(posts()[1].body).toMatchObject({ paymentReference: 'BANK-20261201-019' })
+  })
   it('renders the same settlement in Arabic', async () => {
     mockApi()
     await renderSettlement(APPROVED, {}, 'ar')
