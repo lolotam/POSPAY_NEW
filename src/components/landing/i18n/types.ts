@@ -351,7 +351,10 @@ export interface LandingDictionary {
 
   offer: {
     first: string
+    /** The second sentence of the offer, with the yearly amount in it. */
     second: string
+    /** The same sentence when the yearly amount cannot be read: it carries no number. */
+    secondWithoutAmount: string
     primaryCta: string
     secondaryCta: string
     /** The label of the button that calls the sales number. */

@@ -17,9 +17,16 @@ const INCLUDED_ICONS = [<Boxes key="modules" size={20} />, <Mail key="support" s
  * The pricing page.
  *
  * The offer, what the subscription includes and the questions around it. The
- * yearly plan is stated on it: 50.000 KWD, activated by our team.
+ * yearly plan is stated on it, activated by our team; the price of the plan
+ * is read by the route and given to the offer card.
  */
-export function PricingPage({ locale }: { locale: LandingLocale }) {
+export function PricingPage({
+  locale,
+  annualAmount,
+}: {
+  locale: LandingLocale
+  annualAmount: string | null
+}) {
   const dictionary = getDictionary(locale)
 
   const included: FeatureGridItem[] = dictionary.pricing.included.map((item, index) => ({
@@ -38,7 +45,7 @@ export function PricingPage({ locale }: { locale: LandingLocale }) {
 
       <Band tone="surface">
         <Reveal>
-          <OfferCard locale={locale} />
+          <OfferCard locale={locale} annualAmount={annualAmount} />
         </Reveal>
       </Band>
 

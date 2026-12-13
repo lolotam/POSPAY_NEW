@@ -19,7 +19,13 @@ import './showcase.css'
  * open, the money, the Arabic interface, the steps, the questions and the
  * closing band.
  */
-export function HomePage({ locale }: { locale: LandingLocale }) {
+export function HomePage({
+  locale,
+  annualAmount,
+}: {
+  locale: LandingLocale
+  annualAmount: string | null
+}) {
   return (
     <ScrollStage>
       <Hero locale={locale} />
@@ -28,7 +34,7 @@ export function HomePage({ locale }: { locale: LandingLocale }) {
       <Modules locale={locale} />
       <Money locale={locale} />
       <ArabicFirst locale={locale} />
-      <Start locale={locale} />
+      <Start locale={locale} annualAmount={annualAmount} />
       <Faq locale={locale} />
       <FinalBand locale={locale} />
     </ScrollStage>

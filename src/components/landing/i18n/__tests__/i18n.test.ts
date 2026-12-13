@@ -188,14 +188,13 @@ describe('the two dictionaries', () => {
     expect(missingArabic).toEqual([])
   })
 
-  it('shows one free month and the same annual price on the home and pricing pages', () => {
+  it('keeps the trial and one annual plan in both languages', () => {
     expect(ar.offer.first).toContain('شهرك الأول مجاني')
     expect(en.offer.first).toMatch(/first month is free/i)
-    for (const [dictionary, price] of [[ar, '50.000 د.ك'], [en, '50.000 KWD']] as const) {
-      expect(dictionary.offer.second).toContain(price)
-      expect(dictionary.pricing.lead).toContain(price)
-      expect(dictionary.pricing.faq.some(item => item.answer.includes(price))).toBe(true)
-    }
+    expect(ar.offer.second).toContain('{amount} د.ك')
+    expect(en.offer.second).toContain('{amount} KWD')
+    expect(ar.offer.second).toContain('خطة سنوية واحدة')
+    expect(en.offer.second).toContain('one annual plan')
   })
 
   it('keep the money of the receipt the same in both languages', () => {
