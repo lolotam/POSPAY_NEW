@@ -19,8 +19,8 @@ interface FinancingOption {
   maxAmount: string | null
   minTermMonths: number | null
   maxTermMonths: number | null
-  minInterestRate: string | null
-  maxInterestRate: string | null
+  interestRateMin: string | null
+  interestRateMax: string | null
   isActive: boolean
   notes: string | null
   createdAt: string
@@ -149,11 +149,13 @@ export default function FinancingOptionsPage() {
                     {loanTypeLabels[opt.loanType] || opt.loanType}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
-                    {opt.minInterestRate && opt.maxInterestRate
-                      ? `${parseFloat(opt.minInterestRate).toFixed(1)}% - ${parseFloat(opt.maxInterestRate).toFixed(1)}%`
-                      : opt.minInterestRate
-                        ? `From ${parseFloat(opt.minInterestRate).toFixed(1)}%`
-                        : '-'}
+                    {opt.interestRateMin && opt.interestRateMax
+                      ? `${parseFloat(opt.interestRateMin).toFixed(1)}% - ${parseFloat(opt.interestRateMax).toFixed(1)}%`
+                      : opt.interestRateMin
+                        ? `From ${parseFloat(opt.interestRateMin).toFixed(1)}%`
+                        : opt.interestRateMax
+                          ? `Up to ${parseFloat(opt.interestRateMax).toFixed(1)}%`
+                          : '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minTermMonths && opt.maxTermMonths

@@ -22,6 +22,7 @@ import { useRealtimeDataMultiple } from '@/hooks/useRealtimeData'
 import { useFormatting } from '@/hooks/useFormatting'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { AlertModal } from '@/components/ui/alert-modal'
+import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { isValidPositiveNumber } from '@/lib/utils/validation'
@@ -1382,6 +1383,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
         if (res.ok) {
           const newWorkOrder = await res.json()
+          toast.success('Work order created')
           router.push(`/c/${slug}/work-orders/${newWorkOrder.id}`)
         } else {
           const data = await res.json()
@@ -1666,6 +1668,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         }),
       })
       if (res.ok) {
+        toast.success('Work order submitted and invoice created')
         fetchWorkOrder()
         triggerSaveAnimation()
       } else {

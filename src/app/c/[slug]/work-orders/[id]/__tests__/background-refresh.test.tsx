@@ -91,6 +91,11 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
   }),
 }))
 
+const mockToastSuccess = jest.fn()
+jest.mock('@/components/ui/toast', () => ({
+  toast: { success: (...args: unknown[]) => mockToastSuccess(...args), error: jest.fn() },
+}))
+
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeDataMultiple: (...args: unknown[]) => mockUseRealtimeDataMultiple(...args),
   useRealtimeData: jest.fn(() => ({ refresh: jest.fn(), isRealtime: false, isConnected: false })),
@@ -313,6 +318,10 @@ function setupFetchMock() {
         status: 200,
         json: async () => currentWorkOrder,
       } as Response
+    }
+
+    if (url === '/api/work-orders/wo-1/invoice' && method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ id: 'inv-1' }) } as Response
     }
 
     if (url === '/api/work-orders/wo-1/services' && method === 'PUT') {
@@ -838,6 +847,18 @@ describe('WorkOrderDetailPage background refresh', () => {
     })
 
     expect(diagnosisField).toHaveValue('Saved diagnosis')
+  })
+
+  it('shows a success toast after Submit & Create Invoice (journey: no success message)', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await user.click(await screen.findByRole('button', { name: 'Submit & Create Invoice' }))
+
+    await waitFor(() => {
+      expect(mockToastSuccess).toHaveBeenCalledWith('Work order submitted and invoice created')
+    })
   })
 
   it('retries a failed background refresh after the retry delay and shows the new data', async () => {
