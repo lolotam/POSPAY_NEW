@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { usePaginatedData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import { LONG_RELATIVE_TIME_POLICY } from '@/i18n/formatting'
 import { Pagination } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
@@ -52,7 +53,6 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
   // The sentence of a stored failure: the record keeps what it kept, and
   // the screen shows the sentence of the public outcome.
   const failureText = useFailureText()
-  const formatting = useFormatting()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [resending, setResending] = useState<string | null>(null)
   const [resendError, setResendError] = useState<string | null>(null)
@@ -75,6 +75,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       status: statusFilter !== 'all' ? statusFilter : '',
     },
   })
+  const referenceTime = useListReferenceTime(logs)
+  const formatting = useFormatting({ referenceTime })
 
   const getStatusBadge = (status: string) => {
     const styles = {
@@ -105,9 +107,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
   /**
    * The relative time of a moment, in the language of the screen.
    *
-   * The moment the distance is measured from is the clock of the screen, so
-   * a test can pin it instead of reading the wall clock, and every row of
-   * the list is measured from the same instant.
+   * Every row uses the same reference, refreshed when the log data changes.
    */
   const formatDate = useCallback(
     (dateStr: string): string =>

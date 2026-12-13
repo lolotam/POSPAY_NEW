@@ -91,6 +91,7 @@ const LAYAWAY = {
 }
 
 const fetchMock = jest.fn()
+let layaway = LAYAWAY
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
@@ -114,6 +115,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  layaway = LAYAWAY
   fetchMock.mockReset()
   global.fetch = fetchMock as unknown as typeof fetch
   fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
@@ -122,7 +124,7 @@ beforeEach(() => {
       return { ok: true, status: 200, json: async () => ({ payments: [] }) } as Response
     }
     if (url.includes('/api/layaways/layaway-1')) {
-      return { ok: true, status: 200, json: async () => LAYAWAY } as Response
+      return { ok: true, status: 200, json: async () => layaway } as Response
     }
     return { ok: true, status: 200, json: async () => [] } as Response
   })
@@ -130,6 +132,33 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+})
+
+it('renders full payment progress for a zero-total layaway with no balance due', async () => {
+  layaway = {
+    ...LAYAWAY,
+    subtotal: '0.000',
+    total: '0.000',
+    depositAmount: '0.000',
+    paidAmount: '0.000',
+    balanceDue: '0.000',
+  }
+
+  await act(async () => {
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <Suspense fallback={<div>loading</div>}>
+          <LayawayDetailPage params={PARAMS} />
+        </Suspense>
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+  })
+
+  expect(screen.getByRole('heading', { name: 'LW-1' })).toBeInTheDocument()
+  expect(screen.getByText('100%')).toBeInTheDocument()
+  expect(screen.getByText('Payment Progress').parentElement?.nextElementSibling?.firstElementChild)
+    .toHaveStyle({ width: '100%' })
 })
 
 describe('The money of the forfeiture of a layaway (station 2.7d)', () => {

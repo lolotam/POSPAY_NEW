@@ -180,11 +180,11 @@ describe('the relative time of the activity', () => {
     { id: 'x', type: 'created', title: 'Broken', timestamp: 'not-a-date' },
   ]
 
-  function tree(locale: 'ar' | 'en' = 'en') {
+  function tree(locale: 'ar' | 'en' = 'en', items = relativeItems) {
     return (
       <IntlTestProvider locale={locale}>
         <FormattingClockProvider referenceTime={CLOCK}>
-          <Timeline items={relativeItems} />
+          <Timeline items={items} />
         </FormattingClockProvider>
       </IntlTestProvider>
     )
@@ -220,6 +220,25 @@ describe('the relative time of the activity', () => {
 
       expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
       expect(screen.queryByText('8 minutes ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('uses the server clock initially and refreshes the reference for new items', () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      const initialItems = [relativeItems[0]]
+      const { rerender } = render(tree('en', initialItems))
+      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+
+      rerender(tree('en', [...initialItems, {
+        id: 'latest', type: 'created', title: 'Latest', timestamp: new Date(),
+      }]))
+
+      expect(screen.getByText('now')).toBeInTheDocument()
+      expect(screen.getByText('1 hour ago')).toBeInTheDocument()
     } finally {
       jest.useRealTimers()
     }

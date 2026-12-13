@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import { parseInstant } from '@/i18n/formatting'
 import { Button } from './button'
 
@@ -214,6 +215,7 @@ function TimelineItem({ item, timeAgo, isLast = false, showLine = true }: Timeli
 
 export interface TimelineProps {
   items: TimelineItemData[]
+  referenceTime?: Date
   className?: string
   showLine?: boolean
   maxItems?: number
@@ -222,6 +224,7 @@ export interface TimelineProps {
 
 export function Timeline({
   items,
+  referenceTime,
   className,
   showLine = true,
   maxItems,
@@ -230,7 +233,8 @@ export function Timeline({
   const t = useTranslations('ui')
   // One context and one moment for the whole list (station 2.7): every row
   // is measured from the same instant, in the language of the screen.
-  const formatting = useFormatting()
+  const listReferenceTime = useListReferenceTime(items)
+  const formatting = useFormatting({ referenceTime: referenceTime ?? listReferenceTime })
   const resolvedEmptyMessage = emptyMessage ?? t('timeline.empty')
   const displayItems = maxItems ? items.slice(0, maxItems) : items
   const hasMore = maxItems && items.length > maxItems
@@ -363,7 +367,8 @@ export interface ActivityListProps {
 export function ActivityList({ items, className, maxItems = 10 }: ActivityListProps) {
   const t = useTranslations('ui')
   // One context and one moment for the whole list (station 2.7).
-  const formatting = useFormatting()
+  const referenceTime = useListReferenceTime(items)
+  const formatting = useFormatting({ referenceTime })
   const displayItems = items.slice(0, maxItems)
 
   if (items.length === 0) {

@@ -114,24 +114,24 @@ describe('the table of the log of the notifications', () => {
 describe('the relative time of the log of the notifications', () => {
   const CLOCK = new Date('2026-01-02T09:00:00Z')
 
-  function renderWithClock(locale: 'ar' | 'en' = 'en') {
-    return render(
+  function tree(locale: 'ar' | 'en' = 'en') {
+    return (
       <IntlTestProvider locale={locale}>
         <FormattingClockProvider referenceTime={CLOCK}>
           <NotificationLogTable />
         </FormattingClockProvider>
-      </IntlTestProvider>,
+      </IntlTestProvider>
     )
   }
 
   it('writes the unit of the shared policy', () => {
-    renderWithClock()
+    render(tree())
 
     expect(screen.getByText('1 day ago')).toBeInTheDocument()
   })
 
   it('writes the relative time in the language of the screen', () => {
-    renderWithClock('ar')
+    render(tree('ar'))
 
     expect(screen.getByText(/قبل/)).toBeInTheDocument()
     expect(screen.queryByText('1 day ago')).not.toBeInTheDocument()
@@ -141,15 +141,34 @@ describe('the relative time of the log of the notifications', () => {
     jest.useFakeTimers()
     try {
       jest.setSystemTime(CLOCK)
-      renderWithClock()
+      render(tree())
       expect(screen.getByText('1 day ago')).toBeInTheDocument()
 
       // The wall clock moves; the list keeps the reference of its rendering.
       jest.setSystemTime(new Date('2026-01-02T11:00:00Z'))
-      fireEvent.change(screen.getByLabelText('Filter by status'), 'sent')
+      fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'sent' } })
 
       expect(screen.getByText('1 day ago')).toBeInTheDocument()
       expect(screen.queryByText('2 days ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('refreshes the reference for all rows when the log data changes', () => {
+    jest.useFakeTimers()
+    try {
+      const recentLog = { ...FAILED_LOG, createdAt: '2026-01-02T08:57:00Z' }
+      mockLogs = [recentLog]
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      const { rerender } = render(tree())
+      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+
+      mockLogs = [recentLog, { ...FAILED_LOG, id: 'log-2', createdAt: new Date().toISOString() }]
+      rerender(tree())
+
+      expect(screen.getByText('now')).toBeInTheDocument()
+      expect(screen.getByText('1 hour ago')).toBeInTheDocument()
     } finally {
       jest.useRealTimers()
     }

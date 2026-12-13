@@ -345,14 +345,20 @@ describe('the relative time of the comments', () => {
   }
 
   it('writes the relative time in the language of the screen', async () => {
-    routes.comments = () => ok(recentComments)
-    renderCommentsWithClock('ar')
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      routes.comments = () => ok(recentComments)
+      renderCommentsWithClock('ar')
 
-    expect(await screen.findByText('قبل 3 دقائق')).toBeInTheDocument()
-    expect(screen.queryByText('3 minutes ago')).not.toBeInTheDocument()
+      expect(await screen.findByText('قبل 3 دقائق')).toBeInTheDocument()
+      expect(screen.queryByText('3 minutes ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
-  it('reads one reference for the whole list', async () => {
+  it('refreshes the reference for all comments after posting an hour later', async () => {
     jest.useFakeTimers()
     try {
       jest.setSystemTime(CLOCK)
@@ -361,15 +367,49 @@ describe('the relative time of the comments', () => {
 
       expect(await screen.findByText('3 minutes ago')).toBeInTheDocument()
 
-      // The wall clock moves; the list keeps the reference of its rendering.
-      jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
-      const refresh = mockedRealtime.mock.calls[mockedRealtime.mock.calls.length - 1][0]
-      await act(async () => {
-        await refresh()
-      })
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      routes.post = () => {
+        routes.comments = () => ok([...recentComments, {
+          ...recentComments[0],
+          id: 'c2',
+          content: 'New note',
+          createdAt: new Date().toISOString(),
+        }])
+        return ok({ id: 'c2' })
+      }
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await user.type(screen.getByRole('textbox'), 'New note{Enter}')
 
-      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
-      expect(screen.queryByText('8 minutes ago')).not.toBeInTheDocument()
+      expect(await screen.findByText('New note')).toBeInTheDocument()
+      expect(screen.getByText('now')).toBeInTheDocument()
+      expect(screen.getByText('1 hour ago')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps the activity refresh time when its tab opens after the refresh', async () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      routes.comments = () => ok(recentComments)
+      renderCommentsWithClock()
+      await screen.findByText('First note')
+
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      routes.activity = () => ok([{
+        ...activityRows[0],
+        description: 'Just updated',
+        createdAt: new Date().toISOString(),
+      }])
+      const refresh = mockedRealtime.mock.lastCall?.[0]
+      await act(async () => { await refresh() })
+
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await user.click(screen.getByRole('button', { name: /Activity/ }))
+
+      expect(screen.getByText('Just updated')).toBeInTheDocument()
+      expect(screen.getByText('now')).toBeInTheDocument()
     } finally {
       jest.useRealTimers()
     }

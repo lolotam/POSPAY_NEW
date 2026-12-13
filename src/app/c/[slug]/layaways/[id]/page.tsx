@@ -3,7 +3,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, use, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { compareMoney, moneyInputStep, mulDivMoney, percentOf, subMoney } from '@/lib/money'
+import { compareMoney, compareMoneyExact, moneyInputStep, mulDivMoney, percentOf, subMoney } from '@/lib/money'
 import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -289,6 +289,9 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
   const balanceDue = parseFloat(layaway.balanceDue)
   const isFullyPaid = balanceDue <= 0.01
   const paidAmount = parseFloat(layaway.paidAmount)
+  const paymentProgress = compareMoneyExact(layaway.total, '0') === 0
+    ? (isFullyPaid ? '100' : '0')
+    : mulDivMoney(layaway.paidAmount, '100', layaway.total, currencyCode)
 
   // Station 2.7d: the share the customer gets and the share the store keeps
   // are money of the shared money module, the same functions the route of the
@@ -417,9 +420,9 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
               </div>
             </div>
             <div className="mt-4">
-              <div className="flex justify-between text-xs text-pp-fg-muted mb-1"><span>{t('layawayDetail.paymentProgress')}</span><span>{formatting.formatQuantity(mulDivMoney(layaway.paidAmount, '100', layaway.total, currencyCode), { maximumFractionDigits: 0 })}%</span></div>
+              <div className="flex justify-between text-xs text-pp-fg-muted mb-1"><span>{t('layawayDetail.paymentProgress')}</span><span>{formatting.formatQuantity(paymentProgress, { maximumFractionDigits: 0 })}%</span></div>
               <div className="w-full bg-pp-surface-3 rounded-full h-2">
-                <div className="bg-pp-success h-2 rounded-full transition-all" style={{ width: `${Math.min(100, Number(formatting.formatQuantity(mulDivMoney(layaway.paidAmount, '100', layaway.total, currencyCode), { maximumFractionDigits: 2 })))}%` }} />
+                <div className="bg-pp-success h-2 rounded-full transition-all" style={{ width: `${Math.min(100, Number(formatting.formatQuantity(paymentProgress, { maximumFractionDigits: 2 })))}%` }} />
               </div>
             </div>
           </div>
