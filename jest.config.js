@@ -15,9 +15,11 @@ module.exports = {
   // @ui-sdk/react, @ui-sdk/core and next-intl (with its message-format
   // dependencies) ship ESM, so their files have to reach the transformer for
   // the CommonJS Jest runtime. The reader of HTML that sanitize-html uses
-  // (htmlparser2 and its own dependencies) ships ESM too.
+  // (htmlparser2 and its own dependencies) ships ESM too. next-auth and
+  // @auth/core ship ESM too, and the tests of the session need the real
+  // provider of next-auth, not a stand-in for it.
   transformIgnorePatterns: [
-    '/node_modules/(?!(?:@ui-sdk/(?:react|core)|next-intl|use-intl|intl-messageformat|icu-minify|@formatjs|@schummar|htmlparser2|domhandler|domutils|dom-serializer|domelementtype|entities)/)',
+    '/node_modules/(?!(?:@ui-sdk/(?:react|core)|next-intl|use-intl|intl-messageformat|icu-minify|@formatjs|@schummar|htmlparser2|domhandler|domutils|dom-serializer|domelementtype|entities|next-auth|@auth/core)/)',
   ],
   testMatch: [
     '**/__tests__/**/*.[jt]s?(x)',

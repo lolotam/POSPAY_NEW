@@ -35,7 +35,17 @@ export default async function AccountLayout({
 
   return (
     <AppIntlProvider>
-    <SessionProvider basePath="/api/account-auth" session={session} refetchInterval={840}>
+    {/* The cookie of the session lives fifteen minutes, and the renewal of the
+        tab signs it again every five minutes: the session of an open tab never
+        expires, even when nobody touches the screen. The provider does not
+        poll the session endpoint: a poll that fails turns a live session into
+        a session that is not there. */}
+    <SessionProvider
+      basePath="/api/account-auth"
+      session={session}
+      refetchInterval={0}
+      refetchOnWindowFocus={false}
+    >
       <SessionValidator
         validateUrl="/api/account-auth/validate"
         scope="account"

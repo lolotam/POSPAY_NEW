@@ -3,6 +3,7 @@
 import { useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { parseAuthEvent, hasSessionFlag, type AuthScope } from '@/lib/auth/events'
+import { refreshSession, type SessionState } from '@/lib/auth/session-refresh'
 
 interface UseAuthSyncOptions {
   /**
@@ -23,6 +24,16 @@ interface UseAuthSyncOptions {
   sessionUrl?: string
 
   /**
+   * The check of the tab, when the owner of the session has one.
+   *
+   * The owner of the session keeps one check at a time, and the timer of the
+   * tab, and the answer of the check belongs to it: the check of this hook is
+   * then that one check, and the hook does not decide what to do with the
+   * answer.
+   */
+  check?: () => Promise<SessionState>
+
+  /**
    * Whether the hook is enabled (default: true)
    */
   enabled?: boolean
@@ -33,54 +44,88 @@ interface UseAuthSyncOptions {
  *
  * On auth pages: Detects login from another tab and redirects to /account
  * On protected pages: Detects logout/session expiry and redirects to /login
+ *
+ * The session endpoint answers with a state, and not with a yes or a no: a
+ * session whose user has no id is not a session (the answer of a company
+ * session that was invalidated carries a user with an empty id), and a server
+ * that did not answer says nothing at all. The user leaves the application
+ * only when the server says that there is no session.
  */
 export function useAuthSync(options: UseAuthSyncOptions): void {
-  const { pageType, scope, sessionUrl = '/api/auth/session', enabled = true } = options
+  const {
+    pageType,
+    scope,
+    sessionUrl = '/api/auth/session',
+    check,
+    enabled = true,
+  } = options
   const router = useRouter()
-  const isCheckingRef = useRef(false)
+  const pendingRef = useRef<Promise<SessionState> | null>(null)
+  const leavingRef = useRef<string | null>(null)
 
   // Check session validity via API
-  const checkSession = useCallback(async (): Promise<boolean> => {
-    if (isCheckingRef.current) return false
-    isCheckingRef.current = true
+  //
+  // The check renews the cookie of the session as it reads it: the session
+  // endpoint is the only call that signs that cookie again.
+  //
+  // One check at a time: a check that runs beside another one answers for
+  // both, and its answer may be the older one. The second caller waits for
+  // the answer of the first one, and reads the same answer — the tab that
+  // comes back to the front fires a focus and a visibility at the same time.
+  const checkSession = useCallback(async (): Promise<SessionState> => {
+    // The owner of the session has a check of its own: it keeps one check at
+    // a time, and the timer of the tab, and it decides what to do with the
+    // answer.
+    if (check) return check()
 
-    try {
-      const res = await fetch(sessionUrl, {
-        method: 'GET',
-        credentials: 'include',
-      })
+    if (pendingRef.current) return pendingRef.current
 
-      if (!res.ok) return false
+    const pending = refreshSession(sessionUrl).finally(() => {
+      if (pendingRef.current === pending) pendingRef.current = null
+    })
+    pendingRef.current = pending
 
-      const session = await res.json()
-      return !!(session?.user)
-    } catch {
-      return false
-    } finally {
-      isCheckingRef.current = false
-    }
-  }, [sessionUrl])
+    return pending
+  }, [check, sessionUrl])
+
+  // The tab leaves the application once: a second answer of the same kind
+  // does not send the user away twice.
+  const leave = useCallback((url: string) => {
+    if (leavingRef.current === url) return
+    leavingRef.current = url
+    router.push(url)
+  }, [router])
 
   // Handle redirect based on page type and session status
   const handleAuthChange = useCallback(async (eventType?: 'login' | 'logout') => {
     if (pageType === 'auth') {
       // On auth pages, redirect to /account if logged in
       if (eventType === 'login' || hasSessionFlag(scope)) {
-        const hasSession = await checkSession()
-        if (hasSession) {
-          router.push('/account')
+        const state = await checkSession()
+        if (state === 'authenticated') {
+          leave('/account')
         }
       }
     } else {
-      // On protected pages, redirect to /login if logged out
-      if (eventType === 'logout' || !hasSessionFlag(scope)) {
-        const hasSession = await checkSession()
-        if (!hasSession) {
-          router.push('/login')
-        }
+      // On protected pages, the check runs on every return of the tab: it
+      // renews the cookie of the session, so a tab that comes back from a
+      // print dialog keeps its session.
+      //
+      // The user leaves the application only when the server answers that
+      // there is no session. A server that answers 5xx while it restarts, a
+      // network that breaks, or an answer that cannot be read say nothing
+      // about the session — the user stays where they are, and the next
+      // check answers for itself.
+      const state = await checkSession()
+
+      // The owner of the session decides what to do with the answer when it
+      // has a check of its own: the session ends once, and the tab that owns
+      // it knows the page of the login of its own scope.
+      if (state === 'unauthenticated' && !check) {
+        leave('/login')
       }
     }
-  }, [pageType, scope, router, checkSession])
+  }, [pageType, scope, checkSession, leave, check])
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return

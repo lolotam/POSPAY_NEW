@@ -1,8 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useCallback } from 'react'
-import { signOut } from 'next-auth/react'
+import { signOut, useSession } from 'next-auth/react'
 import { broadcastAuthEvent, type AuthScope } from '@/lib/auth/events'
+import {
+  identityOfSession,
+  isSameIdentity,
+  resolveUnauthorized,
+} from '@/lib/auth/session-refresh'
 
 const HEARTBEAT_INTERVAL = 5 * 60 * 1000 // 5 minutes — how often to send heartbeat when active
 const INACTIVITY_CHECK_INTERVAL = 60 * 1000 // 1 minute — how often to check local inactivity
@@ -13,6 +18,8 @@ interface ActivityTrackerProps {
   heartbeatUrl?: string
   /** Validate endpoint URL (default: /api/auth/validate) */
   validateUrl?: string
+  /** Session endpoint URL, the one that renews the cookie (default: by scope) */
+  sessionUrl?: string
   /** Auth scope for event broadcasting (default: 'company') */
   scope?: AuthScope
   /** Tenant slug for company-scoped logout redirect */
@@ -26,16 +33,33 @@ interface ActivityTrackerProps {
 export function ActivityTracker({
   heartbeatUrl = '/api/auth/heartbeat',
   validateUrl = '/api/auth/validate',
+  sessionUrl,
   scope = 'company',
   tenantSlug,
 }: ActivityTrackerProps) {
   const lastActivityRef = useRef(0)
   const lastHeartbeatRef = useRef(0)
 
+  // The session as it is now. A heartbeat that answers late is judged
+  // against the session of this moment, and not against the session it
+  // started with: a check that answers about a session that is not here any
+  // more does not end the session of the user that is here.
+  const { data: session } = useSession()
+  const sessionRef = useRef(session)
+  useEffect(() => {
+    sessionRef.current = session
+  }, [session])
+
   // Determine the correct login URL based on scope
   const loginUrl = scope === 'company' && tenantSlug
     ? `/c/${tenantSlug}/login`
     : '/login'
+
+  // The endpoint that renews the cookie of the session, and reads whether the
+  // session is still there.
+  const sessionEndpoint = sessionUrl ?? (scope === 'account'
+    ? '/api/account-auth/session'
+    : '/api/auth/session')
 
   const sendHeartbeat = useCallback(async () => {
     try {
@@ -43,14 +67,27 @@ export function ActivityTracker({
         method: 'POST',
         credentials: 'include',
       })
-      if (res.status === 401) {
+      if (res.status !== 401) return
+
+      // A 401 does not always mean the session is over: the cookie may have
+      // expired between two renewals. The session is asked once more —
+      // that call renews the cookie — and the heartbeat is tried once more.
+      // The session of the user ends only when the server says there is no
+      // session, or when the heartbeat answers 401 again after a renewal
+      // that worked.
+      const checked = identityOfSession(sessionRef.current)
+      const sessionIsOver = await resolveUnauthorized(
+        () => fetch(heartbeatUrl, { method: 'POST', credentials: 'include' }),
+        sessionEndpoint
+      )
+      if (sessionIsOver && isSameIdentity(checked, identityOfSession(sessionRef.current))) {
         broadcastAuthEvent('logout', scope)
         signOut({ callbackUrl: loginUrl, redirect: true })
       }
     } catch {
       // Network error — ignore, will retry next interval
     }
-  }, [heartbeatUrl, scope, loginUrl])
+  }, [heartbeatUrl, sessionEndpoint, scope, loginUrl])
 
   // Record user activity
   const handleActivity = useCallback(() => {
@@ -87,7 +124,16 @@ export function ActivityTracker({
           const res = await fetch(validateUrl, {
             credentials: 'include',
           })
-          if (res.status === 401) {
+          if (res.status !== 401) return
+
+          // The same rule as the heartbeat: the session is asked once more,
+          // and the validation is tried once more.
+          const checked = identityOfSession(sessionRef.current)
+          const sessionIsOver = await resolveUnauthorized(
+            () => fetch(validateUrl, { credentials: 'include' }),
+            sessionEndpoint
+          )
+          if (sessionIsOver && isSameIdentity(checked, identityOfSession(sessionRef.current))) {
             broadcastAuthEvent('logout', scope)
             signOut({ callbackUrl: loginUrl, redirect: true })
           }
@@ -103,7 +149,7 @@ export function ActivityTracker({
       })
       clearInterval(checkInterval)
     }
-  }, [handleActivity, sendHeartbeat, validateUrl, scope, loginUrl])
+  }, [handleActivity, sendHeartbeat, validateUrl, sessionEndpoint, scope, loginUrl])
 
   return null
 }
