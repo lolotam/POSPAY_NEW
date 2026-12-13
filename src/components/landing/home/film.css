@@ -50,6 +50,8 @@
 
 .lp-root .lp-film__stage {
   min-width: 0;
+  /* Room for the buttons under the device. */
+  padding-block-end: 60px;
   perspective: 1800px;
 }
 
@@ -101,8 +103,9 @@
 .lp-root .lp-film__controls {
   position: absolute;
   z-index: 1;
-  top: 12px;
-  inset-inline-end: 12px;
+  /* Under the screen, on the bezel side: never over the title bar burned into the film. */
+  top: calc(100% + 10px);
+  inset-inline-end: 0;
   display: flex;
   gap: 8px;
 }
@@ -125,7 +128,7 @@
 .lp-root .lp-film__salon-link {
   position: absolute;
   z-index: 1;
-  top: 12px;
+  top: calc(100% + 10px);
   inset-inline-start: 12px;
   display: inline-flex;
   align-items: center;

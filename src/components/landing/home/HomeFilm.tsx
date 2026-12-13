@@ -238,37 +238,36 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
               />
             </video>
 
-            <Link
-              className="lp-film__salon-link"
-              href={localizedHref('/salon', locale)}
-              data-visible={salonChapter ? 'true' : undefined}
-              aria-hidden={salonChapter ? undefined : 'true'}
-              tabIndex={salonChapter ? undefined : -1}
-              onFocus={() => setSalonLinkFocused(true)}
-              onBlur={() => setSalonLinkFocused(false)}
+          </div>
+          <Link
+            className="lp-film__salon-link"
+            href={localizedHref('/salon', locale)}
+            data-visible={salonChapter ? 'true' : undefined}
+            aria-hidden={salonChapter ? undefined : 'true'}
+            tabIndex={salonChapter ? undefined : -1}
+            onFocus={() => setSalonLinkFocused(true)}
+            onBlur={() => setSalonLinkFocused(false)}
+          >
+            {labels.salonLink}
+          </Link>
+          <div className="lp-film__controls">
+            <Button
+              className="lp-film__control"
+              data-variant="secondary"
+              aria-label={playing ? labels.controls.pause : labels.controls.play}
+              onClick={togglePlay}
             >
-              {labels.salonLink}
-            </Link>
-
-            <div className="lp-film__controls">
-              <Button
-                className="lp-film__control"
-                data-variant="secondary"
-                aria-label={playing ? labels.controls.pause : labels.controls.play}
-                onClick={togglePlay}
-              >
-                {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
-              </Button>
-              <Button
-                className="lp-film__control"
-                data-variant="secondary"
-                aria-label={labels.controls.mute}
-                aria-pressed={muted}
-                onClick={toggleMute}
-              >
-                {muted ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
-              </Button>
-            </div>
+              {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+            </Button>
+            <Button
+              className="lp-film__control"
+              data-variant="secondary"
+              aria-label={labels.controls.mute}
+              aria-pressed={muted}
+              onClick={toggleMute}
+            >
+              {muted ? <VolumeX size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
+            </Button>
           </div>
         </div>
       </div>
