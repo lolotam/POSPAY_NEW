@@ -2564,6 +2564,10 @@ export const sales = pgTable('sales', {
   taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
+  // The tip this invoice charged. It is NULL when the invoice records no tip:
+  // an invoice written before the rule existed, or an invoice of a path that
+  // has no tip at all. The money of an invoice never replaces it.
+  tipAmount: decimal('tip_amount', { precision: 14, scale: 3 }),
   paidAmount: decimal('paid_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   paymentMethod: paymentMethodEnum('payment_method'),
   // Station 3.4 (D2): the cash the cashier handed over and the change he gave

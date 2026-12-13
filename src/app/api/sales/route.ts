@@ -2929,6 +2929,9 @@ export async function POST(request: NextRequest) {
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
+              // The tip this invoice charged, recorded on the invoice itself. A
+              // return settles an earlier invoice and has no tip of its own.
+              tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),
               paidAmount: toDbAmount(isReturn ? 0 : actualPaidAmount, currency, { integerDigits: 11 }), // Returns don't have payments received
               // Station 3.4: the method of the sale is the method of its
               // largest tender. The reports do not rely on it: they read the
