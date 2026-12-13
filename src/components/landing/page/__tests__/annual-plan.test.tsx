@@ -25,12 +25,19 @@ describe.each(['ar', 'en'] as const)('Landing annual offer (%s)', locale => {
   })
 
   it('keeps the activation guidance without inventing a price on outage', async () => {
-    currentPlan.mockRejectedValueOnce(new Error('Plan unavailable'))
-    const amount = await getLandingAnnualAmount()
-    expect(amount).toBeNull()
-    const view = render(<OfferCard locale={locale} annualAmount={amount} />)
-    expect(screen.getByText(offer.secondWithoutAmount)).toBeVisible()
-    expect(view.container).not.toHaveTextContent(/\{amount\}|\d+\.\d{3}/)
+    const error = new Error('Plan unavailable')
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      currentPlan.mockRejectedValueOnce(error)
+      const amount = await getLandingAnnualAmount()
+      expect(log).toHaveBeenCalledWith('[landing] annual plan unavailable', error)
+      expect(amount).toBeNull()
+      const view = render(<OfferCard locale={locale} annualAmount={amount} />)
+      expect(screen.getByText(offer.secondWithoutAmount)).toBeVisible()
+      expect(view.container).not.toHaveTextContent(/\{amount\}|\d+\.\d{3}/)
+    } finally {
+      log.mockRestore()
+    }
   })
 })
 

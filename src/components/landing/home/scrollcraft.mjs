@@ -2,10 +2,12 @@
 /**
  * ScrollCraft runtime adapter for the landing home page.
  *
- * The engine below is vendored verbatim from the ScrollCraft build made for
- * this project (`scrollcraft/builds/pospay/scrollcraft.js`, MIT licence,
- * Copyright (c) 2026 Nate Herk). The licence text ships beside this file as
- * SCROLLCRAFT-LICENSE.txt.
+ * The engine below is vendored from the ScrollCraft build made for this
+ * project (`scrollcraft/builds/pospay/scrollcraft.js`, MIT licence,
+ * Copyright (c) 2026 Nate Herk), with one change: the two lines that add and
+ * remove the `sc-ready` class on the real document element are removed, so
+ * the page sets no global class of its own. The licence text ships beside
+ * this file as SCROLLCRAFT-LICENSE.txt.
  *
  * The engine is an IIFE that takes the global object and stores ScrollCraft
  * on it. It is mounted here inside a function scope, so:
@@ -1282,7 +1284,6 @@ export function mountScrollCraft(root) {
     layout();
     initPointer();
     requestAnimationFrame(tick);
-    document.documentElement.classList.add('sc-ready');
 
     var api = { layout: layout, read: read, acts: acts, worlds: worlds, clips: playheads, lerp: LERP };
     global.ScrollCraft.instances.push(api);
@@ -1316,7 +1317,6 @@ export function mountScrollCraft(root) {
       // that is no longer there.
       for (const id of frameIds) globalThis.cancelAnimationFrame(id)
       frameIds.clear()
-      document.documentElement.classList.remove('sc-ready')
     },
   }
 }

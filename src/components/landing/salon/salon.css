@@ -24,14 +24,12 @@
   --lp-salon-line: #dfd7cc;
   --lp-salon-matte: #efe6e2;
 
-  /* The dark side of the hero, and the filled side of the split. */
+  /* The dark side of the hero. */
   --lp-salon-fade: to left;
-  --lp-salon-fill: to right;
 }
 
 .lp-root[dir='rtl'] {
   --lp-salon-fade: to right;
-  --lp-salon-fill: to left;
 }
 
 /* ===== Type ===== */
@@ -405,10 +403,16 @@
 }
 
 .lp-root .lp-salon-range {
+  /* The thumb is 26px wide, so it travels from 13px to the width less 13px.
+     The cut of the gradient follows that exact travel. */
+  --lp-salon-fill: to right;
+  --lp-salon-cut: calc(13px + (100% - 26px) * var(--lp-salon-progress));
   appearance: none;
   width: 100%;
   height: 40px;
   margin: 0;
+  padding: 0;
+  border: 0;
   background-color: transparent;
   background-image: linear-gradient(
     var(--lp-salon-fill),
@@ -421,8 +425,16 @@
   cursor: ew-resize;
 }
 
+/* In Arabic the control reads from the right, so the fill and the thumb
+   both start from the right. */
+.lp-root[dir='rtl'] .lp-salon-range {
+  --lp-salon-fill: to left;
+  direction: rtl;
+}
+
 .lp-root .lp-salon-range::-webkit-slider-thumb {
   appearance: none;
+  box-sizing: border-box;
   width: 26px;
   height: 26px;
   border: 5px solid #fff;
@@ -432,8 +444,9 @@
 }
 
 .lp-root .lp-salon-range::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
   border: 5px solid #fff;
   border-radius: 50%;
   background-color: var(--lp-salon-text);
@@ -478,6 +491,7 @@
   gap: 16px;
   min-height: 56px;
   padding-block: 8px;
+  cursor: pointer;
 }
 
 .lp-root .lp-salon-switch__text {
@@ -498,22 +512,36 @@
   position: relative;
   flex: none;
   width: 48px;
-  height: 28px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background-color: #968b84;
+  background-color: transparent;
   cursor: pointer;
+}
+
+/* The visible track of the control, centred inside the button. */
+.lp-root .lp-salon-switch [data-slot='switch']::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 0;
+  width: 48px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 999px;
+  background-color: #968b84;
   transition: background-color 0.2s ease;
 }
 
-.lp-root .lp-salon-switch [data-slot='switch'][data-checked] {
+.lp-root .lp-salon-switch [data-slot='switch'][data-checked]::before {
   background-color: var(--lp-salon-tea);
 }
 
 .lp-root .lp-salon-switch [data-slot='switch-thumb'] {
   position: absolute;
-  inset-block-start: 3px;
+  top: 50%;
+  margin-top: -11px;
   inset-inline-start: 3px;
   width: 22px;
   height: 22px;
@@ -1052,7 +1080,7 @@
     transform: none;
   }
 
-  .lp-root .lp-salon-switch [data-slot='switch'],
+  .lp-root .lp-salon-switch [data-slot='switch']::before,
   .lp-root .lp-salon-switch [data-slot='switch-thumb'] {
     transition: none;
   }

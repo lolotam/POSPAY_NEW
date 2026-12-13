@@ -4,6 +4,7 @@ import { dirOf, localizedHref } from '@/components/landing/i18n/locale'
 import { appHref } from '@/components/landing/shell/app'
 import { SalonPage } from '../SalonPage'
 import { getSalonCopy } from '../salon.copy'
+import { formatFils, SHAMPOO_FILS } from '../salon.math'
 
 describe.each(['ar', 'en'] as const)('Salon landing (%s)', locale => {
   const copy = getSalonCopy(locale)
@@ -40,6 +41,38 @@ describe.each(['ar', 'en'] as const)('Salon landing (%s)', locale => {
     } finally {
       play.mockRestore()
     }
+  })
+
+  it('lets the text of each switch toggle the associated control exactly once', async () => {
+    const user = userEvent.setup()
+    visit()
+    const shampoo = screen.getByRole('switch', { name: labels.shampoo })
+    const returned = screen.getByRole('switch', { name: labels.returned })
+    expect(shampoo).toBeChecked()
+    expect(returned).not.toBeChecked()
+    expect(labels.shampoo).toContain(formatFils(SHAMPOO_FILS))
+    expect(labels.receipt.saleReasonProduct).toContain(formatFils(SHAMPOO_FILS))
+    await user.click(screen.getByText(labels.shampoo))
+    expect(shampoo).not.toBeChecked()
+    expect(returned).not.toBeChecked()
+    await user.click(screen.getByText(labels.returned))
+    expect(returned).toBeChecked()
+    expect(shampoo).not.toBeChecked()
+  })
+
+  it('only announces changes to the invoice and commission totals', () => {
+    visit()
+    const receipt = screen.getByRole('article')
+    expect(receipt).not.toHaveAttribute('aria-live')
+    expect(receipt).not.toHaveAttribute('aria-atomic')
+    const totals = receipt.querySelectorAll('[aria-live="polite"]')
+    expect(totals).toHaveLength(2)
+    expect(totals[0]).toHaveTextContent(labels.receipt.netLine)
+    expect(totals[1]).toHaveTextContent(labels.receipt.totalLine)
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '50' } })
+    expect(totals[0]).toHaveTextContent('36.000')
+    expect(totals[1]).toHaveTextContent('4.500')
+    expect(receipt.querySelector('[aria-atomic]')).toBeNull()
   })
 
   it('keeps the till, stylist shares and owner report in sync through a return', async () => {

@@ -107,7 +107,8 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
     if (!video) return
 
     video.currentTime = CHAPTER_STARTS[id]
-    setActive(id)
+
+    if (active !== id) setActive(id)
 
     // The browser may refuse to play without a gesture or after a pause:
     // the native controls stay there, so the visitor can start it again.
@@ -124,7 +125,9 @@ export function HomeFilm({ locale, labels }: HomeFilmProps) {
 
     if (!video) return
 
-    setActive(chapterAt(video.currentTime))
+    const next = chapterAt(video.currentTime)
+
+    if (next !== active) setActive(next)
   }
 
   return (

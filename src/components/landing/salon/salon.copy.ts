@@ -12,6 +12,17 @@
  */
 
 import type { LandingLocale } from '@/components/landing/i18n/types'
+import { formatFils, SHAMPOO_FILS } from './salon.math'
+
+/**
+ * Fills the place of the shampoo amount in a line of copy.
+ *
+ * The amount is written once, in the arithmetic of `salon.math.ts`, and every
+ * line that names it takes it from there.
+ */
+function withShampoo(text: string): string {
+  return text.replace('{shampoo}', formatFils(SHAMPOO_FILS))
+}
 
 /** The people whose side of the salon the stories section shows. */
 export type SalonStoryId = 'client' | 'messages' | 'owner' | 'accountant'
@@ -130,7 +141,7 @@ const ar: SalonCopy = {
     sliderLabel: 'حصّة سلمى من الخدمة',
     sliderHint: 'حرّكي المؤشر لتغيير الحصص',
     equalSplit: 'قسّميها بالتساوي',
-    shampoo: 'أضيفي شامبو بـ 6.000 د.ك',
+    shampoo: withShampoo('أضيفي شامبو بـ {shampoo} د.ك'),
     returned: 'جرّبي إرجاع الصبغة بالكامل',
     quickTitle: 'العمولة على طول',
     quickSalma: 'عمولة سلمى',
@@ -155,7 +166,7 @@ const ar: SalonCopy = {
       originalWord: 'عمولة البيع',
       reversalWord: 'عكس العمولة',
       saleReason: 'مجموع الحصّتين يساوي سعر الصبغة، والعمولة تتحسب على نسبة كل أخصائية.',
-      saleReasonProduct: 'الشامبو زاد الفاتورة 6.000 د.ك، والعمولة ما تغيّرت لأن العمولة هنا على الخدمات بس.',
+      saleReasonProduct: withShampoo('الشامبو زاد الفاتورة {shampoo} د.ك، والعمولة ما تغيّرت لأن العمولة هنا على الخدمات بس.'),
       refundReason: 'انعكست العمولة الأصلية بالكامل.',
       refundReasonProduct: 'انعكست العمولة الأصلية بالكامل، والشامبو باقي بالفاتورة وما عليه عمولة بهالخطة.',
       currency: 'د.ك',
@@ -223,7 +234,7 @@ const ar: SalonCopy = {
     items: [
       {
         question: 'وإذا اشتغلوا ثلاث أخصائيات على نفس الخدمة؟',
-        answer: 'اختاري لحد عشر أخصائيات للبند الواحد. قسّميه بالتساوي أو حدّدي حصصاً مختلفة مجموعها 100%.',
+        answer: 'اختاري لحد 10 أخصائيات للبند الواحد. قسّميه بالتساوي أو حدّدي حصصاً مختلفة مجموعها 100%.',
       },
       {
         question: 'عندي عمولة خاصة للصبغة، شلون أحسبها؟',
@@ -277,7 +288,7 @@ const en: SalonCopy = {
     sliderLabel: 'Salma\u2019s share of the service',
     sliderHint: 'Move the slider to change the shares',
     equalSplit: 'Split it equally',
-    shampoo: 'Add a 6.000 KWD shampoo',
+    shampoo: withShampoo('Add a {shampoo} KWD shampoo'),
     returned: 'Try returning the whole service',
     quickTitle: 'Commission right away',
     quickSalma: 'Salma\u2019s commission',
@@ -302,7 +313,7 @@ const en: SalonCopy = {
       originalWord: 'commission on the sale',
       reversalWord: 'reversed commission',
       saleReason: 'The two shares add up to the price of the colour, and each commission follows that stylist\u2019s own rate.',
-      saleReasonProduct: 'The shampoo added 6.000 KWD to the invoice. The commission did not change, because the commission here is on services only.',
+      saleReasonProduct: withShampoo('The shampoo added {shampoo} KWD to the invoice. The commission did not change, because the commission here is on services only.'),
       refundReason: 'The original commission was reversed in full.',
       refundReasonProduct: 'The original commission was reversed in full. The shampoo stays on the invoice and carries no commission under this plan.',
       currency: 'KWD',

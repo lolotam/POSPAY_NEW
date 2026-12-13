@@ -58,7 +58,8 @@ export async function getLandingAnnualAmount(): Promise<string | null> {
     if (!raw) return null
 
     return toLandingAmount(raw)
-  } catch {
+  } catch (error) {
+    console.error('[landing] annual plan unavailable', error)
     return null
   }
 }

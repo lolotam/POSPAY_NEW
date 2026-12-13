@@ -106,7 +106,7 @@ export function SalonPage({ locale }: { locale: LandingLocale }) {
               render={<a href={localizedHref('/contact', locale)} />}
             >
               <span>{copy.final.secondaryCta}</span>
-              <ArrowUpLeft size={18} aria-hidden="true" />
+              <ArrowUpLeft size={18} aria-hidden="true" className="rtl:-scale-x-100" />
             </Button>
           </div>
         </div>

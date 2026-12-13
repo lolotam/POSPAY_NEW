@@ -171,7 +171,10 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
               '%'
             }
             style={
-              { '--lp-salon-cut': result.salma.sharePercent + '%' } as CSSProperties
+              {
+                '--lp-salon-progress':
+                  (salmaShare - SHARE_MIN) / (SHARE_MAX - SHARE_MIN),
+              } as CSSProperties
             }
           />
 
@@ -192,13 +195,14 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
         </div>
 
         <div className="lp-salon-switches">
-          <div className="lp-salon-switch">
+          <label className="lp-salon-switch" htmlFor="lp-salon-shampoo">
             <span className="lp-salon-switch__text" id="lp-salon-shampoo-label">
               <ShoppingBag size={16} aria-hidden="true" />
               {copy.shampoo}
             </span>
 
             <Switch
+              id="lp-salon-shampoo"
               checked={includeShampoo}
               onCheckedChange={setIncludeShampoo}
               aria-labelledby="lp-salon-shampoo-label"
@@ -206,15 +210,16 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
             >
               <SwitchThumb />
             </Switch>
-          </div>
+          </label>
 
-          <div className="lp-salon-switch">
+          <label className="lp-salon-switch" htmlFor="lp-salon-returned">
             <span className="lp-salon-switch__text" id="lp-salon-returned-label">
               <RotateCcw size={16} aria-hidden="true" />
               {copy.returned}
             </span>
 
             <Switch
+              id="lp-salon-returned"
               checked={returned}
               onCheckedChange={setReturned}
               aria-labelledby="lp-salon-returned-label"
@@ -222,7 +227,7 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
             >
               <SwitchThumb />
             </Switch>
-          </div>
+          </label>
         </div>
 
         <div className="lp-salon-quick">
@@ -250,7 +255,7 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
       </div>
 
       <div className="lp-salon-receipt-wrap">
-        <article className="lp-salon-receipt" aria-live="polite" aria-atomic="true">
+        <article className="lp-salon-receipt">
           <header className="lp-salon-receipt__head">
             <h3 className="lp-salon-receipt__title">{receipt.title}</h3>
             <span className="lp-salon-receipt__state" data-refunded={returned}>
@@ -281,7 +286,10 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
             </div>
           ) : null}
 
-          <div className="lp-salon-receipt__line lp-salon-receipt__line--net">
+          <div
+            className="lp-salon-receipt__line lp-salon-receipt__line--net"
+            aria-live="polite"
+          >
             <span>{receipt.netLine}</span>
             <bdi className="lp-num">{formatFils(result.invoiceFils)}</bdi>
           </div>
@@ -303,7 +311,7 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
             copy={receipt}
           />
 
-          <div className="lp-salon-receipt__total">
+          <div className="lp-salon-receipt__total" aria-live="polite">
             <span>{receipt.totalLine}</span>
             <strong className="lp-salon-receipt__amount">
               <bdi className="lp-num">{formatFils(result.totalCommissionFils)}</bdi>
