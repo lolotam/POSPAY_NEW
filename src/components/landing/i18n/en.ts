@@ -1,9 +1,9 @@
 /**
  * The English dictionary of the landing site.
  *
- * The copy follows the landing spec: no customer counts, no testimonials, no
- * price numbers, and no promise the product does not keep. The Arabic
- * dictionary holds the same keys.
+ * The copy follows the landing spec: no customer counts, no testimonials, and
+ * no promise the product does not keep. The yearly plan price is stated as it
+ * is: 50.000 KWD. The Arabic dictionary holds the same keys.
  */
 
 import type { LandingDictionary } from './types'
@@ -466,7 +466,7 @@ export const en: LandingDictionary = {
   offer: {
     first: 'Your first month is free. No card.',
     second:
-      'After the first month, continued use needs an active yearly subscription, which our team activates with you. A company without one may be paused.',
+      'After your free month, there is one annual plan for 50.000 KWD. Our team activates it with you, and a company without an active subscription may be paused.',
     primaryCta: 'Start free month',
     secondaryCta: 'Talk to us',
     call: 'Call us',
@@ -554,7 +554,7 @@ export const en: LandingDictionary = {
     pricing: {
       title: 'Pricing — your first month is free',
       description:
-        'Your first month is free and no card is asked for. After it, continued use needs an active yearly subscription, which our team activates with you. A company without one may be paused.',
+        'Your first month is free and no card is asked for. After that, our team can activate the single annual plan for 50.000 KWD. A company without one may be paused.',
     },
     about: {
       title: 'About PosPay',
@@ -716,7 +716,7 @@ export const en: LandingDictionary = {
   pricing: {
     eyebrow: 'Pricing',
     title: 'Your first month is free. No card.',
-    lead: 'There is no price list on this page. The subscription is yearly, and our team agrees it with you before it is activated.',
+    lead: 'After your free month, there is one annual plan for 50.000 KWD. Our team activates it with you.',
     includedTitle: 'What is included',
     includedLead: 'The same for every company, whatever its business type.',
     included: [
@@ -733,9 +733,8 @@ export const en: LandingDictionary = {
     faqLead: 'The first month, what is included, and what happens after it.',
     faq: [
       {
-        question: 'Is there a price list?',
-        answer:
-          'No. The subscription is yearly, and our team agrees it with you before it is activated.',
+        question: 'What does it cost after the first month?',
+        answer: 'One plan, 50.000 KWD per year. Our team activates it with you.',
       },
       {
         question: 'Do I need a card to start?',

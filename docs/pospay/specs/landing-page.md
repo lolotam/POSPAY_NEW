@@ -257,8 +257,9 @@ message (one yearly subscription sold by phone; remove the subscription page).
 
 What this PR builds, in one place (`offer` in the dictionaries) so it can be swapped:
 
-- No price numbers anywhere on the landing site. LKR prices cannot ship under the Gulf-only rule, and
-  no KWD price list exists.
+- Owner update, 2026-12-13. The first month is free, followed by one annual plan at
+  50.000 KWD. The home offer and pricing page show this price in Arabic and English.
+  This replaces the earlier instruction to omit the price. Display KWD amounts to three decimals.
 - Offer card and `/pricing`: "Your first month is free. No card." then, as policy and not as a system
   behaviour: continued use needs an active yearly subscription that our team activates; a company
   without one may be paused; we aim to notify the account before the data of a paused company is

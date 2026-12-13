@@ -16,8 +16,8 @@ const INCLUDED_ICONS = [<Boxes key="modules" size={20} />, <Mail key="support" s
 /**
  * The pricing page.
  *
- * The offer, what the subscription includes and the questions around it. There
- * is no price on this page: the subscription is agreed with the team.
+ * The offer, what the subscription includes and the questions around it. The
+ * yearly plan is stated on it: 50.000 KWD, activated by our team.
  */
 export function PricingPage({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)

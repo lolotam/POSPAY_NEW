@@ -88,7 +88,7 @@ export function SalonCalculator({ locale }: { locale: LandingLocale }) {
                 onClick={() => setServiceFils(price)}
                 className="lp-salon-choice"
               >
-                <span>{String(price / 1000)}</span>
+                <bdi className="lp-num">{formatFils(price)}</bdi>
               </Button>
             ))}
           </div>

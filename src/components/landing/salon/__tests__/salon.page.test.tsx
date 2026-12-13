@@ -50,7 +50,10 @@ describe.each(['ar', 'en'] as const)('Salon landing (%s)', locale => {
     expect(bill.getByText('4.800')).toBeVisible()
     await user.click(screen.getByRole('button', { name: labels.equalSplit }))
     expect(bill.getByText('4.500')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '50' }))
+    for (const price of ['20.000', '30.000', '50.000']) {
+      expect(screen.getByRole('button', { name: price })).toBeVisible()
+    }
+    await user.click(screen.getByRole('button', { name: '50.000' }))
     fireEvent.change(screen.getByRole('slider'), { target: { value: '55' } })
     const rates = screen.getAllByRole('combobox')
     await user.selectOptions(rates[0], '30')
