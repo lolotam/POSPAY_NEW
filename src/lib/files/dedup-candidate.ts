@@ -19,21 +19,60 @@
  * answer of an upload, not the disclosure of a row of another branch.
  */
 
+import { and, eq } from 'drizzle-orm'
 import { scopeOf, visibleRow } from '@/lib/branches/scope'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import { files } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 /** The row of the files table that may hold the object of an upload. */
 export interface DedupCandidate {
   id: string
   fileUrl: string | null
+  contentHash: string | null
   isPrivate: boolean | null
   attachedToType: string | null
   attachedToId: string | null
   branchId: string | null
   linkedFromFileId: string | null
   linkSourceBranchId: string | null
+}
+
+/**
+ * The row of the source, locked and read again.
+ *
+ * Spec 007, review round 2 (CX-R2-02): the row of the source is locked
+ * before it is read, and the hash, the key and the scope are taken from the
+ * LOCKED row. The row cannot vanish between the read of the candidates and
+ * the write of the new row, so the new row never points at an object that
+ * the removal of the last reference has already taken away.
+ *
+ * null means the source is gone: the bytes are stored again.
+ */
+async function lockSourceRow(
+  db: TenantDb,
+  id: string,
+  tenantId: string,
+): Promise<DedupCandidate | null> {
+  const rows = await db
+    .select({
+      id: files.id,
+      fileUrl: files.fileUrl,
+      contentHash: files.contentHash,
+      isPrivate: files.isPrivate,
+      attachedToType: files.attachedToType,
+      attachedToId: files.attachedToId,
+      branchId: files.branchId,
+      linkedFromFileId: files.linkedFromFileId,
+      linkSourceBranchId: files.linkSourceBranchId,
+    })
+    .from(files)
+    .where(and(eq(files.id, id), eq(files.tenantId, tenantId)))
+    .for('share')
+    .limit(1)
+
+  return rows[0] ?? null
 }
 
 /** The candidate an upload may reuse, and the scope of its source. */
@@ -69,18 +108,31 @@ export async function findReusableObject(
   const scope = scopeOf(session)
 
   for (const candidate of candidates) {
+    // Spec 007, review round 2 (CX-R2-02): the row of the source is locked
+    // here, and everything this decision needs is read again from the
+    // locked row. A source that is gone is not a candidate any more: the
+    // bytes are stored again, and the upload never points at an object that
+    // the removal of the last reference has already taken away.
+    const source = await lockSourceRow(db, candidate.id, tenantId)
+    if (!source) continue
+
+    // The bytes of the locked row have to be the bytes of the upload.
+    if (!source.contentHash || source.contentHash !== candidate.contentHash) continue
+
     // The object of another row is reused only when it is in the class this
     // row needs: a private row never points at an object the CDN serves.
-    if (!canReuseStoredObject(candidate, wantPrivate)) continue
+    if (!canReuseStoredObject(source, wantPrivate)) continue
 
-    const resolution = await resolveAttachmentBranch(db, candidate, tenantId)
+    // The ancestors that decide the scope of the source are locked with it,
+    // so the branch of the source cannot change while the row is written.
+    const resolution = await resolveAttachmentBranch(db, source, tenantId, 'share')
 
     if (resolution.kind === 'branch') {
       // The source has to be inside the scope of the person.
       if (!visibleRow(scope, { branchId: resolution.branchId })) continue
       // And the reuse may not widen the scope of the source.
       if (resolution.branchId !== targetBranchId) continue
-      return { candidate, sourceBranchId: resolution.branchId }
+      return { candidate: source, sourceBranchId: resolution.branchId }
     }
 
     if (resolution.kind === 'company-only') {
@@ -89,12 +141,12 @@ export async function findReusableObject(
       // that belongs to no branch.
       if (scope.mode !== 'company') continue
       if (targetBranchId) continue
-      return { candidate, sourceBranchId: null }
+      return { candidate: source, sourceBranchId: null }
     }
 
     // A tenant wide row is master data every branch may already read: the
     // copy widens nothing.
-    return { candidate, sourceBranchId: null }
+    return { candidate: source, sourceBranchId: null }
   }
 
   return null

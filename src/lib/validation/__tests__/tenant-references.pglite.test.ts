@@ -54,6 +54,12 @@ const SOURCE_ON_ESTIMATE = '0a000000-0000-4000-8000-0000000006a4'
 const TEMPLATE_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b1'
 const CATEGORY_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b2'
 const ITEM_ON_FOREIGN_TYPE = '0a000000-0000-4000-8000-0000000006b3'
+/** An estimate of tenant A whose stock location belongs to tenant B. */
+const ESTIMATE_FOREIGN_WAREHOUSE = '0a000000-0000-4000-8000-0000000006c1'
+/** An estimate of tenant A without a stock location. */
+const ESTIMATE_NO_WAREHOUSE = '0a000000-0000-4000-8000-0000000006c2'
+/** A file of tenant A attached to the estimate without a stock location. */
+const FILE_ON_ESTIMATE_NO_WAREHOUSE = '0a000000-0000-4000-8000-0000000006c3'
 
 /**
  * The inventory items of tenant A the batch test reads.
@@ -375,6 +381,66 @@ describe('assertReferencesAvailable (two tenants, PGlite)', () => {
       await expect(
         run(branchActorA(), [
           { kind: 'attachmentSource', id: '0a000000-0000-4000-8000-0000000004a4', targetEstimateId: IDS.estimateA },
+        ]),
+      ).resolves.toBeUndefined()
+    })
+  })
+
+  describe('the stock location of an estimate decides its scope', () => {
+    // Review round 1, finding R1-07: a stock location that is not one of the
+    // tenant is not a stock location without a branch. The estimate that
+    // names it is not available to the request.
+    it('refuses an estimate whose stock location belongs to another company', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.insuranceEstimates).values({
+          id: ESTIMATE_FOREIGN_WAREHOUSE,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-FOREIGN-WAREHOUSE',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseB1,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+        })
+      })
+
+      const error = await refusal(companyActorA(), [
+        { kind: 'insuranceEstimate', id: ESTIMATE_FOREIGN_WAREHOUSE },
+      ])
+      expect((error as Error).name).toBe('ReferenceUnavailableError')
+    })
+
+    // Review round 2, finding CX-R2-05: an estimate without a stock
+    // location belongs to no branch, so it is company-only. It is not
+    // unavailable: a company-wide person may link a file to it.
+    it('accepts a link source whose estimate has no stock location', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.insuranceEstimates).values({
+          id: ESTIMATE_NO_WAREHOUSE,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-NO-WAREHOUSE',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: null,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+        })
+      })
+      await seedFile({
+        id: FILE_ON_ESTIMATE_NO_WAREHOUSE,
+        attachedToId: ESTIMATE_NO_WAREHOUSE,
+        branchId: null,
+      })
+
+      await expect(
+        run(companyActorA(), [
+          {
+            kind: 'attachmentSource',
+            id: FILE_ON_ESTIMATE_NO_WAREHOUSE,
+            targetEstimateId: IDS.estimateA,
+          },
         ]),
       ).resolves.toBeUndefined()
     })

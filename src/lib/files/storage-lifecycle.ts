@@ -35,7 +35,7 @@ import {
   vehicleTypeDiagramViews,
 } from '@/lib/db/schema'
 import { keyFromUrl } from './r2'
-import { deleteStoredFile } from './storage'
+import { deleteStoredFile, storageKeyBelongsToTenant } from './storage'
 
 /** A row of the tenant that names the key of a stored object. */
 export interface StorageReference {
@@ -238,6 +238,41 @@ export function logStorageDeletionFailure(failure: StorageDeletionFailure): void
   )
 }
 
+/** What a removal that was not carried out writes down. */
+export interface StorageDeletionSkip {
+  /** The operation that released the object. */
+  operation: string
+  /** The tenant whose bucket holds the object. */
+  tenantId: string
+  /** The slug of the tenant. */
+  tenantSlug: string
+  /** The url the row carried. */
+  url: string
+  /** The key of the object, when it could be read. */
+  key: string | null
+  /** Why the object was not removed. */
+  reason: string
+  /** True when the removal has to be tried again later. */
+  retryable: boolean
+}
+
+/**
+ * Writes down a removal that was not carried out.
+ *
+ * The line is one JSON object, like the line of a failed removal. A removal
+ * that is marked as retryable is a task for the cleanup job: the object is
+ * still in the bucket, and the rows that named it are already gone.
+ */
+export function logStorageDeletionSkipped(skip: StorageDeletionSkip): void {
+  console.error(
+    JSON.stringify({
+      event: 'storage.object.delete_skipped',
+      at: new Date().toISOString(),
+      ...skip,
+    }),
+  )
+}
+
 /** What the removal of an object answered. */
 export interface StorageDeletionOutcome {
   /** True when the object was removed from the bucket. */
@@ -266,14 +301,53 @@ export async function deleteObjectIfUnreferenced(
   tenantSlug: string,
   operation: string,
 ): Promise<StorageDeletionOutcome> {
-  const referenceCount = (await storageKeyReferences(tenantId, url)).length
+  const key = storageKeyOf(url)
+
+  // Spec 007, review round 2 (CX-R2-01): the bucket holds the objects of
+  // every company, and the key of an object names the company that wrote
+  // it. The ownership of the key is confirmed BEFORE the object is removed:
+  // the object of another company stays in the bucket, and so does an object
+  // whose owner the key does not name.
+  if (key && !storageKeyBelongsToTenant(key, tenantSlug, tenantId)) {
+    logStorageDeletionSkipped({
+      operation,
+      tenantId,
+      tenantSlug,
+      url,
+      key,
+      reason: 'the key names the object of another company',
+      retryable: false,
+    })
+    return { deleted: false, kept: true, referenceCount: 0 }
+  }
+
+  let referenceCount = 0
+  try {
+    referenceCount = (await storageKeyReferences(tenantId, url)).length
+  } catch (error) {
+    // Spec 007, review round 2 (CX-R2-06): the scan failed after the commit
+    // of the transaction that released the object. The object stays, the
+    // removal is written down as a task that has to be retried, and the
+    // answer of the request is the answer of the delete that committed.
+    logStorageDeletionSkipped({
+      operation,
+      tenantId,
+      tenantSlug,
+      url,
+      key,
+      reason: `the reference scan failed: ${error instanceof Error ? error.message : String(error)}`,
+      retryable: true,
+    })
+    return { deleted: false, kept: true, referenceCount: 0 }
+  }
+
   if (referenceCount > 0) {
     return { deleted: false, kept: true, referenceCount }
   }
 
   let deleted = false
   try {
-    deleted = await deleteStoredFile(url, tenantSlug)
+    deleted = await deleteStoredFile(url, tenantSlug, null, tenantId)
   } catch (error) {
     logStorageDeletionFailure({
       operation,

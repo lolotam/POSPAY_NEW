@@ -381,7 +381,11 @@ export async function PUT(
           : []
         requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
-        const parsed = await validateBody(request, updateInsuranceEstimateSchema)
+        // Spec 007, review round 1 (R1-11): the explicit null reaches the
+        // schema, so an omitted field and a field that is cleared are two
+        // different things. The values this update stores are computed from
+        // that difference.
+        const parsed = await validateBody(request, updateInsuranceEstimateSchema, { keepNulls: true })
         if (!parsed.success) return { error: parsed.response }
         const {
           customerId,
@@ -421,7 +425,14 @@ export async function PUT(
         const supplied: TenantReference[] = []
         if (customerId) supplied.push({ kind: 'customer', id: customerId })
         if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
-        if (insuranceCompanyId) supplied.push({ kind: 'insuranceCompany', id: insuranceCompanyId })
+        // Spec 007, review round 1 (R1-11): the company that is checked is
+        // the company that is STORED. A request that comes after the draft
+        // keeps the company of the estimate, so the company it sends is not
+        // checked at all: a request that cannot change the company is never
+        // refused because of it.
+        if (stored.insuranceCompanyId && stored.insuranceCompanyId !== currentEstimate.insuranceCompanyId) {
+          supplied.push({ kind: 'insuranceCompany', id: stored.insuranceCompanyId })
+        }
         const pairChanged = stored.assessorId !== currentEstimate.assessorId ||
           stored.insuranceCompanyId !== currentEstimate.insuranceCompanyId
         if (pairChanged && stored.insuranceCompanyId) {
@@ -513,12 +524,12 @@ export async function PUT(
         }
 
         // Status changes and insurance remarks can be updated at various stages
-        if (status !== undefined) updateData.status = status
+        if (status !== undefined && status !== null) updateData.status = status
         if (insuranceRemarks !== undefined) updateData.insuranceRemarks = insuranceRemarks || null
 
         // Allow holdStock to be updated when estimate is not in terminal states
         const stockWarnings: string[] = []
-        if (holdStock !== undefined && !['work_order_created', 'cancelled'].includes(currentEstimate.status)) {
+        if (holdStock !== undefined && holdStock !== null && !['work_order_created', 'cancelled'].includes(currentEstimate.status)) {
           updateData.holdStock = holdStock
 
           // When enabling holdStock, validate stock availability for all items

@@ -23,9 +23,11 @@ import {
   IDS,
   createTenantReferenceFixture,
   companyActorA,
+  companyActorB,
   branchActorA,
   type TenantReferenceFixture,
 } from '@/lib/db/test-support/tenant-reference-fixtures'
+import { sql } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 import { isRowInScope, scopeOf } from '@/lib/branches/scope'
 import { pngBytes } from '@/test-utils/file-fixtures'
@@ -103,10 +105,11 @@ jest.mock('@/lib/files/r2', () => ({
 }))
 
 import { authWithCompany } from '@/lib/auth'
-import { withoutTenant } from '@/lib/db'
+import { withoutTenant, withTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { computeFileHash, storeFile } from '@/lib/files'
+import { findReusableObject } from '@/lib/files/dedup-candidate'
 import {
   POST as uploadPhoto,
   DELETE as deletePhoto,
@@ -795,6 +798,281 @@ describe('spec 007 slice 1: the lifecycle of a stored object', () => {
       // bytes is stored instead.
       expect(uploaded[0].fileUrl).not.toBe('https://r2.test/alpha-garage/aa/source-a1.png')
       expect(mockObjectStore.size).toBe(2)
+    })
+  })
+
+  describe('R2-01: the ownership of the key before the removal', () => {
+    // Review round 2 (CX-R2-01): the bucket of the objects is shared by every
+    // company, and the key of an object names the company that wrote it. A
+    // row that points at the object of another company never removes it, and
+    // a row of another company that points at the object of the caller never
+    // removes it either.
+    it('keeps the object of another company when the row of the caller names it', async () => {
+      const betaKey = 'beta-garage/bb/belonging-to-beta.png'
+      const betaUrl = 'https://r2.test/' + betaKey
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.files).values({
+          id: FILE_A,
+          tenantId: IDS.tenantA,
+          fileName: 'photo-a.png',
+          fileUrl: betaUrl,
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: 'a'.repeat(64),
+          isPrivate: false,
+          attachedToType: 'inspection',
+          attachedToId: IDS.inspectionA,
+          branchId: IDS.branchA1,
+        })
+        await tx.insert(schema.inspectionPhotos).values({
+          id: PHOTO_A,
+          tenantId: IDS.tenantA,
+          inspectionId: IDS.inspectionA,
+          photoUrl: betaUrl,
+          fileId: FILE_A,
+        })
+        // The row of the other company that owns the object.
+        await tx.insert(schema.files).values({
+          id: FILE_B_REF,
+          tenantId: IDS.tenantB,
+          fileName: 'belonging-to-beta.png',
+          fileUrl: betaUrl,
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: 'b'.repeat(64),
+          isPrivate: false,
+          attachedToType: 'work-order',
+          attachedToId: IDS.workOrderB,
+          branchId: IDS.branchB1,
+        })
+      })
+      mockObjectStore.set(betaKey, Buffer.from(pngBytes()))
+      actAs(companyActorA())
+
+      const response = await deletePhoto(
+        queryRequest(
+          `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}/photos?photoId=${PHOTO_A}`,
+          'DELETE',
+        ),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+
+      expect(response.status).toBe(200)
+      // The row of the caller is gone.
+      expect((await fileRows()).some((row) => row.id === FILE_A)).toBe(false)
+      // The object of the other company stays in the bucket.
+      expect(mockObjectStore.has(betaKey)).toBe(true)
+      expect(objectRemovals).toHaveLength(0)
+      // The row of the other company is untouched.
+      const other = (await fileRows()).find((row) => row.id === FILE_B_REF)
+      expect(other?.tenantId).toBe(IDS.tenantB)
+      expect(other?.fileUrl).toBe(betaUrl)
+    })
+
+    it('keeps the object of the caller when the row of another company names it', async () => {
+      const alphaKey = 'alpha-garage/aa/belonging-to-alpha.png'
+      const alphaUrl = 'https://r2.test/' + alphaKey
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.files).values({
+          id: FILE_B_REF,
+          tenantId: IDS.tenantB,
+          fileName: 'other-company.png',
+          fileUrl: alphaUrl,
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: 'e'.repeat(64),
+          isPrivate: false,
+          attachedToType: 'estimate',
+          attachedToId: IDS.estimateB,
+          branchId: IDS.branchB1,
+        })
+      })
+      mockObjectStore.set(alphaKey, Buffer.from(pngBytes()))
+      actAs(companyActorB())
+
+      const response = await deleteAttachment(
+        queryRequest(
+          `http://localhost/api/insurance-estimates/${IDS.estimateB}/attachments?attachmentId=${FILE_B_REF}`,
+          'DELETE',
+        ),
+        idParams(IDS.estimateB),
+      )
+
+      expect(response.status).toBe(200)
+      expect((await fileRows()).some((row) => row.id === FILE_B_REF)).toBe(false)
+      // The object of the other company stays in the bucket.
+      expect(mockObjectStore.has(alphaKey)).toBe(true)
+      expect(objectRemovals).toHaveLength(0)
+    })
+  })
+
+  describe('R2-06: the re-scan that fails after the commit', () => {
+    it('keeps the object, writes the retry down and answers the delete', async () => {
+      await seedPhotoWithFile()
+      actAs(companyActorA())
+      clearRecording()
+      const errors: string[] = []
+      const spy = jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+        errors.push(args.map((arg) => String(arg)).join(' '))
+      })
+      try {
+        // The re-scan reads the rows of the tenant in seven tables. One of
+        // them cannot be read any more: the removal cannot be decided, the
+        // object stays, and the removal is written down as a task.
+        await withoutTenant(async (tx) => {
+          await tx.execute(sql`REVOKE SELECT ON file_versions FROM app_user`)
+        })
+
+        const response = await deletePhoto(
+          queryRequest(
+            `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}/photos?photoId=${PHOTO_A}`,
+            'DELETE',
+          ),
+          pairParams(IDS.workOrderA1, IDS.inspectionA),
+        )
+
+        // The rows are gone: the answer of the request is the answer of the
+        // delete that committed, never a 500.
+        expect(response.status).toBe(200)
+        expect((await fileRows()).some((row) => row.id === FILE_A)).toBe(false)
+        expect((await photoRows()).some((row) => row.id === PHOTO_A)).toBe(false)
+        // The object stays: nobody could prove that no row names it.
+        expect(mockObjectStore.has(SHARED_KEY)).toBe(true)
+        expect(objectRemovals).toHaveLength(0)
+
+        const lines = errors
+          .map((line) => {
+            try {
+              return JSON.parse(line) as Record<string, unknown>
+            } catch {
+              return null
+            }
+          })
+          .filter((line): line is Record<string, unknown> => line !== null)
+        const skipped = lines.find((line) => line.event === 'storage.object.delete_skipped')
+        expect(skipped).toBeDefined()
+        expect(skipped?.retryable).toBe(true)
+      } finally {
+        spy.mockRestore()
+        await withoutTenant(async (tx) => {
+          await tx.execute(sql`GRANT SELECT ON file_versions TO app_user`)
+        })
+      }
+    })
+  })
+
+  describe('R2-02: the source of a de-duplication is locked', () => {
+    // Review round 2 (CX-R2-02): the row of the source is locked, and the
+    // hash, the key and the scope are read again from the locked row. A
+    // source that is gone is not a candidate any more: the bytes are stored
+    // again, and the upload never points at an object that the removal of
+    // the last reference has already taken away.
+    it('stores its own copy when the source of the bytes is gone', async () => {
+      const actor = companyActorA()
+      const reusable = await withTenant(actor as never, (db) =>
+        findReusableObject(
+          db,
+          actor,
+          [
+            {
+              id: '0a000000-0000-4000-8000-0000000003fe',
+              fileUrl: 'https://r2.test/alpha-garage/aa/gone.png',
+              contentHash: UPLOAD_HASH,
+              isPrivate: false,
+              attachedToType: 'inspection',
+              attachedToId: IDS.inspectionA,
+              branchId: IDS.branchA1,
+              linkedFromFileId: null,
+              linkSourceBranchId: null,
+            },
+          ],
+          false,
+          IDS.branchA1,
+          IDS.tenantA,
+        ),
+      )
+
+      expect(reusable).toBeNull()
+    })
+
+    it('takes FOR SHARE on the row of the source before it reads it', async () => {
+      await seedDedupSource(FILE_A1, {
+        attachedToType: 'inspection',
+        attachedToId: IDS.inspectionA,
+        branchId: IDS.branchA1,
+        key: 'alpha-garage/aa/source-a1.png',
+      })
+      actAs(branchActorA())
+      clearRecording()
+
+      const response = await uploadPhoto(
+        photoRequest(
+          `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}/photos`,
+        ),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+
+      expect(response.status).toBe(200)
+      const sourceReads = recordedStatements.filter((text) => text.includes('from "files"'))
+      expect(sourceReads.some((text) => /\bfor share\b/.test(text))).toBe(true)
+    })
+  })
+
+  describe('R2-04: the estimate of an upload is locked before its scope is decided', () => {
+    // Review round 2 (CX-R2-04): the estimate the upload writes on and the
+    // stock location that decides its branch are locked before the scope is
+    // decided, and the locked values are the ones the request uses.
+    it('takes FOR UPDATE on the estimate and FOR SHARE on its stock location', async () => {
+      actAs(companyActorA())
+      clearRecording()
+
+      const response = await uploadAttachment(
+        photoRequest(`http://localhost/api/insurance-estimates/${IDS.estimateA}/attachments`),
+        idParams(IDS.estimateA),
+      )
+
+      expect(response.status).toBe(200)
+      const estimateReads = recordedStatements.filter((text) => text.includes('from "insurance_estimates"'))
+      expect(estimateReads.some((text) => /\bfor update\b/.test(text))).toBe(true)
+      const warehouseReads = recordedStatements.filter((text) => text.includes('from "warehouses"'))
+      expect(warehouseReads.some((text) => /\bfor share\b/.test(text))).toBe(true)
+    })
+  })
+
+  describe('R1-03: the answer of a duplicate discloses nothing of another branch', () => {
+    // Review round 1 (R1-03): the answer of the duplicate carries the
+    // identity of the row only when that row is inside the scope of the
+    // person. A row that stayed in another branch discloses nothing.
+    it('answers the duplicate without the identity of the row of the other branch', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.files).values({
+          id: FILE_A2,
+          tenantId: IDS.tenantA,
+          fileName: 'linked.png',
+          fileUrl: 'https://r2.test/alpha-garage/bb/linked.png',
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: UPLOAD_HASH,
+          isPrivate: false,
+          attachedToType: 'estimate',
+          attachedToId: IDS.estimateA,
+          branchId: IDS.branchA2,
+          linkedFromFileId: '0a000000-0000-4000-8000-0000000003ff',
+          linkSourceBranchId: IDS.branchA2,
+        })
+      })
+      actAs(branchActorA())
+
+      const response = await uploadAttachment(
+        photoRequest(`http://localhost/api/insurance-estimates/${IDS.estimateA}/attachments`),
+        idParams(IDS.estimateA),
+      )
+
+      expect(response.status).toBe(409)
+      const body = await response.json()
+      expect(body.duplicate).toBe(true)
+      expect(body.existingAttachment).toBeUndefined()
+      expect(JSON.stringify(body)).not.toContain(FILE_A2)
     })
   })
 

@@ -56,12 +56,20 @@ const IDS = {
   workOrderB2: '0e000000-0000-4000-8000-000000000062',
   workOrderB3: '0e000000-0000-4000-8000-000000000063',
   workOrderB4: '0e000000-0000-4000-8000-000000000064',
+  workOrderA2: '0e000000-0000-4000-8000-000000000065',
+  workOrderB6: '0e000000-0000-4000-8000-000000000066',
+  workOrderB7: '0e000000-0000-4000-8000-000000000067',
 
   inspectionA: '0e000000-0000-4000-8000-000000000070',
   inspectionB: '0e000000-0000-4000-8000-000000000071',
   inspectionB2: '0e000000-0000-4000-8000-000000000072',
   inspectionB3: '0e000000-0000-4000-8000-000000000073',
   inspectionB4: '0e000000-0000-4000-8000-000000000074',
+  inspectionA2: '0e000000-0000-4000-8000-000000000075',
+  inspectionB6: '0e000000-0000-4000-8000-000000000076',
+  inspectionB7: '0e000000-0000-4000-8000-000000000077',
+  /** An inspection of tenant A that hangs on the work order of tenant B. */
+  inspectionForeignOnB6: '0e000000-0000-4000-8000-000000000078',
 
   /** A child of tenant A on the inspection of tenant B: the row a cascade removes. */
   responseForeign: '0e000000-0000-4000-8000-000000000080',
@@ -75,6 +83,14 @@ const IDS = {
   photoForeign: '0e000000-0000-4000-8000-000000000084',
   /** A child of tenant A on the fourth inspection of tenant B. */
   damageMarkForeign: '0e000000-0000-4000-8000-000000000085',
+  /** A response of tenant B on the inspection of tenant B. */
+  responseB7: '0e000000-0000-4000-8000-000000000086',
+  /** A damage mark of tenant B on the inspection of tenant B. */
+  damageMarkB7: '0e000000-0000-4000-8000-000000000087',
+  /** A photo of tenant A that points at a response of tenant B. */
+  photoForeignViaResponse: '0e000000-0000-4000-8000-000000000088',
+  /** A photo of tenant A that points at a damage mark of tenant B. */
+  photoForeignViaDamageMark: '0e000000-0000-4000-8000-000000000089',
 } as const
 
 /** The data of tenant A that must never appear in an answer of tenant B. */
@@ -137,26 +153,46 @@ async function seed(): Promise<void> {
       ('${IDS.workOrderB}', '${IDS.tenantB}', 'WO-GUARD-B', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB1}', 'draft', '${IDS.ownerB}'),
       ('${IDS.workOrderB2}', '${IDS.tenantB}', 'WO-GUARD-B2', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB2}', 'draft', '${IDS.ownerB}'),
       ('${IDS.workOrderB3}', '${IDS.tenantB}', 'WO-GUARD-B3', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB1}', 'draft', '${IDS.ownerB}'),
-      ('${IDS.workOrderB4}', '${IDS.tenantB}', 'WO-GUARD-B4', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB1}', 'draft', '${IDS.ownerB}');
+      ('${IDS.workOrderB4}', '${IDS.tenantB}', 'WO-GUARD-B4', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB1}', 'draft', '${IDS.ownerB}'),
+      ('${IDS.workOrderA2}', '${IDS.tenantA}', 'WO-GUARD-A2', '${IDS.customerA}', '${IDS.vehicleA}', '${IDS.branchA1}', 'draft', '${IDS.ownerA}'),
+      ('${IDS.workOrderB6}', '${IDS.tenantB}', 'WO-GUARD-B6', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB1}', 'draft', '${IDS.ownerB}'),
+      ('${IDS.workOrderB7}', '${IDS.tenantB}', 'WO-GUARD-B7', '${IDS.customerB}', '${IDS.vehicleB}', '${IDS.branchB1}', 'draft', '${IDS.ownerB}');
 
     INSERT INTO vehicle_inspections (id, tenant_id, work_order_id, vehicle_id, template_id, status) VALUES
       ('${IDS.inspectionA}', '${IDS.tenantA}', '${IDS.workOrderA}', '${IDS.vehicleA}', '${IDS.templateA}', 'draft'),
       ('${IDS.inspectionB}', '${IDS.tenantB}', '${IDS.workOrderB}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft'),
       ('${IDS.inspectionB2}', '${IDS.tenantB}', '${IDS.workOrderB2}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft'),
       ('${IDS.inspectionB3}', '${IDS.tenantB}', '${IDS.workOrderB3}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft'),
-      ('${IDS.inspectionB4}', '${IDS.tenantB}', '${IDS.workOrderB4}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft');
+      ('${IDS.inspectionB4}', '${IDS.tenantB}', '${IDS.workOrderB4}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft'),
+      ('${IDS.inspectionA2}', '${IDS.tenantA}', '${IDS.workOrderA2}', '${IDS.vehicleA}', '${IDS.templateA}', 'draft'),
+      ('${IDS.inspectionB6}', '${IDS.tenantB}', '${IDS.workOrderB6}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft'),
+      ('${IDS.inspectionB7}', '${IDS.tenantB}', '${IDS.workOrderB7}', '${IDS.vehicleB}', '${IDS.templateB}', 'draft'),
+      -- Review round 2 (CB-R2-01): an inspection of ANOTHER company hangs on the
+      -- work order of the caller. The cascade of the delete of the work order
+      -- would take it away.
+      ('${IDS.inspectionForeignOnB6}', '${IDS.tenantA}', '${IDS.workOrderB6}', '${IDS.vehicleA}', '${IDS.templateA}', 'draft');
 
     INSERT INTO inspection_responses (id, tenant_id, inspection_id, checklist_item_id, response) VALUES
       ('${IDS.responseForeign}', '${IDS.tenantA}', '${IDS.inspectionB}', '${IDS.checklistB}', 'ok'),
       ('${IDS.responseOwnA}', '${IDS.tenantA}', '${IDS.inspectionA}', '${IDS.checklistA}', 'ok'),
-      ('${IDS.responseOwnB}', '${IDS.tenantB}', '${IDS.inspectionB}', '${IDS.checklistB}', 'ok');
+      ('${IDS.responseOwnB}', '${IDS.tenantB}', '${IDS.inspectionB}', '${IDS.checklistB}', 'ok'),
+      ('${IDS.responseB7}', '${IDS.tenantB}', '${IDS.inspectionB7}', '${IDS.checklistB}', 'ok');
 
     INSERT INTO inspection_photos (id, tenant_id, inspection_id, photo_url) VALUES
       ('${IDS.photoOwnB}', '${IDS.tenantB}', '${IDS.inspectionB2}', 'https://example.test/own.jpg'),
-      ('${IDS.photoForeign}', '${IDS.tenantA}', '${IDS.inspectionB3}', 'https://example.test/foreign.jpg');
+      ('${IDS.photoForeign}', '${IDS.tenantA}', '${IDS.inspectionB3}', 'https://example.test/foreign.jpg'),
+      -- Review round 2 (CX-R2-03): a photo of ANOTHER company that points at a
+      -- response or at a damage mark of the caller. The cascade of the delete
+      -- of the response would erase the link of a row of that company.
+      ('${IDS.photoForeignViaResponse}', '${IDS.tenantA}', '${IDS.inspectionA2}', 'https://example.test/via-response.jpg'),
+      ('${IDS.photoForeignViaDamageMark}', '${IDS.tenantA}', '${IDS.inspectionA2}', 'https://example.test/via-damage.jpg');
 
     INSERT INTO inspection_damage_marks (id, tenant_id, inspection_id, position_x, position_y, damage_type) VALUES
-      ('${IDS.damageMarkForeign}', '${IDS.tenantA}', '${IDS.inspectionB4}', 10.00, 20.00, 'scratch');
+      ('${IDS.damageMarkForeign}', '${IDS.tenantA}', '${IDS.inspectionB4}', 10.00, 20.00, 'scratch'),
+      ('${IDS.damageMarkB7}', '${IDS.tenantB}', '${IDS.inspectionB7}', 30.00, 40.00, 'dent');
+
+    UPDATE inspection_photos SET response_id = '${IDS.responseB7}' WHERE id = '${IDS.photoForeignViaResponse}';
+    UPDATE inspection_photos SET damage_mark_id = '${IDS.damageMarkB7}' WHERE id = '${IDS.photoForeignViaDamageMark}';
   `)
 }
 
@@ -360,6 +396,122 @@ describe('the cascade guard of the inspections (migration 0160)', () => {
           branchIds: '*',
           workOrderId: IDS.workOrderA,
           inspectionId: IDS.inspectionA,
+        })
+
+        expect(answer.error).toBeNull()
+        expect(answer.blocked).toBe(false)
+      } finally {
+        await pglite.query('reset role')
+      }
+    })
+  })
+
+  describe('an inspection of another company on the work order of the caller', () => {
+    // Review round 2 (CB-R2-01): the delete of the whole work order takes
+    // every inspection of that work order away, including an inspection of
+    // another company. The guard has to see it, whatever children it has.
+    it('answers true for the whole work order of the caller', async () => {
+      await pglite.query('set role app_user')
+      try {
+        const answer = await callGuard({
+          tenantId: IDS.tenantB,
+          branchIds: '*',
+          workOrderId: IDS.workOrderB6,
+          inspectionId: null,
+        })
+
+        expect(answer.error).toBeNull()
+        expect(answer.blocked).toBe(true)
+      } finally {
+        await pglite.query('reset role')
+      }
+    })
+
+    it('answers false when only the inspection of the caller is deleted', async () => {
+      await pglite.query('set role app_user')
+      try {
+        const answer = await callGuard({
+          tenantId: IDS.tenantB,
+          branchIds: '*',
+          workOrderId: IDS.workOrderB6,
+          inspectionId: IDS.inspectionB6,
+        })
+
+        expect(answer.error).toBeNull()
+        expect(answer.blocked).toBe(false)
+      } finally {
+        await pglite.query('reset role')
+      }
+    })
+
+    it('leaves the inspection of the other company in place', async () => {
+      await pglite.query('set role app_user')
+      try {
+        await callGuard({
+          tenantId: IDS.tenantB,
+          branchIds: '*',
+          workOrderId: IDS.workOrderB6,
+          inspectionId: null,
+        })
+      } finally {
+        await pglite.query('reset role')
+      }
+
+      const rows = await pglite.query<{ id: string }>(
+        'select id from vehicle_inspections where id = $1::uuid',
+        [IDS.inspectionForeignOnB6],
+      )
+      expect(rows.rows).toHaveLength(1)
+    })
+  })
+
+  describe('a photo of another company that points at a row of the caller', () => {
+    // Review round 2 (CX-R2-03): the photo hangs on an inspection of its own
+    // company, but its response_id or its damage_mark_id points at a row of
+    // the caller. The cascade of the delete of that row erases the link of a
+    // row of the other company.
+    it('answers true for a photo that points at a response of the caller', async () => {
+      await pglite.query('set role app_user')
+      try {
+        const answer = await callGuard({
+          tenantId: IDS.tenantB,
+          branchIds: '*',
+          workOrderId: IDS.workOrderB7,
+          inspectionId: IDS.inspectionB7,
+        })
+
+        expect(answer.error).toBeNull()
+        expect(answer.blocked).toBe(true)
+      } finally {
+        await pglite.query('reset role')
+      }
+    })
+
+    it('answers true for a photo that points at a damage mark of the caller', async () => {
+      await pglite.query('set role app_user')
+      try {
+        const answer = await callGuard({
+          tenantId: IDS.tenantB,
+          branchIds: '*',
+          workOrderId: IDS.workOrderB7,
+          inspectionId: null,
+        })
+
+        expect(answer.error).toBeNull()
+        expect(answer.blocked).toBe(true)
+      } finally {
+        await pglite.query('reset role')
+      }
+    })
+
+    it('answers false for the work order of the caller that carries nothing of another company', async () => {
+      await pglite.query('set role app_user')
+      try {
+        const answer = await callGuard({
+          tenantId: IDS.tenantA,
+          branchIds: '*',
+          workOrderId: IDS.workOrderA2,
+          inspectionId: IDS.inspectionA2,
         })
 
         expect(answer.error).toBeNull()

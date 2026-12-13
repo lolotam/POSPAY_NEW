@@ -103,15 +103,104 @@ export async function storeFile(
   }
 }
 
-export async function deleteStoredFile(fileUrl: string, _tenantSlug: string, thumbnailUrl?: string | null): Promise<boolean> {
+/**
+ * The company whose object a key of the bucket names.
+ *
+ * The bucket holds the objects of every company, and the key carries the
+ * name of the company that wrote the object: `{slug}/`, `private/{slug}/`,
+ * `thumbnails/{slug}/`, `private/thumbnails/{slug}/`, `logos/{tenantId}`
+ * and `items/{tenantId}/`.
+ */
+export type StorageKeyOwner =
+  | { kind: 'tenant-slug'; slug: string }
+  | { kind: 'tenant-id'; tenantId: string }
+
+/**
+ * The owner of the object of a key, or null when the key names no company.
+ *
+ * @param key - The key of the object, as the bucket knows it
+ */
+export function storageKeyOwner(key: string): StorageKeyOwner | null {
+  const value = String(key ?? '').replace(/^\/+/, '')
+  if (!value) return null
+
+  const segmentAfter = (prefix: string): string =>
+    value.slice(prefix.length).split('/')[0] ?? ''
+
+  if (value.startsWith('private/thumbnails/')) {
+    const slug = segmentAfter('private/thumbnails/')
+    return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  if (value.startsWith('private/')) {
+    const slug = segmentAfter('private/')
+    return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  if (value.startsWith('thumbnails/')) {
+    const slug = segmentAfter('thumbnails/')
+    return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  if (value.startsWith('logos/')) {
+    const tenantId = segmentAfter('logos/').split('.')[0] ?? ''
+    return tenantId ? { kind: 'tenant-id', tenantId } : null
+  }
+  if (value.startsWith('items/')) {
+    const tenantId = segmentAfter('items/')
+    return tenantId ? { kind: 'tenant-id', tenantId } : null
+  }
+
+  const slug = value.split('/')[0] ?? ''
+  return slug ? { kind: 'tenant-slug', slug } : null
+}
+
+/**
+ * True when the key names an object of this company.
+ *
+ * A key that names no company at all is not owned by anybody: the answer is
+ * false, and the object stays in the bucket. The same is true for the key of
+ * another company: the bucket is shared, and an object of another company is
+ * never removed by this request.
+ *
+ * @param key - The key of the object, as the bucket knows it
+ * @param tenantSlug - The slug of the company of the request
+ * @param tenantId - The identifier of the company of the request, when it is known
+ */
+export function storageKeyBelongsToTenant(
+  key: string,
+  tenantSlug: string,
+  tenantId?: string,
+): boolean {
+  const owner = storageKeyOwner(key)
+  if (!owner) return false
+  if (owner.kind === 'tenant-slug') {
+    return tenantSlug.length > 0 && owner.slug === tenantSlug
+  }
+  return tenantId !== undefined && tenantId.length > 0 && owner.tenantId === tenantId
+}
+
+/**
+ * Removes the object of a url from the bucket.
+ *
+ * Spec 007, review round 2 (CX-R2-01): the bucket holds the objects of every
+ * company, and the key of an object names the company that wrote it. The
+ * ownership of the key is confirmed BEFORE the object is removed: an object
+ * of another company, and an object whose owner is not confirmed, stay in
+ * the bucket.
+ */
+export async function deleteStoredFile(
+  fileUrl: string,
+  tenantSlug: string,
+  thumbnailUrl?: string | null,
+  tenantId?: string,
+): Promise<boolean> {
   const key = keyFromUrl(fileUrl)
   if (!key) return false
+  if (!storageKeyBelongsToTenant(key, tenantSlug, tenantId)) return false
   const result = await deleteFromR2(key)
 
   // Also delete thumbnail if it exists
   if (thumbnailUrl) {
     const thumbKey = keyFromUrl(thumbnailUrl)
-    if (thumbKey) {
+    if (thumbKey && storageKeyBelongsToTenant(thumbKey, tenantSlug, tenantId)) {
       await deleteFromR2(thumbKey).catch(() => {})
     }
   }

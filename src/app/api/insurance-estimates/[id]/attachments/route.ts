@@ -12,10 +12,11 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import { documentBranches, documentInScope } from '@/lib/branches/document-scope'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import { findReusableObject } from '@/lib/files/dedup-candidate'
 import {
   deleteObjectIfUnreferenced,
@@ -138,9 +139,17 @@ export async function POST(
     const { id } = paramsParsed.data
 
     return await withTenant(session, async (db) => {
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: and(eq(insuranceEstimates.id, id), eq(insuranceEstimates.tenantId, session.user.tenantId)),
-      })
+      // Spec 007, review round 2 (CX-R2-04): the estimate this upload
+      // writes on is locked before its scope is decided, and the stock
+      // location that decides the branch is locked with it. The locked
+      // values are the ones this request uses until the commit: a request
+      // that removes the estimate cannot slip between the read of the scope
+      // and the write of the row.
+      const [estimate] = await db
+        .select()
+        .from(insuranceEstimates)
+        .where(and(eq(insuranceEstimates.id, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
+        .for('update')
 
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
@@ -149,12 +158,14 @@ export async function POST(
       // Station 1.9b: a scoped person may attach a file only to the
       // estimates of the stock locations of their own branches.
       const [estimateWarehouse] = estimate.warehouseId
-        ? await db.select({ branchId: warehouses.branchId })
+        ? await db
+            .select({ branchId: warehouses.branchId })
             .from(warehouses)
             .where(and(
               eq(warehouses.id, estimate.warehouseId),
               eq(warehouses.tenantId, session.user.tenantId)
             ))
+            .for('share')
             .limit(1)
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
@@ -188,25 +199,51 @@ export async function POST(
       }
       const contentHash = computeFileHash(buffer)
 
-      // Check for duplicate in same estimate
-      const duplicateInEstimate = await db.query.files.findFirst({
-        where: and(
+      // Check for duplicate in same estimate. The row is locked for
+      // share: it cannot vanish while the answer of this request is built.
+      const [duplicateInEstimate] = await db
+        .select()
+        .from(files)
+        .where(and(
           eq(files.tenantId, session.user.tenantId),
           eq(files.attachedToType, 'estimate'),
           eq(files.attachedToId, id),
           eq(files.contentHash, contentHash),
-        ),
-      })
+        ))
+        .for('share')
+        .limit(1)
 
       if (duplicateInEstimate) {
+        // Spec 007, review round 1 (R1-03): the answer of the duplicate
+        // carries the identity of the row only when that row is inside the
+        // scope of the person. A row that stays stamped on another branch
+        // (a linked row, or a row of an estimate that moved) discloses
+        // nothing: the answer says that the file is already there, and
+        // nothing more.
+        const duplicateScope = await resolveAttachmentBranch(
+          db,
+          duplicateInEstimate,
+          session.user.tenantId,
+        )
+        const duplicateVisible =
+          duplicateScope.kind === 'tenant-wide'
+            ? true
+            : duplicateScope.kind === 'branch'
+              ? visibleRow(scopeOf(session), { branchId: duplicateScope.branchId })
+              : scopeOf(session).mode === 'company'
+
         return NextResponse.json({
           error: 'This file has already been uploaded to this estimate',
           duplicate: true,
-          existingAttachment: {
-            id: duplicateInEstimate.id,
-            fileName: duplicateInEstimate.fileName,
-            uploadedAt: duplicateInEstimate.createdAt,
-          }
+          ...(duplicateVisible
+            ? {
+                existingAttachment: {
+                  id: duplicateInEstimate.id,
+                  fileName: duplicateInEstimate.fileName,
+                  uploadedAt: duplicateInEstimate.createdAt,
+                },
+              }
+            : {}),
         }, { status: 409 })
       }
 

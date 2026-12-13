@@ -529,6 +529,13 @@ function servicesUrl(id: string): string {
 }
 
 /** The status of an answer of a child route, read through the raw reader. */
+/** A work order of tenant A that this suite cancels. */
+const WORK_ORDER_TO_CANCEL = '0a000000-0000-4000-8000-0000000007c1'
+/** An estimate of tenant A that points at another work order. */
+const ESTIMATE_SPLIT = '0a000000-0000-4000-8000-0000000007c2'
+/** A line of that estimate, converted into the work order that is cancelled. */
+const LINE_SPLIT = '0a000000-0000-4000-8000-0000000007c3'
+
 async function statusOf(response: Response | undefined): Promise<number> {
   return (await readRaw(response)).status
 }
@@ -1866,6 +1873,87 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
         expect(expectedBody(mode)).toBe(body)
       },
     )
+  })
+
+  describe('CB-R2-02: the cancellation releases the lines of an estimate of another work order', () => {
+    // Review round 2, finding CB-R2-02: an estimate that was converted in
+    // two parts keeps the first work order, while the lines of the second
+    // part point at the second one. The cancellation of the second work
+    // order releases those lines, and the parent estimate is locked before
+    // its lines.
+    it('clears the converted work order of the lines and locks the estimate before them', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.workOrders).values({
+          id: WORK_ORDER_TO_CANCEL,
+          tenantId: IDS.tenantA,
+          orderNo: 'WO-CANCEL-R2',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseA1,
+          branchId: IDS.branchA1,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+        })
+        await tx.insert(schema.insuranceEstimates).values({
+          id: ESTIMATE_SPLIT,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-SPLIT-R2',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseA1,
+          status: 'approved',
+          revisionNumber: 1,
+          createdBy: IDS.ownerA,
+          workOrderId: IDS.workOrderA2,
+          workOrderIds: [],
+          holdStock: false,
+        })
+        await tx.insert(schema.insuranceEstimateItems).values({
+          id: LINE_SPLIT,
+          tenantId: IDS.tenantA,
+          estimateId: ESTIMATE_SPLIT,
+          itemType: 'part',
+          itemId: IDS.itemA,
+          partName: 'Alpha Shock Absorber',
+          quantity: '2.000',
+          unitPrice: '45.000',
+          originalAmount: '90.000',
+          approvedAmount: '90.000',
+          status: 'approved',
+          convertedToWorkOrderId: WORK_ORDER_TO_CANCEL,
+          sortOrder: 0,
+        })
+      })
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+
+      const [request, context] = updateRequest(WORK_ORDER_TO_CANCEL, { status: 'cancelled' })
+      const response = await updateWorkOrder(request, context)
+      expect(await statusOf(response)).toBe(200)
+
+      // The line does not point at a work order that does not exist any more.
+      const rows = await withoutTenant(async (tx) =>
+        tx
+          .select({ convertedToWorkOrderId: schema.insuranceEstimateItems.convertedToWorkOrderId })
+          .from(schema.insuranceEstimateItems)
+          .where(eq(schema.insuranceEstimateItems.id, LINE_SPLIT)),
+      )
+      expect(rows[0]?.convertedToWorkOrderId).toBeNull()
+
+      // The parent estimate is locked before its lines: two writers of the
+      // same estimate never meet on the two locks in the opposite order.
+      const estimateLock = recordedStatements.findIndex(
+        (text) => text.includes('from "insurance_estimates"') && /\bfor update\b/.test(text),
+      )
+      const itemLock = recordedStatements.findIndex(
+        (text) => text.includes('from "insurance_estimate_items"') && /\bfor update\b/.test(text),
+      )
+      expect(estimateLock).toBeGreaterThanOrEqual(0)
+      expect(itemLock).toBeGreaterThanOrEqual(0)
+      expect(estimateLock).toBeLessThan(itemLock)
+    })
   })
 
   describe('transitions and cancellation: consumed references are validated (T043)', () => {

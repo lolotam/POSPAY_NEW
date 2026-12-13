@@ -748,7 +748,15 @@ function estimateInScope(
   warehouseBranch: Map<string, string | null>,
 ): boolean {
   if (!estimate) return false
-  const branchId = estimate.warehouseId ? (warehouseBranch.get(estimate.warehouseId) ?? null) : null
+  // An estimate without a stock location belongs to no branch (B1a): only a
+  // company-wide person may act on it.
+  if (!estimate.warehouseId) return inScope(scope, null)
+  // Spec 007, review round 1 (R1-07): a stock location that is not one of
+  // the tenant is not a stock location without a branch. The estimate that
+  // names it is not available to this request: a company-wide person may
+  // not pass with a reference to the stock location of another company.
+  const branchId = warehouseBranch.get(estimate.warehouseId)
+  if (branchId === undefined) return false
   return inScope(scope, branchId)
 }
 
@@ -1358,7 +1366,15 @@ async function loadParentBranches(
         'share',
       )
       for (const [id, estimate] of estimates) {
-        if (!estimate.warehouseId) continue
+        // Spec 007, review round 2 (CX-R2-05): an estimate without a stock
+        // location belongs to no branch: it is company-only, and a
+        // company-wide person may link a file to it.
+        if (!estimate.warehouseId) {
+          branches.set(`estimate:${id}`, null)
+          continue
+        }
+        // A stock location that is not one of the tenant answers no parent
+        // at all: the source is unavailable.
         const branchId = warehouseBranch.get(estimate.warehouseId)
         if (branchId === undefined) continue
         branches.set(`estimate:${id}`, branchId)

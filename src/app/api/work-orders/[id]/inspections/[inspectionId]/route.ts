@@ -10,7 +10,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { z } from 'zod'
-import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import {
   assertReferencesAvailable,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/validation/tenant-references'
 import { hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import { serializeInspectionAnswer } from '@/lib/files/attachment-serialize'
 
 // GET single inspection
@@ -361,6 +362,18 @@ export async function DELETE(
         : []
 
       if (ownedFiles.length > 0) {
+        // Spec 007, review round 1 (R1-02): the scope of the source of every
+        // file row is checked before the row is removed, exactly like the
+        // removal of a single photo does it. A row that stays in a branch
+        // outside the scope of the person is never removed by the removal
+        // of the inspection, and its object is never removed either.
+        for (const row of ownedFiles) {
+          const fileScope = await resolveAttachmentBranch(db, row, session.user.tenantId)
+          if (fileScope.kind === 'branch') {
+            assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+          }
+        }
+
         await db.delete(files).where(and(
           eq(files.tenantId, session.user.tenantId),
           inArray(files.id, ownedFiles.map((row) => row.id)),

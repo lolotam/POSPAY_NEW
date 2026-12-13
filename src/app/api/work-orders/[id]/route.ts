@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
@@ -39,6 +39,25 @@ import {
   type TenantReference,
 } from '@/lib/validation/tenant-references'
 import { hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
+import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+
+/**
+ * The estimates that are the parents of the rows this request consumes.
+ *
+ * Spec 007, review round 2 (CB-R2-02): the estimate of a converted line is
+ * a parent of that line, even when the estimate itself points at another
+ * work order. The parent is locked before the lines, so two writers of the
+ * same estimate never meet on the two locks in the opposite order.
+ */
+function parentEstimateIds(
+  linkedEstimates: Array<{ id: string }>,
+  convertedLines: Array<{ estimateId: string }>,
+): string[] {
+  const ids = new Set<string>()
+  for (const estimate of linkedEstimates) ids.add(estimate.id)
+  for (const line of convertedLines) ids.add(line.estimateId)
+  return [...ids]
+}
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -518,13 +537,19 @@ export async function PUT(
           .select({ id: insuranceEstimates.id })
           .from(insuranceEstimates)
           .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
-        for (const estimate of linkedEstimateRows) {
-          cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimate.id, lock: 'update' })
-        }
         const convertedLineRows = await tx
           .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
           .from(insuranceEstimateItems)
           .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
+        // Spec 007, review round 2 (CB-R2-02): the parent estimate of a
+        // converted line is a consumed row as well, and it is locked BEFORE
+        // its lines. The estimates come first in the list, so the validator
+        // takes the lock of the parent before the lock of the child: two
+        // writers of the same estimate never meet on the two locks in the
+        // opposite order.
+        for (const estimateId of parentEstimateIds(linkedEstimateRows, convertedLineRows)) {
+          cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimateId, lock: 'update' })
+        }
         for (const line of convertedLineRows) {
           cancellationConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
         }
@@ -915,11 +940,16 @@ export async function PUT(
               .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           }
 
-          // Clear convertedToWorkOrderId from estimate items
-          await tx.update(insuranceEstimateItems)
-            .set({ convertedToWorkOrderId: null })
-            .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
         }
+
+        // Spec 007, review round 2 (CB-R2-02): the lines that point at the
+        // cancelled work order are released, even when the estimate they
+        // belong to points at another work order. A line of an estimate
+        // that was converted in two parts must not stay attached to a work
+        // order that does not exist any more.
+        await tx.update(insuranceEstimateItems)
+          .set({ convertedToWorkOrderId: null })
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
       }
 
         // Acquire commission period locks after the operational writes.
@@ -944,7 +974,7 @@ export async function PUT(
       const prev = result.previousWorkOrder
       const changes: string[] = []
       if (status !== undefined && status !== prev.status) {
-        changes.push(`status â†’ ${status}`)
+        changes.push(`status → ${status}`)
       }
       if (customerId !== undefined && customerId !== prev.customerId) {
         changes.push('customer changed')
@@ -959,7 +989,7 @@ export async function PUT(
         changes.push('cost center changed')
       }
       if (priority !== undefined && priority !== prev.priority) {
-        changes.push(`priority â†’ ${priority}`)
+        changes.push(`priority → ${priority}`)
       }
       if (odometerIn !== undefined && odometerIn !== prev.odometerIn) {
         changes.push('odometer updated')
@@ -1161,13 +1191,15 @@ export async function DELETE(
           .select({ id: insuranceEstimates.id })
           .from(insuranceEstimates)
           .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
-        for (const estimate of linkedEstimateRows) {
-          cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimate.id, lock: 'update' })
-        }
         const convertedLineRows = await tx
           .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
           .from(insuranceEstimateItems)
           .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
+        // Spec 007, review round 2 (CB-R2-02): the parent estimate of a
+        // converted line is locked before its lines, in both paths.
+        for (const estimateId of parentEstimateIds(linkedEstimateRows, convertedLineRows)) {
+          cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimateId, lock: 'update' })
+        }
         for (const line of convertedLineRows) {
           cleanupConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
         }
@@ -1215,6 +1247,16 @@ export async function DELETE(
           : []
 
         if (ownedFiles.length > 0) {
+          // Spec 007, review round 1 (R1-02): the scope of the source of
+          // every file row is checked before the row is removed, exactly
+          // like the removal of a single photo does it.
+          for (const row of ownedFiles) {
+            const fileScope = await resolveAttachmentBranch(tx, row, session.user.tenantId)
+            if (fileScope.kind === 'branch') {
+              assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+            }
+          }
+
           await tx.delete(files).where(and(
             eq(files.tenantId, session.user.tenantId),
             inArray(files.id, ownedFiles.map((row) => row.id)),

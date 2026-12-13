@@ -826,6 +826,55 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
     })
   })
 
+  describe('R1-11: the update tells an omitted field from a cleared field', () => {
+    // Review round 1, finding R1-11: the explicit null reaches the schema,
+    // so a field the request omits and a field the request clears are two
+    // different things. And the company that the save ignores is not
+    // checked at all: a request that cannot change the company is never
+    // refused because of it.
+    it('clears the assessor when the request sends an explicit null', async () => {
+      await seedEstimate({
+        id: LOCAL.draftEstimate,
+        estimateNo: 'EST-SEED-DRAFT',
+        status: 'draft',
+        insuranceCompanyId: IDS.insuranceCompanyA,
+        assessorId: IDS.assessorA,
+      })
+      actAs(companyActorA())
+
+      const [request, context] = updateRequest(LOCAL.draftEstimate, { assessorId: null })
+      const raw = await readRaw(await updateEstimate(request, context))
+
+      expect(raw.status).toBe(200)
+      const stored = await readEstimate(LOCAL.draftEstimate)
+      expect(stored?.assessorId).toBeNull()
+    })
+
+    it('does not check the company that the save of a submitted estimate ignores', async () => {
+      await seedEstimate({
+        id: LOCAL.reviewEstimate,
+        estimateNo: 'EST-SEED-REVIEW',
+        status: 'submitted',
+        insuranceCompanyId: IDS.insuranceCompanyA,
+      })
+      actAs(companyActorA())
+
+      const [request, context] = updateRequest(LOCAL.reviewEstimate, {
+        insuranceCompanyId: IDS.insuranceCompanyB,
+        incidentDescription: 'The bumper was replaced.',
+      })
+      const raw = await readRaw(await updateEstimate(request, context))
+
+      // The company of another company cannot be stored, and the save of a
+      // submitted estimate ignores it: the request is not refused because of
+      // a value it cannot use.
+      expect(raw.status).toBe(200)
+      const stored = await readEstimate(LOCAL.reviewEstimate)
+      expect(stored?.insuranceCompanyId).toBe(IDS.insuranceCompanyA)
+      expect(stored?.incidentDescription).toBe('The bumper was replaced.')
+    })
+  })
+
   describe('PUT /api/insurance-estimates/[id]: an unavailable reference is refused', () => {
     beforeEach(async () => {
       await seedEstimate({

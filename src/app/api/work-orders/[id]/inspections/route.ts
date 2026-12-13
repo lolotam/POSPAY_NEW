@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { vehicleInspections, inspectionTemplates, inspectionResponses, workOrders } from '@/lib/db/schema'
+import { vehicleInspections, inspectionTemplates, inspectionResponses, workOrders, vehicles, vehicleTypes } from '@/lib/db/schema'
 import { eq, and, or, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -120,13 +120,6 @@ export async function POST(
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
-        with: {
-          vehicle: {
-            with: {
-              vehicleType: true,
-            },
-          },
-        },
       })
 
       if (!workOrder) {
@@ -148,8 +141,27 @@ export async function POST(
 
       // Get the template (either specified or default for vehicle type)
       let selectedTemplateId = templateId
-      const vehicle = Array.isArray(workOrder.vehicle) ? workOrder.vehicle[0] : workOrder.vehicle
-      const vehicleType = vehicle ? (Array.isArray(vehicle.vehicleType) ? vehicle.vehicleType[0] : vehicle.vehicleType) : null
+      // Spec 007, review round 1 (R1-08): the vehicle is locked before its
+      // type is read. A concurrent change of the type of the vehicle cannot
+      // slip between the read of the type and the write of the inspection,
+      // so the checklist that is copied is the checklist of the type the
+      // vehicle has.
+      const [lockedVehicle] = workOrder.vehicleId
+        ? await db
+            .select({ id: vehicles.id, vehicleTypeId: vehicles.vehicleTypeId })
+            .from(vehicles)
+            .where(and(
+              eq(vehicles.id, workOrder.vehicleId),
+              eq(vehicles.tenantId, session.user.tenantId),
+            ))
+            .for('share')
+            .limit(1)
+        : []
+      const vehicleType = lockedVehicle?.vehicleTypeId
+        ? await db.query.vehicleTypes.findFirst({
+            where: eq(vehicleTypes.id, lockedVehicle.vehicleTypeId),
+          })
+        : null
 
       if (!selectedTemplateId && vehicleType) {
         // Find default template for this vehicle type

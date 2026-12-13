@@ -116,6 +116,15 @@ export interface AttachmentBranchInput {
 /** The handle of the tenant transaction of the caller. */
 export type AttachmentParentDb = Pick<TenantDb, 'select'>
 
+/**
+ * The lock the resolver takes on the row that decides the branch.
+ *
+ * `share` locks the parent row for share: it cannot be deleted, and its
+ * branch cannot change, while the operation that reads it runs. The lock is
+ * taken on the rows of the tenant of the caller only.
+ */
+export type AttachmentBranchLock = 'none' | 'share'
+
 /** True when the parent of the attachment is a document of one branch. */
 export function isBranchParentedAttachmentType(type: string | null | undefined): boolean {
   return (BRANCH_PARENTED_ATTACHMENT_TYPES as readonly string[]).includes(type ?? '')
@@ -143,34 +152,35 @@ async function parentBranchOf(
   type: string,
   id: string,
   tenantId?: string,
+  lock: AttachmentBranchLock = 'none',
 ): Promise<string | null> {
   switch (type) {
     case 'purchase': {
-      const [row] = await db
+      const query = db
         .select({ branchId: purchases.branchId })
         .from(purchases)
         .where(and(eq(purchases.id, id), tenantId ? eq(purchases.tenantId, tenantId) : undefined))
-        .limit(1)
+      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
       return row?.branchId ?? null
     }
     case 'purchase-order': {
-      const [row] = await db
+      const query = db
         .select({ branchId: purchaseOrders.branchId })
         .from(purchaseOrders)
         .where(and(eq(purchaseOrders.id, id), tenantId ? eq(purchaseOrders.tenantId, tenantId) : undefined))
-        .limit(1)
+      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
       return row?.branchId ?? null
     }
     case 'work_order': {
-      const [row] = await db
+      const query = db
         .select({ branchId: workOrders.branchId })
         .from(workOrders)
         .where(and(eq(workOrders.id, id), tenantId ? eq(workOrders.tenantId, tenantId) : undefined))
-        .limit(1)
+      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
       return row?.branchId ?? null
     }
     case 'inspection': {
-      const [row] = await db
+      const query = db
         .select({ branchId: workOrders.branchId })
         .from(vehicleInspections)
         .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
@@ -179,11 +189,11 @@ async function parentBranchOf(
           tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
           tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
         ))
-        .limit(1)
+      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
       return row?.branchId ?? null
     }
     case 'estimate': {
-      const [row] = await db
+      const query = db
         .select({ branchId: warehouses.branchId })
         .from(insuranceEstimates)
         .innerJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
@@ -192,7 +202,7 @@ async function parentBranchOf(
           tenantId ? eq(insuranceEstimates.tenantId, tenantId) : undefined,
           tenantId ? eq(warehouses.tenantId, tenantId) : undefined,
         ))
-        .limit(1)
+      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
       return row?.branchId ?? null
     }
     default:
@@ -210,6 +220,7 @@ export async function resolveAttachmentBranch(
   db: AttachmentParentDb,
   file: AttachmentBranchInput,
   tenantId?: string,
+  lock: AttachmentBranchLock = 'none',
 ): Promise<AttachmentBranchResolution> {
   const type = file.attachedToType ?? null
 
@@ -253,7 +264,7 @@ export async function resolveAttachmentBranch(
   // A row written before the migration: the parent row answers.
   if (!file.attachedToId) return { kind: 'company-only' }
 
-  const branchId = await parentBranchOf(db, type as string, file.attachedToId, tenantId)
+  const branchId = await parentBranchOf(db, type as string, file.attachedToId, tenantId, lock)
   if (!branchId) return { kind: 'company-only' }
   return { kind: 'branch', branchId }
 }

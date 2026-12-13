@@ -189,6 +189,9 @@ const DEDUP_KEY = 'alpha-garage/dd/dedup.png'
 const DEDUP_FILE = '0a000000-0000-4000-8000-0000000002f5'
 const VEHICLE_SYSTEM_TYPE = '0a000000-0000-4000-8000-0000000003c1'
 const WORK_ORDER_SYSTEM_TYPE = '0a000000-0000-4000-8000-0000000003c2'
+/** A photo of the inspection of branch A1 whose file row stayed in branch A2. */
+const PHOTO_OUT_OF_SCOPE = '0a000000-0000-4000-8000-0000000003d1'
+const FILE_OUT_OF_SCOPE = '0a000000-0000-4000-8000-0000000003d2'
 
 function actAs(actor: { user: Record<string, unknown> } | null): void {
   mockAuthWithCompany.mockResolvedValue(actor)
@@ -1134,6 +1137,87 @@ describe('spec 007 slice 1: inspection writes', () => {
       expect(variesByContract(missing.vary)).toBe(true)
       expect(variesByContract(foreign.vary)).toBe(true)
       expect(expectedBody(mode)).toBe(body)
+    })
+  })
+
+  describe('R1-08: the vehicle is locked before its type is read', () => {
+    // Review round 1, finding R1-08: the type of the vehicle decides the
+    // checklist that is copied. The vehicle is locked before that type is
+    // read, so a concurrent change of the type cannot slip between the
+    // read and the write of the inspection.
+    it('takes FOR SHARE on the vehicle of the work order before it reads the type', async () => {
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+
+      const response = await createInspection(
+        jsonRequest(workOrderUrl(IDS.workOrderA1, '/inspections'), 'POST', {
+          inspectionType: 'check_out',
+          templateId: IDS.templateA,
+        }),
+        orderParams(IDS.workOrderA1),
+      )
+
+      expect(response.status).toBe(200)
+
+      // The vehicle of the work order is read by a statement of its own that
+      // takes the share lock. The read of the work order does not carry the
+      // vehicle with it any more, so the first read of the table of the
+      // vehicles is that locked read.
+      const firstVehicleRead = recordedStatements.findIndex((text) => text.includes('from "vehicles"'))
+      const lockedVehicleRead = recordedStatements.findIndex(
+        (text) => text.includes('from "vehicles"') && /\bfor share\b/.test(text),
+      )
+      expect(firstVehicleRead).toBeGreaterThanOrEqual(0)
+      expect(lockedVehicleRead).toBe(firstVehicleRead)
+
+      // The type is read after that lock, so a concurrent change of the type
+      // cannot slip between the read of the type and the write.
+      const typeRead = recordedStatements.findIndex((text) => text.includes('from "vehicle_types"'))
+      expect(typeRead).toBeGreaterThan(lockedVehicleRead)
+    })
+  })
+
+  describe('R1-02: the removal of an inspection checks the scope of every file row', () => {
+    // Review round 1, finding R1-02: the removal of a single photo checks
+    // the scope of the source of its file row. The removal of the whole
+    // inspection checks it as well: a row that stayed in another branch is
+    // never removed by this request.
+    it('refuses the removal of the inspection when a file row stayed in another branch', async () => {
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.files).values({
+          id: FILE_OUT_OF_SCOPE,
+          tenantId: IDS.tenantA,
+          fileName: 'other-branch.png',
+          fileUrl: 'https://r2.test/alpha-garage/bb/other-branch.png',
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: 'f'.repeat(64),
+          isPrivate: false,
+          attachedToType: 'inspection',
+          attachedToId: IDS.inspectionA,
+          branchId: IDS.branchA2,
+        })
+        await tx.insert(schema.inspectionPhotos).values({
+          id: PHOTO_OUT_OF_SCOPE,
+          tenantId: IDS.tenantA,
+          inspectionId: IDS.inspectionA,
+          photoUrl: 'https://r2.test/alpha-garage/bb/other-branch.png',
+          fileId: FILE_OUT_OF_SCOPE,
+        })
+      })
+      const before = await businessState()
+      actAs(branchActorA())
+
+      const response = await deleteInspection(
+        queryRequest(inspectionUrl(IDS.workOrderA1, IDS.inspectionA), 'DELETE'),
+        pairParams(IDS.workOrderA1, IDS.inspectionA),
+      )
+
+      // The scope of the source of the file row is outside the scope of the
+      // person: the removal is refused and nothing is removed.
+      expect(response.status).toBe(403)
+      expect(await businessState()).toEqual(before)
     })
   })
 
