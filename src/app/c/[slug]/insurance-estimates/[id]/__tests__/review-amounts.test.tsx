@@ -430,6 +430,28 @@ describe('The markdown of a line that carries a saved approval (review round 2, 
     expect(amounts).toEqual([8.8, 8.8])
   })
 
+  it.each([0, 1])('preserves the saved discount when markdown field %i is cleared', async (index) => {
+    const container = await renderEstimate('est-2')
+    const input = markdownInputs(container)[index]
+    expect(input.value).toBe('12')
+    await act(async () => {
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.blur(input)
+    })
+    expect(reviewRequests()).toHaveLength(0)
+  })
+
+  it.each(['', '-1', '0'])('preserves the saved approval for unit price %j', async (value) => {
+    const container = await renderEstimate('est-2')
+    const input = container.querySelector<HTMLInputElement>('input[value="2.922"]')!
+    expect(input).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.change(input, { target: { value } })
+      fireEvent.blur(input)
+    })
+    expect(reviewRequests()).toHaveLength(0)
+  })
+
   it('clears the approval when the markdown is 0% after a saved markdown', async () => {
     // The guard of the screen compares with the approval that is saved, not
     // with the original: a markdown of 0% after a saved markdown clears the

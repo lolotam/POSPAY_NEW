@@ -3,6 +3,7 @@
 import { useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
+import { parseInstant } from '@/i18n/formatting'
 
 /**
  * The relative time of a moment, in the language of the screen.
@@ -27,7 +28,8 @@ export function useRelativeTime() {
   return useCallback(
     (date: string, now?: Date): string => {
       const reference = now ?? formatting.context.referenceTime
-      const moment = new Date(date)
+      const moment = parseInstant(date)
+      if (!moment) return '-'
       const diff = reference.getTime() - moment.getTime()
 
       if (diff < 60000) return t('common.time.justNow')

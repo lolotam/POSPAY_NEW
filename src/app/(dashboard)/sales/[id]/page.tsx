@@ -720,7 +720,7 @@ export default function SalesInvoiceDetailPage() {
     setEditingItems(editingItems.filter((_, i) => i !== index))
   }
 
-  function handleItemCreated(item: { id: string; name: string; sku?: string; barcode?: string; oemPartNumber?: string; sellingPrice: string }) {
+  function handleItemCreated(item: { id: string; name: string; sku?: string; barcode?: string; oemPartNumber?: string; sellingPrice: string; taxTemplateId?: string | null }) {
     if (pendingItemRowIndex !== null) {
       const sellingPrice = parseFloat(item.sellingPrice || '0')
       const newItems = [...editingItems]
@@ -731,6 +731,7 @@ export default function SalesInvoiceDetailPage() {
         itemSku: item.sku || null,
         itemBarcode: item.barcode || null,
         itemPartNumber: item.oemPartNumber || item.sku || null,
+        taxTemplateId: item.taxTemplateId ?? null,
         unitPrice: sellingPrice,
         total: newItems[pendingItemRowIndex].quantity * sellingPrice,
       }
@@ -980,7 +981,7 @@ export default function SalesInvoiceDetailPage() {
                     {taxContextStatus === 'failed' && (
                       <div role="status" className="text-sm text-pp-danger">
                         {t('salesInvoice.taxContextUnavailable')}{' '}
-                        <button type="button" className="underline" onClick={() => {
+                        <button type="button" className="min-h-[44px] xl:min-h-0 underline" onClick={() => {
                           setTaxContextStatus('loading')
                           setTaxRetry((attempt) => attempt + 1)
                         }}>
@@ -1043,6 +1044,7 @@ export default function SalesInvoiceDetailPage() {
           onClose={() => { setShowCustomerModal(false); setPendingCustomerName('') }}
           onSaved={(customer) => {
             setCreateFormData(prev => ({ ...prev, customerId: customer.id, customerName: customer.name }))
+            setCustomerTaxExempt(customer.taxExempt === true)
             setShowCustomerModal(false)
             setPendingCustomerName('')
           }}

@@ -1341,7 +1341,7 @@ not touched by this round.
 | # | Deviation | Why |
 |---|---|---|
 | 34 | The tax templates of the company are read by a new route with pricing permissions (`GET /api/sales/tax-context`), and not by the accounting module. | The boundary of round 1 (`a branch-limited person reads neither the templates of the register nor the ones of the invoice`) made the invoice of a cashier impossible to save. The route reads the price rules of the company and no amount and no ledger, and it names the tenant in its query. |
-| 35 | The server owns the tax, the total and the breakdown of the document when the screen asks for it (`taxComputedOnServer`), and it owns the tax of every line with it. | The saved sale must be equal to what the server computes, and the partial return of a line must carry the tax of that line. The screen that cannot read the templates (a 403) sends no tax of its own and the server writes the tax it computed. |
+| 35 | Round 2 allowed `taxComputedOnServer` when the screen could not read the templates. Round 4 removed that fallback and requires readable tax context before payment or invoice creation. | The saved sale must match the amount collected, and partial returns must carry the tax of the returned lines. |
 | 36 | The totals of the screen of the work order live in a module (`src/lib/work-orders/screen-totals.ts`) and not in the screen. | The screen of the work order is too large to be tested as a unit, and the totals of the screen are the money rule of the station. A module is the only place where the screen and the test can meet. |
 | 37 | The share of the ingredient of a recipe is an exact decimal (`costPrice × quantity × 100 / (100 − waste)`) and never the float `1 − waste/100`. | The money module refuses a value with more than 15 significant digits, and `0.9990000000000001` is one. The module of the money is not touched. |
 | 38 | The number of the selection of the daily summary is kept in the state of the screen and not only in a ref. | The render compares the answer with the selection it waits for, and a ref read during a render is an error of the lint gate (`react-hooks/refs`). The behaviour is the same: the answer of a superseded read never reaches the screen. |
@@ -1350,3 +1350,15 @@ not touched by this round.
 
 The seven deviations are written in the Complexity Tracking of `plan.md` now
 (the findings P3-11 of the round 1 ask for it).
+
+## Review round 4 (2.7c+d)
+
+- Both POS screens and sales invoice creation block payment or saving when
+  `/api/sales/tax-context` fails and offer a retry. The sale request no longer
+  supports `taxComputedOnServer`. The server verifies the submitted total and
+  derives tax exemption from the customer's record.
+- `repriceLegacySaleTax` supports older clients that submit legacy tax
+  components when no templates resolve. It prices those components on discounted
+  line amounts before the route checks the sale total.
+- `/api/branches/options?includeInactive=true` accepts `createSales` for receipt
+  time-zone lookup. Tenant and branch scope still apply.

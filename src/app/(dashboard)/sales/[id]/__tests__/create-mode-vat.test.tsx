@@ -14,7 +14,7 @@
  * total the route accepts.
  */
 
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
@@ -46,13 +46,29 @@ jest.mock('next/server', () => ({
 
 jest.mock('@/components/modals', () => ({
   CancellationReasonModal: () => null,
-  ItemModal: () => null,
-  CustomerFormModal: () => null,
+  ItemModal: ({ isOpen, onCreated }: { isOpen: boolean; onCreated: (item: typeof mockCreatedItem) => void }) =>
+    isOpen ? <button onClick={() => onCreated(mockCreatedItem)}>Save new item</button> : null,
+  CustomerFormModal: ({ isOpen, onSaved }: { isOpen: boolean; onSaved: (customer: typeof mockCreatedCustomer) => void }) =>
+    isOpen ? <button onClick={() => onSaved(mockCreatedCustomer)}>Save new customer</button> : null,
 }))
 
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
+
+jest.mock('@/lib/utils/item-display', () => {
+  const actual = jest.requireActual<typeof import('@/lib/utils/item-display')>('@/lib/utils/item-display')
+  return {
+    ...actual,
+    buildItemSearchOption: (
+      item: Parameters<typeof actual.buildItemSearchOption>[0] & { taxTemplateId?: string },
+      ...options: [Parameters<typeof actual.buildItemSearchOption>[1], Parameters<typeof actual.buildItemSearchOption>[2]]
+    ) => {
+      const option = actual.buildItemSearchOption(item, ...options)
+      return { ...option, data: { ...option.data, taxTemplateId: item.taxTemplateId } }
+    },
+  }
+})
 
 import SalesInvoiceDetailPage from '../page'
 
@@ -89,6 +105,9 @@ const TAX_TEMPLATES = [
 const CUSTOMERS = [
   { id: SCREEN_SALE_IDS.customerId, name: 'John Doe', phone: null, email: null, taxExempt: false },
 ]
+
+const mockCreatedCustomer = { ...CUSTOMERS[0], id: 'new-customer', name: 'New customer', taxExempt: true }
+const mockCreatedItem = { id: 'new-item', name: 'New item', sellingPrice: '2.000', taxTemplateId: null as string | null }
 
 const WAREHOUSES = [{ id: SCREEN_SALE_IDS.warehouseId, name: 'Main' }]
 
@@ -178,6 +197,78 @@ afterEach(() => {
 })
 
 describe('The invoice the cashier creates with a value added tax (review round 1, P1-1)', () => {
+  it.each([true, false])('uses the saved customer exemption of %s', async (taxExempt) => {
+    CUSTOMERS[0].taxExempt = !taxExempt
+    mockCreatedCustomer.taxExempt = taxExempt
+    try {
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}><SalesInvoiceDetailPage /></CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      const customerField = screen.getByLabelText('Select Customer')
+      await user.type(customerField, 'John')
+      await user.click(await screen.findByRole('option', { name: /John Doe/ }))
+      await user.click(screen.getByRole('button', { name: /Add Row/i }))
+      await user.type(screen.getByPlaceholderText('Search items...'), 'Widget')
+      await user.click(await screen.findByRole('option', { name: /Widget/ }))
+      expect((await screen.findAllByText(taxExempt ? '1.050' : '1.000')).length).toBeGreaterThan(0)
+
+      await user.click(customerField)
+      await user.click(await screen.findByText('Create new customer'))
+      await user.click(screen.getByRole('button', { name: 'Save new customer' }))
+
+      const total = taxExempt ? '1.000' : '1.050'
+      const row = screen.getAllByRole('row').at(-1)!
+      expect(within(row).getByText(total)).toBeInTheDocument()
+    } finally {
+      CUSTOMERS[0].taxExempt = false
+    }
+  })
+
+  it.each([
+    { taxTemplateId: null, total: '2.100' },
+    { taxTemplateId: 'vat-15', total: '2.300' },
+  ])('replaces the old item template with $taxTemplateId', async ({ taxTemplateId, total }) => {
+    mockCreatedItem.taxTemplateId = taxTemplateId
+    const user = userEvent.setup({ delay: null })
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('/api/items')) {
+        return { ok: true, json: async () => ({ data: [{ ...ITEMS[0], taxTemplateId: 'vat-10' }] }) } as Response
+      }
+      if (String(input).startsWith('/api/sales/tax-context')) {
+        return { ok: true, json: async () => ({
+          templates: [
+            ...TAX_TEMPLATES,
+            ...[10, 15].map(rate => ({
+              ...TAX_TEMPLATES[0],
+              id: `vat-${rate}`,
+              items: [{ ...TAX_TEMPLATES[0].items[0], id: `vat-component-${rate}`, rate: String(rate) }],
+            })),
+          ],
+          defaultTemplateId: SCREEN_SALE_IDS.taxTemplateId,
+        }) } as Response
+      }
+      return originalFetch(input, init)
+    })
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}><SalesInvoiceDetailPage /></CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    await user.click(screen.getByRole('button', { name: /Add Row/i }))
+    const itemSearch = screen.getByPlaceholderText('Search items...')
+    await user.type(itemSearch, 'Widget')
+    await user.click(await screen.findByRole('option', { name: /Widget/ }))
+    expect((await screen.findAllByText('1.100')).length).toBeGreaterThan(0)
+
+    await user.click(itemSearch)
+    await user.click(await screen.findByText('Create new item'))
+    await user.click(screen.getByRole('button', { name: 'Save new item' }))
+
+    expect(await screen.findAllByText(total)).not.toHaveLength(0)
+  })
+
   it.each([
     { lineDiscount: 0, subtotal: '1.000', tax: '0.050', total: '1.050' },
     { lineDiscount: 0.1, subtotal: '0.900', tax: '0.045', total: '0.945' },
@@ -316,7 +407,9 @@ describe('The invoice the cashier creates with a value added tax (review round 1
     await user.type(itemSearch, 'Widget')
     await user.click(await screen.findByRole('option', { name: /Widget/ }))
 
-    expect(await screen.findByRole('button', { name: 'Retry tax lookup' })).toBeVisible()
+    const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+    expect(retry).toBeVisible()
+    expect(retry).toHaveClass('min-h-[44px]', 'xl:min-h-0')
     expect(screen.getByRole('button', { name: 'Create Invoice' })).toBeDisabled()
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/sales' && init?.method === 'POST')).toBe(false)
   })

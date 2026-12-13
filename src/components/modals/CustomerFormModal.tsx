@@ -52,7 +52,7 @@ interface Customer {
 interface CustomerFormModalProps {
   isOpen: boolean
   onClose: () => void
-  onSaved: (customer: { id: string; name: string; phone: string | null; email: string | null }) => void
+  onSaved: (customer: { id: string; name: string; phone: string | null; email: string | null; taxExempt?: boolean }) => void
   editCustomer?: Customer | null
   initialName?: string
 }

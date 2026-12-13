@@ -172,6 +172,7 @@ const fetchMock = jest.fn()
 const taxContextState: { value: unknown } = {
   value: { templates: [], defaultTemplateId: null },
 }
+let tenantTaxRate: string
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
@@ -204,6 +205,7 @@ beforeAll(() => {
 beforeEach(() => {
   window.localStorage.clear()
   taxContextState.value = { templates: [], defaultTemplateId: null }
+  tenantTaxRate = '0'
   itemsState.value = ITEMS
   fetchMock.mockReset()
   global.fetch = fetchMock as unknown as typeof fetch
@@ -216,7 +218,7 @@ beforeEach(() => {
       return { ok: true, status: 200, json: async () => [HELD_SALE] } as Response
     }
     if (url === '/api/tenant') {
-      return { ok: true, status: 200, json: async () => ({ taxRate: '0', taxInclusive: false }) } as Response
+      return { ok: true, status: 200, json: async () => ({ taxRate: tenantTaxRate, taxInclusive: false }) } as Response
     }
     if (url.startsWith('/api/sales/tax-context')) {
       return { ok: true, status: 200, json: async () => taxContextState.value } as Response
@@ -251,11 +253,25 @@ afterEach(() => {
 })
 
 describe('The totals of the register of the old POS (station 2.7d)', () => {
+  it('does not display an estimated tax from the tenant rate when tax lookup fails', async () => {
+    taxContextState.value = null
+    tenantTaxRate = '5'
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>)
+    await screen.findByRole('button', { name: 'Retry tax lookup' })
+    await user.click(await screen.findByRole('button', { name: /Held Sale/i }))
+    await user.click(await screen.findByRole('button', { name: /Recall/i }))
+
+    expect((await screen.findAllByText('1.174')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('1.233')).not.toBeInTheDocument()
+  })
+
   it('blocks payment when tax context cannot be read and retries successfully', async () => {
     taxContextState.value = null
     const user = userEvent.setup({ delay: null })
     renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>)
     const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+    expect(retry).toHaveClass('min-h-[44px]', 'xl:min-h-0')
     await user.click(await screen.findByRole('button', { name: /Held Sale/i }))
     await user.click(await screen.findByRole('button', { name: /Recall/i }))
     expect(screen.getByRole('button', { name: 'Pay' })).toBeDisabled()

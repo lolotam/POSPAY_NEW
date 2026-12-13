@@ -42,6 +42,12 @@ describe('the relative time of the account header', () => {
     expect(result.current('2026-01-02T09:00:00Z', CLOCK)).toBe('01/02/2026')
   })
 
+  it.each(['2026-01-10T08:57:00', '2023-02-29T12:30:00Z'])('rejects invalid instant %s', (date) => {
+    const { result } = renderHook(() => useRelativeTime(), { wrapper: wrapper('en') })
+
+    expect(result.current(date)).toBe('-')
+  })
+
   it('writes the words and the absolute date in the language of the screen', () => {
     const { result } = renderHook(() => useRelativeTime(), { wrapper: wrapper('ar') })
     const relative = result.current as unknown as (date: string, now?: Date) => string

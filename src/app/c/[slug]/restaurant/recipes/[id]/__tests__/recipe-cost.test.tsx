@@ -175,7 +175,7 @@ afterEach(() => {
   cleanup()
 })
 
-async function renderRecipe(): Promise<HTMLElement> {
+async function renderRecipe(locale: 'ar' | 'en' = 'en'): Promise<HTMLElement> {
   const params = Promise.resolve({ slug: 'acme', id: 'recipe-1' })
   let container!: HTMLElement
   await act(async () => {
@@ -185,7 +185,7 @@ async function renderRecipe(): Promise<HTMLElement> {
           <RecipeDetailPage params={params} />
         </React.Suspense>
       </CompanyContextProvider>,
-      { locale: 'en' },
+      { locale },
     )
     container = result.container
   })
@@ -194,6 +194,29 @@ async function renderRecipe(): Promise<HTMLElement> {
 }
 
 describe('The cost of a recipe on its screen (review round 1, P2-6)', () => {
+  it('uses Arabic for the fallback name of an unavailable ingredient', async () => {
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/recipes/recipe-1') {
+        return { ok: true, json: async () => ({
+          ...RECIPE,
+          ingredients: [{ ...INGREDIENTS[0], ingredientItem: null }],
+        }) } as Response
+      }
+      return originalFetch(input)
+    })
+    await renderRecipe('ar')
+    expect(screen.queryByText('عنصر غير معروف')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'إزالة المكوّن' }))
+    expect(screen.getByText('هل أنت متأكد من إزالة «المكوّن» من هذه الوصفة؟')).toBeInTheDocument()
+  })
+
+  it('uses Arabic for the cost price hint', async () => {
+    await renderRecipe('ar')
+    fireEvent.click(screen.getByRole('button', { name: /Add Ingredient/i }))
+    expect(screen.queryByText('تُحسب تكلفة السطر من سعر تكلفة الصنف.')).toBeInTheDocument()
+  })
+
   it('shows the cost the route answers and the cost of every line', async () => {
     const container = await renderRecipe()
 

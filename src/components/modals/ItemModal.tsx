@@ -19,7 +19,7 @@ interface Category {
 interface ItemModalProps {
   isOpen: boolean
   onClose: () => void
-  onCreated: (item: { id: string; name: string; sellingPrice: string }) => void
+  onCreated: (item: { id: string; name: string; sellingPrice: string; taxTemplateId?: string | null }) => void
   categories: Category[]
   onCategoriesUpdated?: () => void
   initialName?: string

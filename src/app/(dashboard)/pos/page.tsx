@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { addMoney, extractInclusiveTax, moneyInputStep, mulMoney, percentOf, roundMoney, sumMoney } from '@/lib/money'
+import { moneyInputStep, mulMoney, sumMoney } from '@/lib/money'
 import { amountTextOf, displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import {
   aggregateTaxBreakdownForCurrency,
@@ -268,14 +268,11 @@ export default function POSPage() {
   const [warningBypassed, setWarningBypassed] = useState(false)
 
   // Issue #1: Tenant tax settings
-  const [tenantTaxRate, setTenantTaxRate] = useState(0)
-  const [tenantTaxInclusive, setTenantTaxInclusive] = useState(false)
   // The tax context of the company (review round 2, P2-6): the templates that
   // price the lines of the cart, the way the route of the sale prices them.
   const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
   const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
-  // Whether the screen could read the tax templates of the company. When it
-  // could not, the server prices the sale (review round 2, P1-1).
+  // Checkout waits until the register can read the company's tax context.
   const [taxContextStatus, setTaxContextStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
 
   // Warn user if they try to leave with items in cart
@@ -394,20 +391,6 @@ export default function POSPage() {
     }
   }, [])
 
-  // Issue #1: Fetch tenant tax settings
-  const fetchTenantSettings = useCallback(async () => {
-    try {
-      const res = await fetch('/api/tenant')
-      if (res.ok) {
-        const data = await res.json()
-        setTenantTaxRate(parseFloat(data.taxRate || '0') / 100)
-        setTenantTaxInclusive(data.taxInclusive || false)
-      }
-    } catch (error) {
-      console.error('Error fetching tenant settings:', error)
-    }
-  }, [])
-
   /**
    * The tax context of the company (review round 2, P2-6).
    *
@@ -450,10 +433,10 @@ export default function POSPage() {
   useEffect(() => {
     // Only fetch when warehouse profile is ready
     if (warehouseLoading || needsSetup) return
-    Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTenantSettings(), fetchTaxContext()])
+    Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTaxContext()])
       .finally(() => setLoading(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, fetchTaxContext, warehouseLoading, needsSetup, posWarehouse?.id])
+  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTaxContext, warehouseLoading, needsSetup, posWarehouse?.id])
 
   // Station 1.8: the open shift of the cashier is read from the server. A
   // request that names no shift while a shift of the cashier is open is
@@ -1282,28 +1265,14 @@ export default function POSPage() {
         currencyCode,
       )
     : []
-  // Issue #1: the old setting of the tenant. It is the estimate of the
-  // screen when the templates of the company cannot be read: the server
-  // prices the sale then.
-  let legacyTaxText = roundMoney('0', currencyCode)
-  if (tenantTaxRate > 0 && !isReturnMode) {
-    const ratePercent = amountTextOf(tenantTaxRate * 100)
-    legacyTaxText = tenantTaxInclusive
-      ? extractInclusiveTax(subtotalText, ratePercent, currencyCode).tax
-      : percentOf(subtotalText, ratePercent, currencyCode)
-  }
-  const taxText = pricedWithTemplates
-    ? sumMoney(
-        saleTaxBreakdown.map((component) => amountTextOf(component.amount)),
-        currencyCode,
-      )
-    : legacyTaxText
+  const taxText = sumMoney(
+    saleTaxBreakdown.map((component) => amountTextOf(component.amount)),
+    currencyCode,
+  )
   const tax = moneyNumber(taxText, currencyCode)
   const totalText = pricedWithTemplates
     ? computePosTotal(subtotalText, saleTaxBreakdown, currencyCode)
-    : tenantTaxInclusive
-      ? subtotalText
-      : addMoney(subtotalText, taxText, currencyCode)
+    : subtotalText
   const total = moneyNumber(totalText, currencyCode)
 
   /**
@@ -2120,7 +2089,7 @@ export default function POSPage() {
           {!isReturnMode && taxContextStatus === 'failed' && (
             <div role="alert" className="pb-3 text-sm text-pp-danger">
               {t('taxLookup.unavailable')}{' '}
-              <button type="button" className="underline" onClick={fetchTaxContext}>
+              <button type="button" className="min-h-[44px] xl:min-h-0 underline" onClick={fetchTaxContext}>
                 {t('taxLookup.retry')}
               </button>
             </div>

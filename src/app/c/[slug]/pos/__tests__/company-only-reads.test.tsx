@@ -319,6 +319,7 @@ describe('POSPage company-only reads', () => {
       renderPage()
       await user.click(await screen.findByTestId('add-item'))
       const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+      expect(retry).toHaveClass('min-h-[44px]', 'xl:min-h-0')
       expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'true')
       expect(screen.queryByTestId('complete-sale')).not.toBeInTheDocument()
       expect(posts).not.toContain('/api/sales')

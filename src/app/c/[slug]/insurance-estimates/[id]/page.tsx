@@ -2411,7 +2411,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                   onBlur={(e) => {
                                     if (!editedApprovalInputs.current.delete(e.currentTarget)) return
-                                    const markdown = parseFloat(e.target.value) || 0
+                                    const markdown = e.currentTarget.valueAsNumber
                                     if (!(markdown >= 0 && markdown <= 100)) return
                                     // The routes of the labour and of the parts store the amount at
                                     // the decimals of the currency, so the screen computes it the
@@ -2769,7 +2769,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                     onBlur={(e) => {
                                       if (!editedApprovalInputs.current.delete(e.currentTarget)) return
-                                      const markdown = parseFloat(e.target.value) || 0
+                                      const markdown = e.currentTarget.valueAsNumber
                                       if (!(markdown >= 0 && markdown <= 100)) return
                                       // The route of the parts stores the amount at the decimals of
                                       // the currency, so the screen computes it the same way: a
@@ -2801,7 +2801,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                     onBlur={(e) => {
                                       if (!editedApprovalInputs.current.delete(e.currentTarget)) return
-                                      const newPrice = parseFloat(e.target.value)
+                                      const newPrice = e.currentTarget.valueAsNumber
+                                      if (!Number.isFinite(newPrice) || newPrice <= 0) return
                                       const qty = parseFloat(item.quantity || '1')
                                       const newTotal = moneyText(
                                         mulMoney(amountTextOf(newPrice), amountTextOf(qty), currency),
@@ -2811,7 +2812,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                       // saved (review round 2, P2-8): leaving the
                                       // field without touching it never changes the
                                       // approval.
-                                      if (newTotal !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
+                                      if (compareMoney(newTotal, '0', currency) > 0 &&
+                                          newTotal !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
                                         handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }}

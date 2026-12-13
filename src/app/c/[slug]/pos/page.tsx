@@ -267,8 +267,8 @@ async function readPosTaxContext(isCompanyScope: boolean) {
     }
   }
 
-  // A cashier can price a sale even when the company-only accounting reads
-  // are refused (review round 2, P1-1).
+  // Cashiers can read the tax context with sales permissions when the
+  // company-only accounting reads are unavailable.
   if (!templates) {
     const context = await readPaymentData('/api/sales/tax-context')
     if (Array.isArray(context?.templates)) {
@@ -297,7 +297,7 @@ async function readPosTaxContext(isCompanyScope: boolean) {
     }
     return { map, defaultTemplate: map.get(defaultTemplateId ?? '') ?? null }
   } catch {
-    // An unreadable tax template leaves the server to price the invoice.
+    // Checkout stays blocked until a retry supplies valid tax context.
     return null
   }
 }
@@ -3239,7 +3239,7 @@ export default function POSPage() {
             paymentNotice={!isReturnMode && taxContextFailed && (
               <div role="alert" className="p-3 text-sm text-pp-danger">
                 {t('taxLookup.unavailable')}{' '}
-                <button type="button" className="underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
+                <button type="button" className="min-h-[44px] xl:min-h-0 underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
                   {t('taxLookup.retry')}
                 </button>
               </div>

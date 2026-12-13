@@ -628,7 +628,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                     {recipe.ingredients.map((ingredient, index) => (
                       <tr key={ingredient.id} className="hover:bg-pp-surface-2">
                         <td className="px-4 py-2.5 text-xs sm:text-sm font-medium text-pp-fg">
-                          {ingredient.ingredientItem?.name ?? 'Unknown item'}
+                          {ingredient.ingredientItem?.name ?? t('recipeIngredient.unknownItem')}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
                           {formatting.formatQuantity(ingredient.quantity, { maximumFractionDigits: 4 })}
@@ -650,10 +650,12 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                             onClick={() => setDeleteConfirm({
                               open: true,
                               id: ingredient.id,
-                              name: ingredient.ingredientItem?.name ?? 'ingredient',
+                              name: ingredient.ingredientItem?.name ?? t('recipeIngredient.fallbackName'),
                             })}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                            aria-label={`Remove ${ingredient.ingredientItem?.name ?? 'ingredient'}`}
+                            aria-label={t('recipeIngredient.removeLabel', {
+                              name: ingredient.ingredientItem?.name ?? t('recipeIngredient.fallbackName'),
+                            })}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -913,7 +915,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 leftIcon={<DollarSign size={14} />}
               />
               <p className="mt-1 text-xs text-pp-fg-muted">
-                The cost price of the item: the line is priced from it.
+                {t('recipeIngredient.costHint')}
               </p>
             </div>
           </div>
@@ -973,7 +975,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDeleteIngredient}
         title="Remove Ingredient"
-        message={`Are you sure you want to remove "${deleteConfirm.name}" from this recipe?`}
+        message={t('recipeIngredient.removeConfirmation', { name: deleteConfirm.name })}
         confirmText="Remove"
         variant="danger"
       />
