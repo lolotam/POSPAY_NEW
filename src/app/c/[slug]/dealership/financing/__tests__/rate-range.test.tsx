@@ -27,15 +27,44 @@ jest.mock('@/hooks', () => ({
         maxAmount: '20000.000',
         minTermMonths: 12,
         maxTermMonths: 84,
-        // the names the route returns (the database columns)
         interestRateMin: '4.50',
         interestRateMax: '9.00',
         isActive: true,
         notes: null,
         createdAt: '2026-12-01T00:00:00Z',
       },
+      {
+        id: 'f2',
+        lenderName: 'Max Only Bank',
+        contactInfo: null,
+        loanType: 'new_vehicle',
+        minAmount: null,
+        maxAmount: null,
+        minTermMonths: null,
+        maxTermMonths: null,
+        interestRateMin: null,
+        interestRateMax: '9.00',
+        isActive: true,
+        notes: null,
+        createdAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'f3',
+        lenderName: 'No Rate Bank',
+        contactInfo: null,
+        loanType: 'new_vehicle',
+        minAmount: null,
+        maxAmount: null,
+        minTermMonths: null,
+        maxTermMonths: null,
+        interestRateMin: null,
+        interestRateMax: null,
+        isActive: true,
+        notes: null,
+        createdAt: '2026-12-01T00:00:00Z',
+      },
     ],
-    pagination: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
+    pagination: { page: 1, pageSize: 10, total: 3, totalPages: 1 },
     loading: false,
     search: '',
     setSearch: jest.fn(),
@@ -48,12 +77,24 @@ jest.mock('@/hooks/useCurrency', () => ({ useCurrency: () => ({ currency: 'KWD',
 jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 describe('Financing options list rate range', () => {
-  it('shows the minimum and the maximum rate the route returns', () => {
+  beforeEach(() => {
     renderWithIntl(
       <CompanyContextProvider value={COMPANY}>
         <FinancingOptionsPage />
       </CompanyContextProvider>,
     )
+  })
+
+  it('shows the minimum and the maximum rate the route returns', () => {
     expect(screen.getByText('4.5% - 9.0%')).toBeInTheDocument()
+  })
+
+  it('shows a maximum-only offer as "Up to"', () => {
+    expect(screen.getByText('Up to 9.0%')).toBeInTheDocument()
+  })
+
+  it('shows a dash only when the offer has no rate at all', () => {
+    const row = screen.getByText('No Rate Bank').closest('tr')!
+    expect(row).toHaveTextContent('-')
   })
 })

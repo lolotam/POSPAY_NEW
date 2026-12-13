@@ -99,6 +99,21 @@ describe('vehicle inventory form payload (QA: "Add Vehicle" always failed valida
     expect(validateVehicleForm(form())).toEqual({})
   })
 
+  it('a new vehicle needs a year, an existing one may keep none (the update route accepts an omitted year)', () => {
+    expect(validateVehicleForm(form({ year: '' }), { isEdit: false })).toEqual({ year: 'Enter a year between 1900 and 2100.' })
+    expect(validateVehicleForm(form({ year: '' }), { isEdit: true })).toEqual({})
+    expect(validateVehicleForm(form({ year: '19' }), { isEdit: true })).toEqual({ year: 'Enter a year between 1900 and 2100.' })
+  })
+
+  it.each(['1200.5', '-3', 'abc', '1e3'])('mileage %j is refused instead of being truncated', (mileage) => {
+    expect(validateVehicleForm(form({ mileage }))).toEqual({ mileage: 'Enter the mileage as a whole number, zero or more.' })
+  })
+
+  it('whole mileage and an empty mileage are accepted', () => {
+    expect(validateVehicleForm(form({ mileage: '35000' }))).toEqual({})
+    expect(validateVehicleForm(form({ mileage: '' }))).toEqual({})
+  })
+
   it('the refusal of the route becomes one message per field', () => {
     const body = {
       error: 'Validation failed',

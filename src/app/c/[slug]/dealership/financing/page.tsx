@@ -153,7 +153,9 @@ export default function FinancingOptionsPage() {
                       ? `${parseFloat(opt.interestRateMin).toFixed(1)}% - ${parseFloat(opt.interestRateMax).toFixed(1)}%`
                       : opt.interestRateMin
                         ? `From ${parseFloat(opt.interestRateMin).toFixed(1)}%`
-                        : '-'}
+                        : opt.interestRateMax
+                          ? `Up to ${parseFloat(opt.interestRateMax).toFixed(1)}%`
+                          : '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minTermMonths && opt.maxTermMonths

@@ -33,7 +33,7 @@ export interface VehicleFormState {
 }
 
 /** The text of a field the form can refuse before it sends anything. */
-export type VehicleFormField = 'makeId' | 'modelId' | 'year'
+export type VehicleFormField = 'makeId' | 'modelId' | 'year' | 'mileage'
 
 export const VEHICLE_YEAR_MIN = 1900
 export const VEHICLE_YEAR_MAX = 2100
@@ -58,12 +58,26 @@ export function parseVehicleYear(value: string): number | null {
   return year >= VEHICLE_YEAR_MIN && year <= VEHICLE_YEAR_MAX ? year : null
 }
 
-/** The fields the form refuses before it sends the request. */
-export function validateVehicleForm(form: VehicleFormState): Partial<Record<VehicleFormField, string>> {
+/**
+ * The fields the form refuses before it sends the request.
+ *
+ * A new vehicle needs a year (the create route requires it). An existing
+ * vehicle may keep no year, because the update route accepts an omitted year;
+ * a year that is typed must still be a valid one.
+ */
+export function validateVehicleForm(
+  form: VehicleFormState,
+  options: { isEdit?: boolean } = {},
+): Partial<Record<VehicleFormField, string>> {
   const errors: Partial<Record<VehicleFormField, string>> = {}
   if (!form.makeId) errors.makeId = FIELD_MESSAGES.makeId
   if (!form.modelId) errors.modelId = FIELD_MESSAGES.modelId
-  if (parseVehicleYear(form.year) === null) errors.year = FIELD_MESSAGES.year
+  const yearText = form.year.trim()
+  if (parseVehicleYear(form.year) === null && !(options.isEdit && yearText === '')) {
+    errors.year = FIELD_MESSAGES.year
+  }
+  const mileageText = form.mileage.trim()
+  if (mileageText !== '' && !/^\d+$/.test(mileageText)) errors.mileage = FIELD_MESSAGES.mileage
   return errors
 }
 
@@ -84,7 +98,7 @@ export function buildVehiclePayload(form: VehicleFormState): Record<string, unkn
     exteriorColor: form.exteriorColor || null,
     interiorColor: form.interiorColor || null,
     vin: form.vin || null,
-    mileage: form.mileage ? parseInt(form.mileage, 10) : null,
+    mileage: form.mileage.trim() ? parseInt(form.mileage, 10) : null,
     condition: form.condition,
     bodyType: form.bodyType || null,
     engineType: form.engine || null,

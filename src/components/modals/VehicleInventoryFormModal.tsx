@@ -115,6 +115,8 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
   }, [])
 
   const fetchModels = useCallback(async (makeId: string) => {
+    // The models of the previous make must not stay selectable while these load.
+    setModels([])
     if (!makeId) {
       setModels([])
       return
@@ -205,7 +207,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
-    const refused = validateVehicleForm(formData)
+    const refused = validateVehicleForm(formData, { isEdit: Boolean(editItem?.id) })
     if (Object.keys(refused).length > 0) {
       setFieldErrors(refused)
       setError('')
@@ -237,7 +239,14 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
         const refusedFields = vehicleFieldErrors(data)
         setFieldErrors(refusedFields)
         if (Object.keys(refusedFields).length > 0) setActiveTab('basic')
-        setError(Object.keys(refusedFields).length > 0 ? 'Check the highlighted fields.' : (data.error || 'Failed to save vehicle'))
+        const hidden = Object.entries(refusedFields).filter(([field]) => !['makeId', 'modelId', 'year', 'mileage'].includes(field)).map(([, message]) => message)
+        setError(
+          hidden.length > 0
+            ? hidden.join(' ')
+            : Object.keys(refusedFields).length > 0
+              ? 'Check the highlighted fields.'
+              : (data.error || 'Failed to save vehicle'),
+        )
       }
     } catch {
       setError('Failed to save vehicle')
@@ -449,7 +458,10 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                     onChange={(e) => setFormData(prev => ({ ...prev, mileage: e.target.value }))}
                     placeholder="e.g., 35000"
                     min="0"
+                    step="1"
+                    aria-invalid={fieldErrors.mileage ? true : undefined}
                   />
+                  {fieldErrors.mileage && <p id="mileage-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.mileage}</p>}
                 </div>
               </div>
             </>
