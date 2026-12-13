@@ -281,12 +281,9 @@ describe('the labels of the workspace charts (PGlite)', () => {
     })
 
     expect(result).not.toBeNull()
-    expect(result!.labels).toHaveLength(7)
-
-    // The name of a day is the name of the language of the screen.
-    for (const label of result!.labels) {
-      expect(label).not.toMatch(/^[A-Za-z]/)
-    }
+    expect(result!.labels).toEqual([
+      'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد', 'الاثنين',
+    ])
     expect(result!.datasets[0].label).toBe('المبيعات')
   })
 
@@ -297,10 +294,7 @@ describe('the labels of the workspace charts (PGlite)', () => {
     })
 
     expect(result).not.toBeNull()
-    expect(result!.labels).toHaveLength(6)
-    for (const label of result!.labels) {
-      expect(label).not.toMatch(/^[A-Za-z]/)
-    }
+    expect(result!.labels).toEqual(['أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر', 'يناير'])
     expect(result!.datasets[0].label).toBe('الإيرادات')
   })
 

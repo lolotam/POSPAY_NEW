@@ -15,6 +15,7 @@ interface ChartProps {
   }>
   height?: number
   color?: string
+  money?: boolean
 }
 
 interface Segment {
@@ -49,7 +50,7 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export default function PieChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+export default function PieChart({ labels, datasets, height = 300, color = 'blue', money }: ChartProps) {
   const t = useTranslations('workspace')
   // The formatting of the screen: one set of formatters for the whole chart.
   const formatting = useFormatting()
@@ -104,6 +105,9 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
   const radius = 120
 
   const isSingleSegment = segments.length === 1
+  const formatValue = (value: number) => money
+    ? formatting.formatMoney(value, { symbol: false })
+    : formatting.formatQuantity(value)
 
   return (
     <div style={{ height, display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'center' }}>
@@ -192,7 +196,7 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
                   minimumFractionDigits: 1,
                   maximumFractionDigits: 1,
                 })}{' '}
-                ({formatting.formatQuantity(Number(segments[hoveredIndex].value) || 0)})
+                ({formatValue(segments[hoveredIndex].value)})
               </text>
             </g>
           )}

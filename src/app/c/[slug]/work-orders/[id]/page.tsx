@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { addMoney, currencyDecimals, moneyInputStep, mulMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoneyExact, currencyDecimals, moneyInputStep, mulMoney, sumMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -261,6 +261,16 @@ const priorityOptions = [
   { value: 'urgent', label: 'Urgent' },
 ]
 
+function isValidWorkOrderQuantity(value: unknown): boolean {
+  if (typeof value !== 'number') return false
+  try {
+    // Use the same exact number parsing as the server's line calculation.
+    return compareMoneyExact(value, 0) > 0
+  } catch {
+    return false
+  }
+}
+
 function generateTempId(): string {
   return `temp-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
 }
@@ -449,9 +459,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   // Totals calculation
   const serviceAmount = useCallback((row: ServiceGridRow) =>
-    mulMoney(row.rate || '0', row.hours, currency), [currency])
+    isValidWorkOrderQuantity(row.hours) ? mulMoney(row.rate || '0', row.hours, currency) : '0',
+  [currency])
   const partAmount = useCallback((row: PartGridRow) =>
-    mulMoney(row.unitPrice || '0', row.quantity, currency), [currency])
+    isValidWorkOrderQuantity(row.quantity) ? mulMoney(row.unitPrice || '0', row.quantity, currency) : '0',
+  [currency])
 
   const totals = useMemo(() => {
     const activeServices = services.filter(s => !s.isDeleted)
@@ -561,6 +573,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       min: 0.25,
       step: 0.25,
       precision: 2,
+      validateNumber: isValidWorkOrderQuantity,
     },
     {
       key: 'rate',
@@ -619,6 +632,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       min: 1,
       step: 1,
       precision: 0,
+      validateNumber: isValidWorkOrderQuantity,
     },
     {
       key: 'unitPrice',
