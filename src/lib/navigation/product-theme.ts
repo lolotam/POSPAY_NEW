@@ -116,6 +116,7 @@ export const LANDING_PATHS: readonly string[] = [
   '/supermarket',
   '/auto-service',
   '/dealership',
+  '/salon',
 ]
 
 /** The prefix of the English half of the landing site. */

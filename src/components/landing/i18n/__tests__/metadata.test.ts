@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import { pageMetadata, resolveLandingOrigin } from '@/components/landing/i18n/metadata'
+import sitemap from '@/app/sitemap'
 import { ar } from '@/components/landing/i18n/ar'
 import { en } from '@/components/landing/i18n/en'
 import type { LandingLocale, PageKey } from '@/components/landing/i18n/types'
@@ -18,6 +19,7 @@ const PAGE_KEYS: PageKey[] = [
   'supermarket',
   'auto-service',
   'dealership',
+  'salon',
 ]
 
 const LOCALES: LandingLocale[] = ['ar', 'en']
@@ -157,4 +159,11 @@ describe('pageMetadata', () => {
       }
     }
   })
+})
+
+it('includes both salon destinations in the sitemap', () => {
+  const paths = sitemap().map(entry => new URL(entry.url).pathname)
+  for (const path of ['/salon', '/en/salon']) {
+    expect(paths.filter(candidate => candidate === path)).toHaveLength(1)
+  }
 })
