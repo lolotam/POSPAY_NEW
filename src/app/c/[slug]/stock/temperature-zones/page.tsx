@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { useParams, useRouter } from 'next/navigation'
 import { Snowflake, Sun, Wind, AlertTriangle, Package } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 
@@ -74,6 +75,7 @@ function computeSummary(items: ZoneItem[]): ZoneSummary {
 export default function TemperatureZonesPage() {
   const t = useTranslations('inventory')
   const tUi = useTranslations('ui')
+  const formatting = useFormatting()
   const params = useParams()
   const router = useRouter()
   const slug = params.slug as string
@@ -293,7 +295,7 @@ export default function TemperatureZonesPage() {
                               daysUntil !== null && daysUntil <= 7 ? 'text-pp-warning' :
                               'text-pp-fg-soft'
                             }>
-                              {new Date(item.expiryDate).toLocaleDateString()}
+                              {formatting.formatCivilDate(item.expiryDate)}
                             </span>
                           ) : '-'}
                         </td>
