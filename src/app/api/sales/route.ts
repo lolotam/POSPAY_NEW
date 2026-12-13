@@ -4,13 +4,13 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
-import { eq, and, asc, desc, sql, or, ilike, inArray, isNull, ne, notInArray } from 'drizzle-orm'
+import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
@@ -23,8 +23,8 @@ import { auditSaleIntegrity } from '@/lib/audit/realtime-hooks'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSerialAvailability, allocateSerials } from '@/lib/inventory/serial-numbers'
-import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
-import { type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-recalculate'
+import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
@@ -50,7 +50,7 @@ import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
-import { postSalonCommission, SalonPostingError } from '@/lib/commissions/posting'
+import { computeSalonPostingBasis, postSalonCommission, SalonPostingError } from '@/lib/commissions/posting'
 import { isSalonReversalSource, postSalonReversals, prepareSalonReturnReversals, SalonReversalError, validateSalonReturnLinks } from '@/lib/commissions/reversals'
 import { acquireSalonRuleLock, sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { authorizeReturnReplay, hasOriginRegisterAssignment, ReturnReplayRefusal } from '@/lib/sales/return-replay'
@@ -87,6 +87,57 @@ function clientTaxEvidence(
     taxAmount: cartItem.taxAmount ?? null,
     breakdown: breakdown as ClientTaxEvidence['breakdown'],
   }
+}
+
+type LegacyTaxComponent = Omit<TaxBreakdownItem, 'accountId'> & { accountId?: string | null }
+
+/** Reprice pre-template VAT using the rates declared by the legacy checkout. */
+function repriceLegacySaleTax(
+  lines: readonly { itemId: string | null; lineTotal: number | string }[],
+  currency: string,
+  header: readonly LegacyTaxComponent[],
+  lineBreakdowns: readonly (readonly LegacyTaxComponent[] | undefined)[],
+) {
+  const perItemTax: PerItemTaxResult[] = lines.map((line, index) => {
+    const components = lineBreakdowns[index] ?? header
+    const priced = calculateItemTaxForCurrency(toAmountText(line.lineTotal), currency, {
+      id: '',
+      name: '',
+      items: components.map((component) => ({ ...component, accountId: component.accountId ?? null })),
+    })
+    return {
+      itemId: line.itemId,
+      taxTemplateId: null,
+      taxRate: priced.effectiveRate,
+      taxAmount: priced.totalTax,
+      taxBreakdown: priced.breakdown.length ? priced.breakdown : null,
+      baseAmount: priced.baseAmount,
+      totalAmount: priced.totalAmount,
+    }
+  })
+  const taxBreakdown = aggregateTaxBreakdownForCurrency(perItemTax.map((line) => line.taxBreakdown ?? []), currency)
+  const declared = aggregateTaxBreakdownForCurrency([header.map((component) => ({ ...component, accountId: component.accountId ?? null }))], currency)
+  const matches = declared.length === taxBreakdown.length && declared.every((component) =>
+    taxBreakdown.some((priced) =>
+      priced.accountId === component.accountId &&
+      priced.includedInPrice === component.includedInPrice &&
+      compareMoney(priced.amount, component.amount, currency) === 0,
+    ),
+  )
+  return matches ? { perItemTax, taxBreakdown } : null
+}
+
+async function readSaleBranchBusinessType(db: TenantDb, tenantId: string, branchId: string) {
+  const [branch] = await db
+    .select({ businessType: activities.businessType })
+    .from(branches)
+    .innerJoin(
+      activities,
+      and(eq(activities.tenantId, branches.tenantId), eq(activities.id, branches.activityId)),
+    )
+    .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId)))
+    .limit(1)
+  return branch?.businessType
 }
 
 const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
@@ -1357,9 +1408,11 @@ export async function POST(request: NextRequest) {
           let resolvedVehiclePlate = vehiclePlate
           let resolvedVehicleDescription = vehicleDescription
 
-          // Load sale customer details and any missing name (RLS scopes the query).
+          // Load the tenant's customer for tax status, loyalty and any missing name.
           const customer = customerId && (!isReturn || !resolvedCustomerName)
-            ? await db.query.customers.findFirst({ where: eq(customers.id, customerId) })
+            ? await db.query.customers.findFirst({
+                where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)),
+              })
             : undefined
           if (customer && !resolvedCustomerName) {
             resolvedCustomerName = customer.name
@@ -1410,7 +1463,7 @@ export async function POST(request: NextRequest) {
           ))
           const tenantItems = uniqueItemIds.length > 0
             ? await db.query.items.findMany({
-                where: sql`${items.id} IN (${sql.join(uniqueItemIds.map((id: string) => sql`${id}`), sql`, `)})`,
+                where: and(eq(items.tenantId, session.user.tenantId), inArray(items.id, uniqueItemIds)),
               })
             : []
 
@@ -1476,9 +1529,6 @@ export async function POST(request: NextRequest) {
         // The amounts the client sends are rounded at the currency's decimals.
         let finalSubtotal = isReturn ? 0 : moneyNumber(subtotal, currency)
         const finalDiscount = moneyNumber(discount || 0, currency)
-        // The tax of the document. A screen that asks the server to price
-        // the invoice sends no tax of its own, and the server writes the tax
-        // it computed (review round 2, P1-1).
         let finalTax = moneyNumber(tax || 0, currency)
         let finalTotal = isReturn ? 0 : moneyNumber(total, currency)
 
@@ -1487,11 +1537,7 @@ export async function POST(request: NextRequest) {
         // sale is written (see the check after lockCustomerRow below).
         let loyaltyPricedTier: 'bronze' | 'silver' | 'gold' | 'platinum' | null = null
 
-        // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
-        let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
-        // The screen asks the server to price the invoice (review round 2,
-        // P1-1): the server then owns the tax and the total of the document.
-        const taxComputedOnServer = parsed.data.taxComputedOnServer === true
+        let perItemTax: PerItemTaxResult[] | undefined
         // Station 4.5 (decision E1): the separately recorded redeemed loyalty value
         // is carried as evidence of the posting; it never reduces a base.
         let salonLoyaltyRedeemed = '0'
@@ -1517,54 +1563,40 @@ export async function POST(request: NextRequest) {
           // the sale is stored with it, so a partial return of a line carries
           // the tax of that line even when the screen sent only the tax of
           // the document (review round 2, P1-2).
-          const saleLineItems = expandedCartItems.map(ci => ({
-            itemId: ci.itemId || null,
-            lineTotal: ci.total,
+          if (customer?.taxExempt === true && compareMoney(finalTax, '0', currency) !== 0) {
+            return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.' }, { status: 400 })
+          }
+          const netLineTotals = expandedCartItems.map((line) => line.total)
+          const taxableLineTotals = compareMoney(finalDiscount, '0', currency) > 0
+            ? allocate(subMoney(calculatedSubtotal, finalDiscount, currency), netLineTotals, currency)
+            : netLineTotals
+          const taxLines = expandedCartItems.map((line, index) => ({
+            itemId: line.itemId || null,
+            lineTotal: taxableLineTotals[index],
           }))
-          serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, {
+          const serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, taxLines, {
             type: 'sales',
             taxExempt: customer?.taxExempt === true,
           })
-
-          // Server-side tax validation and recalculation
-          // If client sends taxBreakdown (modern POS), validate it.
-          // If not, recalculate server-side using templates to ensure correct tax.
-          //
-          // Review round 2, P1-1: a screen that could not read the tax
-          // templates (a cashier has no `viewAccounting`) asks the server to
-          // price the invoice. The server then owns the tax and the total of
-          // the document, and the tax of every line with it.
-          if (taxComputedOnServer) {
-            // The tax of the document is the tax the server computed.
-            finalTax = serverTaxResult.totalTax
-          } else if (bodyTaxBreakdown && bodyTaxBreakdown.length > 0) {
-            // Template-based tax from client: validate total matches finalTax
-            const breakdownTotal = moneyNumber(sumMoney(bodyTaxBreakdown.map(b => b.amount), currency), currency)
-            // The tolerance is a money amount, not a percentage.
-            if (Math.abs(breakdownTotal - finalTax) > 0.50) {
-              return NextResponse.json({
-                error: 'Tax breakdown total does not match tax amount. Please refresh and try again.',
-              }, { status: 400 })
+          perItemTax = serverTaxResult.perItemTax
+          storedBreakdown = serverTaxResult.taxBreakdown
+          // Older checkouts can declare taxes for a sale with no resolved templates.
+          // Recompute those taxes on the same discounted bases as template taxes.
+          if (customer?.taxExempt !== true && bodyTaxBreakdown?.length &&
+              perItemTax?.every((line) => line.taxTemplateId === null) &&
+              !bodyTaxBreakdown.some((component) => component.taxComponentId) &&
+              !cartItems.some((line) => line.taxTemplateId || line.taxBreakdown?.some((component) => component.taxComponentId))) {
+            const legacy = repriceLegacySaleTax(
+              taxLines, currency, bodyTaxBreakdown,
+              expandedCartItems.map((line) => cartItems[line.cartIndex]?.taxBreakdown),
+            )
+            if (!legacy || compareMoney(sumMoney(legacy.taxBreakdown.map((part) => part.amount), currency), finalTax, currency) !== 0) {
+              return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.' }, { status: 400 })
             }
-          } else {
-            // No client breakdown: the tax of the server is the tax of the
-            // document.
-            // Validate server-computed tax vs client tax (allow small rounding diff)
-            if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
-              return NextResponse.json({
-                error: 'Tax calculation mismatch. Please refresh and try again.',
-              }, { status: 400 })
-            }
+            perItemTax = legacy.perItemTax
+            storedBreakdown = legacy.taxBreakdown
           }
-
-          // The screen that asks the server to price the invoice sends no
-          // breakdown of its own: the breakdown of the document is the one the
-          // server computed (review round 2, P1-1).
-          storedBreakdown = taxComputedOnServer
-            ? serverTaxResult?.taxBreakdown ?? null
-            : bodyTaxBreakdown?.length
-              ? bodyTaxBreakdown.map(item => ({ ...item, accountId: item.accountId ?? null }))
-              : serverTaxResult?.taxBreakdown ?? null
+          finalTax = moneyNumber(sumMoney((storedBreakdown ?? []).map((part) => part.amount), currency), currency)
           const exclusiveTax = computePosExclusiveTax(storedBreakdown ?? [], currency)
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
@@ -1597,6 +1629,9 @@ export async function POST(request: NextRequest) {
             loyaltyValue = mulMoney(activeLoyalty.conversionFactor, pointsAtRate, currency)
             salonLoyaltyRedeemed = loyaltyValue
           }
+          if (customerId && !customer) {
+            return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
+          }
           const tip = toAmountText(tipAmount ?? 0)
           let serverTotal = addMoney(
             subMoney(addMoney(subMoney(calculatedSubtotal, finalDiscount, currency), exclusiveTax, currency), loyaltyValue, currency),
@@ -1604,13 +1639,29 @@ export async function POST(request: NextRequest) {
             currency,
           )
           if (compareMoney(serverTotal, '0', currency) < 0) serverTotal = roundMoney('0', currency)
-          // A screen that asked the server to price the invoice sends no total
-          // of its own: the server answers the total it computed (review round
-          // 2, P1-1).
-          if (
-            !taxComputedOnServer &&
-            compareMoney(serverTotal, finalTotal, currency) !== 0
-          ) {
+          if (compareMoney(serverTotal, finalTotal, currency) !== 0) {
+            // Preserve the salon tax-conflict response when contradictory line
+            // evidence also changed the amount the checkout expected to collect.
+            const lineEvidence = expandedCartItems.map((line) => clientTaxEvidence(cartItems[line.cartIndex]))
+            const tenantId = session.user.tenantId
+            if (lineEvidence.some(Boolean) && await readSaleBranchBusinessType(db, tenantId, operationBranchId) === 'salon') {
+              const taxFacts = await resolveLineTaxFacts(db, {
+                tenantId,
+                itemIds: taxLines.map((line) => line.itemId),
+                taxExempt: customer?.taxExempt === true,
+              })
+              computeSalonPostingBasis({
+                currency,
+                invoiceDiscount: toAmountText(finalDiscount),
+                lines: expandedCartItems.map((line, index) => ({
+                  lineId: String(index + 1),
+                  ordinal: index,
+                  gross: toAmountText(line.total),
+                  taxFacts: lineTaxFacts(taxFacts, taxLines[index].itemId),
+                  clientTax: lineEvidence[index],
+                })),
+              })
+            }
             return NextResponse.json({ error: 'Cart total mismatch. Please refresh and try again.' }, { status: 400 })
           }
           finalSubtotal = calculatedSubtotal
@@ -2827,19 +2878,8 @@ export async function POST(request: NextRequest) {
               tx as unknown as TenantDb,
               session.user.tenantId,
             )
-            const [saleBranch] = await tx
-              .select({ businessType: activities.businessType })
-              .from(branches)
-              .innerJoin(
-                activities,
-                and(eq(activities.tenantId, branches.tenantId), eq(activities.id, branches.activityId)),
-              )
-              .where(and(
-                eq(branches.tenantId, session.user.tenantId),
-                eq(branches.id, operationBranchId),
-              ))
-              .limit(1)
-            const isSalonSale = !isReturn && saleBranch?.businessType === 'salon'
+            const saleBranchBusinessType = await readSaleBranchBusinessType(tx as unknown as TenantDb, session.user.tenantId, operationBranchId)
+            const isSalonSale = !isReturn && saleBranchBusinessType === 'salon'
 
             // A salon invoice of a company without an activation record is an
             // integrity error: the writer never creates the record it is missing
@@ -3288,36 +3328,12 @@ export async function POST(request: NextRequest) {
             let itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
             let itemTaxBreakdown = cartItem.taxBreakdown !== undefined ? cartItem.taxBreakdown : (clientCartItem?.taxBreakdown ?? null)
 
-            const perItemTaxOfLine = () =>
-              serverTaxResult && cartItem.expandedIndex !== undefined
-                ? serverTaxResult.perItemTax[cartItem.expandedIndex]
-                : null
-
-            // The screen asked the server to price the invoice (review round 2,
-            // P1-1): the server owns the tax of every line, so the line keeps
-            // the tax the server computed and not the estimate of the screen.
-            // The saved sale is then equal to what the server computes, line by
-            // line, and a partial return of a line carries that tax.
-            if (taxComputedOnServer && serverTaxResult && !isReturn) {
-              const perItem = perItemTaxOfLine()
-              if (perItem) {
-                itemTaxAmount = perItem.taxAmount
-                itemTaxRate = perItem.taxRate
-                itemTaxBreakdown = perItem.taxBreakdown || null
-                itemTaxTemplateId = perItem.taxTemplateId
-              }
-            } else if (clientCartItem?.taxAmount === undefined && serverTaxResult && !isReturn) {
-              // If the client sent no tax for the line at all, the tax the
-              // server computed is stored with it (review round 2, P1-2): a
-              // screen that sends only the tax of the document leaves the tax of
-              // the lines at zero, and a partial return of a line then loses the
-              // tax of that line. A client that sends a tax of zero keeps it:
-              // the line is exempt on purpose.
-              const perItem = perItemTaxOfLine()
-              if (perItem) {
-                itemTaxAmount = perItem.taxAmount
-                itemTaxBreakdown = perItem.taxBreakdown || null
-              }
+            const perItem = cartItem.expandedIndex === undefined ? undefined : perItemTax?.[cartItem.expandedIndex]
+            if (!isReturn && perItem) {
+              itemTaxAmount = perItem.taxAmount
+              itemTaxRate = perItem.taxRate
+              itemTaxBreakdown = perItem.taxBreakdown
+              itemTaxTemplateId = perItem.taxTemplateId
             }
 
             // Create sale item

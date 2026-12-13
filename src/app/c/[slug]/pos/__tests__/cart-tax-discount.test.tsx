@@ -412,7 +412,7 @@ describe('the tax of a cart that carries a discount (station 2.7d)', () => {
     )
 
     expect(body.subtotal).toBe(routeSubtotal)
-    expect(body.taxComputedOnServer).toBe(false)
+    expect(body.taxComputedOnServer).toBeUndefined()
     expect(body.total).toBe(routeTotal)
     expect(routeTotal).toBe('1.107')
     // The exclusive tax of the route is the tax of the screen.

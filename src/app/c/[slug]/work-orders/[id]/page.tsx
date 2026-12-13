@@ -9,7 +9,7 @@ import Link from 'next/link'
 import {
   Home, ChevronRight, Plus, FileText, Wrench, Package, Car,
   CheckCircle, CreditCard, Calendar, Clock, AlertCircle,
-  Printer, ClipboardCheck, History, Save, RotateCcw
+  Printer, ClipboardCheck, Save, RotateCcw
 } from 'lucide-react'
 import { ServiceTypeModal, ItemModal, CancellationReasonModal, CustomerFormModal, VehicleModal } from '@/components/modals'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
@@ -31,7 +31,7 @@ import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { buildItemSearchOption, formatItemLabel } from '@/lib/utils/item-display'
-import { workOrderScreenTotals } from '@/lib/work-orders/screen-totals'
+import { workOrderScreenTotals, workOrderPartTotal } from '@/lib/work-orders/screen-totals'
 import { type ResolvedTaxTemplate } from '@/lib/utils/tax-template'
 
 // ============================================
@@ -127,6 +127,7 @@ interface WorkOrderPart {
   unitPrice: string
   total: string
   coreCharge: string | null
+  discount?: string | null
   item: Item | null
 }
 
@@ -233,6 +234,8 @@ interface PartGridRow {
   unitPrice: number
   total: number
   availableStock: number
+  discount?: string | null
+  taxTemplateId?: string | null
   isNew?: boolean
   isDeleted?: boolean
   isDirty?: boolean
@@ -575,7 +578,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     const res = await fetch(`/api/items?${params}`)
     const result = await res.json()
     const data: Item[] = result.data || result
-    return data.map((i) => buildItemSearchOption(i, businessType, { showStock: true }))
+    return data.map((item) => {
+      const option = buildItemSearchOption(item, businessType, { showStock: true })
+      return { ...option, data: { ...option.data, taxTemplateId: item.taxTemplateId ?? null } }
+    })
   }, [businessType, formData.warehouseId])
 
   const serviceColumns = useMemo((): ColumnDef<ServiceGridRow>[] => [
@@ -661,6 +667,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           itemId: value as string,
           itemName: formatItemLabel({ name, barcode, sku, oemPartNumber }, businessType),
           unitPrice: parseFloat(option?.data?.sellingPrice as string || '0'),
+          taxTemplateId: (option?.data?.taxTemplateId as string | null) ?? null,
           availableStock: parseFloat(option?.data?.availableStock as string || '0'),
         }
       },
@@ -691,7 +698,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       type: 'readonly',
       width: '15%',
       align: 'right',
-      calculate: (row) => row.quantity * row.unitPrice,
+      render: (_value, row) => displayMoney(workOrderPartTotal(row, currency), currency),
     },
     {
       key: 'availableStock',
@@ -709,7 +716,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         )
       },
     },
-  ], [searchItems])
+  ], [searchItems, businessType, currency])
 
   // ============================================
   // DATA FETCHING
@@ -858,6 +865,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           quantity: parseFloat(p.quantity) || 0,
           unitPrice: parseFloat(p.unitPrice) || 0,
           total: parseFloat(p.total) || 0,
+          discount: p.discount,
+          taxTemplateId: p.item?.taxTemplateId ?? null,
           availableStock: parseFloat(p.item?.availableStock || '0') || 0,
         })))
 
@@ -1231,7 +1240,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     setParts(prev => prev.map(p => {
       if (p.id !== row.id) return p
       const updated = { ...p, ...row, isDirty: !p.isNew }
-      updated.total = updated.quantity * updated.unitPrice
+      updated.total = Number(workOrderPartTotal(updated, currency))
       return updated
     }))
   }
@@ -1555,6 +1564,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       quantity: parseFloat(p.quantity) || 0,
       unitPrice: parseFloat(p.unitPrice) || 0,
       total: parseFloat(p.total) || 0,
+      discount: p.discount,
       taxTemplateId: p.item?.taxTemplateId ?? null,
       availableStock: parseFloat(p.item?.availableStock || '0') || 0,
     })))
@@ -2230,7 +2240,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                   <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.partsTotal, currency)}</bdi></span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-pp-fg-soft">Tax</span>
+                  <span className="text-pp-fg-soft">{tPrint('documents.workOrder.tax')}</span>
                   <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.exclusiveTax, currency)}</bdi></span>
                 </div>
                 <div className="border-t border-pp-border pt-2 mt-2">

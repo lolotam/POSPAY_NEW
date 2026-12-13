@@ -212,6 +212,37 @@ afterEach(() => {
 })
 
 describe('The totals of the lines of a work order (station 2.7d)', () => {
+  it('prices a loaded part with its own tax template and translates the tax label', async () => {
+    const itemTemplate = { id: 'item-vat', name: 'Item VAT', items: [
+      { id: 'component', taxName: 'VAT', rate: '10', accountId: null, includedInPrice: false },
+    ] }
+    const defaultTemplate = { ...itemTemplate, id: 'default-vat', items: [
+      { ...itemTemplate.items[0], id: 'default-component', rate: '5' },
+    ] }
+    const originalFetch = global.fetch
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === '/api/work-orders/wo-1') {
+        return { ok: true, json: async () => ({
+          ...WORK_ORDER,
+          parts: [{ ...PARTS[0], quantity: '1', unitPrice: '1.000', total: '1.000',
+            item: { ...PARTS[0].item, taxTemplateId: itemTemplate.id } }],
+        }) } as Response
+      }
+      if (input === '/api/sales/tax-context') {
+        return { ok: true, json: async () => ({
+          templates: [itemTemplate, defaultTemplate], defaultTemplateId: defaultTemplate.id,
+        }) } as Response
+      }
+      return originalFetch(input, init)
+    })
+    const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
+    await act(async () => {
+      render(<React.Suspense fallback={null}><WorkOrderDetailPage params={params} /></React.Suspense>, { locale: 'ar' })
+    })
+    expect(await screen.findByText('1.100')).toBeVisible()
+    expect(screen.getByText('الضريبة')).toBeVisible()
+  })
+
   it('adds the rounded amount of every line, the way the route of the parts does', async () => {
     const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
     await act(async () => {

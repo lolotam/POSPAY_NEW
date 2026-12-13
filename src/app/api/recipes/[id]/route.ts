@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { recipes, recipeIngredients } from '@/lib/db/schema'
+import { items, recipes } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -11,6 +11,7 @@ import { updateRecipeSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { readRecipeIngredients } from '@/lib/recipes/ingredients'
 import { recipeTotalCost } from '@/lib/recipes/cost'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -31,29 +32,24 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const tenantId = session.user.tenantId
       // The tenant is named in the query itself: the isolation of a recipe of
       // another company never depends on RLS alone (principle I).
       const recipe = await db.query.recipes.findFirst({
-        where: and(eq(recipes.id, id), eq(recipes.tenantId, session.user.tenantId)),
-        with: {
-          item: true,
-          ingredients: {
-            // The lines of the recipe are named with their company too: the
-            // cost of the recipe is the cost of the lines of this company
-            // (principle I).
-            where: eq(recipeIngredients.tenantId, session.user.tenantId),
-            with: {
-              ingredientItem: true,
-            },
-            orderBy: (recipeIngredients, { asc }) => [asc(recipeIngredients.sortOrder)],
-          },
-        },
+        where: and(eq(recipes.id, id), eq(recipes.tenantId, tenantId)),
       })
 
       if (!recipe) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
       }
+
+      const [item, ingredients, currency] = await Promise.all([
+        recipe.itemId ? db.query.items.findFirst({
+          where: and(eq(items.id, recipe.itemId), eq(items.tenantId, tenantId)),
+        }) : null,
+        readRecipeIngredients(db, tenantId, [id]),
+        getTenantCurrency(db, tenantId),
+      ])
 
       // Calculate totalCost from ingredients.
       //
@@ -63,7 +59,7 @@ export async function GET(
       // same number. The quantity that has to be bought is the quantity the
       // recipe needs divided by the share that is left after the waste.
       const totalCost = recipeTotalCost(
-        recipe.ingredients.map((ingredient) => ({
+        ingredients.map((ingredient) => ({
           costPrice: ingredient.ingredientItem?.costPrice || '0',
           quantity: ingredient.quantity,
           wastePercent: ingredient.wastePercentage || '0',
@@ -73,6 +69,8 @@ export async function GET(
 
       return NextResponse.json({
         ...recipe,
+        item: item ?? null,
+        ingredients,
         totalCost,
       })
     })
@@ -114,6 +112,14 @@ export async function PUT(
 
       if (!existing) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
+      }
+
+      if (itemId) {
+        const item = await db.query.items.findFirst({
+          where: and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)),
+          columns: { id: true },
+        })
+        if (!item) return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
       const [updated] = await db.update(recipes)

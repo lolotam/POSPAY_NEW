@@ -218,7 +218,8 @@
       "insuranceTitle": "INSURANCE ESTIMATE"
     },
     "workOrder": {
-      "title": "WORK ORDER"
+      "title": "WORK ORDER",
+      "tax": "Tax"
     }
   },
   "printTemplates": {

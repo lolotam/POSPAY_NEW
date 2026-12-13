@@ -95,11 +95,14 @@ jest.mock('@/components/pos', () => ({
   CartPanel: ({
     onOpenPayment,
     paymentDisabled,
+    paymentNotice,
   }: {
     onOpenPayment: () => void
     paymentDisabled?: boolean
+    paymentNotice?: React.ReactNode
   }) => (
     <div data-testid="cart-panel">
+      {paymentNotice}
       <button
         type="button"
         data-testid="open-payment"
@@ -191,6 +194,7 @@ describe('POSPage company-only reads', () => {
       holdScope?: Promise<void>
       holdCostCenters?: Promise<void>
       failAccounting?: boolean
+      taxContextFails?: boolean
       costCenters?: unknown
     } = {},
   ): void {
@@ -202,6 +206,10 @@ describe('POSPage company-only reads', () => {
         // The scope is still on its way.
         if (options.holdScope) await options.holdScope
         return ok(scope)
+      }
+      if (url === '/api/sales/tax-context') {
+        if (options.taxContextFails) throw new Error('tax context unavailable')
+        return ok({ templates: [], defaultTemplateId: null })
       }
       if (url.startsWith('/api/pos-opening-entries')) return ok({ shift: SHIFT })
       if (url.startsWith('/api/accounting/cost-centers')) {
@@ -300,6 +308,23 @@ describe('POSPage company-only reads', () => {
         expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
       )
 
+      await user.click(screen.getByTestId('open-payment'))
+      expect(await screen.findByTestId('complete-sale')).toBeInTheDocument()
+    })
+
+    it('blocks payment after a tax context failure and allows retry', async () => {
+      const options = { failAccounting: true, taxContextFails: true }
+      mockFetch({ mode: 'company' }, options)
+      const user = userEvent.setup({ delay: null })
+      renderPage()
+      await user.click(await screen.findByTestId('add-item'))
+      const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'true')
+      expect(screen.queryByTestId('complete-sale')).not.toBeInTheDocument()
+      expect(posts).not.toContain('/api/sales')
+      options.taxContextFails = false
+      await user.click(retry)
+      await waitFor(() => expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'))
       await user.click(screen.getByTestId('open-payment'))
       expect(await screen.findByTestId('complete-sale')).toBeInTheDocument()
     })

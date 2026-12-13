@@ -266,6 +266,24 @@ function keyedClientTax(evidence: ClientTaxEvidence | null | undefined): ClientT
   }
 }
 
+/** Prices the posting basis and checks the checkout's tax evidence. */
+export function computeSalonPostingBasis(
+  request: Omit<Parameters<typeof computeCommissionBasis>[0], 'lines'> & {
+    readonly lines: readonly Omit<SalonPostingLine, 'itemId' | 'quantity'>[]
+  },
+) {
+  return computeCommissionBasis({
+    ...request,
+    lines: request.lines.map((line) => ({
+      lineId: line.lineId,
+      ordinal: line.ordinal,
+      gross: line.gross,
+      taxFacts: keyedTaxFacts(line.taxFacts),
+      clientTax: keyedClientTax(line.clientTax),
+    })),
+  })
+}
+
 /** The key of a period inside the writer. */
 function periodKey(userId: string, currency: string, tierMonth: string): string {
   return userId + '|' + currency + '|' + tierMonth
@@ -386,17 +404,11 @@ export async function postSalonCommission(
 
   // The basis is pure arithmetic over every finalized line of the invoice, the
   // excluded and the unassigned merchandise included (section 1.4).
-  const basis = computeCommissionBasis({
+  const basis = computeSalonPostingBasis({
     currency: request.currency,
     invoiceDiscount: request.invoiceDiscount,
     loyaltyRedeemed: request.loyaltyRedeemed ?? '0',
-    lines: request.lines.map((line) => ({
-      lineId: line.lineId,
-      ordinal: line.ordinal,
-      gross: line.gross,
-      taxFacts: keyedTaxFacts(line.taxFacts),
-      clientTax: keyedClientTax(line.clientTax),
-    })),
+    lines: request.lines,
   })
 
   const basisByLine = new Map(basis.lines.map((line) => [line.lineId, line]))

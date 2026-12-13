@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check } from 'lucide-react'
 import {
   Select,
@@ -64,8 +65,9 @@ interface CartPanelProps {
   onHoldSale: () => void
 
   onOpenPayment: () => void
-  /** True while the payment must not start yet (the accounting reads are in flight). */
+  /** True while checkout pricing is unavailable. */
   paymentDisabled?: boolean
+  paymentNotice?: ReactNode
 
   allowDiscount: boolean
   onShowDiscount: () => void
@@ -125,6 +127,7 @@ export function CartPanel({
   onHoldSale,
   onOpenPayment,
   paymentDisabled = false,
+  paymentNotice,
   allowDiscount,
   onShowDiscount,
   loyaltyProgram,
@@ -600,6 +603,8 @@ export function CartPanel({
             </button>
           </div>
         )}
+
+        {paymentNotice}
 
         {/* Action Buttons */}
         <div className="px-5 pb-5 grid grid-cols-3 gap-3">

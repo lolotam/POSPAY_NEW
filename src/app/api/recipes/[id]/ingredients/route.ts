@@ -12,6 +12,7 @@ import { addRecipeIngredientSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { readRecipeIngredients } from '@/lib/recipes/ingredients'
 
 // GET ingredients for a recipe
 export async function GET(
@@ -45,16 +46,7 @@ export async function GET(
       // The tenant is named in the query itself: the lines of a recipe of
       // another company never answer here, even when the recipe itself is
       // known (principle I).
-      const ingredients = await db.query.recipeIngredients.findMany({
-        where: and(
-          eq(recipeIngredients.recipeId, recipeId),
-          eq(recipeIngredients.tenantId, session.user.tenantId),
-        ),
-        with: {
-          ingredientItem: true,
-        },
-        orderBy: (recipeIngredients, { asc }) => [asc(recipeIngredients.sortOrder)],
-      })
+      const ingredients = await readRecipeIngredients(db, session.user.tenantId, [recipeId])
 
       return NextResponse.json(ingredients)
     })

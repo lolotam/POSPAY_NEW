@@ -93,6 +93,7 @@ interface CartItem {
 interface Customer {
   id: string
   name: string
+  taxExempt?: boolean
   phone: string | null
 }
 
@@ -275,7 +276,7 @@ export default function POSPage() {
   const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
   // Whether the screen could read the tax templates of the company. When it
   // could not, the server prices the sale (review round 2, P1-1).
-  const [taxContextReadable, setTaxContextReadable] = useState(false)
+  const [taxContextStatus, setTaxContextStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
 
   // Warn user if they try to leave with items in cart
   useUnsavedChangesWarning(cart.length > 0, 'You have items in your cart. Are you sure you want to leave?')
@@ -416,14 +417,15 @@ export default function POSPage() {
    * screen that priced the cart with it sent a total the route refused.
    */
   const fetchTaxContext = useCallback(async () => {
-    const res = await fetch('/api/sales/tax-context').catch(() => null)
-    if (!res?.ok) return
-
+    setTaxContextStatus('loading')
     try {
+      const res = await fetch('/api/sales/tax-context')
+      if (!res.ok) throw new Error('Tax context unavailable')
       const data = await res.json()
       const map = new Map<string, ResolvedTaxTemplate>()
       const list: Array<{ id: string; name: string; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
-        data?.templates ?? []
+        data.templates
+      if (!Array.isArray(list)) throw new Error('Invalid tax context')
       for (const template of list) {
         map.set(template.id, {
           id: template.id,
@@ -438,13 +440,10 @@ export default function POSPage() {
         })
       }
       setTaxTemplatesMap(map)
-      if (data?.defaultTemplateId && map.has(data.defaultTemplateId)) {
-        setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
-      }
-      setTaxContextReadable(true)
+      setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
+      setTaxContextStatus('ready')
     } catch {
-      // A body that cannot be read leaves the map empty: the server prices
-      // the sale.
+      setTaxContextStatus('failed')
     }
   }, [])
 
@@ -454,7 +453,7 @@ export default function POSPage() {
     Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTenantSettings(), fetchTaxContext()])
       .finally(() => setLoading(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, fetchTaxContext, warehouseLoading, needsSetup, posWarehouse])
+  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, fetchTaxContext, warehouseLoading, needsSetup, posWarehouse?.id])
 
   // Station 1.8: the open shift of the cashier is read from the server. A
   // request that names no shift while a shift of the cashier is open is
@@ -1242,7 +1241,8 @@ export default function POSPage() {
   // screen sends no breakdown. A screen that priced the cart with the old
   // setting of the tenant (a rate of zero) sent 1.000 for a line the route
   // priced at 1.050, and the route refused the sale.
-  const pricedWithTemplates = taxContextReadable && !isReturnMode
+  const salePaymentBlocked = !isReturnMode && taxContextStatus !== 'ready'
+  const pricedWithTemplates = taxContextStatus === 'ready' && !isReturnMode
   const lineTaxes: Array<{
     taxAmount: number
     taxRate: number
@@ -1266,7 +1266,7 @@ export default function POSPage() {
           amountTextOf(item.total),
           currencyCode,
           template,
-          false,
+          selectedCustomer?.taxExempt === true,
         )
         return {
           taxAmount: result.totalTax,
@@ -1344,10 +1344,6 @@ export default function POSPage() {
       tax,
       // The breakdown the route prices the total with.
       taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
-      // The screen could not read the tax templates of the company: the
-      // server prices the sale and owns the tax and the total of it (review
-      // round 2, P1-1).
-      taxComputedOnServer: !taxContextReadable,
       total,
       amountPaid: effectiveCashCardPaid,
       creditAmount: creditUsed,
@@ -1439,6 +1435,7 @@ export default function POSPage() {
   }
 
   async function openPaymentModal() {
+    if (salePaymentBlocked) return
     // Fetch customer credit if customer is selected
     let credit = 0
     if (selectedCustomer?.id) {
@@ -1459,7 +1456,7 @@ export default function POSPage() {
   }
 
   async function completeSale() {
-    if (cart.length === 0) return
+    if (cart.length === 0 || salePaymentBlocked) return
 
     // Prevent double-submission
     if (processing) return
@@ -2120,6 +2117,15 @@ export default function POSPage() {
             </button>
           )}
 
+          {!isReturnMode && taxContextStatus === 'failed' && (
+            <div role="alert" className="pb-3 text-sm text-pp-danger">
+              {t('taxLookup.unavailable')}{' '}
+              <button type="button" className="underline" onClick={fetchTaxContext}>
+                {t('taxLookup.retry')}
+              </button>
+            </div>
+          )}
+
           <div className={`grid ${isReturnMode ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
             <button
               onClick={clearCart}
@@ -2143,7 +2149,7 @@ export default function POSPage() {
               className={`py-3 text-white rounded disabled:opacity-50 ${
                 isReturnMode ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
               }`}
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || salePaymentBlocked}
             >
               {isReturnMode ? 'Process Return' : 'Pay'}
             </button>
@@ -2537,7 +2543,7 @@ export default function POSPage() {
               </button>
               <button
                 onClick={completeSale}
-                disabled={processing || (isReturnMode && refundMethod === 'credit' && !selectedCustomer)}
+                disabled={processing || salePaymentBlocked || (isReturnMode && refundMethod === 'credit' && !selectedCustomer)}
                 className={`flex-1 px-4 py-3 text-white rounded font-medium disabled:opacity-50 ${
                   isReturnMode
                     ? 'bg-red-600 hover:bg-red-700'

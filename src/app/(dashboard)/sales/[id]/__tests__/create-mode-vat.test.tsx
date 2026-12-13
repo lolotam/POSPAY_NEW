@@ -178,7 +178,10 @@ afterEach(() => {
 })
 
 describe('The invoice the cashier creates with a value added tax (review round 1, P1-1)', () => {
-  it('shows and sends the total the route of the sale accepts', async () => {
+  it.each([
+    { lineDiscount: 0, subtotal: '1.000', tax: '0.050', total: '1.050' },
+    { lineDiscount: 0.1, subtotal: '0.900', tax: '0.045', total: '0.945' },
+  ])('shows and sends the total with a line discount of $lineDiscount', async ({ lineDiscount, subtotal, tax, total }) => {
     const user = userEvent.setup({ delay: null })
 
     const { container } = renderWithIntl(
@@ -211,12 +214,18 @@ describe('The invoice the cashier creates with a value added tax (review round 1
     await user.type(itemSearch, 'Widget')
     await user.click(await screen.findByRole('option', { name: /Widget/ }))
 
-    // The tax of the template is 5% of 1.000, and the total of the invoice is
+    if (lineDiscount > 0) {
+      const discount = screen.getAllByRole('spinbutton').at(-1)!
+      await user.clear(discount)
+      await user.type(discount, String(lineDiscount))
+    }
+
+    // The tax of the template is 5% of the net line, and the total of the invoice is
     // the total the route accepts.
     await waitFor(() => {
-      expect(screen.getAllByText('1.050').length).toBeGreaterThan(0)
+      expect(screen.getAllByText(total).length).toBeGreaterThan(0)
     })
-    expect(screen.getAllByText('0.050').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(tax).length).toBeGreaterThan(0)
 
     // The request the screen sends carries the same total.
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }))
@@ -242,23 +251,20 @@ describe('The invoice the cashier creates with a value added tax (review round 1
     const body = JSON.parse((postCall?.[1] as RequestInit).body as string)
 
     // The body of the screen is the body the route test drives into the route.
-    expect(body).toEqual(SCREEN_VAT_SALE_BODY)
+    if (lineDiscount === 0) expect(body).toEqual(SCREEN_VAT_SALE_BODY)
+    expect(body.cartItems[0].discount).toBe(lineDiscount)
+    expect(body.subtotal).toBe(subtotal)
+    expect(compareMoney(body.discount, '0', 'KWD')).toBe(0)
 
     // The breakdown of the tax is in the request, so the route adds the same
     // exclusive tax to the total it accepts.
     expect(Array.isArray(body.taxBreakdown)).toBe(true)
     expect(body.taxBreakdown).toHaveLength(1)
-    expect(compareMoney(body.tax, '0.050', 'KWD')).toBe(0)
-    expect(compareMoney(body.total, '1.050', 'KWD')).toBe(0)
+    expect(compareMoney(body.tax, tax, 'KWD')).toBe(0)
+    expect(compareMoney(body.total, total, 'KWD')).toBe(0)
   })
 
-  /**
-   * Review round 2, P1-1 and P1-2: the cashier of a company without the
-   * accounting module cannot read the tax templates. The screen then asks
-   * the server to price the invoice, and it sends the tax of every line with
-   * the request, so the route stores the tax of the lines.
-   */
-  it('asks the server to price the invoice when the tax templates cannot be read', async () => {
+  it('blocks invoice creation while tax context is unavailable', async () => {
     const user = userEvent.setup({ delay: null })
 
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -310,36 +316,8 @@ describe('The invoice the cashier creates with a value added tax (review round 1
     await user.type(itemSearch, 'Widget')
     await user.click(await screen.findByRole('option', { name: /Widget/ }))
 
-    // The screen says that the tax is added when the invoice is saved.
-    await waitFor(() => {
-      expect(screen.getAllByText(/added when the invoice is saved/i).length).toBeGreaterThan(0)
-    })
-
-    await user.click(screen.getByRole('button', { name: 'Create Invoice' }))
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Create Invoice' })).toHaveLength(2)
-    })
-    const confirmButtons = screen.getAllByRole('button', { name: 'Create Invoice' })
-    await user.click(confirmButtons[confirmButtons.length - 1])
-
-    await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
-        ),
-      ).toBe(true)
-    })
-
-    const postCall = fetchMock.mock.calls.find(
-      ([url, init]) => url === '/api/sales' && (init as RequestInit | undefined)?.method === 'POST',
-    )
-    const body = JSON.parse((postCall?.[1] as RequestInit).body as string)
-
-    // The screen sends no tax and no total of its own: the server prices the
-    // invoice.
-    expect(body.taxComputedOnServer).toBe(true)
-    expect(body.taxBreakdown).toBeUndefined()
-    expect(compareMoney(body.tax, '0', 'KWD')).toBe(0)
-    expect(body.total).toBe(0)
+    expect(await screen.findByRole('button', { name: 'Retry tax lookup' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Create Invoice' })).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/sales' && init?.method === 'POST')).toBe(false)
   })
 })

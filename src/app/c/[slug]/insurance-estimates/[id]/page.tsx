@@ -255,6 +255,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const [editingAssessor, setEditingAssessor] = useState(false)
   const [editingDescription, setEditingDescription] = useState(false)
   const [descriptionValue, setDescriptionValue] = useState('')
+  const editedApprovalInputs = useRef(new WeakSet<HTMLInputElement>())
   const assessorNameInputRef = useRef<HTMLInputElement>(null)
   const [assessorForm, setAssessorForm] = useState({
     assessorId: '',
@@ -2407,27 +2408,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     ? Number(formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), { maximumFractionDigits: 0 }))
                                     : ''
                                   }
+                                  onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                   onBlur={(e) => {
+                                    if (!editedApprovalInputs.current.delete(e.currentTarget)) return
                                     const markdown = parseFloat(e.target.value) || 0
                                     if (!(markdown >= 0 && markdown <= 100)) return
-                                    // Review round 2, P2-8: the field opens on the
-                                    // markdown of the approval that is saved, rounded
-                                    // for the screen. Leaving the field without
-                                    // touching it never changes the approval: an
-                                    // approval of 8.765 on an original of 10.000
-                                    // opens on 12%, and 12% of 10.000 is 8.800.
-                                    const opened = item.approvedAmount
-                                      ? Number(
-                                          formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), {
-                                            maximumFractionDigits: 0,
-                                          }),
-                                        )
-                                      : null
-                                    if (opened !== null && markdown === opened) return
                                     // The routes of the labour and of the parts store the amount at
                                     // the decimals of the currency, so the screen computes it the
                                     // same way: a markdown of 0 leaves 1.234 as 1.234.
-                                    const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
+                                    const newTotal = mulDivMoney(item.originalAmount, subMoney('100', amountTextOf(markdown), currency), '100', currency)
                                     // The guard compares with the approval that is
                                     // saved, not with the original: a markdown of
                                     // 0% after a saved markdown clears the
@@ -2777,21 +2766,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                       ? Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)
                                       : ''
                                     }
+                                    onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                     onBlur={(e) => {
+                                      if (!editedApprovalInputs.current.delete(e.currentTarget)) return
                                       const markdown = parseFloat(e.target.value) || 0
                                       if (!(markdown >= 0 && markdown <= 100)) return
-                                      // Review round 2, P2-8: the field opens on the
-                                      // markdown of the approval that is saved, rounded
-                                      // for the screen. Leaving the field without
-                                      // touching it never changes the approval.
-                                      const opened = item.approvedAmount
-                                        ? Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)
-                                        : null
-                                      if (opened !== null && markdown === opened) return
                                       // The route of the parts stores the amount at the decimals of
                                       // the currency, so the screen computes it the same way: a
                                       // markdown of 0 leaves 1.234 as 1.234.
-                                      const newTotal = mulDivMoney(item.originalAmount, String(100 - markdown), '100', currency)
+                                      const newTotal = mulDivMoney(item.originalAmount, subMoney('100', amountTextOf(markdown), currency), '100', currency)
                                       // The guard compares with the approval that is
                                       // saved, not with the original: a markdown of
                                       // 0% after a saved markdown clears the
@@ -2815,7 +2798,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                       ? moneyText(mulDivMoney(item.approvedAmount, '1', item.quantity || '1', currency), currency)
                                       : ''
                                     }
+                                    onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                     onBlur={(e) => {
+                                      if (!editedApprovalInputs.current.delete(e.currentTarget)) return
                                       const newPrice = parseFloat(e.target.value)
                                       const qty = parseFloat(item.quantity || '1')
                                       const newTotal = moneyText(

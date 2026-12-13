@@ -498,6 +498,7 @@ export default function POSPage() {
   const [lastSale, setLastSale] = useState<{ invoiceNo: string; total: number; isReturn: boolean } | null>(null)
   const [lastSaleId, setLastSaleId] = useState<string | null>(null)
 
+  const [taxRetry, setTaxRetry] = useState(0)
   const [paymentData, setPaymentData] = useState<{
     key: string
     taxContext: Awaited<ReturnType<typeof readPosTaxContext>>
@@ -882,10 +883,10 @@ export default function POSPage() {
   // Wait for the known scope and its tax reads. Company payment also waits for
   // cost centers so it cannot skip a cost center the POS profile requires.
   const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
-  const paymentBlocked = currentPaymentData === null
+  const taxContextFailed = currentPaymentData !== null && !currentPaymentData.taxContext
+  const paymentBlocked = currentPaymentData === null || (!isReturnMode && taxContextFailed)
   const taxTemplatesMap = currentPaymentData?.taxContext?.map ?? emptyTaxTemplates
   const defaultTaxTemplate = currentPaymentData?.taxContext?.defaultTemplate ?? null
-  const taxContextReadable = Boolean(currentPaymentData?.taxContext)
   const hasCostCenters = currentPaymentData?.hasCostCenters ?? false
 
   useEffect(() => {
@@ -909,7 +910,7 @@ export default function POSPage() {
     return () => {
       cancelled = true
     }
-  }, [isCompanyScope, paymentDataKey])
+  }, [isCompanyScope, paymentDataKey, taxRetry])
 
   useEffect(() => {
     Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables(), fetchBranchZones()])
@@ -2491,10 +2492,6 @@ export default function POSPage() {
       discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
       tax: moneyText(tax, currencyCode),
       taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
-      // The screen could not read the tax templates of the company: the
-      // server prices the invoice and owns the tax and the total of it
-      // (review round 2, P1-1).
-      taxComputedOnServer: !taxContextReadable,
       total: payableTotalText,
       creditAmount: creditVal,
       addOverpaymentToCredit: false,
@@ -3239,6 +3236,14 @@ export default function POSPage() {
             onHoldSale={holdSale}
             onOpenPayment={openPaymentModal}
             paymentDisabled={paymentBlocked}
+            paymentNotice={!isReturnMode && taxContextFailed && (
+              <div role="alert" className="p-3 text-sm text-pp-danger">
+                {t('taxLookup.unavailable')}{' '}
+                <button type="button" className="underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
+                  {t('taxLookup.retry')}
+                </button>
+              </div>
+            )}
             allowDiscount={allowDiscount}
             onShowDiscount={() => setShowDiscountModal(true)}
             loyaltyProgram={loyaltyProgram}

@@ -240,8 +240,8 @@ const ESTIMATE_WITH_APPROVAL = {
       rate: null,
       itemId: 'item-3',
       partName: 'Brake disc',
-      quantity: '1.000',
-      unitPrice: '10.000',
+      quantity: '3.000',
+      unitPrice: '3.333',
       originalAmount: '10.000',
       approvedAmount: '8.765',
       status: 'price_adjusted' as const,
@@ -404,6 +404,30 @@ describe('The markdown of a line that carries a saved approval (review round 2, 
     })
     // Nothing changed, so nothing is saved.
     expect(reviewRequests()).toHaveLength(0)
+  })
+
+  it('preserves the saved approval when the rounded unit price is left untouched', async () => {
+    const container = await renderEstimate('est-2')
+    const input = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="number"]'))
+      .find((field) => field.value === '2.922')
+    expect(input).toBeDefined()
+    fireEvent.blur(input!)
+    expect(reviewRequests()).toHaveLength(0)
+  })
+
+  it('applies the displayed markdown when the reviewer deliberately re-enters it', async () => {
+    const container = await renderEstimate('est-2')
+    for (const input of markdownInputs(container)) {
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.change(input, { target: { value: '12' } })
+      fireEvent.blur(input)
+    }
+    await waitFor(() => expect(reviewRequests()).toHaveLength(2))
+    const amounts = reviewRequests().map((request) => {
+      const items = request.items as Array<{ approvedAmount: number | string }>
+      return Number(items[0].approvedAmount)
+    })
+    expect(amounts).toEqual([8.8, 8.8])
   })
 
   it('clears the approval when the markdown is 0% after a saved markdown', async () => {

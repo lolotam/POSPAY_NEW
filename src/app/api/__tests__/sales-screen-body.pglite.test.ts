@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
@@ -124,6 +125,8 @@ const ACCOUNTS = {
 }
 
 const FISCAL_YEAR_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'
+const FOREIGN_TENANT_ID = '11111111-1111-4111-8111-111111111112'
+const FOREIGN_CUSTOMER_ID = '77777777-7777-4777-8777-777777777778'
 const SETTINGS_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2'
 
 function buildSession() {
@@ -215,6 +218,13 @@ describe('The route of the sale accepts the body of the screen of the invoice (P
       email: 'store@example.com',
       currency: 'KWD',
       businessType: 'retail',
+    })
+
+    await testDb.insert(schema.tenants).values({
+      id: FOREIGN_TENANT_ID, name: 'Foreign Store', slug: 'foreign-store', email: 'foreign@example.com',
+    })
+    await testDb.insert(schema.customers).values({
+      id: FOREIGN_CUSTOMER_ID, tenantId: FOREIGN_TENANT_ID, name: 'Foreign Exempt', taxExempt: true,
     })
 
     // Station 1.8: every operational row carries a branch stamp.
@@ -423,6 +433,45 @@ describe('The route of the sale accepts the body of the screen of the invoice (P
     expect(line.total).toBe('1.000')
   })
 
+  it('refuses forged VAT for a customer whose record is exempt', async () => {
+    await testDb.update(schema.customers).set({ taxExempt: true }).where(eq(schema.customers.id, SCREEN_SALE_IDS.customerId))
+    try {
+      const response = await createSale(saleRequest({ ...SCREEN_VAT_SALE_BODY, taxExempt: false }))
+      expect(response.status).toBe(400)
+      expect(await testDb.select().from(schema.sales)).toHaveLength(0)
+
+      const corrected = await createSale(saleRequest({
+        ...SCREEN_VAT_SALE_BODY,
+        taxExempt: false,
+        tax: '0.000',
+        total: '1.000',
+      }))
+      expect(corrected.status).toBe(200)
+      const [sale] = await testDb.select().from(schema.sales)
+      const [line] = await testDb.select().from(schema.saleItems)
+      expect(sale).toMatchObject({ total: '1.000', taxAmount: '0.000', taxBreakdown: null })
+      expect(line).toMatchObject({ taxAmount: '0.000', taxBreakdown: null })
+    } finally {
+      await testDb.update(schema.customers).set({ taxExempt: false }).where(eq(schema.customers.id, SCREEN_SALE_IDS.customerId))
+    }
+  })
+
+  it('refuses a customer associated with a different tenant', async () => {
+    const response = await createSale(saleRequest({ ...SCREEN_VAT_SALE_BODY, customerId: FOREIGN_CUSTOMER_ID }))
+    expect(response.status).toBe(400)
+    expect(await testDb.select().from(schema.sales)).toHaveLength(0)
+  })
+
+  it('refuses to reprice a checkout that collected cash against an unconfirmed total', async () => {
+    const response = await createSale(saleRequest({
+      ...SCREEN_SERVER_PRICED_SALE_BODY,
+      total: '1.000',
+      amountPaid: '1.000',
+    }))
+    expect(response.status).toBe(400)
+    expect(await testDb.select().from(schema.sales)).toHaveLength(0)
+  })
+
   it('refuses the body of the screen before the fix, the one without the tax', async () => {
     // The body of the screen before the fix: the tax of the document was
     // missing, so the route priced the invoice with its own template and
@@ -438,27 +487,6 @@ describe('The route of the sale accepts the body of the screen of the invoice (P
 
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe('Cart total mismatch. Please refresh and try again.')
-  })
-
-  /**
-   * Review round 2, P1-1: the cashier of a company cannot read the tax
-   * templates of the accounting module. The screen then asks the server to
-   * price the invoice, and the server owns the tax and the total of it.
-   */
-  it('prices the invoice itself when the screen could not read the tax templates', async () => {
-    const response = await createSale(saleRequest({ ...SCREEN_SERVER_PRICED_SALE_BODY }))
-
-    // The route never refuses the invoice of the screen with a mismatch.
-    expect(response.status).toBe(200)
-
-    const [sale] = await testDb.select().from(schema.sales)
-    expect(sale.subtotal).toBe('1.000')
-    expect(sale.taxAmount).toBe('0.050')
-    expect(sale.total).toBe('1.050')
-
-    // The tax of the line is stored with it (review round 2, P1-2).
-    const [line] = await testDb.select().from(schema.saleItems)
-    expect(line.taxAmount).toBe('0.050')
   })
 
   /**
@@ -549,19 +577,12 @@ describe('The route of the sale accepts the body of the screen of the invoice (P
     }
   })
 
-  /**
-   * Review round 2, P1-1: the server that prices the invoice owns the tax of
-   * every line.
-   *
-   * A screen that asks the server to price the invoice sends no tax of its
-   * own. A screen that sends a tax of its own beside the flag would have that
-   * tax stored with the line, and the sale would not be the sale the server
-   * priced.
-   */
-  it('stores the tax it computed with the line when it prices the invoice itself', async () => {
+  it('stores authoritative line tax and allocates the invoice discount before VAT', async () => {
     const response = await createSale(
       saleRequest({
-        ...SCREEN_SERVER_PRICED_SALE_BODY,
+        ...SCREEN_VAT_SALE_BODY,
+        discount: '0.100',
+        total: '0.945',
         cartItems: [
           {
             itemId: SCREEN_SALE_IDS.itemId,
@@ -582,14 +603,28 @@ describe('The route of the sale accepts the body of the screen of the invoice (P
     expect(response.status).toBe(200)
 
     const [sale] = await testDb.select().from(schema.sales)
-    expect(sale.taxAmount).toBe('0.050')
-    expect(sale.total).toBe('1.050')
+    expect(sale.taxAmount).toBe('0.045')
+    expect(sale.total).toBe('0.945')
 
     const [line] = await testDb.select().from(schema.saleItems)
     // The tax of the line is the tax the server computed.
-    expect(line.taxAmount).toBe('0.050')
+    expect(line.taxAmount).toBe('0.045')
     expect(Number(line.taxRate)).toBe(5)
     expect(line.taxTemplateId).toBe(SCREEN_SALE_IDS.taxTemplateId)
+  })
+
+  it('stores a line discount and applies VAT only to the discounted line', async () => {
+    const response = await createSale(saleRequest({
+      ...SCREEN_VAT_SALE_BODY,
+      cartItems: [{ ...SCREEN_VAT_SALE_BODY.cartItems[0], discount: 0.1 }],
+      subtotal: '0.900',
+      total: '0.945',
+    }))
+    expect(response.status).toBe(200)
+    const [sale] = await testDb.select().from(schema.sales)
+    const [line] = await testDb.select().from(schema.saleItems)
+    expect(sale).toMatchObject({ subtotal: '0.900', taxAmount: '0.045', total: '0.945' })
+    expect(line).toMatchObject({ total: '0.900', discount: '0.100', taxAmount: '0.045' })
   })
 
   it('writes nothing when the body of the screen is refused', async () => {

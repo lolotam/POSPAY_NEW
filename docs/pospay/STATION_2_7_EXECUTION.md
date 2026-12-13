@@ -1350,5 +1350,3 @@ not touched by this round.
 
 The seven deviations are written in the Complexity Tracking of `plan.md` now
 (the findings P3-11 of the round 1 ask for it).
-
-

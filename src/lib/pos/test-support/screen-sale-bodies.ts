@@ -77,9 +77,6 @@ export const SCREEN_VAT_SALE_BODY = {
       includedInPrice: false,
     },
   ],
-  // The screen could read the tax templates of the company, so it priced the
-  // invoice itself (review round 2, P1-1).
-  taxComputedOnServer: false,
   total: '1.050',
   amountPaid: 0,
   paymentMethod: 'cash',
@@ -87,13 +84,8 @@ export const SCREEN_VAT_SALE_BODY = {
 } as const
 
 /**
- * The body the screen sends when it could not read the tax templates of the
- * company (review round 2, P1-1).
- *
- * A cashier has no `viewAccounting`, so the accounting module refuses the
- * read of the templates. The screen then asks the server to price the
- * invoice: it sends no tax and no total of its own, and the server computes
- * the tax of the document and of every line of it.
+ * The old fallback payload from review round 2. A stale client may still send
+ * it, so the route tests confirm that it cannot override the submitted total.
  */
 export const SCREEN_SERVER_PRICED_SALE_BODY = {
   customerId: SCREEN_SALE_IDS.customerId,

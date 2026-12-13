@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { recipes } from '@/lib/db/schema'
-import { ilike, sql, or } from 'drizzle-orm'
+import { items, recipes } from '@/lib/db/schema'
+import { and, eq, ilike, inArray, sql, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -12,7 +12,8 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { recipesListSchema, createRecipeSchema } from '@/lib/validation/schemas/restaurant'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { mulMoney, sumMoney } from '@/lib/money'
+import { recipeTotalCost } from '@/lib/recipes/cost'
+import { readRecipeIngredients } from '@/lib/recipes/ingredients'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET all recipes for the tenant (with pagination)
@@ -29,15 +30,15 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      const currency = await getTenantCurrency(db, session.user.tenantId)
-      // Build where clause (tenantId filter handled by RLS)
+      const tenantId = session.user.tenantId
+      const currency = await getTenantCurrency(db, tenantId)
       const escaped = search ? escapeLikePattern(search) : ''
-      const whereClause = search
+      const whereClause = and(eq(recipes.tenantId, tenantId), search
         ? or(
             ilike(recipes.name, `%${escaped}%`),
             ilike(recipes.description, `%${escaped}%`)
           )
-        : undefined
+        : undefined)
 
       // Get total count for pagination
       const [{ count: totalCount }] = await db
@@ -49,37 +50,40 @@ export async function GET(request: NextRequest) {
       const limit = all ? 1000 : Math.min(pageSize, 100)
       const offset = all ? undefined : (page - 1) * pageSize
 
-      // Get recipes with relations
+      // Get the page before loading its items and ingredients.
       const result = await db.query.recipes.findMany({
         where: whereClause,
-        with: {
-          item: true,
-          ingredients: {
-            with: {
-              ingredientItem: true,
-            },
-            orderBy: (recipeIngredients, { asc }) => [asc(recipeIngredients.sortOrder)],
-          },
-        },
         orderBy: (recipes, { asc }) => [asc(recipes.name)],
         limit,
         offset,
       })
 
-      // Calculate totalCost for each recipe from ingredients
-      const recipesWithCost = result.map(recipe => {
-        const lineCosts = recipe.ingredients.map(ingredient => {
-          const ingredientCost = ingredient.ingredientItem?.costPrice || '0'
-          const qty = parseFloat(ingredient.quantity)
-          const wastePercent = parseFloat(ingredient.wastePercentage || '0')
-          // Adjust quantity for waste: effective qty = qty / (1 - waste%)
-          const effectiveQty = wastePercent > 0 ? qty / (1 - wastePercent / 100) : qty
-          return mulMoney(ingredientCost, effectiveQty, currency)
-        })
+      const itemIds = [...new Set(result.flatMap((recipe) => recipe.itemId ? [recipe.itemId] : []))]
+      const [linkedItems, ingredientRows] = await Promise.all([
+        itemIds.length ? db.query.items.findMany({
+          where: and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)),
+        }) : [],
+        readRecipeIngredients(db, tenantId, result.map((recipe) => recipe.id)),
+      ])
+      const itemById = new Map(linkedItems.map((item) => [item.id, item]))
+      const ingredientsByRecipe = new Map<string, typeof ingredientRows>()
+      for (const ingredient of ingredientRows) {
+        const recipeLines = ingredientsByRecipe.get(ingredient.recipeId)
+        if (recipeLines) recipeLines.push(ingredient)
+        else ingredientsByRecipe.set(ingredient.recipeId, [ingredient])
+      }
 
+      const recipesWithCost = result.map((recipe) => {
+        const ingredients = ingredientsByRecipe.get(recipe.id) ?? []
         return {
           ...recipe,
-          totalCost: sumMoney(lineCosts, currency),
+          item: itemById.get(recipe.itemId ?? '') ?? null,
+          ingredients,
+          totalCost: recipeTotalCost(ingredients.map((ingredient) => ({
+            costPrice: ingredient.ingredientItem?.costPrice ?? '0',
+            quantity: ingredient.quantity,
+            wastePercent: ingredient.wastePercentage ?? '0',
+          })), currency),
         }
       })
 
@@ -123,6 +127,14 @@ export async function POST(request: NextRequest) {
       const parsed = await validateBody(request, createRecipeSchema)
       if (!parsed.success) return parsed.response
       const { name, description, itemId, yieldQuantity, yieldUnit, preparationTime, instructions } = parsed.data
+
+      if (itemId) {
+        const item = await db.query.items.findFirst({
+          where: and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)),
+          columns: { id: true },
+        })
+        if (!item) return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      }
 
       const [newRecipe] = await db.insert(recipes).values({
         tenantId: session!.user.tenantId,

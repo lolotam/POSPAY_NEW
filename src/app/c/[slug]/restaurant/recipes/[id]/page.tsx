@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
 import { recipeLineCost, recipeTotalCost } from '@/lib/recipes/cost'
-import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { displayAmount, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -150,8 +151,16 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   })
 
   // Add ingredient modal
+  const t = useTranslations('restaurant')
   const [showIngredientModal, setShowIngredientModal] = useState(false)
   const [ingredientForm, setIngredientForm] = useState<IngredientFormData>(INITIAL_INGREDIENT)
+  const ingredientQuantity = Number(ingredientForm.quantity)
+  const ingredientWaste = Number(ingredientForm.wastePercentage)
+  const ingredientCost = Number(ingredientForm.costPerUnit)
+  const wasteIsValid = Number.isFinite(ingredientWaste) && ingredientWaste >= 0 && ingredientWaste <= 100
+  const quantityIsValid = Number.isFinite(ingredientQuantity) && ingredientQuantity > 0
+  const canPreviewIngredient = quantityIsValid && wasteIsValid && ingredientForm.costPerUnit !== '' &&
+    Number.isFinite(ingredientCost) && ingredientCost >= 0
   const [savingIngredient, setSavingIngredient] = useState(false)
 
   // Item search for ingredients
@@ -328,8 +337,13 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       toast.error('Please select an item')
       return
     }
-    if (!ingredientForm.quantity || parseFloat(ingredientForm.quantity) <= 0) {
+    if (!quantityIsValid) {
       toast.error('Quantity must be greater than 0')
+      return
+    }
+
+    if (!wasteIsValid) {
+      toast.error(t('recipeWasteOutOfRange'))
       return
     }
 
@@ -344,9 +358,9 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         // cost price of the item itself, so no cost travels with the request.
         body: JSON.stringify({
           ingredientItemId: ingredientForm.ingredientItemId,
-          quantity: parseFloat(ingredientForm.quantity),
+          quantity: ingredientQuantity,
           unit: ingredientForm.unit,
-          wastePercentage: parseFloat(ingredientForm.wastePercentage) || 0,
+          wastePercentage: ingredientWaste,
         }),
       })
 
@@ -789,7 +803,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               type="button"
               variant="default"
               onClick={handleAddIngredient}
-              disabled={savingIngredient || !ingredientForm.ingredientItemId || !ingredientForm.quantity}
+              disabled={savingIngredient || !ingredientForm.ingredientItemId || !quantityIsValid || !wasteIsValid}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {savingIngredient ? 'Adding...' : 'Add Ingredient'}
@@ -884,7 +898,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 placeholder="0"
               />
               <p className="mt-1 text-xs text-pp-fg-muted">
-                Percentage lost during preparation
+                {wasteIsValid ? 'Percentage lost during preparation' : t('recipeWasteOutOfRange')}
               </p>
             </div>
             <div>
@@ -909,7 +923,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               (`src/lib/recipes/cost.ts`), the same module the route of the
               recipe reads, so the preview and the answer of the route are the
               same number. A waste of 100% never breaks the screen. */}
-          {ingredientForm.quantity && ingredientForm.costPerUnit && (
+          {canPreviewIngredient && (
             <div className="bg-pp-surface-2 rounded-md p-3 text-sm">
               <div className="flex justify-between text-pp-fg-soft">
                 <span>Base cost:</span>
@@ -917,8 +931,8 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                   <bdi>
                     {displayMoney(
                       mulMoney(
-                        toAmountText(ingredientForm.costPerUnit),
-                        toAmountText(ingredientForm.quantity),
+                        displayAmount(ingredientCost),
+                        displayAmount(ingredientQuantity),
                         currency,
                       ),
                       currency,
@@ -927,7 +941,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                   </bdi>
                 </span>
               </div>
-              {parseFloat(ingredientForm.wastePercentage) > 0 && (
+              {ingredientWaste > 0 && (
                 <div className="flex justify-between text-pp-fg-soft mt-1">
                   <span>With waste ({ingredientForm.wastePercentage}%):</span>
                   <span className="font-medium text-pp-fg tabular-nums">
@@ -935,9 +949,9 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                       {displayMoney(
                         recipeLineCost(
                           {
-                            costPrice: toAmountText(ingredientForm.costPerUnit),
-                            quantity: toAmountText(ingredientForm.quantity),
-                            wastePercent: ingredientForm.wastePercentage,
+                            costPrice: displayAmount(ingredientCost),
+                            quantity: displayAmount(ingredientQuantity),
+                            wastePercent: displayAmount(ingredientWaste),
                           },
                           currency,
                         ),

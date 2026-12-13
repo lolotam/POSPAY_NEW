@@ -24,6 +24,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
 const { PGlite } = (
@@ -260,6 +261,15 @@ describe('The read of the branches of the register (PGlite, review round 1, P2-8
     expect(body[0].timezone).toBe('Asia/Kuwait')
     // The branch of the other company never comes out.
     expect(body.some((row: { id: string }) => row.id === BRANCH_B_ID)).toBe(false)
+  })
+
+  it.each(['waiter', 'dealer_sales'])('supplies receipt time zones to a %s within the tenant', async (role) => {
+    const session = buildSession(TENANT_A_ID)
+    mockAuthWithCompany.mockResolvedValue({ ...session, user: { ...session.user, role, isOwner: false } })
+    const response = await getBranchOptions(new NextRequest('http://localhost/api/branches/options?includeInactive=true'))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([expect.objectContaining({ id: BRANCH_A_ID, timezone: 'Asia/Kuwait' })])
   })
 
   it('answers the branches of the other company to the other company only', async () => {

@@ -1,4 +1,5 @@
 {
+  "recipeWasteOutOfRange": "يجب أن تكون نسبة الهدر بين 0% و100%.",
   "orderStatus": {
     "open": "مفتوح",
     "closed": "مغلق",

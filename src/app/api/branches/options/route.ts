@@ -32,9 +32,11 @@ export async function GET(request?: NextRequest) {
     const customRoleId = (session.user as Record<string, unknown>).customRoleId as
       | string
       | undefined
+    const includeInactive = request?.nextUrl.searchParams.get('includeInactive') === 'true'
     const canReadBranches =
       hasPermission(session.user.role, 'viewReports', tenantId, customRoleId) ||
-      hasPermission(session.user.role, 'managePOS', tenantId, customRoleId)
+      hasPermission(session.user.role, 'managePOS', tenantId, customRoleId) ||
+      (includeInactive && hasPermission(session.user.role, 'createSales', tenantId, customRoleId))
     if (!canReadBranches) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
@@ -49,8 +51,6 @@ export async function GET(request?: NextRequest) {
       // 2, P2-10): the receipt of a sale of a branch that was closed prints
       // the day and the hour of that branch, and the zone of a closed branch
       // is not in the list of the switcher.
-      const includeInactive = request?.nextUrl.searchParams.get('includeInactive') === 'true'
-
       const rows = await db
         .select({
           id: branches.id,

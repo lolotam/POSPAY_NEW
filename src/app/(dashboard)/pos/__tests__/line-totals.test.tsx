@@ -251,6 +251,24 @@ afterEach(() => {
 })
 
 describe('The totals of the register of the old POS (station 2.7d)', () => {
+  it('blocks payment when tax context cannot be read and retries successfully', async () => {
+    taxContextState.value = null
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>)
+    const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+    await user.click(await screen.findByRole('button', { name: /Held Sale/i }))
+    await user.click(await screen.findByRole('button', { name: /Recall/i }))
+    expect(screen.getByRole('button', { name: 'Pay' })).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/sales' && init?.method === 'POST')).toBe(false)
+
+    taxContextState.value = { templates: [], defaultTemplateId: null }
+    await user.click(retry)
+    const pay = screen.getByRole('button', { name: 'Pay' })
+    await waitFor(() => expect(pay).toBeEnabled())
+    await user.click(pay)
+    expect(await screen.findByRole('button', { name: 'Complete Sale' })).toBeVisible()
+  })
+
   it('sends the subtotal and the total the route of the sale computes', async () => {
     const user = userEvent.setup({ delay: null })
 

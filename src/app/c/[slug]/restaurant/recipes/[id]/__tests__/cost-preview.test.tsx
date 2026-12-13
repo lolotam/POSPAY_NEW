@@ -148,7 +148,10 @@ function ingredientInputs(): HTMLInputElement[] {
 }
 
 describe('The preview of the cost of a recipe (station 2.7d)', () => {
-  it('reads the line the way the route of the recipe reads it', async () => {
+  it.each([
+    ['2.76', '18.4', '0.863'],
+    ['1e1', '5e0', '2.684'],
+  ])('prices quantity %s and waste %s', async (quantityInput, wasteInput, expected) => {
     const user = userEvent.setup({ delay: null })
 
     // The page reads its parameters with `use`: the render waits for them.
@@ -170,16 +173,11 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
     await user.click(await screen.findByRole('button', { name: /^Flour/ }))
 
     const [quantity, waste] = ingredientInputs()
-    fireEvent.change(quantity, { target: { value: '2.76' } })
-    fireEvent.change(waste, { target: { value: '18.4' } })
+    fireEvent.change(quantity, { target: { value: quantityInput } })
+    fireEvent.change(waste, { target: { value: wasteInput } })
 
     // The route of the recipe: the price of the line times the quantity that
     // is needed, divided by the share that is left after the waste.
-    const expected = recipeLineCost(
-      { costPrice: FLOUR.costPrice, quantity: '2.76', wastePercent: '18.4' },
-      'KWD',
-    )
-    expect(expected).toBe('0.863')
 
     // The preview of the screen carries the symbol of the currency.
     const shown = displayMoney(expected, 'KWD', { symbol: true })
@@ -188,8 +186,15 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
     })
     // The cost without the waste is the cost of the quantity that is needed.
     expect(
-      screen.getByText(displayMoney(mulMoney(FLOUR.costPrice, '2.76', 'KWD'), 'KWD', { symbol: true })),
+      screen.getByText(displayMoney(mulMoney(FLOUR.costPrice, Number(quantityInput), 'KWD'), 'KWD', { symbol: true })),
     ).toBeInTheDocument()
+
+    for (const invalid of ['-1', '101']) {
+      fireEvent.change(waste, { target: { value: invalid } })
+      expect(screen.getByText('Waste must be between 0% and 100%.')).toBeVisible()
+      expect(screen.getByRole('dialog')).toContainElement(waste)
+      expect(screen.getAllByRole('button', { name: 'Add Ingredient' }).at(-1)).toBeDisabled()
+    }
   })
 
   it('does not fall over when the whole quantity is lost', async () => {

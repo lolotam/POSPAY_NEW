@@ -118,7 +118,7 @@ export async function recalculateDocumentTax(
     ? [] // Transaction template overrides everything, skip item lookup
     : lineItems.map((li) => li.itemId).filter((id): id is string => !!id)
   const itemTemplateMap = itemIds.length > 0
-    ? await resolveTaxTemplatesForItems(db, itemIds)
+    ? await resolveTaxTemplatesForItems(db, itemIds, tenantId)
     : new Map<string, null>()
 
   // 4. Calculate per-item tax

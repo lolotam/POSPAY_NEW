@@ -73,6 +73,20 @@ describe('the totals of the work order the screen shows', () => {
     expect(totals.partsTotal).toBe('1.233')
   })
 
+  it('keeps a saved discount when repricing an edited part with its own template', () => {
+    const itemTemplate = { ...TEMPLATE, id: 'tt-item', items: [{ ...TEMPLATE.items[0], rate: 10 }] }
+    const totals = workOrderScreenTotals({
+      services: [],
+      parts: [{ quantity: 2, unitPrice: 1, total: '0.800', discount: '0.200', isDirty: true, taxTemplateId: itemTemplate.id }],
+      currency: 'KWD',
+      templates: new Map([[itemTemplate.id, itemTemplate]]),
+      defaultTemplate: TEMPLATE,
+    })
+    expect(totals.partsTotal).toBe('1.800')
+    expect(totals.tax).toBe('0.180')
+    expect(totals.total).toBe('1.980')
+  })
+
   it('adds the tax that is not in the price to the total', () => {
     const totals = workOrderScreenTotals({
       services: [{ hours: 1, rate: 2, amount: '2.000' }],

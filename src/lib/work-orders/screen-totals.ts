@@ -15,7 +15,7 @@
  * route read the same number.
  */
 
-import { addMoney, mulMoney, roundMoney, sumMoney } from '@/lib/money'
+import { addMoney, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import {
   aggregateTaxBreakdownForCurrency,
   calculateItemTaxForCurrency,
@@ -31,6 +31,7 @@ export interface WorkOrderPartLine {
   unitPrice: number | string
   /** The total the server stored for the line. */
   total?: number | string | null
+  discount?: number | string | null
   /** Whether the line was edited on the screen. */
   isDirty?: boolean
   /** Whether the line was added on the screen. */
@@ -65,7 +66,7 @@ export function workOrderPartTotal(part: WorkOrderPartLine, currency: string): s
   if (!part.isDirty && !part.isNew && part.total !== undefined && part.total !== null) {
     return roundMoney(part.total, currency)
   }
-  return mulMoney(part.unitPrice, part.quantity, currency)
+  return subMoney(mulMoney(part.unitPrice, part.quantity, currency), part.discount ?? '0', currency)
 }
 
 /** The total of one line of the labour. */
@@ -117,10 +118,12 @@ export function workOrderScreenTotals(input: {
 
   const breakdowns: TaxBreakdownItem[][] = []
   for (const part of input.parts) {
+    const lineTotal = workOrderPartTotal(part, currency)
+    if (Number(lineTotal) <= 0) continue
     const template =
       (part.taxTemplateId ? templates.get(part.taxTemplateId) : undefined) ?? defaultTemplate
     const result = calculateItemTaxForCurrency(
-      workOrderPartTotal(part, currency),
+      lineTotal,
       currency,
       template,
       false,

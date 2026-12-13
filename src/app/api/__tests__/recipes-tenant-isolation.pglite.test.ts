@@ -93,12 +93,16 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 import { authWithCompany } from '@/lib/auth'
 import {
   DELETE as deleteRecipe,
+  GET as getRecipe,
   PUT as updateRecipe,
 } from '@/app/api/recipes/[id]/route'
 import {
   DELETE as deleteIngredient,
   PUT as updateIngredient,
 } from '@/app/api/recipes/[id]/ingredients/[ingredientId]/route'
+
+import { GET as listRecipes, POST as createRecipe } from '@/app/api/recipes/route'
+import { GET as getIngredients } from '@/app/api/recipes/[id]/ingredients/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
@@ -282,6 +286,45 @@ describe('The recipe and its lines never reach another company (PGlite, review r
 
   beforeEach(() => {
     jest.clearAllMocks()
+  })
+
+  it('refuses a foreign item on the recipe itself', async () => {
+    mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A_ID))
+    const response = await updateRecipe(
+      jsonRequest(`http://localhost/api/recipes/${RECIPE_A_ID}`, 'PUT', { name: 'Recipe of A', itemId: ITEM_B_ID }),
+      { params: Promise.resolve({ id: RECIPE_A_ID }) },
+    )
+    expect(response.status).toBe(404)
+    const createResponse = await createRecipe(jsonRequest('http://localhost/api/recipes', 'POST', { name: 'Foreign link', itemId: ITEM_B_ID }))
+    expect(createResponse.status).toBe(404)
+    const recipe = await testDb.query.recipes.findFirst({ where: eq(schema.recipes.id, RECIPE_A_ID) })
+    expect(recipe?.itemId).toBeNull()
+  })
+
+  it('omits foreign item data from legacy recipe and ingredient references', async () => {
+    await testDb.update(schema.recipes).set({ itemId: ITEM_B_ID }).where(eq(schema.recipes.id, RECIPE_A_ID))
+    await testDb.update(schema.recipeIngredients).set({ ingredientItemId: ITEM_B_ID }).where(eq(schema.recipeIngredients.id, LINE_A_ID))
+    try {
+      mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A_ID))
+      const context = { params: Promise.resolve({ id: RECIPE_A_ID }) }
+      const url = `http://localhost/api/recipes/${RECIPE_A_ID}`
+      const recipe = await getRecipe(new NextRequest(url), context)
+      const list = await listRecipes(new NextRequest('http://localhost/api/recipes?all=true'))
+      const ingredients = await getIngredients(new NextRequest(`${url}/ingredients`), context)
+      expect(recipe.status).toBe(200)
+      expect(ingredients.status).toBe(200)
+      expect(await recipe.json()).toMatchObject({
+        item: null, ingredients: [{ ingredientItem: null }], totalCost: '0.000',
+      })
+      expect(list.status).toBe(200)
+      expect(await list.json()).toEqual([expect.objectContaining({
+        id: RECIPE_A_ID, item: null, ingredients: [expect.objectContaining({ ingredientItem: null })], totalCost: '0.000',
+      })])
+      expect(await ingredients.json()).toEqual([expect.objectContaining({ ingredientItem: null })])
+    } finally {
+      await testDb.update(schema.recipes).set({ itemId: null }).where(eq(schema.recipes.id, RECIPE_A_ID))
+      await testDb.update(schema.recipeIngredients).set({ ingredientItemId: ITEM_A_ID }).where(eq(schema.recipeIngredients.id, LINE_A_ID))
+    }
   })
 
   it('refuses the item of another company when a line is updated', async () => {

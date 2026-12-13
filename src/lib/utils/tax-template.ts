@@ -164,11 +164,11 @@ export function calculateItemTaxForCurrency(
 
 /**
  * Aggregate multiple per-item tax breakdowns into a single summary.
- * Groups by accountId and sums the amounts exactly. Useful for GL posting and
- * sale-level storage.
+ * Groups by account and price inclusion and sums the amounts exactly.
+ * The summary supports GL posting and sale-level storage.
  *
  * The summary is the tax of the DOCUMENT, not of one component: several
- * components of several lines are summed into one entry per account, so an
+ * components of several lines can share one entry, so an
  * entry has no component of its own. The stable id of a component is therefore
  * never written here — it belongs to the breakdown of the line, where every
  * amount still names its own component.
@@ -181,7 +181,7 @@ export function aggregateTaxBreakdownForCurrency(
 
   for (const breakdown of breakdowns) {
     for (const item of breakdown) {
-      const key = item.accountId || '__no_account__'
+      const key = `${item.accountId ?? '__no_account__'}:${item.includedInPrice}`
       const existing = map.get(key)
       if (existing) {
         existing.amount = Number(
