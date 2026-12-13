@@ -79,14 +79,23 @@ export function SalonStatementDetailScreen() {
   // paginated, so the reviewer reaches the last event of it before approving.
   const [eventsPage, setEventsPage] = useState(1)
   const [eventsPageSize, setEventsPageSize] = useState(PAGE_SIZE)
+  // The number of the request that is on its way. The answers of the
+  // evidence are not ordered: a late answer of an older request never
+  // overwrites the answer of a newer one, so the evidence always shows the
+  // page the reader asked for last (P2-4 of the review of the station).
+  const request = useRef(0)
 
   const load = useCallback(async () => {
     if (!id) return
+    const answer = request.current + 1
+    request.current = answer
     setLoading(true)
     try {
       const response = await fetch(
         `/api/salon-statements/${id}?page=${eventsPage}&pageSize=${eventsPageSize}`,
       )
+      // The answer of an older request is late: it is dropped.
+      if (answer !== request.current) return
       if (response.status === 403) {
         setState('denied')
         setDetail(null)
@@ -103,16 +112,34 @@ export function SalonStatementDetailScreen() {
         return
       }
       const body = (await response.json()) as StatementDetail
+      // The answer of an older request is late: it is dropped.
+      if (answer !== request.current) return
+
+      const size = Math.max(1, body.events?.pageSize ?? eventsPageSize)
+      const total = body.events?.total ?? 0
+      const pages = Math.max(1, Math.ceil(total / size))
+      const answeredPage = body.events?.page ?? eventsPage
+
+      // The evidence shrank while the reader was on its last page: the page is
+      // gone, and the screen returns to the last page that exists instead of
+      // showing an empty evidence (P2-4 of the review of the station).
+      if (answeredPage > pages && (body.events?.items?.length ?? 0) === 0) {
+        setEventsPageSize(size)
+        setEventsPage(pages)
+        return
+      }
+
       setDetail(body)
       // The answer is the authority on the pagination of the evidence.
-      setEventsPage(body.events?.page ?? eventsPage)
+      setEventsPage(answeredPage)
       setEventsPageSize(body.events?.pageSize ?? eventsPageSize)
       setState('ready')
     } catch {
+      if (answer !== request.current) return
       setState('failed')
       setDetail(null)
     } finally {
-      setLoading(false)
+      if (answer === request.current) setLoading(false)
     }
   }, [eventsPage, eventsPageSize, id])
 

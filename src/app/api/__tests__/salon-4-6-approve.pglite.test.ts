@@ -103,6 +103,8 @@ import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { salonStatementReviewDigest } from '@/lib/commissions/statements/review'
 import { lastDayOfMonth } from '@/lib/commissions/statements/prepare'
 import { sumThousandths } from '@/lib/commissions/statements/money'
+import { approveSalonStatement } from '@/lib/commissions/statements/approve'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -256,6 +258,73 @@ async function linesOf(
       ' WHERE tenant_id = $1 AND payout_id = $2 ORDER BY event_id NULLS LAST, carry_from_id NULLS LAST',
     [ids.tenantA, id],
   )
+}
+
+/**
+ * The identity of the membership of a statement: the identifier of every line
+ * and whether it is claimed.
+ *
+ * The suites of the station read the membership of a statement after a refusal
+ * and assert that it is exactly what it was: the identifiers and the COUNT of
+ * the lines, never a predicate over a list that may be empty (a list of zero
+ * lines satisfies "every line is unclaimed" without proving anything).
+ */
+async function membershipIdentityOf(
+  id: string,
+): Promise<Array<{ id: string; claimed: boolean }>> {
+  const lines = await linesOf(id)
+  return lines.map((line) => ({
+    id: String(line.event_id ?? line.carry_from_id),
+    claimed: line.claimed,
+  }))
+}
+
+/**
+ * The text of a raw statement of the tenant handle, as the driver builds it.
+ */
+function sqlTextOf(query: unknown): string {
+  const chunks = (query as { queryChunks?: unknown[] }).queryChunks
+  if (!Array.isArray(chunks)) return ''
+  const parts: string[] = []
+  for (const chunk of chunks) {
+    const value = (chunk as { value?: unknown }).value
+    if (typeof value === 'string') parts.push(value)
+    else if (Array.isArray(value)) {
+      parts.push(value.filter((part) => typeof part === 'string').join(''))
+    }
+  }
+  return parts.join(' ')
+}
+
+/**
+ * The tenant handle that fails the claim of the membership with the error of
+ * the driver.
+ *
+ * The driver of PostgreSQL reports a unique violation with the code and the
+ * name of the index in the CAUSE of the error it throws, and the error of the
+ * claim carries neither at its own level. The handle below raises exactly
+ * that error at the claim of the membership, so the branch of the savepoint
+ * is the one of the production.
+ */
+function withClaimConflict(db: TenantDb, error: Error): TenantDb {
+  return new Proxy(db, {
+    get(target, property, receiver) {
+      if (property === 'execute') {
+        return async (query: unknown) => {
+          const text = sqlTextOf(query).toUpperCase()
+          if (text.includes('UPDATE SALON_STATEMENT_LINES') && text.includes('SET CLAIMED = TRUE')) {
+            throw error
+          }
+          const execute = Reflect.get(target, property, receiver) as (
+            statement: unknown,
+          ) => Promise<unknown>
+          return execute.call(target, query)
+        }
+      }
+      const value = Reflect.get(target, property, receiver)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
 }
 
 async function countOf(text: string, params: unknown[]): Promise<number> {
@@ -439,6 +508,8 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
 
     const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
 
     // An additional qualifying event arrived after the review.
     fixture.setOperationInstant('2026-11-11T09:00:00.000Z')
@@ -452,7 +523,12 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     // Nothing was written: the statement is still the draft it was.
     const untouched = await headerOf(draft.id)
     expect(untouched).toMatchObject({ status: 'draft', disposition: null, approved_by: null, approved_at: null })
-    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+    // The membership is exactly the one of the draft: the same identifiers and
+    // the same count, and not one of its lines is claimed.
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
 
     // The refreshed evidence answers with another digest, and that one approves.
     const refreshed = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
@@ -501,6 +577,8 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     await earn(ids.stylistA, ids.branchKuwait, '125.000')
     fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
     const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
 
     // The payer holds manageAccounting and not manageCommissions (Q4 A).
     await actAs(ids.payerA, ids.tenantA)
@@ -535,9 +613,13 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
       }
     }
 
-    // No refused actor changed anything.
+    // No refused actor changed anything: the header and the membership of
+    // the draft are exactly what they were.
     expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
-    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
   })
 
   it('answers an unknown, a foreign and a legacy statement like a statement that does not exist', async () => {
@@ -631,6 +713,8 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     await earn(ids.stylistA, ids.branchKuwait, '125.000')
     fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
     const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
 
     const invalid: unknown[] = [
       {},
@@ -675,9 +759,13 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     expect(malformed.status).toBe(400)
     expect(String((await jsonOf(malformed)).code ?? '')).toBe('INVALID_REQUEST')
 
-    // No refused request approved anything.
+    // No refused request approved anything: the header and the membership of
+    // the draft are exactly what they were.
     expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
-    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
   })
 
   it('records one approval for a replayed key and refuses a conflicting retry', async () => {
@@ -985,6 +1073,8 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     await earn(ids.stylistA, ids.branchKuwait, '125.000')
     fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
     const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
 
     // The company moved the manager to a role without manageCommissions; his
     // session still carries the role he had, and his membership and his
@@ -996,8 +1086,172 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
     const body = await jsonOf<Record<string, unknown>>(response)
     expect(String(body.code ?? '')).toBe('FORBIDDEN')
 
-    // Nothing was approved and no evidence was claimed.
+    // Nothing was approved and no evidence was claimed: the header and the
+    // membership of the draft are exactly what they were.
     expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
-    expect((await linesOf(draft.id)).every((line) => line.claimed === false)).toBe(true)
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
+  })
+
+  // ---------------------------------------------------------------------
+  // Station 4.6, the findings of the second review of the station.
+  // ---------------------------------------------------------------------
+
+  /**
+   * The actor of the station holds a custom role whose base role carries no
+   * permission of the station, and the company granted manageCommissions to
+   * that role with an override.
+   */
+  async function giveCustomRoleWithManageCommissions(): Promise<string> {
+    const customRoleId = randomUUID()
+    await fixture.query(
+      'INSERT INTO public.custom_roles (id, tenant_id, name, slug, base_role)' +
+        ' VALUES ($1, $2, $3, $4, $5)',
+      [
+        customRoleId,
+        ids.tenantA,
+        'Salon accountant',
+        'salon-accountant-' + customRoleId.slice(0, 8),
+        'cashier',
+      ],
+    )
+    await fixture.query(
+      'INSERT INTO public.role_permission_overrides (id, tenant_id, custom_role_id, permission_key,' +
+        ' is_granted) VALUES ($1, $2, $3, $4, true)',
+      [randomUUID(), ids.tenantA, customRoleId, 'manageCommissions'],
+    )
+    await fixture.query(
+      "UPDATE public.users SET role = 'cashier', custom_role_id = $1 WHERE id = $2",
+      [customRoleId, ids.managerA],
+    )
+    return customRoleId
+  }
+
+  /** The company revokes the permission of the custom role of the actor. */
+  async function revokeManageCommissions(customRoleId: string): Promise<void> {
+    await fixture.query(
+      'UPDATE public.role_permission_overrides SET is_granted = false' +
+        ' WHERE tenant_id = $1 AND custom_role_id = $2 AND permission_key = $3',
+      [ids.tenantA, customRoleId, 'manageCommissions'],
+    )
+  }
+
+  it('refuses an approval when the permission of the custom role of the actor was revoked', async () => {
+    const customRoleId = await giveCustomRoleWithManageCommissions()
+    await actAs(ids.managerA, ids.tenantA)
+
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchDubai, '25.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+
+    const november = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const december = await prepareDraft({ userId: ids.stylistA, month: '2026-12' })
+
+    // The override of the custom role is the only thing that opens the
+    // operation: the base role of the actor carries none of it.
+    const approved = await approve(november.id, { reviewDigest: november.reviewDigest })
+    expect(approved.status).toBe(200)
+
+    // The company revokes the permission of the role. The custom role of the
+    // actor is the same one, his session stays open and his membership stays
+    // active: only the permission changed.
+    await revokeManageCommissions(customRoleId)
+
+    const refused = await approve(december.id, { reviewDigest: december.reviewDigest })
+    expect(refused.status).toBe(403)
+    const body = await jsonOf<Record<string, unknown>>(refused)
+    expect(String(body.code ?? '')).toBe('FORBIDDEN')
+
+    // Nothing was approved and no evidence was claimed.
+    expect(await headerOf(december.id)).toMatchObject({ status: 'draft', approved_by: null })
+    const membership = await membershipIdentityOf(december.id)
+    expect(membership.length).toBeGreaterThan(0)
+    expect(membership.every((line) => line.claimed === false)).toBe(true)
+  })
+
+  it('refuses the replay of an approval when the permission of the custom role was revoked', async () => {
+    const customRoleId = await giveCustomRoleWithManageCommissions()
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const key = randomUUID()
+    const first = await approve(draft.id, { reviewDigest: draft.reviewDigest }, { 'Idempotency-Key': key })
+    expect(first.status).toBe(200)
+
+    // The permission of the role is revoked after the approval.
+    await revokeManageCommissions(customRoleId)
+
+    // The stored answer is not released to a person who lost the permission.
+    const replay = await approve(draft.id, { reviewDigest: draft.reviewDigest }, { 'Idempotency-Key': key })
+    expect(replay.status).toBe(403)
+    const body = await jsonOf<Record<string, unknown>>(replay)
+    expect(String(body.code ?? '')).toBe('FORBIDDEN')
+    // The refusal discloses nothing of the stored answer.
+    expect(JSON.stringify(body)).not.toContain(draft.reviewDigest)
+  })
+
+  it('refuses the operation when the permissions of the company cannot be read', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+
+    // The permissions of the company cannot be read any more: the operation is
+    // refused, it is never admitted on a guess (fail closed).
+    await fixture.exec('REVOKE SELECT ON public.role_permission_overrides FROM app_user')
+
+    const refused = await approve(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(refused.status).toBe(403)
+    const body = await jsonOf<Record<string, unknown>>(refused)
+    expect(String(body.code ?? '')).toBe('FORBIDDEN')
+    expect(await headerOf(draft.id)).toMatchObject({ status: 'draft', approved_by: null })
+  })
+
+  it('answers a claim conflict of the membership with STALE_REVIEW and changes nothing', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const headerBefore = await headerOf(draft.id)
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
+
+    // The driver of PostgreSQL reports a unique violation with the code and
+    // the name of the index in the CAUSE of the error it throws.
+    const cause = Object.assign(
+      new Error('duplicate key value violates unique constraint "salon_line_event_claim_uq"'),
+      { code: '23505', constraint: 'salon_line_event_claim_uq' },
+    )
+    const conflict = new Error('The claim of the membership failed', { cause })
+
+    const result = await fixture.inTenantTransaction(ids.tenantA, '*', async (tx) =>
+      approveSalonStatement(withClaimConflict(tx, conflict), {
+        tenantId: ids.tenantA,
+        actorId: ids.managerA,
+        statementId: draft.id,
+        reviewDigest: draft.reviewDigest,
+      }),
+    )
+
+    // The conflict is a stale review, never a failure of the server.
+    expect(result.kind).toBe('stale_review')
+
+    // The header and the membership of the statement are exactly what they
+    // were: the conflict happened at the claim, and nothing survived it.
+    expect(await headerOf(draft.id)).toEqual(headerBefore)
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
   })
 })

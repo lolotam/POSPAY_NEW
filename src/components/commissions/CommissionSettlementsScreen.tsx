@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Pagination } from '@/components/ui/pagination'
@@ -73,12 +73,21 @@ export function CommissionSettlementsScreen() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(PAGE_SIZE)
   const [total, setTotal] = useState(0)
+  // The number of the request that is on its way. The answers of the queue
+  // are not ordered: a late answer of an older request never overwrites the
+  // answer of a newer one, so the queue always shows the page the reader
+  // asked for last (P2-4 of the review of the station).
+  const request = useRef(0)
 
   const load = useCallback(async () => {
+    const answer = request.current + 1
+    request.current = answer
     try {
       const response = await fetch(
         `/api/salon-statements/payable?page=${page}&pageSize=${pageSize}`,
       )
+      // The answer of an older request is late: it is dropped.
+      if (answer !== request.current) return
       if (!response.ok) {
         // A person who lost the permission while the screen was open reads the
         // refusal and not a failure of the queue (FR-047).
@@ -96,17 +105,37 @@ export function CommissionSettlementsScreen() {
         pageSize?: number
         total?: number
       }
-      setItems(body.items ?? [])
+      // The answer of an older request is late: it is dropped.
+      if (answer !== request.current) return
+
+      const items = body.items ?? []
+      const answeredPage = body.page ?? page
+      const answeredSize = body.pageSize ?? pageSize
+      const answeredTotal = body.total ?? items.length
+      const pages = Math.max(1, Math.ceil(answeredTotal / Math.max(1, answeredSize)))
+
+      // The queue shrank while the reader was on its last page: the page is
+      // gone, and the screen returns to the last page that exists instead of
+      // showing an empty queue (P2-4 of the review of the station).
+      if (answeredPage > pages && items.length === 0) {
+        setTotal(answeredTotal)
+        setPageSize(answeredSize)
+        setPage(pages)
+        return
+      }
+
+      setItems(items)
       // The answer is the authority on the pagination of the queue.
-      setPage(body.page ?? page)
-      setPageSize(body.pageSize ?? pageSize)
-      setTotal(body.total ?? body.items?.length ?? 0)
+      setPage(answeredPage)
+      setPageSize(answeredSize)
+      setTotal(answeredTotal)
       setDenied(false)
       setFailed(false)
     } catch {
+      if (answer !== request.current) return
       setFailed(true)
     } finally {
-      setLoading(false)
+      if (answer === request.current) setLoading(false)
     }
   }, [page, pageSize])
 

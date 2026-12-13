@@ -160,36 +160,38 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : 1
 }
 
+/**
+ * The control characters of Unicode: the ASCII ones and the others, the NEXT
+ * LINE (U+0085) among them. A spreadsheet skips them before it reads the
+ * first effective character, so a formula that follows one is a formula.
+ *
+ * The properties of Unicode are the source of the list, not a hand-written
+ * one: a character that joins the control characters of a later version of
+ * Unicode is covered the day the property covers it (P2-6 of the review of
+ * the station).
+ */
+const CONTROL_CHARACTER = /\p{Cc}/u
+
+/**
+ * The spaces of Unicode: the space separators, the line and the paragraph
+ * separators and the ASCII spaces. A spreadsheet skips them before it reads
+ * the first effective character, so a formula that follows one is a formula
+ * (P2-4 of the review of the station).
+ */
+const SKIPPED_SPACE = /[\p{Zs}\p{Zl}\p{Zp}\s]/u
+
+/**
+ * The format characters of Unicode: the zero width space and the byte order
+ * mark among them. They are invisible, and a spreadsheet skips them as well.
+ */
+const SKIPPED_FORMAT = /\p{Cf}/u
+
 function isControlCharacter(char: string): boolean {
-  const code = char.charCodeAt(0)
-  return code < 32 || code === 127
+  return CONTROL_CHARACTER.test(char)
 }
 
 function isSkippedSpace(char: string): boolean {
-  const code = char.charCodeAt(0)
-  return (
-    code === 32 ||
-    code === 9 ||
-    code === 10 ||
-    code === 11 ||
-    code === 12 ||
-    code === 13 ||
-    code === 160 ||
-    // The Unicode space separators are spaces too: a spreadsheet skips them
-    // before it reads the first effective character, so a formula that
-    // follows one is a formula (P2-4 of the review of the station).
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000 ||
-    // The zero width space and the byte order mark are invisible, and a
-    // spreadsheet skips them as well.
-    code === 0x200b ||
-    code === 0xfeff
-  )
+  return SKIPPED_SPACE.test(char) || SKIPPED_FORMAT.test(char)
 }
 
 /**

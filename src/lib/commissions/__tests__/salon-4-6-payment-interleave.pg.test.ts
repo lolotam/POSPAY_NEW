@@ -344,6 +344,43 @@ async function approvedStatement(company: SeededCompany): Promise<string> {
   return statementId;
 }
 
+/**
+ * The company of the interleaving posts its vouchers: the accounts of the
+ * settlement, the fiscal year and the switch of the company are configured, so
+ * the settlement writes a real voucher (P2-6 of the review of the station).
+ */
+async function enablePosting(company: SeededCompany): Promise<void> {
+  const costId = randomUUID()
+  const bankId = randomUUID()
+  const fiscalYearId = randomUUID()
+  await privileged(
+    company.pool,
+    'INSERT INTO public.chart_of_accounts (id, tenant_id, name, account_number, root_type,' +
+      " account_type, is_group, currency, balance, is_active) VALUES ($1, $2, 'Commission cost'," +
+      " '5101', 'expense', 'expense_account', false, 'KWD', '0.000', true)," +
+      " ($3, $2, 'Bank account', '1102', 'asset', 'bank', false, 'KWD', '0.000', true)",
+    [costId, company.tenantId, bankId],
+  )
+  await privileged(
+    company.pool,
+    'INSERT INTO public.fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)' +
+      " VALUES ($1, $2, 'Station 4.6', '2020-01-01', '2035-12-31', false)",
+    [fiscalYearId, company.tenantId],
+  )
+  await privileged(
+    company.pool,
+    'UPDATE public.accounting_settings SET auto_post_sales = true, current_fiscal_year_id = $2,' +
+      ' default_cogs_account_id = $3, default_bank_account_id = $4 WHERE tenant_id = $1',
+    [company.tenantId, fiscalYearId, costId, bankId],
+  )
+  await privileged(
+    company.pool,
+    'INSERT INTO public.modes_of_payment (id, tenant_id, name, type, method_key,' +
+      ' default_account_id, is_enabled) VALUES ($1, $2, $3, $4, $5, $6, true)',
+    [randomUUID(), company.tenantId, 'Bank transfer', 'bank', 'bank_transfer', bankId],
+  )
+}
+
 suite('station 4.6 review P2-6: the real interleaving of the settlement (PostgreSQL)', () => {
   afterEach(async () => {
     // The pool of a test never outlives it, whatever the test left open.
@@ -476,6 +513,101 @@ suite('station 4.6 review P2-6: the real interleaving of the settlement (Postgre
     expect(entriesAfter.map((entry) => entry.id)).toEqual(
       entriesBefore.map((entry) => entry.id),
     );
+
+    await company.pool.end();
+  });
+
+  it('the settlement that posts its voucher waits on the header lock and is refused after the first commits', async () => {
+    console.log('[interleave] seeding a company that posts');
+    const company = await seedCompany();
+    mockPool = company.pool;
+    await enablePosting(company);
+    console.log('[interleave] posting enabled, preparing and approving');
+    const statementId = await approvedStatement(company);
+
+    const first = await openTenant(company.pool, company.tenantId);
+    const second = await openTenant(company.pool, company.tenantId);
+
+    let reachedLock = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    pauseAfter(first.client, /commission_payouts[\s\S]*FOR UPDATE/i, async () => {
+      reachedLock = true;
+      await gate;
+    });
+
+    let firstResult: Awaited<ReturnType<typeof paySalonStatement>> | null = null;
+    let secondResult: Awaited<ReturnType<typeof paySalonStatement>> | null = null;
+    let firstRun: Promise<Awaited<ReturnType<typeof paySalonStatement>>> | null = null;
+    let secondRun: Promise<Awaited<ReturnType<typeof paySalonStatement>>> | null = null;
+    try {
+      firstRun = paySalonStatement(first.db, {
+        tenantId: company.tenantId,
+        actorId: company.payerId,
+        statementId,
+        paymentReference: 'E2E-FIRST-ON',
+      });
+      await waitFor(() => reachedLock);
+
+      let secondDone = false;
+      secondRun = paySalonStatement(second.db, {
+        tenantId: company.tenantId,
+        actorId: company.payerId,
+        statementId,
+        paymentReference: 'E2E-SECOND-ON',
+      }).then((result) => {
+        secondDone = true;
+        return result;
+      });
+
+      // The lock of the header is real: the second backend waits for it.
+      await waitFor(async () => (await waitingLocks(company.pool, second.pid)) > 0);
+      expect(secondDone).toBe(false);
+
+      release();
+      firstResult = await firstRun;
+      await first.client.query('COMMIT');
+      secondResult = await secondRun;
+      await second.client.query('ROLLBACK');
+    } finally {
+      release();
+      await first.client.query('ROLLBACK').catch(() => undefined);
+      await Promise.allSettled([firstRun, secondRun].filter(Boolean));
+      await second.client.query('ROLLBACK').catch(() => undefined);
+      first.client.release();
+      second.client.release();
+    }
+
+    if (!firstResult || !secondResult) {
+      throw new Error('The interleaving of the settlement did not finish');
+    }
+
+    // The first settlement posted its voucher, the second one was refused.
+    expect(firstResult.kind).toBe('paid');
+    expect(secondResult.kind).toBe('invalid_transition');
+
+    const [header] = await privileged<{ status: string; payment_reference: string | null }>(
+      company.pool,
+      'SELECT status, payment_reference FROM public.commission_payouts WHERE id = $1',
+      [statementId],
+    );
+    expect(header?.status).toBe('paid');
+    expect(header?.payment_reference).toBe('E2E-FIRST-ON');
+
+    // Exactly one voucher, with the two legs of the settlement, and the
+    // accounts of the company moved once.
+    const legs = await privileged<{ account_id: string; debit: string; credit: string }>(
+      company.pool,
+      'SELECT account_id::text AS account_id, debit::text AS debit, credit::text AS credit' +
+        ' FROM public.gl_entries WHERE tenant_id = $1 AND voucher_id = $2::uuid' +
+        ' ORDER BY debit DESC',
+      [company.tenantId, statementId],
+    );
+    expect(legs).toHaveLength(2);
+    expect(legs.find((leg) => leg.debit !== '0.000')?.debit).toBe('10.000');
+    expect(legs.find((leg) => leg.credit !== '0.000')?.credit).toBe('10.000');
 
     await company.pool.end();
   });

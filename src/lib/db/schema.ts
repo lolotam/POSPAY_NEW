@@ -3448,6 +3448,12 @@ export const commissionPayouts = pgTable('commission_payouts', {
               AND ${table.paymentReference} = btrim(${table.paymentReference})
               AND length(${table.paymentReference}) BETWEEN 1 AND 255
               AND ${table.settledAmount} IS NOT NULL AND ${table.settledAmount} > 0
+              -- The settled amount is the exact approved amount rounded at the
+              -- precision of the currency of the statement: the three decimals
+              -- of KWD, BHD and OMR, the two of SAR, AED and QAR. A settlement
+              -- may never settle another amount (P2-3 of the review of the
+              -- station).
+              AND ${table.settledAmount} = round(${table.totalAmount}, CASE WHEN ${table.currency} IN ('KWD', 'BHD', 'OMR') THEN 3 ELSE 2 END)
               AND ${table.autoPosted} IS NOT NULL
               AND (
                 (${table.autoPosted} AND ${table.postingNote} IS NULL)

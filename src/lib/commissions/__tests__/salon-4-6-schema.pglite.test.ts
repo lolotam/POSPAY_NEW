@@ -948,6 +948,104 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
       })
     })
 
+    it('refuses a salon statement that reaches the paid state without an approval', async () => {
+      const statementId = await insertSalonStatement(
+        {
+          tenantId: ids.tenantA,
+          payoutNo: 'PAY-000901',
+          userId: ids.stylistA,
+          periodStart: '2026-02-01',
+          periodEnd: '2026-02-28',
+          status: 'draft',
+          totalAmount: '18.000',
+        },
+        settlement,
+      )
+
+      // The draft is settled without an approval. The evidence of the payment
+      // is complete, so the constraint of the lifecycle accepts it: the guard
+      // of the statement refuses it (P2-3 of the review of the station).
+      await expectRefusedWhateverTheWording(() =>
+        settlement.query(
+          'UPDATE public.commission_payouts SET status = $1, approved_by = $2, approved_at = $3,' +
+            ' disposition = $4, paid_by = $5, paid_at = $6, payment_method = $7,' +
+            ' payment_reference = $8, settled_amount = $9, auto_posted = $10 WHERE id = $11',
+          [
+            'paid',
+            ids.managerA,
+            '2026-03-01T07:00:00.000Z',
+            'payable',
+            ids.payerA,
+            '2026-03-02T07:00:00.000Z',
+            'bank_transfer',
+            'BANK-20260302-001',
+            '18.000',
+            true,
+            statementId,
+          ],
+        ),
+      )
+
+      // The statement is still the draft it was.
+      const [unchanged] = await settlement.query<{ status: string }>(
+        'SELECT status FROM public.commission_payouts WHERE id = $1',
+        [statementId],
+      )
+      expect(unchanged.status).toBe('draft')
+    })
+
+    it('refuses a paid salon statement whose settled amount is not the rounded amount of its currency', async () => {
+      // KWD carries three decimals: the settled amount of 18.005 is 18.005.
+      await expectRefusedWhateverTheWording(() =>
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000902',
+            userId: ids.stylistA,
+            periodStart: '2026-01-01',
+            periodEnd: '2026-01-31',
+            status: 'paid',
+            totalAmount: '18.005',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-02-01T07:00:00.000Z',
+            disposition: 'payable',
+            paidBy: ids.payerA,
+            paidAt: '2026-02-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260202-001',
+            settledAmount: '18.004',
+            autoPosted: true,
+          },
+          settlement,
+        ),
+      )
+
+      // The settled amount of the currency is accepted.
+      await expect(
+        insertSalonStatement(
+          {
+            tenantId: ids.tenantA,
+            payoutNo: 'PAY-000903',
+            userId: ids.stylistA,
+            periodStart: '2025-12-01',
+            periodEnd: '2025-12-31',
+            status: 'paid',
+            totalAmount: '18.005',
+            approvedBy: ids.managerA,
+            approvedAt: '2026-01-01T07:00:00.000Z',
+            disposition: 'payable',
+            paidBy: ids.payerA,
+            paidAt: '2026-01-02T07:00:00.000Z',
+            paymentMethod: 'bank_transfer',
+            paymentReference: 'BANK-20260102-001',
+            settledAmount: '18.005',
+            autoPosted: true,
+          },
+          settlement,
+        ),
+      ).resolves.toEqual(expect.any(String))
+    })
+
     it('declares the same check of the commission payout in the database and in the drizzle schema', async () => {
       const inDatabase = await settlement.query<{ conname: string }>(
         "SELECT conname FROM pg_constraint WHERE conrelid = 'public.commission_payouts'::regclass" +

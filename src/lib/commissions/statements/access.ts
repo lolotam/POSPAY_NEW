@@ -18,7 +18,7 @@
 
 import { NextResponse } from 'next/server'
 import type { CompanySession } from '@/lib/auth'
-import { actorPermissionRefusal, resolveActiveActor } from '@/lib/auth/actor'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import type { Permission } from '@/lib/auth/roles'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -95,7 +95,8 @@ function membershipRefusal(): NextResponse {
 
 /**
  * The refusal of a person who does not hold the effective permission of the
- * surface, read from the row of the person in the company.
+ * surface, read from the row of the person in the company AND from the
+ * permissions of the company themselves.
  *
  * The session carries the role the token was signed with, and that role can
  * be older than the role of the person (QA-021): an accountant who moved to
@@ -105,6 +106,14 @@ function membershipRefusal(): NextResponse {
  * guard of the users and of the custom roles of the repository reads it
  * (the approach of the payments of station B8).
  *
+ * The permission of the role is read from the DATABASE as well, with no
+ * cache: the cache of the permissions answers for up to five minutes, so a
+ * company that revoked the permission of a role would keep it in the hands of
+ * its actors for the rest of that time, and an operation that approves or
+ * settles money may not wait for a cache. The helper answers a typed
+ * refusal, and a read that fails refuses the operation: the guard never
+ * admits an operation it could not check (fail closed).
+ *
  * A person who is not an active user of the company holds nothing at all.
  */
 async function effectivePermissionRefusal(
@@ -112,15 +121,13 @@ async function effectivePermissionRefusal(
   session: CompanySession,
   surface: SalonStatementSurface,
 ): Promise<NextResponse | null> {
-  const actor = await resolveActiveActor(db, session)
-  if (!actor) return permissionRefusal(surface)
+  const decision = await requireFreshPermission(db, {
+    permission: salonStatementPermission(surface),
+    userId: session.user.id,
+    accountId: session.user.accountId ?? null,
+  })
 
-  const denied = actorPermissionRefusal(
-    actor,
-    session.user.tenantId,
-    salonStatementPermission(surface),
-  )
-  return denied ? permissionRefusal(surface) : null
+  return decision.kind === 'granted' ? null : permissionRefusal(surface)
 }
 
 /**

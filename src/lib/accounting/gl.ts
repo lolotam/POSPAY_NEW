@@ -120,7 +120,13 @@ export async function createGLEntries(
     }
   }
 
-  // Validate all target accounts are active before posting
+  // Validate all target accounts are active before posting.
+  //
+  // The rows are LOCKED in the order of their identifiers, until the commit of
+  // the transaction: a closing that reads the balance of an account while a
+  // voucher moves it must not close a balance that is still being written, and
+  // two writers of the same accounts must never wait for each other (P2-1 of
+  // the review of the station).
   const uniqueAccountIds = [...new Set(entries.map(e => e.accountId))]
   const accountStatuses = await tx.select({
     id: chartOfAccounts.id,
@@ -129,6 +135,8 @@ export async function createGLEntries(
   })
     .from(chartOfAccounts)
     .where(inArray(chartOfAccounts.id, uniqueAccountIds))
+    .orderBy(chartOfAccounts.id)
+    .for('update')
 
   const inactiveAccounts = accountStatuses.filter((a: { isActive: boolean }) => !a.isActive)
   if (inactiveAccounts.length > 0) {
@@ -339,6 +347,36 @@ export interface ExactGLPostingInput {
   voucherNumber?: string | null
   fiscalYearId?: string | null
   entries: ExactGLEntryInput[]
+  /**
+   * The checks the caller runs on the accounts of the voucher.
+   *
+   * A caller that knows the classification its accounts must carry (the type,
+   * the root and the currency of a commission cost account, for instance)
+   * declares it here, and the writer runs it on the row it LOCKED: the
+   * classification the caller checks is the classification of the account at
+   * the instant of the write, and a change that waits for the lock is refused
+   * until the transaction commits (P1-3 of the review of the station).
+   */
+  accounts?: ExactGLAccountExpectation[]
+}
+
+/** The classification of a locked account row. */
+export interface ExactGLAccountRow {
+  id: string
+  account_type: string
+  root_type: string
+  currency: string
+  is_active: boolean
+  is_group: boolean
+}
+
+/**
+ * The check a caller runs on the LOCKED row of one of its accounts. The row
+ * is null when the account is not one of the company of the voucher.
+ */
+export interface ExactGLAccountExpectation {
+  accountId: string
+  check?: (row: ExactGLAccountRow | null) => void
 }
 
 /** A decimal with at most three fractional digits, with an optional sign. */
@@ -442,19 +480,32 @@ export async function createExactGLEntries(
   // the same reason as the fiscal year: a closing that reads the balance of
   // the account while the voucher moves it must not close a balance that is
   // still being written.
+  //
+  // The rows are locked in the order of their identifiers, so two writers of
+  // the accounts of the same company never wait for each other (P2-1 of the
+  // review of the station).
   const identifiers = sql.join(
     [...new Set(entries.map((entry) => entry.accountId))].map((id) => sql`${id}::uuid`),
     sql`, `,
   )
-  const accounts = await exactRowsOf<{ id: string; is_active: boolean; is_group: boolean }>(
+  const accounts = await exactRowsOf<ExactGLAccountRow>(
     tx,
     sql`
-      SELECT id, is_active, is_group
+      SELECT id, account_type, root_type, currency, is_active, is_group
         FROM chart_of_accounts
        WHERE tenant_id = ${tenantId}::uuid AND id IN (${identifiers})
+         ORDER BY id
          FOR UPDATE
     `,
   )
+  // The checks of the caller run on the LOCKED row, before the generic checks
+  // of the writer: a caller that knows the classification its account must
+  // carry refuses the voucher with its own error.
+  for (const expectation of input.accounts ?? []) {
+    const account =
+      accounts.find((candidate) => candidate.id === expectation.accountId) ?? null
+    expectation.check?.(account)
+  }
   for (const entry of entries) {
     const account = accounts.find((candidate) => candidate.id === entry.accountId)
     if (!account) throw new Error('The account ' + entry.accountId + ' is not one of this company')

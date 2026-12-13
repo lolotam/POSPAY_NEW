@@ -120,6 +120,12 @@ BEGIN
                 AND payment_reference = btrim(payment_reference)
                 AND length(payment_reference) BETWEEN 1 AND 255
                 AND settled_amount IS NOT NULL AND settled_amount > 0
+                -- The settled amount is the exact approved amount rounded at
+                -- the precision of the currency of the statement: the three
+                -- decimals of KWD, BHD and OMR, the two of SAR, AED and QAR.
+                -- A settlement may never settle another amount (P2-3 of the
+                -- review of the station).
+                AND settled_amount = round(total_amount, CASE WHEN currency IN ('KWD', 'BHD', 'OMR') THEN 3 ELSE 2 END)
                 AND auto_posted IS NOT NULL
                 AND (
                   (auto_posted AND posting_note IS NULL)
@@ -212,6 +218,14 @@ BEGIN
   IF NEW.origin IS DISTINCT FROM OLD.origin THEN
     RAISE EXCEPTION 'The origin of a payout is immutable (payout %)', OLD.id
       USING ERRCODE = '42501';
+  END IF;
+
+  -- A draft is APPROVED before it is settled: a salon statement may
+  -- never reach the paid state without an approval, whatever the evidence it
+  -- carries (P2-3 of the review of the station).
+  IF OLD.origin = 'salon' AND OLD.status = 'draft' AND NEW.status = 'paid' THEN
+    RAISE EXCEPTION 'A salon statement is refused the state % without an approval (statement %)', NEW.status, OLD.id
+      USING ERRCODE = '23514';
   END IF;
 
   IF OLD.origin <> 'salon' OR OLD.status = 'draft' THEN

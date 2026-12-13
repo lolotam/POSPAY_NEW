@@ -141,20 +141,44 @@ function sameIdentities(left: readonly string[], right: readonly string[]): bool
  * section 3.1 refuses a second claimed destination of the same source. It is
  * the last line of defence of the lock of the stream, and it answers a stale
  * review instead of a failure of the server.
+ *
+ * The driver of PostgreSQL reports the code of the error and the name of the
+ * index in the CAUSE of the error it throws, and the error of the write
+ * carries neither at its own level. The whole chain of the causes is read, so
+ * the conflict of the claim is recognized wherever the driver put it (P2-2 of
+ * the review of the station).
  */
 function isClaimConflict(error: unknown): boolean {
-  const candidate = error as { code?: string; constraint?: string; message?: string } | null
-  if (!candidate || typeof candidate !== 'object') return false
-  if (candidate.code !== '23505') return false
+  let candidate: unknown = error
+  let uniqueViolation = false
+  let namesTheClaimIndex = false
 
-  const constraint = candidate.constraint ?? ''
-  const message = candidate.message ?? ''
-  return (
-    constraint === 'salon_line_carry_claim_uq' ||
-    constraint === 'salon_line_event_claim_uq' ||
-    message.includes('salon_line_carry_claim_uq') ||
-    message.includes('salon_line_event_claim_uq')
-  )
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (!candidate || typeof candidate !== 'object') break
+    const level = candidate as {
+      code?: string
+      constraint?: string
+      message?: string
+      cause?: unknown
+    }
+    if (level.code === '23505') uniqueViolation = true
+
+    const constraint = level.constraint ?? ''
+    const message = level.message ?? ''
+    if (
+      constraint === 'salon_line_carry_claim_uq' ||
+      constraint === 'salon_line_event_claim_uq' ||
+      message.includes('salon_line_carry_claim_uq') ||
+      message.includes('salon_line_event_claim_uq')
+    ) {
+      namesTheClaimIndex = true
+    }
+    candidate = level.cause
+  }
+
+  // A unique violation of another index is not a conflict of the claim, and a
+  // conflict of the claim is never a unique violation of another index.
+  return uniqueViolation && namesTheClaimIndex
 }
 
 /**

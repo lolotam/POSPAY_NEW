@@ -3,7 +3,11 @@ import { and, eq } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db'
 import type { CompanySession } from '@/lib/auth'
 import { users } from '@/lib/db/schema'
-import { hasPermission, type Permission, type RoleGrantActor } from './roles'
+import {
+  hasPermission,
+  type Permission,
+  type RoleGrantActor,
+} from './roles'
 
 /**
  * The row of the person who acts in the company (QA-021, fix round 2).

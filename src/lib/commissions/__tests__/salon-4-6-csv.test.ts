@@ -57,6 +57,9 @@ const EM_SPACE = String.fromCharCode(0x2003)
 const THIN_SPACE = String.fromCharCode(0x2009)
 const NARROW_NO_BREAK_SPACE = String.fromCharCode(0x202f)
 const IDEOGRAPHIC_SPACE = String.fromCharCode(0x3000)
+// The NEXT LINE is a control character of Unicode, not a space: a spreadsheet
+// skips it before it reads the first effective character.
+const NEXT_LINE = String.fromCharCode(0x0085)
 
 /** The columns of contracts/csv.md section 2, in order. */
 const COLUMNS = [
@@ -648,6 +651,22 @@ describe('station 4.6 US4: the CSV serializer of the salon commission statement'
         if (value !== '') expect(value).not.toContain(APOSTROPHE)
       }
     }
+  })
+
+  it('protects an untrusted text whose first effective character follows a Unicode control character', async () => {
+    // The NEXT LINE (U+0085) is a control character of Unicode: a spreadsheet
+    // skips it before it reads the first effective character, so a formula
+    // that follows one is a formula (P2-6 of the review of the station).
+    const names = [NEXT_LINE + '=1+1', NEXT_LINE + '@SUM(A1)', NEXT_LINE + 'Sara Al-Ali']
+
+    for (const name of names) {
+      const records = recordsOf(await serialize(snapshotOf({ employeeName: name })))
+      expect(cell(rowsOfType(records, 'STATEMENT')[0], 'employee_name')).toBe(APOSTROPHE + name)
+    }
+
+    // A control character that does not lead the text protects nothing.
+    const trailing = recordsOf(await serialize(snapshotOf({ employeeName: 'Sara' + NEXT_LINE })))
+    expect(cell(rowsOfType(trailing, 'STATEMENT')[0], 'employee_name')).toBe('Sara' + NEXT_LINE)
   })
 
   it('never protects a server-validated signed numeric field', async () => {

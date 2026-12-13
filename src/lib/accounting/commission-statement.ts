@@ -17,7 +17,11 @@
 import { sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { toDbAmount } from '@/lib/money/money'
-import { createExactGLEntries } from './gl'
+import {
+  createExactGLEntries,
+  type ExactGLAccountExpectation,
+  type ExactGLAccountRow,
+} from './gl'
 
 /** The settlement cannot post because the accounting configuration is unusable. */
 export class AccountingConfigurationError extends Error {
@@ -99,42 +103,34 @@ export async function readLockedSalonAccountingSnapshot(
   }
 }
 
-interface ResolvedAccount {
-  id: string
-  account_type: string
-  root_type: string
-  currency: string
-}
-
 /** The account types that may carry the cost of a commission. */
 const COMMISSION_COST_ACCOUNT_TYPES = ['expense_account', 'cost_of_goods_sold']
 
-/** One account of the company; a foreign, missing or unusable account is a configuration failure. */
-async function resolveAccount(
-  db: TenantDb,
-  tenantId: string,
-  accountId: string | null,
+/**
+ * The check of an account the settlement posts into, run on the LOCKED row.
+ *
+ * The writer of the voucher locks the rows of the accounts and hands them to
+ * the check of the caller, so the classification the check reads is the
+ * classification of the account at the instant of the write: a change that
+ * waits for the lock is refused until the transaction commits (P1-3 of the
+ * review of the station).
+ */
+function accountExpectation(
+  accountId: string,
   role: string,
-): Promise<ResolvedAccount> {
-  if (!accountId) {
-    throw new AccountingConfigurationError('No ' + role + ' account is configured for a commission settlement')
+  check: (row: ExactGLAccountRow) => void,
+): ExactGLAccountExpectation {
+  return {
+    accountId,
+    check: (row) => {
+      if (!row || !row.is_active || row.is_group) {
+        throw new AccountingConfigurationError(
+          'The ' + role + ' account of a commission settlement is missing, inactive or foreign',
+        )
+      }
+      check(row)
+    },
   }
-
-  const [account] = await rowsOf<ResolvedAccount>(
-    db,
-    sql`
-      SELECT id, account_type, root_type, currency
-        FROM chart_of_accounts
-       WHERE tenant_id = ${tenantId}::uuid AND id = ${accountId}::uuid
-         AND is_active AND NOT is_group
-    `,
-  )
-  if (!account) {
-    throw new AccountingConfigurationError(
-      'The ' + role + ' account of a commission settlement is missing, inactive or foreign',
-    )
-  }
-  return account
 }
 
 /**
@@ -142,7 +138,7 @@ async function resolveAccount(
  * of the settlement: the voucher of a settlement is in the currency of the
  * statement.
  */
-function assertAccountCurrency(account: ResolvedAccount, currency: string, role: string): void {
+function assertAccountCurrency(account: ExactGLAccountRow, currency: string, role: string): void {
   if (account.currency !== currency) {
     throw new AccountingConfigurationError(
       'The ' + role + ' account of a commission settlement is in ' + account.currency +
@@ -152,7 +148,7 @@ function assertAccountCurrency(account: ResolvedAccount, currency: string, role:
 }
 
 /**
- * The bank account a bank transfer settles into.
+ * The account a bank transfer settles into.
  *
  * The priority follows plan.md section 5: the ENABLED mapping of the bank
  * transfer wins over the configured bank default, because the mapping names
@@ -160,19 +156,22 @@ function assertAccountCurrency(account: ResolvedAccount, currency: string, role:
  * instead of being bypassed: the company turned the method off, and a
  * settlement may not settle through a method the company does not use.
  *
- * A mapping that names no account is no mapping at all: the configured
- * default of the settings answers then, and the default bank account of the
- * company is the last resort.
+ * A mapping that names no account is no mapping at all: the configured bank
+ * default of the company answers then. There is no third answer: the first
+ * active bank of the company is not a configuration of the settlement, so a
+ * company that configured no bank account is refused (409
+ * ACCOUNTING_CONFIGURATION_REQUIRED) instead of settling into a bank it never
+ * chose (P1-2 of the review of the station).
  *
- * A mapping that resolves to anything but a bank account is refused: a bank
- * transfer may never settle into Cash (FR-027).
+ * The mapping is LOCKED: the account the transfer leaves is fixed for the
+ * rest of the transaction, so a change of the payment method waits for the
+ * settlement instead of crossing it.
  */
-async function resolveBankAccount(
+async function resolveBankAccountId(
   db: TenantDb,
   tenantId: string,
   configured: string | null,
-  currency: string,
-): Promise<ResolvedAccount> {
+): Promise<string> {
   const [mapping] = await rowsOf<{ default_account_id: string | null; is_enabled: boolean }>(
     db,
     sql`
@@ -181,6 +180,7 @@ async function resolveBankAccount(
        WHERE tenant_id = ${tenantId}::uuid AND method_key = 'bank_transfer'
        ORDER BY created_at, id
        LIMIT 1
+         FOR UPDATE
     `,
   )
 
@@ -198,61 +198,36 @@ async function resolveBankAccount(
   if (!candidate) candidate = configured
 
   if (!candidate) {
-    const [bank] = await rowsOf<{ account_id: string | null }>(
-      db,
-      sql`
-        SELECT account_id
-          FROM bank_accounts
-         WHERE tenant_id = ${tenantId}::uuid AND is_active AND account_id IS NOT NULL
-         ORDER BY is_default DESC, created_at, id
-         LIMIT 1
-      `,
-    )
-    candidate = bank?.account_id ?? null
-  }
-
-  const account = await resolveAccount(db, tenantId, candidate, 'bank')
-  if (account.account_type !== 'bank') {
     throw new AccountingConfigurationError(
-      'A bank transfer may never settle into an account that is not a bank account',
+      'No bank account is configured for a commission settlement',
     )
   }
-  assertAccountCurrency(account, currency, 'bank')
-  return account
+  return candidate
 }
 
 /**
  * The account that carries the cost of the commission.
  *
- * The configured commission cost account answers first: it is the account the
- * company set aside for the cost of its commissions (the existing
- * defaultCOGSAccountId convention). The general expense account and the
- * salary expense account answer only when no commission cost account is
- * configured.
+ * It is the account the company set aside for the cost of its commissions:
+ * the existing defaultCOGSAccountId convention of plan.md section 5. There is
+ * no other answer: the general expense account and the salary expense account
+ * are other accounts of the company, and a settlement may never post the cost
+ * of a commission into one of them instead of the account the company
+ * configured for it (P1-2 of the review of the station). A company that
+ * configured no commission cost account is refused (409
+ * ACCOUNTING_CONFIGURATION_REQUIRED).
  *
- * An account that cannot carry a cost is refused: a bank account may never
- * carry the cost of a commission.
+ * The classification of the account is checked on the row the writer of the
+ * voucher locks, not on a row read before the lock.
  */
-async function resolveCommissionCostAccount(
-  db: TenantDb,
-  tenantId: string,
-  snapshot: SalonAccountingSnapshot,
-  currency: string,
-): Promise<ResolvedAccount> {
-  const configured =
-    snapshot.cogsAccountId ?? snapshot.expenseAccountId ?? snapshot.salaryExpenseAccountId
-
-  const account = await resolveAccount(db, tenantId, configured, 'commission cost')
-  if (
-    account.root_type !== 'expense' ||
-    !COMMISSION_COST_ACCOUNT_TYPES.includes(account.account_type)
-  ) {
+function commissionCostAccountId(snapshot: SalonAccountingSnapshot): string {
+  const configured = snapshot.cogsAccountId
+  if (!configured) {
     throw new AccountingConfigurationError(
-      'The commission cost account of a commission settlement cannot carry a commission cost',
+      'No commission cost account is configured for a commission settlement',
     )
   }
-  assertAccountCurrency(account, currency, 'commission cost')
-  return account
+  return configured
 }
 
 /** The open fiscal period of the payment date; a closed or uncovered period is a period failure. */
@@ -322,9 +297,12 @@ export async function postSalonSettlementVoucher(
 ): Promise<SalonSettlementVoucher> {
   const { tenantId, statementId, currency, snapshot } = input
 
-  const cost = await resolveCommissionCostAccount(db, tenantId, snapshot, currency)
-  const bank = await resolveBankAccount(db, tenantId, snapshot.bankAccountId, currency)
-  if (cost.id === bank.id) {
+  // The accounts of the voucher are the ones the company configured. They are
+  // only IDENTIFIED here: the writer of the voucher locks their rows and
+  // checks their classification on the locked rows.
+  const costId = commissionCostAccountId(snapshot)
+  const bankId = await resolveBankAccountId(db, tenantId, snapshot.bankAccountId)
+  if (costId === bankId) {
     throw new AccountingConfigurationError(
       'The commission cost account of a commission settlement may never be the bank account it pays from',
     )
@@ -344,8 +322,32 @@ export async function postSalonSettlementVoucher(
     voucherNumber: input.voucherNumber,
     fiscalYearId,
     entries: [
-      { accountId: cost.id, debit: amount, credit: zero, remarks },
-      { accountId: bank.id, debit: zero, credit: amount, remarks },
+      { accountId: costId, debit: amount, credit: zero, remarks },
+      { accountId: bankId, debit: zero, credit: amount, remarks },
+    ],
+    // The classification of the accounts is checked on the rows the writer
+    // locks: the cost account carries a commission cost, and the account the
+    // transfer leaves is a bank account of the currency of the settlement.
+    accounts: [
+      accountExpectation(costId, 'commission cost', (row) => {
+        if (
+          row.root_type !== 'expense' ||
+          !COMMISSION_COST_ACCOUNT_TYPES.includes(row.account_type)
+        ) {
+          throw new AccountingConfigurationError(
+            'The commission cost account of a commission settlement cannot carry a commission cost',
+          )
+        }
+        assertAccountCurrency(row, currency, 'commission cost')
+      }),
+      accountExpectation(bankId, 'bank', (row) => {
+        if (row.account_type !== 'bank') {
+          throw new AccountingConfigurationError(
+            'A bank transfer may never settle into an account that is not a bank account',
+          )
+        }
+        assertAccountCurrency(row, currency, 'bank')
+      }),
     ],
   })
 

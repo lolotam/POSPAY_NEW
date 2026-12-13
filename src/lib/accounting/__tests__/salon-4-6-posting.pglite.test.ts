@@ -188,15 +188,18 @@ async function pay(
 }
 
 /**
- * The answer of a refused posting. The error table of contracts/api.md
- * section 11 names no code for an unusable account configuration, so the
- * suite accepts the two codes that describe a refused posting and asserts
- * the effects instead.
+ * The answer of a refused posting whose configuration is unusable.
+ *
+ * The error table of contracts/api.md section 11 names ONE code for it:
+ * ACCOUNTING_CONFIGURATION_REQUIRED, with the status 409. A failure of the
+ * WRITE of the voucher is another answer (500 POSTING_FAILED), and the suite
+ * asserts it apart: a refused configuration is never accepted as a failure
+ * of the server, and a failure of the server is never accepted as a refused
+ * configuration.
  */
 async function expectRefusedPosting(response: Response): Promise<void> {
-  expect([409, 500]).toContain(response.status)
-  const code = String((await jsonOf(response)).code ?? '')
-  expect(['ACCOUNTING_CONFIGURATION_REQUIRED', 'POSTING_FAILED']).toContain(code)
+  expect(response.status).toBe(409)
+  expect(String((await jsonOf(response)).code ?? '')).toBe('ACCOUNTING_CONFIGURATION_REQUIRED')
 }
 
 interface HeaderRow {
@@ -817,9 +820,7 @@ describe('station 4.6 US3: the accounting persistence of the settlement (PGlite)
     const before = await headerOf(id)
 
     const response = await pay(id)
-    expect([409, 500]).toContain(response.status)
-    const code = String((await jsonOf(response)).code ?? '')
-    expect(['ACCOUNTING_CONFIGURATION_REQUIRED', 'POSTING_FAILED']).toContain(code)
+    await expectRefusedPosting(response)
 
     // The statement stays APPROVED and no entry credits Cash.
     expect(await headerOf(id)).toEqual(before)
@@ -1258,5 +1259,77 @@ describe('station 4.6 US3: the accounting persistence of the settlement (PGlite)
     expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
     expect(await balanceOf(ACCOUNTING.generalExpense)).toBe('0.000')
     expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses a settlement when no commission cost account is configured, and never falls back to the general expense account', async () => {
+    await seedAccounts()
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    // The company configured no commission cost account. Its general expense
+    // account and its salary expense account are other accounts: a
+    // settlement may never post the cost of a commission into one of them
+    // (plan.md section 5, P1-2 of the review of the station).
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      cogsAccountId: null,
+      salaryExpenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001029', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    // Nothing was posted, and the general expense account carries nothing.
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses a settlement when no bank account is configured, and never falls back to a bank of the company', async () => {
+    await seedAccounts()
+    // The company has a bank account row, but it configured no bank account
+    // for its settlements and no mapping of the transfer: the first active
+    // bank of the company is not a configuration of the settlement (P1-2 of
+    // the review of the station).
+    await seedBankAccountRow(ACCOUNTING.bank)
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: null,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001030', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    // Nothing was posted, and no bank of the company was credited.
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.expense)).toBe('0.000')
   })
 })

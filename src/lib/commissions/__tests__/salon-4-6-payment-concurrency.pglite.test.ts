@@ -613,4 +613,49 @@ describe('station 4.6 US3: the concurrency and the retries of the settlement (PG
     expect(await paidStatementsOf()).toBe(1)
     expect(await vouchersOf()).toBe(2)
   })
+
+  it('locks the header and the accounts of the voucher before it writes a single entry', async () => {
+    await seedValidAccounting(true)
+    const id = await seedApproved({ payoutNo: 'PAY-001109', totalAmount: '18.000' })
+
+    const response = await pay(id, TRANSFER)
+    expect(response.status).toBe(200)
+
+    const texts = recorded.map((entry) => entry.text.toLowerCase())
+
+    // The header of the statement is read under a lock: the state the
+    // settlement decides on is the state it leaves behind.
+    const headerLock = texts.findIndex(
+      (text) => text.includes('commission_payouts') && text.includes('for update'),
+    )
+    expect(headerLock).toBeGreaterThanOrEqual(0)
+
+    // The accounts of the voucher are locked in the order of their
+    // identifiers, so two writers of the same accounts never wait for each
+    // other (P2-1 of the review of the station).
+    const accountLock = texts.findIndex(
+      (text) => text.includes('chart_of_accounts') && text.includes('for update'),
+    )
+    expect(accountLock).toBeGreaterThanOrEqual(0)
+    expect(texts[accountLock]).toMatch(/order by\s+id/)
+
+    // The locked rows are the ONLY read of the accounts, and they carry the
+    // classification the settlement checks: the check runs on the row the
+    // writer locked, never on a row read before the lock (P1-3 of the review
+    // of the station).
+    const accountReads = texts.filter((text) => text.includes('from chart_of_accounts'))
+    expect(accountReads).toHaveLength(1)
+    expect(accountReads[0]).toContain('for update')
+    expect(accountReads[0]).toContain('account_type')
+    expect(accountReads[0]).toContain('root_type')
+    expect(accountReads[0]).toContain('currency')
+
+    // The header is locked before the accounts, and the accounts are locked
+    // before the first entry is written.
+    expect(headerLock).toBeLessThan(accountLock)
+    const firstEntry = texts.findIndex(
+      (text) => text.trimStart().startsWith('insert') && text.includes('gl_entries'),
+    )
+    expect(firstEntry).toBeGreaterThan(accountLock)
+  })
 })
