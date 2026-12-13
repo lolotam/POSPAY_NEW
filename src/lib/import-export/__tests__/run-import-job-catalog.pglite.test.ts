@@ -4,7 +4,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 
 const { PGlite } = (
@@ -70,8 +70,12 @@ import { runImportJob } from '@/lib/import-export/run-import-job'
 
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
 const USER_ID = '33333333-3333-4333-8333-333333333331'
-const TOYOTA_MAKE_ID = '44444444-4444-4444-8444-444444444441'
-const COROLLA_MODEL_ID = '55555555-5555-4555-8555-555555555551'
+// Toyota and Corolla come from the shared catalog seed (migration 0163); the ids are read in beforeAll.
+// The "unknown" names are guaranteed not to be in any seed.
+const UNKNOWN_MAKE = 'ZZ-UnknownMake'
+const UNKNOWN_MODEL = 'ZZ-UnknownModel'
+let TOYOTA_MAKE_ID = ''
+let COROLLA_MODEL_ID = ''
 
 interface CompatScenario {
   label: string
@@ -89,11 +93,11 @@ const SCENARIOS: CompatScenario[] = [
     rowData: {
       name: 'Brake Pad Set',
       sellingPrice: '45.00',
-      compatibleModels: 'Toyota Corolla 2010-2015; Nissan Sunny; Toyota Camry',
+      compatibleModels: `Toyota Corolla 2010-2015; ${UNKNOWN_MAKE} Sunny; Toyota ${UNKNOWN_MODEL}`,
     },
     expectedYearFrom: 2010,
     expectedYearTo: 2015,
-    expectedWarningSubstrings: ['Make "Nissan"', 'Model "Camry"'],
+    expectedWarningSubstrings: [`Make "${UNKNOWN_MAKE}"`, `Model "${UNKNOWN_MODEL}"`],
   },
   {
     label: 'separate compatibleMake and compatibleModel columns',
@@ -101,12 +105,12 @@ const SCENARIOS: CompatScenario[] = [
     rowData: {
       name: 'Oil Filter',
       sellingPrice: '15.00',
-      compatibleMake: 'Toyota;Nissan',
-      compatibleModel: 'Corolla;Sunny',
+      compatibleMake: `Toyota;${UNKNOWN_MAKE}`,
+      compatibleModel: `Corolla;${UNKNOWN_MODEL}`,
     },
     expectedYearFrom: null,
     expectedYearTo: null,
-    expectedWarningSubstrings: ['Make "Nissan"'],
+    expectedWarningSubstrings: [`Make "${UNKNOWN_MAKE}"`],
   },
 ]
 
@@ -166,18 +170,13 @@ describe('runImportJob vehicle catalog protection (PGlite)', () => {
       businessType: 'auto_service',
     })
 
-    await testDb.insert(schema.vehicleMakes).values({
-      id: TOYOTA_MAKE_ID,
-      name: 'Toyota',
-      isActive: true,
-    })
-
-    await testDb.insert(schema.vehicleModels).values({
-      id: COROLLA_MODEL_ID,
-      makeId: TOYOTA_MAKE_ID,
-      name: 'Corolla',
-      isActive: true,
-    })
+    const [toyota] = await testDb.select().from(schema.vehicleMakes).where(eq(schema.vehicleMakes.name, 'Toyota'))
+    const [corolla] = await testDb
+      .select()
+      .from(schema.vehicleModels)
+      .where(and(eq(schema.vehicleModels.makeId, toyota.id), eq(schema.vehicleModels.name, 'Corolla')))
+    TOYOTA_MAKE_ID = toyota.id
+    COROLLA_MODEL_ID = corolla.id
   }, 240_000)
 
   afterAll(async () => {
