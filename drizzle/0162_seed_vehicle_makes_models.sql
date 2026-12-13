@@ -8,6 +8,9 @@
 -- name, so the guard is NOT EXISTS on the lower-cased natural key instead of
 -- ON CONFLICT. There are no Arabic name columns; names are the names the app
 -- shows today.
+-- Two migration runners that start together must not both insert the same rows:
+-- the second one waits here and then sees the first one's rows.
+SELECT pg_advisory_xact_lock(hashtext('pospay.seed_vehicle_makes_models'));--> statement-breakpoint
 INSERT INTO "vehicle_makes" ("name", "country")
 SELECT v.name, v.country
 FROM (VALUES
@@ -160,6 +163,7 @@ FROM (VALUES
   ('Mitsubishi', 'Outlander'),
   ('Mitsubishi', 'Pajero'),
   ('Mitsubishi', 'Pajero Sport'),
+  ('Mitsubishi', 'Montero Sport'),
   ('Mitsubishi', 'L200'),
   ('Mitsubishi', 'Eclipse Cross'),
   ('Mitsubishi', 'Montero'),
@@ -455,7 +459,7 @@ FROM (VALUES
 JOIN (
   SELECT DISTINCT ON (lower("name")) "id", lower("name") AS lname
   FROM "vehicle_makes"
-  ORDER BY lower("name"), "id"
+  ORDER BY lower("name"), "is_active" DESC, "id"
 ) mk ON mk.lname = lower(v.make_name)
 WHERE NOT EXISTS (
   SELECT 1 FROM "vehicle_models" vm
