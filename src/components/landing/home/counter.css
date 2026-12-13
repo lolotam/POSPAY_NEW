@@ -184,7 +184,7 @@
 
 /* ===== The wide screen ===== */
 
-@media (min-width: 1024px) and (pointer: fine) {
+@media (min-width: 1024px) {
   .lp-root .lp-hero--home.lp-band.lp-band {
     padding-block: 64px 0;
   }
@@ -226,9 +226,10 @@
 
   .lp-root .lp-hero--home .lp-hero {
     display: grid;
-    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+    /* At 1024 the screen takes about 55% of the line, on a wide screen about 63%. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
     align-items: stretch;
-    gap: clamp(40px, 4vw, 64px);
+    gap: clamp(28px, 3vw, 44px);
   }
 
   .lp-root .lp-hero--home .lp-hero__copy {
@@ -275,7 +276,7 @@
  * On a phone the chapter is not pinned: the film stays where the copy leaves
  * it, and the evening of the counter shows under it.
  */
-@media (max-width: 1023px) or (pointer: coarse) {
+@media (max-width: 1023px) {
   /* The picture of the phone starts halfway and fades into the evening. */
   .lp-root .lp-counter-photo {
     background-size: auto 56%;
@@ -291,6 +292,21 @@
   /* The copy keeps its room under the fixed header. */
   .lp-root .lp-counter-stage > .lp-inner {
     padding-block-start: clamp(23px, 4svh, 40px);
+  }
+}
+
+/* The tablet: the film goes full width above the copy, the copy is centred. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lp-root .lp-hero--home .lp-hero__visual {
+    order: -1;
+    margin-block-end: 0;
+  }
+}
+
+/* The wide screen: the copy column is narrow and the screen takes the rest. */
+@media (min-width: 1280px) {
+  .lp-root .lp-hero--home .lp-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 }
 

@@ -79,6 +79,11 @@ export function Hero({ locale }: { locale: LandingLocale }) {
                     ))}
                   </h1>
 
+                  <h2 className="lp-hero__film-title">
+                    <span className="lp-hero__film-dot" aria-hidden="true" />
+                    <span>{dictionary.film.caption}</span>
+                  </h2>
+
                   <Reveal>
                     <p className="lp-lead lp-hero__lead">{dictionary.hero.lead}</p>
                   </Reveal>
