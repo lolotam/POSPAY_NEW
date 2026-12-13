@@ -3,7 +3,7 @@ import { accountAuth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { tenants, pendingCompanies } from '@/lib/db/schema'
 import { eq, and, gt, sql } from 'drizzle-orm'
-import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 
 export async function GET(request: NextRequest) {
   const session = await accountAuth()
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Reserved check
-  if (RESERVED_SLUGS.has(slug)) {
+  if (isReservedSlug(slug)) {
     return NextResponse.json({ available: false, reason: 'This code is reserved' })
   }
 

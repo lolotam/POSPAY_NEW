@@ -10,6 +10,7 @@ import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice, matchAcceptableYearlyAmount
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPaymentDepositSchema } from '@/lib/validation/schemas/account'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 
 // GET - List user's payment deposits
 export async function GET() {
@@ -129,6 +130,19 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           { error: 'Pending company is not awaiting payment' },
           { status: 400 }
+        )
+      }
+
+      // The business code of a company is the name of its folder in the
+      // bucket, and a business code that is the name of a top-level folder of
+      // the bucket is reserved: the company would list the folder of every
+      // company when it deletes its own files. The deposit of a company that
+      // cannot be created is not accepted: the money of the customer would be
+      // paid for a plan nobody gets.
+      if (isReservedSlug(pending.slug)) {
+        return NextResponse.json(
+          { error: 'This business code is reserved', code: 'SLUG_RESERVED' },
+          { status: 400 },
         )
       }
     }

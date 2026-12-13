@@ -1,5 +1,8 @@
 import crypto from 'crypto'
 import { uploadToR2, deleteFromR2, existsInR2, keyFromUrl, listByPrefix, deleteManyFromR2 } from './r2'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
+
+export { STORAGE_TOP_LEVEL_FOLDERS } from './storage-folders'
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB default
 
@@ -241,37 +244,113 @@ export async function fileExists(fileUrl: string): Promise<boolean> {
 }
 
 /**
- * Delete all R2 objects for a tenant (public + private).
- * Call this BEFORE deleting the tenant's DB records.
- * Optionally pass tenantId to also delete logo files (stored under logos/{tenantId}.*).
- * Returns count of deleted objects.
+ * The folders of the bucket that carry the files of a company under its
+ * business code.
+ *
+ * They are the folders that are NOT read when the business code is reserved:
+ * the business code is the name of a folder of the platform in that case, and
+ * the listing would read the files of every company.
  */
-export async function deleteTenantFiles(tenantSlug: string, tenantId?: string): Promise<number> {
-  // Public files: {tenantSlug}/...
-  const publicKeys = await listByPrefix(`${tenantSlug}/`)
-  // Private files: private/{tenantSlug}/...
-  const privateKeys = await listByPrefix(`private/${tenantSlug}/`)
-  // Thumbnails (public): thumbnails/{tenantSlug}/...
-  const thumbKeys = await listByPrefix(`thumbnails/${tenantSlug}/`)
-  // Thumbnails (private): private/thumbnails/{tenantSlug}/...
-  const privateThumbKeys = await listByPrefix(`private/thumbnails/${tenantSlug}/`)
+export const SLUG_KEYED_PREFIXES = [
+  '{business-code}/',
+  'private/{business-code}/',
+  'thumbnails/{business-code}/',
+  'private/thumbnails/{business-code}/',
+] as const
+
+/**
+ * The keys of the bucket that the company wrote.
+ *
+ * The listing of the files of a company is made under its business code
+ * (`{slug}/`, `private/{slug}/`, `thumbnails/{slug}/`,
+ * `private/thumbnails/{slug}/`) and under its identifier (`logos/{tenantId}`,
+ * `items/{tenantId}/`).
+ *
+ * The business code is the name of the folder of the company in the bucket, so
+ * a business code that is the name of a top-level folder of the bucket
+ * (`private`, `thumbnails`, `logos`, `items`, `avatars`) would list the
+ * folder of every company. Such a business code is never read: only the
+ * objects of the identifier of the company are listed, and the operators are
+ * told that the rest is left to them.
+ *
+ * Only the objects the company wrote are returned. A key that names another
+ * company, or no company at all, is dropped.
+ *
+ * The listing is made while the company still holds its business code: the
+ * code is freed when the company is deleted, and a company that takes the code
+ * in that window writes its files under keys this listing never returns.
+ *
+ * @param tenantSlug - The business code of the company
+ * @param tenantId - The identifier of the company, when it is known
+ */
+export async function collectTenantFileKeys(tenantSlug: string, tenantId?: string): Promise<string[]> {
+  const slug = tenantSlug ?? ''
+  const reserved = slug.length === 0 || isReservedSlug(slug)
+
+  const listedKeys: string[] = []
+
+  if (!reserved) {
+    // Public files: {tenantSlug}/...
+    for (const key of await listByPrefix(`${slug}/`)) listedKeys.push(key)
+    // Private files: private/{tenantSlug}/...
+    for (const key of await listByPrefix(`private/${slug}/`)) listedKeys.push(key)
+    // Thumbnails (public): thumbnails/{tenantSlug}/...
+    for (const key of await listByPrefix(`thumbnails/${slug}/`)) listedKeys.push(key)
+    // Thumbnails (private): private/thumbnails/{tenantSlug}/...
+    for (const key of await listByPrefix(`private/thumbnails/${slug}/`)) listedKeys.push(key)
+  }
 
   // Logo files: logos/{tenantId}.* (stored under a different prefix)
-  let logoKeys: string[] = []
   if (tenantId) {
-    logoKeys = await listByPrefix(`logos/${tenantId}`)
+    for (const key of await listByPrefix(`logos/${tenantId}`)) listedKeys.push(key)
+    // Item images: items/{tenantId}/{itemId}.{ext} (stored by tenantId, not slug)
+    for (const key of await listByPrefix(`items/${tenantId}/`)) listedKeys.push(key)
   }
 
-  // Item images: items/{tenantId}/{itemId}.{ext} (stored by tenantId, not slug)
-  let itemImageKeys: string[] = []
-  if (tenantId) {
-    itemImageKeys = await listByPrefix(`items/${tenantId}/`)
+  if (reserved) {
+    // The folders of the business code were not read: the business code is the
+    // name of a folder of the platform, and the files of every company live
+    // under it. The objects of the identifier of the company are removed; the
+    // rest is left to the cleanup of the bucket. This event tells the
+    // operators what is left. It holds no key: a key is a path in the bucket.
+    console.warn(
+      '[collectTenantFileKeys] r2_cleanup_incomplete',
+      JSON.stringify({
+        event: 'r2_cleanup_incomplete',
+        reason: 'reserved_business_code',
+        tenantId: tenantId ?? null,
+        businessCode: slug,
+        skippedPrefixes: SLUG_KEYED_PREFIXES,
+      }),
+    )
   }
 
-  const allKeys = [...publicKeys, ...privateKeys, ...thumbKeys, ...privateThumbKeys, ...logoKeys, ...itemImageKeys]
-  if (allKeys.length === 0) return 0
+  // Only the objects the company wrote are removed. A key that names another
+  // company, or no company at all, is dropped. Only the number of the dropped
+  // keys is logged: a key is a path in the bucket, and it is not written to
+  // the log.
+  const ownKeys = listedKeys.filter(key => storageKeyBelongsToTenant(key, slug, tenantId))
+  const dropped = listedKeys.length - ownKeys.length
+  if (dropped > 0) {
+    console.warn(`[collectTenantFileKeys] dropped ${dropped} key(s) of the bucket that belong to another company`)
+  }
 
-  return deleteManyFromR2(allKeys)
+  return ownKeys
+}
+
+/**
+ * Removes the given keys of the bucket.
+ *
+ * Exactly the keys it is given are removed: a key that was written after the
+ * listing (by a company that took the business code in the meantime) is not
+ * one of them, and stays in the bucket.
+ *
+ * @param keys - The keys of the bucket to remove
+ * @returns The number of the removed objects
+ */
+export async function deleteTenantFileKeys(keys: string[]): Promise<number> {
+  if (!keys || keys.length === 0) return 0
+  return deleteManyFromR2(keys)
 }
 
 /**

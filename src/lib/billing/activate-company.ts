@@ -17,6 +17,7 @@ import { createCompanyHierarchy } from '@/lib/branches'
 import { initializeSalonActivation } from '@/lib/commissions/activation'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { businessTypeValues } from '@/lib/validation/schemas/common'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 
 export interface PendingCompanyData {
   id: string
@@ -77,6 +78,17 @@ export async function activateCompanyFromPending(
   const currency = getCurrencyByCountry(pending.country)
 
   const run = async (tx: ActivationTx): Promise<ActivationResult> => {
+    // The business code of a company is the name of its folder in the bucket.
+    // A code that is the name of a top-level folder of the bucket is refused
+    // here, before any row is read: the company would list the folder of every
+    // company when it deletes its own files.
+    if (isReservedSlug(pending.slug)) {
+      throw new ActivationError(
+        `Business code "${pending.slug}" is reserved`,
+        'SLUG_RESERVED',
+      )
+    }
+
     // The lock order of the billing paths is
     //   accounts -> subscriptions -> tenants -> pending_companies ->
     //   gateway_transactions -> payment_deposits

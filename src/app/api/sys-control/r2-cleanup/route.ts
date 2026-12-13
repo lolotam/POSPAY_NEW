@@ -9,6 +9,10 @@ import { logAdminAction } from '@/lib/admin/audit'
 import { logError } from '@/lib/ai/error-logger'
 import { getClientIp } from '@/lib/http/client-ip'
 import { listByPrefix, deleteManyFromR2, keyFromUrl, isR2PublicUrlConfigured } from '@/lib/files/r2'
+import {
+  EXTRA_STORAGE_REFERENCE_COLUMNS,
+  isStorageReferenceColumn,
+} from '@/lib/files/r2-reference-columns'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysR2CleanupSchema } from '@/lib/validation/schemas/sys-control'
 
@@ -17,9 +21,6 @@ const MAX_DELETIONS_PER_RUN = 500
 
 // Strict allowlist for SQL identifiers read from information_schema (defence in depth on top of sql.identifier)
 const SAFE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/
-
-// json/jsonb column names that may hold stored media references (e.g. photos arrays)
-const JSON_REFERENCE_COLUMN = /(photo|image|file|attachment|document|url|logo|avatar|receipt)/
 
 interface ReferenceColumn {
   table: string
@@ -87,10 +88,27 @@ function addKeepCandidates(keys: Set<string>, value: unknown): void {
  *
  * Scans every text/varchar column in the public schema whose name ends in `_url` or `_path`
  * (items.image_url, files.thumbnail_url, tenants.logo_url, accounts.avatar_url, ...), plus json/jsonb
- * columns whose name suggests stored media (photos, attachments, ...). Fails closed: an identifier that
- * does not match the allowlist, or any query error, aborts the run so a partial keep-set is never used.
+ * columns whose name suggests stored media (photos, attachments, ...), plus the columns whose name
+ * says nothing about the bucket and that hold a reference all the same (letter_heads.header_image,
+ * letter_heads.footer_image). The rule of the scan lives in `isStorageReferenceColumn`
+ * (src/lib/files/r2-reference-columns.ts), and the test of the rule reads the schema of the database: a
+ * column that holds a key of the bucket and that the scan does not read is refused there. Fails closed:
+ * an identifier that does not match the allowlist, or any query error, aborts the run so a partial
+ * keep-set is never used.
  */
 async function collectReferencedKeys(): Promise<{ keys: Set<string>; columnsScanned: number }> {
+  // The columns whose name says nothing about the bucket are asked for by name: the
+  // rule of the scan does not find them.
+  const extraColumnConditions =
+    EXTRA_STORAGE_REFERENCE_COLUMNS.length === 0
+      ? sql``
+      : sql` OR ${sql.join(
+          EXTRA_STORAGE_REFERENCE_COLUMNS.map(
+            entry => sql`(c.table_name = ${entry.table} AND c.column_name = ${entry.column})`,
+          ),
+          sql` OR `,
+        )}`
+
   const columnsResult = await db.execute(sql`
     SELECT c.table_name AS "table", c.column_name AS "column", c.data_type AS "dataType"
     FROM information_schema.columns c
@@ -102,11 +120,12 @@ async function collectReferencedKeys(): Promise<{ keys: Set<string>; columnsScan
         (c.data_type IN ('text', 'character varying')
           AND (c.column_name LIKE '%!_url' ESCAPE '!' OR c.column_name LIKE '%!_path' ESCAPE '!'))
         OR c.data_type IN ('json', 'jsonb')
+        ${extraColumnConditions}
       )
   `)
 
-  const columns = rowsOf<ReferenceColumn>(columnsResult).filter(
-    col => (col.dataType !== 'json' && col.dataType !== 'jsonb') || JSON_REFERENCE_COLUMN.test(col.column)
+  const columns = rowsOf<ReferenceColumn>(columnsResult).filter(col =>
+    isStorageReferenceColumn(col.table, col.column, col.dataType)
   )
 
   const keys = new Set<string>()
