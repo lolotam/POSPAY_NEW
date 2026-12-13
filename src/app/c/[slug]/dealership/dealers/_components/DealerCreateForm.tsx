@@ -4,9 +4,27 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Home, ChevronRight, Save } from 'lucide-react'
-import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
+import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { toast } from '@/components/ui/toast'
+
+const inputClass = 'min-h-[44px] w-full min-w-0 text-base sm:text-sm'
+const selectItemClass = 'min-h-[44px] text-start'
+
+const dealerTypes = [
+  { value: 'authorized', label: 'Authorized Dealer' },
+  { value: 'sub_dealer', label: 'Sub Dealer' },
+  { value: 'agent', label: 'Agent' },
+  { value: 'franchise', label: 'Franchise' },
+]
+
+const dealerStatuses = [
+  { value: 'active', label: 'Active' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'inactive', label: 'Inactive' },
+]
 
 const initialForm = {
   name: '',
@@ -33,6 +51,7 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
   const [form, setForm] = useState(initialForm)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [invalidField, setInvalidField] = useState<'name' | 'code' | null>(null)
 
   function setField(field: keyof typeof initialForm, value: string) {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -41,17 +60,19 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
 
+    setError('')
+
     if (!form.name.trim()) {
-      setError('Name is required')
+      setInvalidField('name')
       return
     }
     if (!form.code.trim()) {
-      setError('Code is required')
+      setInvalidField('code')
       return
     }
 
+    setInvalidField(null)
     setSaving(true)
-    setError('')
 
     try {
       const res = await fetch('/api/dealers', {
@@ -93,13 +114,13 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
       <div className="flex items-center gap-2 text-sm text-pp-fg-muted">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
-          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent"
+          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] hover:text-pp-accent"
           aria-label="Dashboard"
         >
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <Link href={`/c/${tenantSlug}/dealership/dealers`} className="hover:text-pp-accent">
+        <Link href={`/c/${tenantSlug}/dealership/dealers`} className="inline-flex min-h-[44px] items-center hover:text-pp-accent">
           Dealers
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
@@ -121,142 +142,166 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <FormLabel htmlFor="dealerName">Name *</FormLabel>
-            <FormInput
-              id="dealerName"
+          <Field name="name" className="min-w-0" invalid={invalidField === 'name' || undefined}>
+            <FieldLabel>Name *</FieldLabel>
+            <Input
+              className={inputClass}
               value={form.name}
-              onChange={(e) => setField('name', e.target.value)}
+              onValueChange={(value) => setField('name', value)}
               placeholder="Dealer name"
               required
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerCode">Code *</FormLabel>
-            <FormInput
-              id="dealerCode"
+            {invalidField === 'name' && (
+              <FieldError match role="alert" className="text-sm text-pp-danger">
+                Name is required
+              </FieldError>
+            )}
+          </Field>
+          <Field name="code" className="min-w-0" invalid={invalidField === 'code' || undefined}>
+            <FieldLabel>Code *</FieldLabel>
+            <Input
+              className={inputClass}
               value={form.code}
-              onChange={(e) => setField('code', e.target.value)}
+              onValueChange={(value) => setField('code', value)}
               placeholder="D-001"
               required
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerType">Type</FormLabel>
-            <FormSelect
-              id="dealerType"
+            {invalidField === 'code' && (
+              <FieldError match role="alert" className="text-sm text-pp-danger">
+                Code is required
+              </FieldError>
+            )}
+          </Field>
+          <Field name="type" className="min-w-0">
+            <FieldLabel>Type</FieldLabel>
+            <Select
+              items={dealerTypes}
               value={form.type}
-              onChange={(e) => setField('type', e.target.value)}
+              onValueChange={(value) => setField('type', value ?? initialForm.type)}
             >
-              <option value="authorized">Authorized Dealer</option>
-              <option value="sub_dealer">Sub Dealer</option>
-              <option value="agent">Agent</option>
-              <option value="franchise">Franchise</option>
-            </FormSelect>
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerStatus">Status</FormLabel>
-            <FormSelect
-              id="dealerStatus"
+              <SelectTrigger className={inputClass}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-50">
+                {dealerTypes.map(({ value, label }) => (
+                  <SelectItem key={value} value={value} className={selectItemClass}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field name="status" className="min-w-0">
+            <FieldLabel>Status</FieldLabel>
+            <Select
+              items={dealerStatuses}
               value={form.status}
-              onChange={(e) => setField('status', e.target.value)}
+              onValueChange={(value) => setField('status', value ?? initialForm.status)}
             >
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
-              <option value="inactive">Inactive</option>
-            </FormSelect>
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerContact">Contact Person</FormLabel>
-            <FormInput
-              id="dealerContact"
+              <SelectTrigger className={inputClass}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-50">
+                {dealerStatuses.map(({ value, label }) => (
+                  <SelectItem key={value} value={value} className={selectItemClass}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field name="contactPerson" className="min-w-0">
+            <FieldLabel>Contact Person</FieldLabel>
+            <Input
+              className={inputClass}
               value={form.contactPerson}
-              onChange={(e) => setField('contactPerson', e.target.value)}
+              onValueChange={(value) => setField('contactPerson', value)}
               placeholder="Contact person"
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerTerritory">Territory</FormLabel>
-            <FormInput
-              id="dealerTerritory"
+          </Field>
+          <Field name="territory" className="min-w-0">
+            <FieldLabel>Territory</FieldLabel>
+            <Input
+              className={inputClass}
               value={form.territory}
-              onChange={(e) => setField('territory', e.target.value)}
+              onValueChange={(value) => setField('territory', value)}
               placeholder="Territory"
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerEmail">Email</FormLabel>
-            <FormInput
-              id="dealerEmail"
+          </Field>
+          <Field name="email" className="min-w-0">
+            <FieldLabel>Email</FieldLabel>
+            <Input
+              className={inputClass}
               type="email"
               value={form.email}
-              onChange={(e) => setField('email', e.target.value)}
+              onValueChange={(value) => setField('email', value)}
               placeholder="Email address"
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerPhone">Phone</FormLabel>
-            <FormInput
-              id="dealerPhone"
+          </Field>
+          <Field name="phone" className="min-w-0">
+            <FieldLabel>Phone</FieldLabel>
+            <Input
+              className={inputClass}
               type="tel"
               value={form.phone}
-              onChange={(e) => setField('phone', e.target.value)}
+              onValueChange={(value) => setField('phone', value)}
               placeholder="Phone number"
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerCommission">Commission Rate (%)</FormLabel>
-            <FormInput
-              id="dealerCommission"
+          </Field>
+          <Field name="commissionRate" className="min-w-0">
+            <FieldLabel>Commission Rate (%)</FieldLabel>
+            <Input
+              className={inputClass}
               type="number"
               min="0"
               max="100"
               step="0.01"
               value={form.commissionRate}
-              onChange={(e) => setField('commissionRate', e.target.value)}
+              onValueChange={(value) => setField('commissionRate', value)}
               placeholder="0"
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerCreditLimit">Credit Limit</FormLabel>
-            <FormInput
-              id="dealerCreditLimit"
+          </Field>
+          <Field name="creditLimit" className="min-w-0">
+            <FieldLabel>Credit Limit</FieldLabel>
+            <Input
+              className={inputClass}
               type="number"
               min="0"
               step="0.001"
               value={form.creditLimit}
-              onChange={(e) => setField('creditLimit', e.target.value)}
+              onValueChange={(value) => setField('creditLimit', value)}
               placeholder="0"
             />
-          </div>
-          <div>
-            <FormLabel htmlFor="dealerPaymentTerms">Payment Terms (days)</FormLabel>
-            <FormInput
-              id="dealerPaymentTerms"
+          </Field>
+          <Field name="paymentTermDays" className="min-w-0">
+            <FieldLabel>Payment Terms (days)</FieldLabel>
+            <Input
+              className={inputClass}
               type="number"
               min="0"
               step="1"
               value={form.paymentTermDays}
-              onChange={(e) => setField('paymentTermDays', e.target.value)}
+              onValueChange={(value) => setField('paymentTermDays', value)}
             />
-          </div>
+          </Field>
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-pp-border">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-pp-border">
           <Button
             type="button"
-            variant="secondary"
+            data-variant="secondary"
             onClick={() => router.push(`/c/${tenantSlug}/dealership/dealers`)}
-            className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-normal"
+            className="min-h-[44px] px-4 py-2 text-sm font-normal"
           >
             Cancel
           </Button>
           <Button
             type="submit"
             disabled={saving}
-            leftIcon={<Save size={16} />}
-            className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium"
+            data-variant="primary"
+            className="min-h-[44px] px-4 py-2 text-sm font-medium"
           >
+            <Save size={16} aria-hidden="true" />
             {saving ? 'Saving...' : 'Create Dealer'}
           </Button>
         </div>

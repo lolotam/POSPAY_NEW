@@ -84,15 +84,14 @@ let modelId: string
 const VEHICLE_ID = '77777777-7777-4777-8777-777777777771'
 const TEST_DRIVE_ID = '88888888-8888-4888-8888-888888888881'
 
-function actAsOwner(scope?: BranchScope) {
+function actAsOwner(scope?: BranchScope, identity = { id: OWNER_ID, tenantId: TENANT_ID }) {
   const session = {
     user: {
-      id: OWNER_ID,
+      ...identity,
       accountId: null,
       email: 'owner@vehicles.test',
       name: 'Owner',
       role: 'owner',
-      tenantId: TENANT_ID,
       tenantSlug: 'vehicles-test',
       tenantName: 'Vehicles Test',
       businessType: 'dealership',
@@ -104,7 +103,7 @@ function actAsOwner(scope?: BranchScope) {
   }
   if (scope) setRequestScope(session, scope)
   mockAuthWithCompany.mockResolvedValue(session)
-  mockResolveUserIdRequired.mockResolvedValue(OWNER_ID)
+  mockResolveUserIdRequired.mockResolvedValue(identity.id)
 }
 
 function getReq(url: string): NextRequest {
@@ -303,6 +302,27 @@ describe('the names of a vehicle and the stock number of a vehicle (PGlite)', ()
     expect(row.model).toBe('Corolla')
     expect(row.vehicleName).toBe('2024 Toyota Corolla')
     expect(row.salesperson).toBe('Sales Rep One')
+  })
+
+  it('allocates STK-000101 after 100 manually assigned stock numbers', async () => {
+    actAsOwner(undefined, { id: FOREIGN_USER_ID, tenantId: OTHER_TENANT_ID })
+    const manualStockNumbers = Array.from({ length: 100 }, (_, index) => index + 1)
+      .filter((number) => number !== 2) // STK-000002 is already seeded for this tenant.
+      .map((number) => ({
+        tenantId: OTHER_TENANT_ID,
+        stockNo: `STK-${String(number).padStart(6, '0')}`,
+        makeId,
+        modelId,
+        year: 2024,
+      }))
+    await withoutTenant((tx) => tx.insert(schema.vehicleInventory).values(manualStockNumbers))
+
+    const res = await createInventory(jsonReq('http://localhost/api/vehicle-inventory', {
+      makeId, modelId, year: 2024,
+    }))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ stockNo: 'STK-000101' })
   })
 
   it('skips a manual stock number in another branch and ignores another tenant?s stock', async () => {

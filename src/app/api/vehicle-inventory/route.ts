@@ -13,8 +13,7 @@ import { vehicleInventoryListSchema, createVehicleInventorySchema } from '@/lib/
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { vehicleNameFields } from '@/lib/dealership/vehicle-names'
-import { nextCounterNumber } from '@/lib/db/document-number'
-import { lockVehicleStockNumbers, stockNumberExists } from '@/lib/dealership/stock-number'
+import { allocateVehicleStockNumber, lockVehicleStockNumbers, stockNumberExists } from '@/lib/dealership/stock-number'
 
 // GET all vehicle inventory for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -174,13 +173,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: 'A vehicle with this stock number already exists' }, { status: 400 })
         }
       } else {
-        for (let attempt = 0; attempt < 100; attempt++) {
-          const candidate = await nextCounterNumber(db, tenantId, 'STK')
-          if (!(await stockNumberExists(db, tenantId, candidate))) {
-            finalStockNo = candidate
-            break
-          }
-        }
+        finalStockNo = await allocateVehicleStockNumber(db, tenantId)
         if (!finalStockNo) {
           return NextResponse.json({ error: 'Could not allocate an unused stock number' }, { status: 409 })
         }
