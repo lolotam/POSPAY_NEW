@@ -22,6 +22,7 @@ import { LOCALE_COOKIE, toAppLocale } from '@/i18n/config'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { billingCheckoutSchema } from '@/lib/validation/schemas/public'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 
 // POST /api/billing/checkout - start a card payment for the yearly plan.
 //
@@ -167,7 +168,7 @@ export async function POST(request: NextRequest) {
     } else {
       const pending = await db.query.pendingCompanies.findFirst({
         where: eq(pendingCompanies.id, pendingCompanyId!),
-        columns: { accountId: true, status: true },
+        columns: { accountId: true, status: true, slug: true },
       })
       if (!pending || pending.accountId !== accountId) {
         return NextResponse.json({ error: 'Pending company not found' }, { status: 404 })
@@ -175,6 +176,18 @@ export async function POST(request: NextRequest) {
       if (pending.status !== 'pending_payment') {
         return NextResponse.json(
           { error: 'Pending company is not awaiting payment' },
+          { status: 400 },
+        )
+      }
+      // The business code of a company is the name of its folder in the
+      // bucket, and a business code that is the name of a top-level folder of
+      // the bucket is reserved: the company would list the folder of every
+      // company when it deletes its own files. The payment is not started for
+      // a company that cannot be created: the money of the customer would be
+      // taken for a plan nobody gets.
+      if (isReservedSlug(pending.slug)) {
+        return NextResponse.json(
+          { error: 'This business code is reserved', code: 'SLUG_RESERVED' },
           { status: 400 },
         )
       }

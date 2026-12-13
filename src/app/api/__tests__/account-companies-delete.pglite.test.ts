@@ -107,7 +107,8 @@ jest.mock('@/lib/auth/account-auth', () => ({
 }))
 
 jest.mock('@/lib/files/storage', () => ({
-  deleteTenantFiles: jest.fn(async () => 0),
+  collectTenantFileKeys: jest.fn(async () => []),
+  deleteTenantFileKeys: jest.fn(async () => 0),
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
@@ -131,6 +132,7 @@ jest.mock('pg', () => ({
 }))
 
 import { DELETE as companiesDelete, POST as companiesCreate } from '@/app/api/account/companies/route'
+import { collectTenantFileKeys, deleteTenantFileKeys } from '@/lib/files/storage'
 
 function buildCreateRequest(body: Record<string, unknown>): NextRequest {
   return new NextRequest('http://localhost/api/account/companies', {
@@ -305,6 +307,41 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       .from(schema.accountSubscriptionCredits)
       .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
     expect(creditsAfterSecond).toHaveLength(1)
+  })
+
+  it('lists the files of the company while it still holds its business code, and removes them after the deletion', async () => {
+    await seedOwnedCompanyWithActiveSubscription()
+
+    const tenantRowsAtListing: number[] = []
+    const tenantRowsAtDeletion: number[] = []
+
+    const collectMock = collectTenantFileKeys as unknown as jest.Mock
+    const deleteMock = deleteTenantFileKeys as unknown as jest.Mock
+    collectMock.mockImplementation(async () => {
+      const rows = await pglite.query('SELECT id FROM tenants WHERE id = $1', [TENANT_ID])
+      tenantRowsAtListing.push(rows.rows.length)
+      return ['test-company-ac4/ab/own.png']
+    })
+    deleteMock.mockImplementation(async () => {
+      const rows = await pglite.query('SELECT id FROM tenants WHERE id = $1', [TENANT_ID])
+      tenantRowsAtDeletion.push(rows.rows.length)
+      return 1
+    })
+
+    try {
+      const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+      expect(res.status).toBe(200)
+
+      // The company still held its business code when its files were listed.
+      expect(tenantRowsAtListing).toEqual([1])
+      // The files are removed after the company is gone from the database.
+      expect(tenantRowsAtDeletion).toEqual([0])
+      // Exactly the keys of the listing are removed.
+      expect(deleteMock).toHaveBeenCalledWith(['test-company-ac4/ab/own.png'])
+    } finally {
+      collectMock.mockImplementation(async () => [])
+      deleteMock.mockImplementation(async () => 0)
+    }
   })
 
   it('AC4: an active subscription that carries no paid snapshot leaves a trial credit', async () => {

@@ -8,7 +8,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPendingCompanySchema, deletePendingCompanySchema } from '@/lib/validation/schemas/account'
-import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 
 const MAX_PENDING_COMPANIES_PER_ACCOUNT = 5
 
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check reserved slugs
-    if (RESERVED_SLUGS.has(slug.toLowerCase())) {
+    if (isReservedSlug(slug)) {
       return NextResponse.json({ error: 'This business code is reserved' }, { status: 400 })
     }
 

@@ -12,10 +12,10 @@ import { getCurrencyByCountry, isGccCountry } from '@/lib/utils/countries'
 import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { detachBillingHistory } from '@/lib/billing/detach-billing-history'
-import { deleteTenantFiles } from '@/lib/files/storage'
+import { collectTenantFileKeys, deleteTenantFileKeys } from '@/lib/files/storage'
 import { validateBody } from '@/lib/validation/helpers'
 import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schemas/account'
-import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
 import { isFreeSubscription } from '@/lib/billing/pricing'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
@@ -231,7 +231,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if slug is reserved
-    if (RESERVED_SLUGS.has(slug)) {
+    if (isReservedSlug(slug)) {
       return NextResponse.json({ error: 'This business code is reserved' }, { status: 400 })
     }
 
@@ -614,6 +614,21 @@ export async function DELETE(request: NextRequest) {
       )
     }
 
+    // ── The files of the company are listed while it still holds its business code ──
+    // The business code of a company is the name of its folder in the bucket,
+    // and the code is freed when the transaction below commits. The listing is
+    // made before that commit: a company that takes the code in between writes
+    // its files under keys this listing never returns, and those files are
+    // never removed.
+    let tenantFileKeys: string[] = []
+    try {
+      tenantFileKeys = await collectTenantFileKeys(tenant.slug, tenantId)
+    } catch (listError) {
+      logError('api/account/companies DELETE', listError, { tenantId })
+      // The listing failed: the company is deleted anyway, and its files stay
+      // in the bucket until the admin cleanup of the bucket removes them.
+    }
+
     // Use admin connection with FK constraint bypass for reliable deletion
     const adminClient = await getAdminPool().connect()
     try {
@@ -783,8 +798,12 @@ export async function DELETE(request: NextRequest) {
     // Clean up R2 storage AFTER the company is gone from the database: the
     // files of a company that still exists are never removed, and a company
     // that was refused keeps its files.
+    //
+    // Exactly the keys of the listing above are removed: a key written under
+    // the business code after the listing (by a company that took the code in
+    // the meantime) is not one of them, and stays in the bucket.
     try {
-      const deletedCount = await deleteTenantFiles(tenant.slug, tenantId)
+      const deletedCount = await deleteTenantFileKeys(tenantFileKeys)
       if (deletedCount > 0) {
         console.log(`[DELETE company] Cleaned up ${deletedCount} R2 files for tenant ${tenant.slug}`)
       }

@@ -104,7 +104,8 @@ jest.mock('@/lib/auth/account-auth', () => ({
 }))
 
 jest.mock('@/lib/files/storage', () => ({
-  deleteTenantFiles: jest.fn(async () => 0),
+  collectTenantFileKeys: jest.fn(async () => []),
+  deleteTenantFileKeys: jest.fn(async () => 0),
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({

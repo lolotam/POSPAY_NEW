@@ -109,7 +109,8 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 jest.mock('@/lib/files/storage', () => ({
-  deleteTenantFiles: jest.fn(),
+  collectTenantFileKeys: jest.fn(async () => []),
+  deleteTenantFileKeys: jest.fn(async () => 0),
 }))
 
 jest.mock('@/lib/auth/rate-limit', () => ({
