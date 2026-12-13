@@ -363,6 +363,23 @@ describe('Station 1.9b.i (backlog 1, 2, 3, 6, 7): child writes, bulk rollback, a
     expect(item.status).toBe('pending')
   })
 
+  it('conceals a mismatched allocation and an out-of-branch allocation identically', async () => {
+    async function advance(itemId: string) {
+      const request = makeReq('http://localhost/api/kitchen-orders/' + KO_B + '/items/' + itemId, 'PUT', {
+        expectedStatus: 'pending', expectedRemainingQuantity: 1, status: 'preparing',
+      })
+      request.headers.set('Idempotency-Key', crypto.randomUUID())
+      const response = await putKitchenOrderItem(request, { params: Promise.resolve({ id: KO_B, itemId }) })
+      return { status: response.status, body: await response.json() }
+    }
+    const absent = await advance(crypto.randomUUID())
+    expect(absent.status).toBe(404)
+    expect(await advance(KO_ITEM_B)).toEqual(absent)
+    expect(await advance(RO_ITEM_B)).toEqual(absent)
+    expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastChange).not.toHaveBeenCalled()
+  })
+
   it('backlog 6: child writes refuse out-of-scope parent/warehouse, write nothing, and broadcast nothing', async () => {
     const koRes = await putKitchenOrder(
       makeReq(`http://localhost/api/kitchen-orders/${KO_B}`, 'PUT', { status: 'preparing' }),
