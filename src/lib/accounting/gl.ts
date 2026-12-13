@@ -109,8 +109,6 @@ interface GLLockPlan {
   fiscalYears: Map<string, GLFiscalYearRow>
   /** The locked accounts, as they were read. */
   accounts: Map<string, GLAccountRow>
-  /** True when the transaction already holds an account lock. */
-  accountsTaken: boolean
 }
 
 /** A fiscal year, as the plan reads it on the locked row. */
@@ -129,22 +127,51 @@ interface GLAccountRow {
   isActive: boolean
 }
 
-/** The plan of every transaction of the process. */
+/**
+ * The plan of every transaction of the process.
+ *
+ * The plan is kept for a TRANSACTION only. A handle that is not a
+ * transaction runs every call in its own transaction, and the locks of a
+ * call are released with it: a plan kept on such a handle would tell the
+ * next call that the accounts and the years are already locked, and they are
+ * not (the second reversal of a payroll cancel is exactly that case).
+ */
 const glLockPlans = new WeakMap<object, GLLockPlan>()
 
-/** The plan of one transaction. */
-function glLockPlanOf(tx: DbOrTx): GLLockPlan {
-  const existing = glLockPlans.get(tx as object)
-  if (existing) return existing
-  const plan: GLLockPlan = {
+/** A plan with nothing in it yet. */
+function newGLLockPlan(): GLLockPlan {
+  return {
     fiscalYearIds: new Set<string>(),
     accountIds: new Set<string>(),
     lockedFiscalYearIds: new Set<string>(),
     lockedAccountIds: new Set<string>(),
     fiscalYears: new Map<string, GLFiscalYearRow>(),
     accounts: new Map<string, GLAccountRow>(),
-    accountsTaken: false,
   }
+}
+
+/**
+ * True when the handle is a transaction: a transaction can roll back.
+ *
+ * The handle of a shared database cannot, so it is not a transaction, and it
+ * keeps no plan between its calls.
+ */
+function isTransactionHandle(tx: DbOrTx): boolean {
+  return typeof (tx as { rollback?: unknown }).rollback === 'function'
+}
+
+/**
+ * The plan of the transaction of the caller.
+ *
+ * A transaction keeps its plan until it ends, so every write of the
+ * transaction shares ONE order of locks. A handle that is not a transaction
+ * gets a FRESH plan on every call: nothing is kept across the calls.
+ */
+function glLockPlanOf(tx: DbOrTx): GLLockPlan {
+  if (!isTransactionHandle(tx)) return newGLLockPlan()
+  const existing = glLockPlans.get(tx as object)
+  if (existing) return existing
+  const plan = newGLLockPlan()
   glLockPlans.set(tx as object, plan)
   return plan
 }
@@ -169,12 +196,21 @@ export interface GLPostingPlan {
  * @param plan - The fiscal years and the accounts of the writes
  */
 export function planGLPosting(tx: DbOrTx, plan: GLPostingPlan): void {
-  const state = glLockPlanOf(tx)
-  for (const id of plan.fiscalYearIds ?? []) {
-    if (id) state.fiscalYearIds.add(id)
+  addToGLLockPlan(glLockPlanOf(tx), plan)
+}
+
+/**
+ * Adds the years and the accounts of a write to a plan.
+ *
+ * @param plan - The plan of the transaction
+ * @param declaration - The years and the accounts of the write
+ */
+function addToGLLockPlan(plan: GLLockPlan, declaration: GLPostingPlan): void {
+  for (const id of declaration.fiscalYearIds ?? []) {
+    if (id) plan.fiscalYearIds.add(id)
   }
-  for (const id of plan.accountIds ?? []) {
-    if (id) state.accountIds.add(id)
+  for (const id of declaration.accountIds ?? []) {
+    if (id) plan.accountIds.add(id)
   }
 }
 
@@ -184,6 +220,10 @@ export function planGLPosting(tx: DbOrTx, plan: GLPostingPlan): void {
  * The fiscal years and the accounts of the reversals are read from the
  * entries of the vouchers, so the plan of the transaction holds every year
  * of the transaction before its first write.
+ *
+ * A handle that is not a transaction keeps no plan between its calls: the
+ * declaration is then read and dropped, and the locks are taken by the
+ * write itself, as they were before the plan existed.
  *
  * @param tx - The transaction of the caller
  * @param tenantId - The company of the vouchers
@@ -230,23 +270,24 @@ export async function planGLReversals(
  * the state at the instant of the write.
  *
  * @param tx - The transaction of the caller
+ * @param plan - The plan of the transaction
  */
-async function acquireGLLocks(tx: DbOrTx): Promise<GLLockPlan> {
-  const plan = glLockPlanOf(tx)
-
+async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan> {
   const years = [...plan.fiscalYearIds]
     .filter((id) => !plan.lockedFiscalYearIds.has(id))
     .sort()
 
   if (years.length > 0) {
-    if (plan.accountsTaken) {
-      throw new Error(
-        'The fiscal years of a transaction must be declared before its first ledger write: ' +
-          'a write that locks an account and then a year waits for the closing of that year, ' +
-          'which waits for the account.',
-      )
-    }
-
+    // A year that was NOT declared before the first write of the transaction is
+    // locked NOW, in the order of the plan (a KEY SHARE), and it is NEVER
+    // refused. The paths that do not declare their years (the cancel of a
+    // work order, the forfeit of a layaway, the cancel of a payroll run)
+    // would break on a refusal, and their reversal would be skipped: the
+    // ledger would keep the movement of the original voucher. A path that
+    // declares its years (the cancel of a sale) keeps the strict order: the
+    // years are locked before the accounts, so the transaction never waits
+    // for the closing of a year while it holds an account (P1-2 of the
+    // fourth review).
     const rows = await tx
       .select({
         id: fiscalYears.id,
@@ -286,7 +327,6 @@ async function acquireGLLocks(tx: DbOrTx): Promise<GLLockPlan> {
       plan.accounts.set(row.id, row as GLAccountRow)
       plan.lockedAccountIds.add(row.id)
     }
-    plan.accountsTaken = true
   }
 
   return plan
@@ -324,9 +364,17 @@ export async function createGLEntries(
   // fourth review). The lock of the year is a KEY SHARE: it waits for a
   // closing that holds the row, and it never makes two vouchers of the same
   // year wait for each other.
+  //
+  // A year that the plan did not know is locked when it appears, and it is
+  // never refused: the write of the caller goes on, as it went before the
+  // plan existed.
   const uniqueAccountIds = [...new Set(entries.map(e => e.accountId))]
-  planGLPosting(tx, { fiscalYearIds: [fiscalYearId], accountIds: uniqueAccountIds })
-  const plan = await acquireGLLocks(tx)
+  // The plan of the transaction: a transaction keeps ONE plan for all its
+  // writes, and a handle that is not a transaction gets a fresh plan for
+  // this call, because its locks do not outlive the call.
+  const plan = glLockPlanOf(tx)
+  addToGLLockPlan(plan, { fiscalYearIds: [fiscalYearId], accountIds: uniqueAccountIds })
+  await acquireGLLocks(tx, plan)
 
   // The state of the fiscal year is read on the locked row.
   if (fiscalYearId) {

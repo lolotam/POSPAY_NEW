@@ -63,7 +63,16 @@ interface TenantSession {
   pid: number
 }
 
-/** One transaction of the application role, inside the context of the company. */
+/**
+ * One transaction of the application role, inside the context of the company.
+ *
+ * The session runs inside an open transaction, and the handle SAYS so: it
+ * carries the rollback of the client. The plan of the locks of the general
+ * ledger is kept for a transaction only (src/lib/accounting/gl.ts), and the
+ * transaction of the application is a handle of that shape. A handle that
+ * does not carry a rollback is not a transaction, and it keeps no plan
+ * between its calls.
+ */
 async function openTenant(pool: pg.Pool, tenantId: string): Promise<TenantSession> {
   const client = await pool.connect()
   const pid = Number(
@@ -73,7 +82,12 @@ async function openTenant(pool: pg.Pool, tenantId: string): Promise<TenantSessio
   await client.query('SET LOCAL ROLE app_user')
   await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId])
   await client.query("SELECT set_config('app.branch_ids', $1, true)", ['*'])
-  const db = drizzle(client, { schema }) as unknown as TenantDb
+  const session = drizzle(client, { schema }) as unknown as TenantDb
+  const db = Object.assign(session, {
+    rollback: async () => {
+      await client.query('ROLLBACK')
+    },
+  })
   return { client, db, pid }
 }
 

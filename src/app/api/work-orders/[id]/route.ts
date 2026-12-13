@@ -638,14 +638,16 @@ export async function PUT(
           }
         }
 
-        // Reverse WIP GL entries (work_order_part and work_order_invoice vouchers)
-        try {
-          await reverseGLEntries(tx, session.user.tenantId, 'work_order_part', id)
-          if (!saleAlreadyVoided) {
-            await reverseGLEntries(tx, session.user.tenantId, 'work_order_invoice', id)
-          }
-        } catch {
-          // No GL entries to reverse is fine — WIP may not have been posted
+        // Reverse WIP GL entries (work_order_part and work_order_invoice vouchers).
+        //
+        // A reversal that cannot be written is NOT swallowed: the transaction
+        // of the cancellation rolls back and the route answers an error, so
+        // the ledger never keeps the movement of a voucher that the
+        // cancellation did not reverse. Nothing to reverse is not a failure:
+        // the writer answers an empty list when the WIP was never posted.
+        await reverseGLEntries(tx, session.user.tenantId, 'work_order_part', id)
+        if (!saleAlreadyVoided) {
+          await reverseGLEntries(tx, session.user.tenantId, 'work_order_invoice', id)
         }
 
         // Handle linked appointments based on user's choice

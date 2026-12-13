@@ -17,6 +17,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { logError } from '@/lib/ai/error-logger'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -42,6 +43,9 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
+  // A failure of the ledger is NOT swallowed: the transaction of the
+  // forfeiture rolls back, and the caller is told (the style of the sibling
+  // routes: a logged 500 with a plain message).
   const result = await withAuthTenantTransaction(async (session, tx) => {
     // Station 1.9b: a screen with no branch dimension is a company screen:
     // a scoped person is refused before any read (B7, OD-3).
@@ -154,12 +158,14 @@ export async function POST(
       }
     }
 
-    // Reverse original layaway payment GL entries (Dr Cash, Cr Advance)
-    try {
-      await reverseGLEntries(tx, session.user.tenantId, 'layaway_payment', id)
-    } catch {
-      // No GL entries to reverse is fine
-    }
+    // Reverse original layaway payment GL entries (Dr Cash, Cr Advance).
+    //
+    // A reversal that cannot be written is NOT swallowed: the transaction of
+    // the forfeiture rolls back and the route answers an error, so the ledger
+    // never keeps the movement of a deposit that was forfeited. Nothing to
+    // reverse is not a failure: the writer answers an empty list when the
+    // deposit never posted a voucher.
+    await reverseGLEntries(tx, session.user.tenantId, 'layaway_payment', id)
 
     // Post GL for the forfeited portion (Dr Advance Received, Cr Revenue)
     if (compareMoney(forfeitedAmount, '0', currency) > 0) {
@@ -200,6 +206,12 @@ export async function POST(
       customerId: layaway.customerId,
       id,
     }
+  }).catch((error: unknown) => {
+    // A failure of the ledger is NOT swallowed: the transaction of the
+    // forfeiture rolled back, and the caller is told (the style of the sibling
+    // routes: a logged 500 with a plain message).
+    logError('api/layaways/[id]/forfeit', error)
+    return { error: NextResponse.json({ error: 'Failed to forfeit layaway' }, { status: 500 }) }
   })
 
   if (!result) {

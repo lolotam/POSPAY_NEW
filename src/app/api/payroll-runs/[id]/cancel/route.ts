@@ -63,14 +63,15 @@ export async function POST(
         return { error: NextResponse.json({ error: 'Payroll run is already cancelled' }, { status: 400 }) }
       }
 
-      // Reverse GL entries if the run was completed (had GL entries posted)
+      // Reverse GL entries if the run was completed (had GL entries posted).
+      //
+      // A reversal that cannot be written is NOT swallowed: the transaction
+      // of the cancellation rolls back and the route answers an error, so the
+      // ledger never keeps the movement of a payroll run that was cancelled.
+      // Nothing to reverse is not a failure: the writer answers an empty list
+      // when the run never posted a voucher.
       if (run.status === 'completed') {
-        try {
-          await reverseGLEntries(db, session.user.tenantId, 'payroll_run', id)
-        } catch (glError) {
-          logError('api/payroll-runs/[id]/cancel/gl-reversal', glError)
-          // Don't block cancellation if GL reversal fails — log for manual correction
-        }
+        await reverseGLEntries(db, session.user.tenantId, 'payroll_run', id)
       }
 
       // Cancel all associated salary slips
@@ -84,11 +85,10 @@ export async function POST(
           // Reverse individual GL entries if this slip was submitted independently
           // (slips submitted via payroll run process have GL under 'payroll_run' voucher, already reversed above)
           if (slip.status === 'submitted') {
-            try {
-              await reverseGLEntries(db, session.user.tenantId, 'salary_slip', slip.id)
-            } catch {
-              // No individual GL entries for this slip — posted via run consolidation
-            }
+            // The reversal is not swallowed either: a slip that cannot be
+            // reversed cancels nothing (the writer answers an empty list when
+            // the slip never posted a voucher of its own).
+            await reverseGLEntries(db, session.user.tenantId, 'salary_slip', slip.id)
           }
 
           await db
