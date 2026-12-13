@@ -58,5 +58,11 @@ export default defineConfig({
     url: 'http://localhost:3000',
     reuseExistingServer: true,
     timeout: 120_000,
+    // The tenant pages and the login live on localhost in the tests: the app
+    // and landing domains of .env would send the login to app.localhost.
+    env: {
+      NEXT_PUBLIC_APP_DOMAIN: '',
+      NEXT_PUBLIC_LANDING_DOMAIN: '',
+    },
   },
 })

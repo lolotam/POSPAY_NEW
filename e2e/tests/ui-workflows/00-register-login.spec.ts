@@ -165,8 +165,13 @@ test.describe('UI — Register & Login (All Business Types)', () => {
 
         // Navigate to login page
         await page.goto('/login')
-        await page.waitForLoadState('networkidle')
-        await page.waitForTimeout(1000)
+        // The first compile of the login page can outlast networkidle: wait
+        // until the form or a redirect away from /login is really there.
+        await page.waitForFunction(
+          () => !location.pathname.startsWith('/login') || !!document.querySelector('input[type="email"]'),
+          undefined,
+          { timeout: 60_000 },
+        )
 
         // Check if we're already logged in (redirected away from /login)
         const url = page.url()
@@ -185,8 +190,7 @@ test.describe('UI — Register & Login (All Business Types)', () => {
           await expect(signInBtn).toBeEnabled()
           await signInBtn.click()
 
-          await page.waitForLoadState('networkidle')
-          await page.waitForTimeout(2000)
+          await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 })
         }
 
         // Should be redirected away from login page
