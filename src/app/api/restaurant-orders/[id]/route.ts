@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items } from '@/lib/db/schema'
+import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items, payments, loyaltyTransactions } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, inArray, ne, or, type SQL } from 'drizzle-orm'
+import { eq, and, inArray, lt, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -34,6 +34,8 @@ import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
 import { collectOnLinkedInvoice, type LinkedInvoice } from '@/lib/sales/invoice-collection'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { resolveInvoiceTip, type InvoiceTipResolution } from '@/lib/sales/invoice-tip'
+import { logActivityTx } from '@/lib/utils/activity-log'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -445,21 +447,32 @@ export async function PUT(
         // The POS pays the sale and completes the order afterwards. The totals of the
         // order are the totals of that sale: they are never recomputed here, so the
         // invoice of the order and the invoice the cashier paid carry the same numbers.
-        /** The amounts of a sale: the totals of the order it invoices. */
+        /** The amounts of a sale: the totals of the order it invoices, and the
+         * evidence the sale leaves about its own tip. */
         type SaleTotals = {
           id: string
+          invoiceNo: string
           subtotal: string
           taxAmount: string
           total: string
+          discountAmount: string
+          taxBreakdown: unknown
+          isReturn: boolean
+          status: string
         }
 
         const saleTotalsOf = async (saleId: string): Promise<SaleTotals | null> => {
           const [row] = await tx
             .select({
               id: sales.id,
+              invoiceNo: sales.invoiceNo,
               subtotal: sales.subtotal,
               taxAmount: sales.taxAmount,
               total: sales.total,
+              discountAmount: sales.discountAmount,
+              taxBreakdown: sales.taxBreakdown,
+              isReturn: sales.isReturn,
+              status: sales.status,
             })
             .from(sales)
             .where(and(
@@ -473,10 +486,127 @@ export async function PUT(
         // The tip of an order that a sale invoices is the tip stored on the order: the
         // path that wrote the invoice stored it there when the invoice was created (the
         // POS stores it in the transaction of the sale, the drawer before the invoice is
-        // written). It is never derived from the totals of the sale: the total of a sale
-        // also carries a loyalty redemption, a rounding and whatever else the sale priced,
-        // so the part of the total that is neither the subtotal nor the tax is not the tip.
+        // written). A tip of zero on the order cannot be told apart from the default
+        // zero of the column, so the tip of an invoice that was written before the tip
+        // was stored on the order is read back from the invoice itself, and only when
+        // the invoice says what its tip was. It is never the part of the total of a
+        // sale that is neither the subtotal nor the tax: the total of a sale also
+        // carries a loyalty redemption, a rounding and whatever else the sale priced.
         const storedTipText = roundMoney(currentOrder.tipAmount || '0', currency)
+
+        // The invoice whose totals are written on this order, when there is one. The
+        // invoice that wins is the one of the last branch that wrote the totals.
+        let tipInvoice: SaleTotals | null = null
+
+        // The tip of the invoice of this order.
+        //
+        // The stored tip of the order wins when it is above zero: it was written with
+        // the invoice, in the transaction of the invoice. A stored tip of zero cannot
+        // be told apart from the default zero of an order that was invoiced before the
+        // tip was stored on the order, so the tip of the invoice is read back from the
+        // invoice itself. A tip that cannot be verified is reported for reconciliation
+        // instead of being written.
+        const resolveTipOfInvoice = async (invoice: SaleTotals): Promise<InvoiceTipResolution> => {
+          // The money that settled the invoice: the part of every receipt that settled
+          // it. It is the evidence that the total of the invoice is the money that was
+          // paid for it.
+          const paymentRows = await tx
+            .select({ amount: payments.amount, appliedAmount: payments.appliedAmount })
+            .from(payments)
+            .where(and(
+              eq(payments.saleId, invoice.id),
+              eq(payments.tenantId, session.user.tenantId),
+            ))
+          const settledAmount = paymentRows.length > 0
+            ? sumMoney(paymentRows.map((row) => row.appliedAmount ?? row.amount), currency)
+            : null
+
+          // A loyalty redemption takes money off the total of the invoice and its
+          // value is stored nowhere: the tip cannot be told from it.
+          const redemptions = await tx
+            .select({ id: loyaltyTransactions.id })
+            .from(loyaltyTransactions)
+            .where(and(
+              eq(loyaltyTransactions.saleId, invoice.id),
+              eq(loyaltyTransactions.tenantId, session.user.tenantId),
+              lt(loyaltyTransactions.points, 0),
+            ))
+            .limit(1)
+
+          return resolveInvoiceTip({
+            storedTip: storedTipText,
+            currency,
+            invoice: {
+              total: invoice.total,
+              subtotal: invoice.subtotal,
+              discountAmount: invoice.discountAmount,
+              taxAmount: invoice.taxAmount,
+              taxBreakdown: invoice.taxBreakdown,
+              isReturn: invoice.isReturn,
+              status: invoice.status,
+            },
+            settledAmount,
+            hasLoyaltyRedemption: redemptions.length > 0,
+          })
+        }
+
+        /**
+         * The tip of the order, and the case of a tip that cannot be verified.
+         *
+         * The tip of the order is the tip of its invoice. The order carries the tip
+         * that was written with the invoice, so the column is left out of the update
+         * when the order already carries it: the value that is stored is the value
+         * that was written with the invoice. A tip that was lost before it was stored
+         * on the order is read back from the invoice itself, and a tip that cannot
+         * be verified is reported for reconciliation instead of being written.
+         */
+        const tipOfTheOrder = async (
+          invoice: SaleTotals | null,
+        ): Promise<{
+          tip: string | null
+          reconciliation: { reason: string; invoiceId: string; invoiceNo: string } | null
+        }> => {
+          if (!invoice) return { tip: null, reconciliation: null }
+
+          const resolution = await resolveTipOfInvoice(invoice)
+          if (resolution.kind === 'recovered') {
+            return { tip: resolution.tip, reconciliation: null }
+          }
+          if (resolution.kind === 'reconciliation') {
+            return {
+              tip: null,
+              reconciliation: {
+                reason: resolution.reason,
+                invoiceId: invoice.id,
+                invoiceNo: invoice.invoiceNo,
+              },
+            }
+          }
+          return { tip: null, reconciliation: null }
+        }
+
+        /**
+         * The case of a tip that cannot be verified is written in the log of the
+         * company: the tip of an invoice that cannot be read needs a person.
+         */
+        const reportTipReconciliation = async (
+          reconciliation: { reason: string; invoiceId: string; invoiceNo: string },
+        ): Promise<void> => {
+          await logActivityTx(tx, {
+            tenantId: session.user.tenantId,
+            userId,
+            action: 'update',
+            entityType: 'restaurant_order',
+            entityId: currentOrder.id,
+            entityName: currentOrder.orderNo,
+            description: `The tip of the invoice ${reconciliation.invoiceNo} cannot be verified and needs reconciliation.`,
+            metadata: {
+              reason: reconciliation.reason,
+              invoiceId: reconciliation.invoiceId,
+              invoiceNo: reconciliation.invoiceNo,
+            },
+          })
+        }
 
         // The sale the order is already invoiced by.
         const orderSale = currentOrder.saleId ? await saleTotalsOf(currentOrder.saleId) : null
@@ -524,7 +654,27 @@ export async function PUT(
               refuseTenderWhenNothingIsOwed: false,
             })
           }
-          return currentOrder
+          // The tip of the invoice may have been lost before the tip was stored on
+          // the order: it is read back from the invoice, and the order keeps the
+          // tip it carries when the invoice cannot be trusted.
+          const invoice = orderSale
+            ?? (existingOrderSale ? await saleTotalsOf(existingOrderSale.id) : null)
+          const { tip, reconciliation } = await tipOfTheOrder(invoice)
+          if (tip !== null) {
+            const [recovered] = await tx.update(restaurantOrders)
+              .set({
+                tipAmount: toDbAmount(tip, currency, { integerDigits: 11 }),
+                updatedAt: new Date(),
+              })
+              .where(and(
+                eq(restaurantOrders.id, id),
+                eq(restaurantOrders.tenantId, session.user.tenantId),
+              ))
+              .returning()
+            return { order: recovered, tipReconciliation: null }
+          }
+          if (reconciliation) await reportTipReconciliation(reconciliation)
+          return { order: currentOrder, tipReconciliation: reconciliation }
         }
 
         // Build update data
@@ -538,7 +688,10 @@ export async function PUT(
           updateData.subtotal = toDbAmount(totalsSource.subtotal, currency, { integerDigits: 11 })
           updateData.taxAmount = toDbAmount(totalsSource.taxAmount, currency, { integerDigits: 11 })
           updateData.total = toDbAmount(totalsSource.total, currency, { integerDigits: 11 })
-          updateData.tipAmount = toDbAmount(storedTipText, currency, { integerDigits: 11 })
+          // The tip of the order is the tip of this invoice. It is resolved
+          // below, where the invoice that won is known, and it is written there
+          // only when it is not the tip the order already carries.
+          tipInvoice = totalsSource
         } else if (tipAmountText !== undefined) {
           // Handle tip amount update
           updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
@@ -679,7 +832,10 @@ export async function PUT(
                 updateData.subtotal = toDbAmount(linkedSaleTotals.subtotal, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(linkedSaleTotals.taxAmount, currency, { integerDigits: 11 })
                 updateData.total = toDbAmount(linkedSaleTotals.total, currency, { integerDigits: 11 })
-                updateData.tipAmount = toDbAmount(storedTipText, currency, { integerDigits: 11 })
+                // The tip of the order is the tip of this invoice: it is resolved
+                // below, where the tip of the invoice is read back from the
+                // invoice itself when the order lost it.
+                tipInvoice = linkedSaleTotals
               } else if (orderItems.length > 0) {
                 updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
@@ -1181,6 +1337,25 @@ export async function PUT(
           }
         }
 
+        // ── The tip of the order ────────────────────────────────────────────
+        // The tip of the order is the tip of its invoice. The order carries the
+        // tip that was written with the invoice, so the column is left out of
+        // the update when the order already carries it. A tip that was lost
+        // before it was stored on the order is read back from the invoice
+        // itself, and a tip that cannot be verified is reported for
+        // reconciliation instead of being written.
+        let tipReconciliation: { reason: string; invoiceId: string; invoiceNo: string } | null = null
+        {
+          const { tip, reconciliation } = await tipOfTheOrder(tipInvoice)
+          if (tip !== null) {
+            updateData.tipAmount = toDbAmount(tip, currency, { integerDigits: 11 })
+          }
+          if (reconciliation) {
+            tipReconciliation = reconciliation
+            await reportTipReconciliation(reconciliation)
+          }
+        }
+
         // Update the order (WSR-012: the tenant is filtered explicitly)
         const [updated] = await tx.update(restaurantOrders)
           .set(updateData)
@@ -1190,27 +1365,33 @@ export async function PUT(
           ))
           .returning()
 
-        return updated
+        return { order: updated, tipReconciliation }
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', id, { branchIds: [result.branchId] })
+      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', id, { branchIds: [result.order.branchId] })
 
       // Fire-and-forget notification triggers for delivery status changes
       if (deliveryStatus === 'dispatched') {
         triggerNotification(session.user.tenantId, 'delivery_dispatched', {
           tenantId: session.user.tenantId,
-          customerId: result.customerId,
+          customerId: result.order.customerId,
         }).catch(() => {})
       }
       if (deliveryStatus === 'delivered') {
         triggerNotification(session.user.tenantId, 'delivery_delivered', {
           tenantId: session.user.tenantId,
-          customerId: result.customerId,
+          customerId: result.order.customerId,
         }).catch(() => {})
       }
 
-      return NextResponse.json(result)
+      // A tip that could not be verified travels with the answer: the cashier
+      // and the screen of the order both see that the case waits for a
+      // reconciliation.
+      return NextResponse.json({
+        ...result.order,
+        ...(result.tipReconciliation ? { tipReconciliation: result.tipReconciliation } : {}),
+      })
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''

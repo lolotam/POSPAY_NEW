@@ -161,7 +161,10 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'restaurantOrders', mutations: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 2 },
+  // The recovery of the tip of the invoice of the order writes the row of the
+  // order again: the row is locked and checked against the scope of the person
+  // before it is written.
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 3 },
   { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'payments', mutations: 1 },
   // Fix round 3 (MEDIUM): the void of the invoice of a completed table reopens
