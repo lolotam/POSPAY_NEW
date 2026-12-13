@@ -43,6 +43,8 @@ interface OrderItem {
 }
 
 interface PurchaseOrder {
+  branchTimeZone?: string | null
+  currencyCode?: string
   id: string
   orderNo: string
   supplierId: string
@@ -1871,6 +1873,8 @@ export default function PurchaseOrderDetailPage() {
         isOpen={showPrintPreview}
         onClose={() => setShowPrintPreview(false)}
         documentType="purchase_order"
+        branchTimeZone={order.branchTimeZone}
+        currencyCode={order.currencyCode}
         title={t('purchaseOrders.detail.printTitle', { orderNo: order.orderNo })}
       >
         <PurchaseOrderTemplate
@@ -1902,7 +1906,6 @@ export default function PurchaseOrderDetailPage() {
           }}
           settings={DEFAULT_PRINT_SETTINGS.purchase_order}
           businessName={tenantName}
-          currencyCode={currency}
         />
       </PrintPreview>
     </div>

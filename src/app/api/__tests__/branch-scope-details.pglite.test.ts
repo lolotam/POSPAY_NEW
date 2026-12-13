@@ -58,6 +58,7 @@ import { GET as getRestaurantOrder } from '@/app/api/restaurant-orders/[id]/rout
 import { GET as getRestaurantOrderItems } from '@/app/api/restaurant-orders/[id]/items/route'
 import { GET as getSale } from '@/app/api/sales/[id]/route'
 import { GET as getSalePayments } from '@/app/api/sales/[id]/payments/route'
+import { GET as getSalesOrder } from '@/app/api/sales-orders/[id]/route'
 import { GET as getStockTransfer } from '@/app/api/stock-transfers/[id]/route'
 import { GET as getVehicleSale } from '@/app/api/vehicle-sales/[id]/route'
 import { GET as getWarehouse } from '@/app/api/warehouses/[id]/route'
@@ -69,6 +70,13 @@ const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
+const OTHER_TENANT_ID = '11111111-1111-4111-8111-111111111112'
+const OTHER_BRANCH_ID = '44444444-4444-4444-8444-444444444443'
+const OTHER_ACTIVITY_ID = '33333333-3333-4333-8333-333333333332'
+const OTHER_WAREHOUSE_ID = '55555555-5555-4555-8555-555555555553'
+const OTHER_USER_ID = '22222222-2222-4222-8222-222222222223'
+const OTHER_ROW_ID = 'b0000000-0000-4000-8000-000000000003'
+const PRINT_DATE = new Date('2026-12-12T20:30:00Z')
 const OWNER_ID = '22222222-2222-4222-8222-222222222221'
 const USER_A = '22222222-2222-4222-8222-222222222222'
 const ACT_ID = '33333333-3333-4333-8333-333333333331'
@@ -88,7 +96,7 @@ const CLOSE_B = 'b2000000-0000-4000-8000-000000000002'
 const SALE_B = 'b3000000-0000-4000-8000-000000000002'
 const RANDOM_ID = '99999999-9999-4999-8999-999999999999'
 
-function actAs(userId: string, role: 'owner' | 'manager' = 'manager') {
+function actAs(userId: string, role: 'owner' | 'manager' = 'manager', tenantId = TENANT_ID) {
   mockAuthWithCompany.mockImplementation(async () => ({
     user: {
       id: userId,
@@ -96,7 +104,7 @@ function actAs(userId: string, role: 'owner' | 'manager' = 'manager') {
       email: `${userId}@details.test`,
       name: `User ${userId}`,
       role,
-      tenantId: TENANT_ID,
+      tenantId,
       tenantSlug: 'details-test',
       tenantName: 'Details Test',
       businessType: 'auto_service',
@@ -151,7 +159,7 @@ describe('Station 1.9b.i (D & P): out-of-scope details return 404 identical to m
       })
       await tx.insert(schema.branches).values([
         { id: BRANCH_A, tenantId: TENANT_ID, activityId: ACT_ID, name: 'Branch A', code: 'BR-A', isDefault: true, isActive: true },
-        { id: BRANCH_B, tenantId: TENANT_ID, activityId: ACT_ID, name: 'Branch B', code: 'BR-B', isDefault: false, isActive: true },
+        { id: BRANCH_B, tenantId: TENANT_ID, activityId: ACT_ID, name: 'Branch B', code: 'BR-B', isDefault: false, isActive: true, timezone: 'Asia/Dubai' },
       ])
       await tx.insert(schema.warehouses).values({
         id: WH_B,
@@ -245,6 +253,7 @@ describe('Station 1.9b.i (D & P): out-of-scope details return 404 identical to m
         id: ROW_B,
         tenantId: TENANT_ID,
         orderNo: 'WO-000002',
+        createdAt: PRINT_DATE,
         branchId: BRANCH_B,
         customerId: CUSTOMER_ID,
       })
@@ -271,6 +280,7 @@ describe('Station 1.9b.i (D & P): out-of-scope details return 404 identical to m
         supplierId: SUPPLIER_ID,
         warehouseId: WH_B,
       })
+      await tx.insert(schema.salesOrders).values({ id: ROW_B, tenantId: TENANT_ID, orderNo: 'SO-B', warehouseId: WH_B })
       await tx.insert(schema.stockTransfers).values({
         id: ROW_B,
         tenantId: TENANT_ID,
@@ -291,7 +301,27 @@ describe('Station 1.9b.i (D & P): out-of-scope details return 404 identical to m
         tenantId: TENANT_ID,
         estimateNo: 'EST-0002',
         warehouseId: WH_B,
+        createdAt: PRINT_DATE,
       })
+
+      await tx.insert(schema.tenants).values({ id: OTHER_TENANT_ID, slug: 'details-other', name: 'Other', email: 'other@details.test', businessType: 'auto_service', currency: 'SAR' })
+      await tx.insert(schema.activities).values({ id: OTHER_ACTIVITY_ID, tenantId: OTHER_TENANT_ID, name: 'Auto', businessType: 'auto_service' })
+      await tx.insert(schema.branches).values({ id: OTHER_BRANCH_ID, tenantId: OTHER_TENANT_ID, activityId: OTHER_ACTIVITY_ID, name: 'Other branch', code: 'OTHER', timezone: 'UTC' })
+      await tx.insert(schema.warehouses).values({ id: OTHER_WAREHOUSE_ID, tenantId: OTHER_TENANT_ID, branchId: OTHER_BRANCH_ID, name: 'Other warehouse', code: 'OTHER' })
+      await tx.insert(schema.users).values({ id: OTHER_USER_ID, tenantId: OTHER_TENANT_ID, email: 'other-owner@details.test', passwordHash: 'h', fullName: 'Other owner', role: 'owner', accessMode: 'company' })
+      await tx.insert(schema.workOrders).values({ id: OTHER_ROW_ID, tenantId: OTHER_TENANT_ID, orderNo: 'WO-3', branchId: OTHER_BRANCH_ID, createdAt: PRINT_DATE })
+      await tx.insert(schema.insuranceEstimates).values({ id: OTHER_ROW_ID, tenantId: OTHER_TENANT_ID, estimateNo: 'EST-3', warehouseId: OTHER_WAREHOUSE_ID, createdAt: PRINT_DATE })
+      await tx.insert(schema.suppliers).values({ id: OTHER_ROW_ID, tenantId: OTHER_TENANT_ID, name: 'Other supplier' })
+      const otherDocument = {
+        id: OTHER_ROW_ID,
+        tenantId: OTHER_TENANT_ID,
+        branchId: OTHER_BRANCH_ID,
+        supplierId: OTHER_ROW_ID,
+        warehouseId: OTHER_WAREHOUSE_ID,
+      }
+      await tx.insert(schema.purchases).values({ ...otherDocument, purchaseNo: 'PI-3' })
+      await tx.insert(schema.purchaseOrders).values({ ...otherDocument, orderNo: 'PO-3' })
+      await tx.insert(schema.salesOrders).values({ id: OTHER_ROW_ID, tenantId: OTHER_TENANT_ID, orderNo: 'SO-3', warehouseId: OTHER_WAREHOUSE_ID })
     })
   }, 240_000)
 
@@ -303,6 +333,28 @@ describe('Station 1.9b.i (D & P): out-of-scope details return 404 identical to m
 
   beforeEach(() => {
     process.env.DATABASE_APP_ROLE = 'app_user'
+  })
+
+  it.each([
+    ['work-orders', getWorkOrder],
+    ['insurance-estimates', getEstimate],
+    ['purchases', getPurchase],
+    ['purchase-orders', getPurchaseOrder],
+    ['sales-orders', getSalesOrder],
+  ] as const)('returns %s print settings from the authorized document tenant and branch', async (resource, get) => {
+    const read = (id: string) => get(getReq(`http://localhost/api/${resource}/${id}`), { params: Promise.resolve({ id }) })
+
+    actAs(OWNER_ID, 'owner')
+    const local = await read(ROW_B)
+    expect(local?.status).toBe(200)
+    expect(await local?.json()).toMatchObject({ branchTimeZone: 'Asia/Dubai', currencyCode: 'KWD' })
+    expect((await read(OTHER_ROW_ID))?.status).toBe(404)
+
+    actAs(OTHER_USER_ID, 'owner', OTHER_TENANT_ID)
+    const other = await read(OTHER_ROW_ID)
+    expect(other?.status).toBe(200)
+    expect(await other?.json()).toMatchObject({ branchTimeZone: 'UTC', currencyCode: 'SAR' })
+    expect((await read(ROW_B))?.status).toBe(404)
   })
 
   const detailCases: Array<{
@@ -324,6 +376,7 @@ describe('Station 1.9b.i (D & P): out-of-scope details return 404 identical to m
     { name: 'GET /api/purchases/[id]', targetId: ROW_B, call: (id) => getPurchase(getReq(`http://localhost/api/purchases/${id}`), { params: Promise.resolve({ id }) }) },
     { name: 'GET /api/purchases/[id]/payments', targetId: ROW_B, call: (id) => getPurchasePayments(getReq(`http://localhost/api/purchases/${id}/payments`), { params: Promise.resolve({ id }) }) },
     { name: 'GET /api/purchase-orders/[id]', targetId: ROW_B, call: (id) => getPurchaseOrder(getReq(`http://localhost/api/purchase-orders/${id}`), { params: Promise.resolve({ id }) }) },
+    { name: 'GET /api/sales-orders/[id]', targetId: ROW_B, call: (id) => getSalesOrder(getReq(`http://localhost/api/sales-orders/${id}`), { params: Promise.resolve({ id }) }) },
     { name: 'GET /api/purchase-orders/[id]/items', targetId: ROW_B, call: (id) => getPurchaseOrderItems(getReq(`http://localhost/api/purchase-orders/${id}/items`), { params: Promise.resolve({ id }) }) },
     { name: 'GET /api/stock-transfers/[id]', targetId: ROW_B, call: (id) => getStockTransfer(getReq(`http://localhost/api/stock-transfers/${id}`), { params: Promise.resolve({ id }) }) },
     { name: 'GET /api/restaurant-orders/[id]', targetId: ROW_B, call: (id) => getRestaurantOrder(getReq(`http://localhost/api/restaurant-orders/${id}`), { params: Promise.resolve({ id }) }) },

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { salesOrders, salesOrderItems, warehouses, users, items as itemsTable, warehouseStock, sales } from '@/lib/db/schema'
+import { salesOrders, salesOrderItems, warehouses, users, items as itemsTable, warehouseStock, sales, branches } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -33,11 +33,12 @@ export async function GET(
     const { id } = paramsParsed.data
 
   const result = await withAuthTenant(async (session, db) => {
+    const { tenantId } = session.user
+
     // Station 1.9b, B1a: a sales order reaches a branch through its stock
     // location, so an order of another branch does not exist for a scoped
     // person: the answer is the answer of an order that does not exist.
     const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
-    const whereClause = scoped ? and(eq(salesOrders.id, id), scoped) : eq(salesOrders.id, id)
 
     // Get sales order with joins (RLS filters by tenant)
     const [order] = await db
@@ -51,6 +52,7 @@ export async function GET(
         vehicleDescription: salesOrders.vehicleDescription,
         warehouseId: salesOrders.warehouseId,
         warehouseName: warehouses.name,
+        branchTimeZone: branches.timezone,
         expectedDeliveryDate: salesOrders.expectedDeliveryDate,
         deliveryAddress: salesOrders.deliveryAddress,
         subtotal: salesOrders.subtotal,
@@ -70,9 +72,10 @@ export async function GET(
         updatedAt: salesOrders.updatedAt,
       })
       .from(salesOrders)
-      .leftJoin(warehouses, eq(salesOrders.warehouseId, warehouses.id))
+      .leftJoin(warehouses, and(eq(salesOrders.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+      .leftJoin(branches, and(eq(warehouses.branchId, branches.id), eq(branches.tenantId, tenantId)))
       .leftJoin(users, eq(salesOrders.createdBy, users.id))
-      .where(whereClause)
+      .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, tenantId), scoped ?? undefined))
 
     if (!order) {
       return { error: NextResponse.json({ error: 'Sales order not found' }, { status: 404 }) }
@@ -115,7 +118,8 @@ export async function GET(
       .from(sales)
       .where(eq(sales.salesOrderId, id))
 
-    return { data: { ...order, items, linkedInvoices } }
+    const currencyCode = await getTenantCurrency(db, tenantId)
+    return { data: { ...order, items, linkedInvoices, currencyCode } }
   })
 
   if (!result) {

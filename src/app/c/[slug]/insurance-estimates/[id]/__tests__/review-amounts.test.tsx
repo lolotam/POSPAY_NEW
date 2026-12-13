@@ -61,8 +61,11 @@ jest.mock('@/components/modals', () => ({
 }))
 
 jest.mock('@/components/print', () => ({
-  PrintPreview: () => null,
-  EstimateTemplate: () => null,
+  PrintPreview: ({ children, isOpen, branchTimeZone, currencyCode }: { children: React.ReactNode; isOpen: boolean; branchTimeZone: string; currencyCode: string }) => isOpen && <>
+    <output data-testid="print-document-context">{branchTimeZone} {currencyCode}</output>
+    {children}
+  </>,
+  EstimateTemplate: ({ currencyCode }: { currencyCode?: string }) => <output data-testid="template-currency">{currencyCode}</output>,
 }))
 
 jest.mock('@/components/estimates', () => ({
@@ -99,6 +102,8 @@ const KWD_COMPANY: CompanyContext = {
 
 const ESTIMATE = {
   id: 'est-1',
+  branchTimeZone: 'Asia/Dubai',
+  currencyCode: 'BHD',
   estimateNo: 'EST-0001',
   estimateType: 'insurance' as const,
   status: 'under_review',
@@ -341,6 +346,14 @@ function markdownInputs(container: HTMLElement): HTMLInputElement[] {
     container.querySelectorAll<HTMLInputElement>('input[type="number"][max="100"]'),
   )
 }
+
+it('passes the document branch and currency to its preview without overriding the template currency', async () => {
+  await renderEstimate()
+  fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+
+  expect(screen.getByTestId('print-document-context')).toHaveTextContent('Asia/Dubai BHD')
+  expect(screen.getByTestId('template-currency')).toBeEmptyDOMElement()
+})
 
 describe('The discount of a line of an insurance estimate (review round 1, P1-4)', () => {
   it('does not change the approved amount when the field is left at 0%', async () => {

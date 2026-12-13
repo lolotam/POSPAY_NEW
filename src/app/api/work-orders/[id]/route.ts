@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
+import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
@@ -63,8 +63,9 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (tenantDb) => {
+      const tenantId = session.user.tenantId
       const workOrder = await tenantDb.query.workOrders.findFirst({
-        where: eq(workOrders.id, id),
+        where: and(eq(workOrders.id, id), eq(workOrders.tenantId, tenantId)),
         with: {
           customer: true,
           vehicle: {
@@ -95,13 +96,19 @@ export async function GET(
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
+      const [branch] = await tenantDb.select({ timezone: branches.timezone })
+        .from(branches)
+        .where(and(eq(branches.id, workOrder.branchId), eq(branches.tenantId, tenantId)))
+      const currencyCode = await getTenantCurrency(tenantDb, tenantId)
+      const printableWorkOrder = { ...workOrder, branchTimeZone: branch?.timezone ?? null, currencyCode }
+
       // Enrich parts with availableStock (computed from warehouseStock + reservations)
       const stockItemIds = workOrder.parts
         .filter(p => p.item?.trackStock && p.itemId)
         .map(p => p.itemId as string)
 
       if (stockItemIds.length === 0) {
-        return NextResponse.json(workOrder)
+        return NextResponse.json(printableWorkOrder)
       }
 
       const warehouseId = workOrder.warehouseId
@@ -255,7 +262,7 @@ export async function GET(
         } : p.item,
       }))
 
-      return NextResponse.json({ ...workOrder, parts: enrichedParts })
+      return NextResponse.json({ ...printableWorkOrder, parts: enrichedParts })
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

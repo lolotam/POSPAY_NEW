@@ -128,6 +128,8 @@ interface Revision {
 
 interface InsuranceEstimate {
   id: string
+  branchTimeZone?: string | null
+  currencyCode?: string
   estimateNo: string
   estimateType: 'insurance' | 'direct'
   status: string
@@ -313,6 +315,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const [showPrintPreview, setShowPrintPreview] = useState(false)
   // The language and the title of the printed document, captured when the
   // preview opens, so a language switch does not change the open document.
+  // The rest of the context of the document — the date pattern, the clock,
+  // the zone and the currency — is captured by the preview itself, when it
+  // opens (station 2.7h), and the template reads that captured context.
   const [printSnapshot, setPrintSnapshot] = useState<{ locale: AppLocale; title: string } | null>(null)
 
   /**
@@ -3571,6 +3576,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         documentType="estimate"
         title={printSnapshot?.title ?? ''}
         locale={printSnapshot?.locale}
+        branchTimeZone={estimate.branchTimeZone}
+        currencyCode={estimate.currencyCode}
       >
         <EstimateTemplate
           estimate={{
@@ -3621,7 +3628,6 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           }}
           settings={DEFAULT_PRINT_SETTINGS.estimate}
           businessName="Smart POS"
-          currencyCode={currency}
         />
       </PrintPreview>
 

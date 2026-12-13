@@ -11,8 +11,13 @@
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { PurchaseInvoiceTemplate } from '@/components/print/templates/PurchaseInvoiceTemplate'
+import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
+import { IntlTestProvider } from '@/test-utils/intl'
 
 let pglite: PGliteType
 let testPool: ReturnType<typeof pgliteAsPool> & {
@@ -44,6 +49,10 @@ jest.mock('@/lib/db/storage-quota', () => ({
   invalidateStorageCache: jest.fn(),
 }))
 
+jest.mock('@/lib/accounting/validate-config', () => ({
+  requireAccountingConfig: jest.fn(async () => null),
+}))
+
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
@@ -57,7 +66,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
-import { GET as getPurchasePayments } from '@/app/api/purchases/[id]/payments/route'
+import { GET as getPurchasePayments, POST as recordPurchasePayment } from '@/app/api/purchases/[id]/payments/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -126,7 +135,7 @@ describe('Station 1.9c.ii: the payments of a purchase for a scoped person (PGlit
         name: 'Purchase Scope',
         slug: 'purchase-scope',
         email: 'owner@purchase-scope.test',
-        currency: 'KWD',
+        currency: 'SAR',
       })
       await tx.insert(schema.activities).values({
         id: ACT_ID,
@@ -174,6 +183,8 @@ describe('Station 1.9c.ii: the payments of a purchase for a scoped person (PGlit
           supplierId: SUPPLIER_ID,
           warehouseId: WH_B,
           status: 'pending',
+          total: '1234.565',
+          paidAmount: '0.002',
         },
       ])
 
@@ -287,5 +298,35 @@ describe('Station 1.9c.ii: the payments of a purchase for a scoped person (PGlit
     expect(body.payments).toHaveLength(2)
     expect(body.paymentEntries[0].paidAmount).toBe('40.000')
     expect(body.scope).toBeUndefined()
+  })
+
+  it('prints the same balance as the payments route maximum', async () => {
+    actAs(OWNER_ID, 'owner')
+    const res = await recordPurchasePayment(new NextRequest(`http://localhost/api/purchases/${PURCHASE_B}/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 2000, paymentMethod: 'cash' }),
+    }), { params: Promise.resolve({ id: PURCHASE_B }) })
+    expect(res?.status).toBe(400)
+    const { error } = await res!.json()
+    const maximum = /^Payment amount exceeds remaining balance\. Maximum payment: (\d+\.\d+)$/.exec(error)?.[1]
+    expect(maximum).toBe('1234.57')
+
+    const markup = renderToStaticMarkup(createElement(IntlTestProvider, null,
+      createElement(PurchaseInvoiceTemplate, {
+        purchase: {
+          purchaseNo: 'PI-B-1', purchaseOrderNo: null, status: 'pending', supplierName: null,
+          warehouseName: null, supplierInvoiceNo: null, supplierBillDate: null, paymentTerm: 'cash',
+          subtotal: '1234.565', taxAmount: '0', total: '1234.565', paidAmount: '0.002',
+          notes: null, isReturn: false, createdByName: null, cancellationReason: null,
+          createdAt: '2026-12-12T00:00:00Z', items: [], payments: [],
+        },
+        settings: DEFAULT_PRINT_SETTINGS.purchase_invoice,
+        businessName: 'Purchase Scope',
+        currencyCode: 'SAR',
+      }),
+    ))
+    const displayedBalance = /Balance Due:<\/span><span>SAR ([\d,.]+)<\/span>/.exec(markup)?.[1]
+    expect(displayedBalance?.replaceAll(',', '')).toBe(maximum)
   })
 })

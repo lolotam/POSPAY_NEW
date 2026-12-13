@@ -184,6 +184,8 @@ interface CostCenter {
 
 interface WorkOrder {
   id: string
+  branchTimeZone?: string | null
+  currencyCode?: string
   orderNo: string
   status: 'draft' | 'confirmed' | 'in_progress' | 'completed' | 'invoiced' | 'cancelled'
   priority: string
@@ -424,6 +426,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const [showPrintPreview, setShowPrintPreview] = useState(false)
   // The language and the title of the printed document, captured when the
   // preview opens, so a language switch does not change the open document.
+  // The rest of the context of the document — the date pattern, the clock,
+  // the zone and the currency — is captured by the preview itself, when it
+  // opens (station 2.7h), and the template reads that captured context.
   const [printSnapshot, setPrintSnapshot] = useState<{ locale: AppLocale; title: string } | null>(null)
   const [estimateAction, setEstimateAction] = useState<'cancel' | 'revert' | ''>('')
   const [appointmentAction, setAppointmentAction] = useState<'cancel' | 'revert' | ''>('')
@@ -2691,6 +2696,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           documentType="work_order"
           title={printSnapshot?.title ?? ''}
           locale={printSnapshot?.locale}
+          branchTimeZone={workOrder.branchTimeZone}
+          currencyCode={workOrder.currencyCode}
         >
           <WorkOrderTemplate
             workOrder={{
@@ -2732,7 +2739,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               })),
               parts: workOrder.parts.map(p => ({
                 id: p.id,
-                quantity: parseInt(p.quantity),
+                quantity: p.quantity,
                 unitPrice: p.unitPrice,
                 totalPrice: p.total,
                 partName: null,
@@ -2741,7 +2748,6 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             }}
             settings={DEFAULT_PRINT_SETTINGS.work_order}
             businessName="Smart POS"
-            currencyCode={currency}
           />
         </PrintPreview>
       )}

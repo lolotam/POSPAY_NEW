@@ -1,9 +1,8 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { usePrintDocument } from './document-labels'
+import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
 
 interface SalesOrderItem {
   id: string
@@ -54,32 +53,34 @@ export function SalesOrderTemplate({
   businessEmail,
   currencyCode
 }: SalesOrderTemplateProps) {
-  const { t, locale, dir, statusLabel } = usePrintDocument()
-  const currency = currencyCode || DEFAULT_CURRENCY_CODE
-  const formatAmount = (value: string | null) => {
-    if (!value) return '-'
-    return displayMoney(value, currency, { symbol: 'code' })
-  }
+  // The document reads the captured context of the print (station 2.7h).
+  const { t, locale, dir, statusLabel, formatting } = usePrintDocument()
 
-  const formatDateTime = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
+  // The currency of the document is the currency of the tenant, unless the
+  // document names one of its own.
+  const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
 
-  const formatDate = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    })
-  }
+  /**
+   * The amount of the order.
+   *
+   * The value is the exact text of the document; the presentation rounds it
+   * once, at the minor unit of the currency, and the amount itself is never
+   * changed by it.
+   */
+  const formatAmount = (value: string | null) =>
+    formatting.formatMoney(value, { currency })
+
+  /** The instant of the document, in the zone and in the clock of the tenant. */
+  const formatDateTime = (date: string | null) =>
+    date ? formatting.formatDateTime(date) : '-'
+
+  /** The day of the document, in the pattern of the tenant. */
+  const formatDate = (date: string | null) =>
+    date ? formatting.formatCivilDate(date) : '-'
+
+  /** The quantity of a line, with the grouping of the language. */
+  const formatQuantity = (value: string) =>
+    formatting.formatQuantity(quantityText(value))
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -164,12 +165,12 @@ export function SalesOrderTemplate({
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{index + 1}</td>
                   <td className="py-2 px-2">{item.itemName}</td>
-                  <td className="py-2 px-2">{item.itemSku || '-'}</td>
-                  <td className="text-end py-2 px-2">{parseFloat(item.quantity).toLocaleString()}</td>
-                  <td className="text-end py-2 px-2">{parseFloat(item.fulfilledQuantity).toLocaleString()}</td>
+                  <td className="py-2 px-2"><bdi>{item.itemSku || '-'}</bdi></td>
+                  <td className="text-end py-2 px-2">{formatQuantity(item.quantity)}</td>
+                  <td className="text-end py-2 px-2">{formatQuantity(item.fulfilledQuantity)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.unitPrice)}</td>
-                  <td className="text-end py-2 px-2">{item.discount && parseFloat(item.discount) > 0 ? formatAmount(item.discount) : '-'}</td>
-                  <td className="text-end py-2 px-2">{item.tax && parseFloat(item.tax) > 0 ? formatAmount(item.tax) : '-'}</td>
+                  <td className="text-end py-2 px-2">{isPositiveAmount(item.discount, currency) ? formatAmount(item.discount) : '-'}</td>
+                  <td className="text-end py-2 px-2">{isPositiveAmount(item.tax, currency) ? formatAmount(item.tax) : '-'}</td>
                   <td className="text-end py-2 px-2">{formatAmount(item.total)}</td>
                 </tr>
               ))}
@@ -186,7 +187,7 @@ export function SalesOrderTemplate({
               <span className="text-gray-600">{t('labels.subtotal')}:</span>
               <span>{formatAmount(salesOrder.subtotal)}</span>
             </div>
-            {salesOrder.discountAmount && parseFloat(salesOrder.discountAmount) > 0 && (
+            {isPositiveAmount(salesOrder.discountAmount, currency) && (
               <div className="flex justify-between text-sm mb-1">
                 <span className="text-gray-600">{t('labels.discount')}:</span>
                 <span>-{formatAmount(salesOrder.discountAmount)}</span>

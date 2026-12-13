@@ -109,8 +109,13 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 }))
 
 jest.mock('@/components/print', () => ({
-  PrintPreview: () => null,
-  WorkOrderTemplate: () => null,
+  PrintPreview: ({ children, isOpen, branchTimeZone, currencyCode }: { children: React.ReactNode; isOpen: boolean; branchTimeZone: string; currencyCode: string }) => isOpen && <>
+    <output data-testid="print-document-context">{branchTimeZone} {currencyCode}</output>
+    {children}
+  </>,
+  WorkOrderTemplate: ({ workOrder }: { workOrder: { parts: Array<{ id: string; quantity: string }> } }) => (
+    <output data-testid="print-quantities">{JSON.stringify(workOrder.parts.map(part => part.quantity))}</output>
+  ),
 }))
 
 jest.mock('@/components/ui/document-comments', () => ({
@@ -212,6 +217,25 @@ afterEach(() => {
 })
 
 describe('The totals of the lines of a work order (station 2.7d)', () => {
+  it('passes the stored decimal quantity through the print preview entry point', async () => {
+    const originalFetch = global.fetch
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === '/api/work-orders/wo-1') {
+        return { ok: true, json: async () => ({
+          ...WORK_ORDER, branchTimeZone: 'Asia/Dubai', currencyCode: 'BHD', parts: [{ ...PARTS[0], quantity: '0.500' }],
+        }) } as Response
+      }
+      return originalFetch(input, init)
+    })
+    const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
+    await act(async () => {
+      render(<React.Suspense fallback={null}><WorkOrderDetailPage params={params} /></React.Suspense>)
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Print' }))
+    expect(screen.getByTestId('print-document-context')).toHaveTextContent('Asia/Dubai BHD')
+    expect(screen.getByTestId('print-quantities')).toHaveTextContent('["0.500"]')
+  })
   it('shows the stored approved service amount and server total after estimate conversion', async () => {
     const template = { id: 'vat', name: 'VAT', items: [
       { id: 'component', taxName: 'VAT', rate: '10', accountId: null, includedInPrice: false },

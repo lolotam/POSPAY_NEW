@@ -106,6 +106,7 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
     .text-2xl { font-size: 18px; }
 
     .mt-1 { margin-top: 4px; }
+    .ms-auto { margin-inline-start: auto; }
     .mt-2 { margin-top: 8px; }
     .mt-4 { margin-top: 16px; }
     .mt-8 { margin-top: 32px; }
@@ -137,10 +138,12 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
     .text-gray-600 { color: #4b5563; }
 
     .flex { display: flex; }
+    .flex-wrap { flex-wrap: wrap; }
     .justify-between { justify-content: space-between; }
     .justify-end { justify-content: end; }
     .items-center { align-items: center; }
     .gap-2 { gap: 8px; }
+    .gap-x-2 { column-gap: 8px; }
     .gap-4 { gap: 16px; }
     .gap-8 { gap: 32px; }
 
@@ -153,6 +156,7 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
     .space-y-2 > * + * { margin-top: 8px; }
     .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .whitespace-pre-wrap { white-space: pre-wrap; }
+    .whitespace-nowrap { white-space: nowrap; }
 
     .no-print { display: none !important; }
 
@@ -222,10 +226,50 @@ export function buildStandaloneDocument(
 }
 
 /**
+ * The script of the popup: the window prints itself and closes.
+ *
+ * The script is written after the content of the document, so the content of
+ * the popup is the content that was composed for the print.
+ */
+const POPUP_SCRIPT = `<script>
+    window.onload = function() {
+      // Set onafterprint BEFORE calling print() so it works in
+      // both blocking (Chrome) and non-blocking (Safari) browsers.
+      window.onafterprint = function() { window.close(); };
+      window.print();
+      // Fallback for browsers where onafterprint never fires:
+      // close window after print() returns (blocking browsers).
+      setTimeout(function() { window.close(); }, 500);
+    };
+  </script>`
+
+/**
+ * The standalone document of the popup path of a print (station 2.7h).
+ *
+ * The popup carries the same document as the frame: the same composed
+ * content, the same captured language and the same direction. The only
+ * difference is the script that prints the window and closes it.
+ */
+export function buildPopupDocument(
+  title: string,
+  styles: string,
+  content: string,
+  locale: AppLocale
+): string {
+  return buildStandaloneDocument(title, styles, content, locale).replace(
+    '</body>',
+    `${POPUP_SCRIPT}</body>`
+  )
+}
+
+/**
  * Execute print using a hidden iframe (never blocked by popup blockers).
  * Falls back to window.open() if iframe fails.
  * Resolves immediately once the print dialog is triggered — callers
  * should NOT use the return value to toggle loading spinners.
+ *
+ * Both paths print the content that was composed for the print, in the
+ * language that was captured with it (station 2.7h).
  */
 export function executePrint(
   title: string,
@@ -340,22 +384,7 @@ function fallbackPrint(
     return false
   }
 
-  const script = `<script>
-    window.onload = function() {
-      // Set onafterprint BEFORE calling print() so it works in
-      // both blocking (Chrome) and non-blocking (Safari) browsers.
-      window.onafterprint = function() { window.close(); };
-      window.print();
-      // Fallback for browsers where onafterprint never fires:
-      // close window after print() returns (blocking browsers).
-      setTimeout(function() { window.close(); }, 500);
-    };
-  </script>`
-
-  const popupDocument = buildStandaloneDocument(title, styles, content, locale).replace(
-    '</body>',
-    `${script}</body>`
-  )
+  const popupDocument = buildPopupDocument(title, styles, content, locale)
 
   printWindow.document.write(popupDocument)
   printWindow.document.close()

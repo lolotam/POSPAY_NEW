@@ -5,6 +5,7 @@
 import {
   buildPrintStyles,
   buildStandaloneDocument,
+  executePrint,
   resolvePrintLocale,
 } from '@/lib/print/print-executor'
 import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
@@ -91,3 +92,74 @@ describe('the language of a print', () => {
     expect(resolvePrintLocale('de')).toBe('ar')
   })
 })
+
+describe('the execution of a print (station 2.7h)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('writes the composed content and the captured language into the printed frame', async () => {
+    const printed = await executePrint(
+      'فاتورة',
+      'body { color: #000; }',
+      '<p>المحتوى</p>',
+      'ar'
+    )
+
+    expect(printed).toBe(true)
+
+    const frame = document.body.querySelector('iframe')
+    expect(frame).not.toBeNull()
+
+    const html = frame?.contentDocument?.documentElement.outerHTML ?? ''
+    expect(html).toContain('lang="ar"')
+    expect(html).toContain('dir="rtl"')
+    expect(html).toContain('<p>المحتوى</p>')
+    expect(html).toContain('<title>فاتورة</title>')
+  })
+
+  it('writes the same document into the popup when the frame is not available', async () => {
+    const written: string[] = []
+    const fakeWindow = {
+      document: {
+        write: (html: string) => {
+          written.push(html)
+        },
+        close: jest.fn(),
+      },
+    }
+
+    jest.spyOn(window, 'open').mockImplementation(
+      () => fakeWindow as unknown as Window
+    )
+
+    const createElement = document.createElement.bind(document)
+    jest.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+      if (tag === 'iframe') {
+        return {
+          style: { cssText: '' },
+          setAttribute: jest.fn(),
+          contentDocument: null,
+          contentWindow: null,
+          parentNode: null,
+        } as unknown as HTMLElement
+      }
+      return createElement(tag)
+    })
+
+    const printed = await executePrint(
+      'فاتورة',
+      'body { color: #000; }',
+      '<p>المحتوى</p>',
+      'ar'
+    )
+
+    expect(printed).toBe(true)
+    expect(written).toHaveLength(1)
+    expect(written[0]).toContain('lang="ar"')
+    expect(written[0]).toContain('dir="rtl"')
+    expect(written[0]).toContain('<p>المحتوى</p>')
+    expect(written[0]).toContain('<title>فاتورة</title>')
+  })
+})
+

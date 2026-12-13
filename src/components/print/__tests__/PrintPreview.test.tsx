@@ -1,6 +1,12 @@
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createAgent } from '@ui-sdk/react/agent'
+import { useState } from 'react'
 import { PrintPreview } from '@/components/print/PrintPreview'
+import { ReceiptTemplate } from '@/components/print/templates/ReceiptTemplate'
+import { usePrintFormatting } from '@/components/print/print-formatting'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { toast } from '@/components/ui/toast'
@@ -15,6 +21,20 @@ jest.mock('@/components/ui/toast', () => ({
 }))
 
 const mockToastError = toast.error as jest.Mock
+const agent = createAgent()
+
+beforeAll(() => {
+  Object.assign(CSS, { supports: () => false })
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function () {
+    return !this.closest('[hidden]') && getComputedStyle(this).display !== 'none'
+  }
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+})
 
 const CONFLICT_MESSAGE =
   'Print settings were changed by someone else. Reload to see the latest settings.'
@@ -617,3 +637,290 @@ describe('the language of the printed document', () => {
     expect(screen.getByText(/Work Order WO-1/)).toBeInTheDocument()
   })
 })
+
+/**
+ * The captured context of the preview (station 2.7, part 2.7h, task T078).
+ *
+ * The preview captures the language, the date pattern, the clock, the zone
+ * and the currency of the tenant when it opens. The document that is open
+ * keeps them, whatever the page does afterwards, and a reopened preview
+ * captures a new context.
+ */
+const COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'smart-pos',
+  tenantName: 'Smart POS',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD.MM.YYYY',
+  timeFormat: '24h',
+  timezone: 'Asia/Kuwait',
+}
+
+const COMPANY_CHANGED: CompanyContext = {
+  ...COMPANY,
+  currency: 'SAR',
+  dateFormat: 'YYYY-MM-DD',
+  timeFormat: '12h',
+  timezone: 'UTC',
+}
+
+const SALE = {
+  saleNo: 'SAL-9001',
+  status: 'completed',
+  createdAt: '2026-12-01T09:30:00.000Z',
+  subtotal: '10.000',
+  taxAmount: '1.000',
+  discountAmount: '0.000',
+  total: '10.000',
+  paidAmount: '10.000',
+  changeAmount: '0.000',
+  notes: null,
+  customer: null,
+  items: [
+    {
+      id: 'i1',
+      quantity: 1,
+      unitPrice: '10.000',
+      totalPrice: '10.000',
+      discount: '0.000',
+      item: { name: 'Engine oil 5W30', sku: 'OIL-5W30' },
+    },
+  ],
+  payments: [{ id: 'p1', method: 'cash', amount: '10.000', reference: null }],
+  cashier: { name: 'Nadia' },
+}
+
+/** A probe that writes the context of the document it is printed in. */
+function ContextProbe() {
+  const formatting = usePrintFormatting()
+
+  return (
+    <span data-testid="probe">
+      {formatting.context.referenceTime.toISOString()}|
+      {formatting.context.timeZone}|{formatting.context.dateFormat}|
+      {formatting.context.timeFormat ?? 'language'}|{formatting.context.currency ?? 'none'}
+    </span>
+  )
+}
+
+describe('the captured context of the print preview (station 2.7h)', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    global.fetch = jest.fn(async () =>
+      mockJsonResponse(DEFAULT_PRINT_SETTINGS, { status: 200 })
+    ) as unknown as typeof fetch
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('uses the document branch and currency through a company settings change', async () => {
+    const sale = { ...SALE, createdAt: '2026-12-12T20:30:00Z' }
+    function documentPreview(company: CompanyContext) {
+      return (
+        <IntlTestProvider locale="en">
+          <CompanyContextProvider value={company}>
+            <PrintPreview isOpen onClose={jest.fn()} title="Receipt" documentType="receipt"
+              branchTimeZone="Asia/Dubai" currencyCode="BHD">
+              <ReceiptTemplate sale={sale} settings={DEFAULT_PRINT_SETTINGS.receipt} businessName="Smart POS" />
+              <ContextProbe />
+            </PrintPreview>
+          </CompanyContextProvider>
+        </IntlTestProvider>
+      )
+    }
+
+    const { rerender } = render(documentPreview(COMPANY))
+    await flushMicrotasks()
+    expect(screen.getByText('13.12.2026 00:30')).toBeVisible()
+    expect(screen.getByTestId('probe')).toHaveTextContent('Asia/Dubai|DD.MM.YYYY|24h|BHD')
+    expect(screen.getAllByText(/10\.000/).length).toBeGreaterThan(0)
+
+    rerender(documentPreview(COMPANY_CHANGED))
+    expect(screen.getByText('13.12.2026 00:30')).toBeVisible()
+    expect(screen.getByTestId('probe')).toHaveTextContent('Asia/Dubai|DD.MM.YYYY|24h|BHD')
+    expect(screen.getAllByText(/10\.000/).length).toBeGreaterThan(0)
+  })
+
+  it('exposes SDK dialog and paper-size controls with mobile touch targets', async () => {
+    renderWithIntl(<PrintPreview isOpen onClose={jest.fn()} title="Receipt" documentType="receipt">Content</PrintPreview>)
+    await flushMicrotasks()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveAttribute('data-slot', 'dialog-content')
+    const settings = screen.getByRole('button', { name: 'Toggle print settings' })
+    expect(settings).toHaveClass('size-[44px]')
+    fireEvent.click(settings)
+    const paperSize = screen.getByRole('combobox', { name: 'Paper Size' })
+    expect(paperSize).toHaveAttribute('data-slot', 'select-trigger')
+    expect(paperSize).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    expect(paperSize).toHaveTextContent('80mm Thermal')
+
+    const paperSizeControl = agent.snapshot().find(component => !component.offPage && component.component === 'select' && component.label === 'Paper Size')
+    expect(paperSizeControl).toBeDefined()
+    const thermal58 = paperSizeControl!.items?.find(item => item.label === '58mm Thermal')
+    expect(thermal58).toBeDefined()
+    let applying!: ReturnType<typeof agent.act>
+    await act(async () => {
+      applying = agent.act({ steps: [{ ref: paperSizeControl!.ref, action: 'setValue', args: [thermal58!.value] }] })
+    })
+    await waitFor(async () => {
+      const result = await applying
+      if (!result.ok) throw new Error(result.error?.message)
+    })
+    expect(paperSize).toHaveTextContent('58mm Thermal')
+  })
+
+  it('keeps Tab inside the preview and restores focus on Escape', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return <>
+        <button type="button" onClick={() => setOpen(true)}>Open receipt preview</button>
+        <PrintPreview isOpen={open} onClose={() => setOpen(false)} title="Receipt" documentType="receipt">Content</PrintPreview>
+      </>
+    }
+
+    const user = userEvent.setup()
+    renderWithIntl(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Open receipt preview' })
+    await user.click(opener)
+    const settings = screen.getByRole('button', { name: 'Toggle print settings' })
+    const print = await screen.findByRole('button', { name: 'Print document' })
+    await waitFor(() => expect(settings).toHaveFocus())
+    await user.tab({ shift: true })
+    expect(print).toHaveFocus()
+    await user.tab()
+    expect(settings).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(opener).toHaveFocus()
+    })
+  })
+
+  it('captures the pattern, the clock and the zone of the tenant when the preview opens', async () => {
+    render(
+      <IntlTestProvider locale="en">
+        <CompanyContextProvider value={COMPANY}>
+          <PrintPreview
+            isOpen={true}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    // 2026-12-01T09:30:00Z in Asia/Kuwait is 01.12.2026 12:30.
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+  })
+
+  it('keeps the captured context while the page changes its language and its settings', async () => {
+    const { rerender } = render(
+      <IntlTestProvider locale="en">
+        <CompanyContextProvider value={COMPANY}>
+          <PrintPreview
+            isOpen={true}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+            <ContextProbe />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+    const captured = screen.getByTestId('probe').textContent
+
+    // The page changes its language and the settings of the tenant.
+    rerender(
+      <IntlTestProvider locale="ar">
+        <CompanyContextProvider value={COMPANY_CHANGED}>
+          <PrintPreview
+            isOpen={true}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+            <ContextProbe />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+    await flushMicrotasks()
+
+    // The document of the open preview keeps the context it was opened with.
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+    expect(screen.getByTestId('probe').textContent).toBe(captured)
+    expect(captured).toContain('Asia/Kuwait')
+    expect(captured).toContain('DD.MM.YYYY')
+    expect(captured).toContain('24h')
+  })
+
+  it('captures a new context when the preview is opened again', async () => {
+    const preview = (open: boolean, company: CompanyContext) => (
+      <IntlTestProvider locale="en">
+        <CompanyContextProvider value={company}>
+          <PrintPreview
+            isOpen={open}
+            onClose={jest.fn()}
+            documentType="receipt"
+            title="Receipt"
+          >
+            <ReceiptTemplate
+              sale={SALE}
+              settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
+              businessName="Smart POS"
+            />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+
+    const { rerender } = render(preview(true, COMPANY))
+    await flushMicrotasks()
+
+    expect(screen.getByText(/01\.12\.2026 12:30/)).toBeInTheDocument()
+
+    // The preview closes, the settings of the tenant change, and it opens again.
+    rerender(preview(false, COMPANY_CHANGED))
+    await flushMicrotasks()
+
+    expect(screen.queryByText(/01\.12\.2026 12:30/)).not.toBeInTheDocument()
+
+    rerender(preview(true, COMPANY_CHANGED))
+    await flushMicrotasks()
+
+    // The new context: the pattern and the clock of the new settings, and the
+    // zone of the new settings (UTC moves the instant of the receipt).
+    expect(screen.getByText(/2026-12-01 9:30 AM/)).toBeInTheDocument()
+  })
+})
+

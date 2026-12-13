@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef, ReactNode, useCallback } from 'react'
 import { NextIntlClientProvider, useLocale, useMessages, useTranslations } from 'next-intl'
 import { X, Printer, Settings2, FileText, Minus, Plus } from 'lucide-react'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { DocumentType, PaperSize, PrintSettings, PAPER_SIZES, DEFAULT_PRINT_SETTINGS, MAX_MARGIN, MAX_COPIES } from '@/lib/print/types'
 import { executePrint, buildPrintStyles, resolvePrintLocale } from '@/lib/print/print-executor'
 import { toast } from '@/components/ui/toast'
@@ -11,7 +13,11 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
-import { type AppLocale } from '@/i18n/config'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useFormattingClock } from '@/components/i18n/FormattingClockProvider'
+import { capturePrintContext, type PrintContext } from '@/lib/print/print-context'
+import { PrintFormattingProvider } from './print-formatting'
+import { dirOf, type AppLocale } from '@/i18n/config'
 import enPrint from '../../../messages/en/print.json'
 import arPrint from '../../../messages/ar/print.json'
 import enErrors from '../../../messages/en/errors.json'
@@ -48,6 +54,8 @@ interface PrintPreviewProps {
    * preview opens.
    */
   locale?: AppLocale
+  branchTimeZone?: string | null
+  currencyCode?: string | null
 }
 
 export function PrintPreview({
@@ -58,18 +66,58 @@ export function PrintPreview({
   children,
   onPrint,
   locale,
+  branchTimeZone,
+  currencyCode,
 }: PrintPreviewProps) {
   const activeLocale = useLocale()
   const pageMessages = useMessages()
+  const company = useCompanyOptional()
+  const clock = useFormattingClock()
 
-  // The language and the title of the document are captured when the preview
-  // opens, before the settings are loaded, and they do not change while it
-  // stays open.
+  /**
+   * The context of the printed document (station 2.7h).
+   *
+   * The language, date pattern, clock, effective branch zone and document currency
+   * are captured when the preview opens, before the settings are
+   * loaded, and they do not change while the preview stays open.
+   */
+  const captureContext = useCallback(
+    () =>
+      capturePrintContext({
+        locale: locale ?? activeLocale,
+        dateFormat: company?.dateFormat ?? null,
+        timeFormat: company?.timeFormat ?? null,
+        branchTimeZone,
+        tenantTimeZone: company?.timezone ?? null,
+        currency: currencyCode ?? company?.currency ?? null,
+        referenceTime: clock ?? new Date(),
+      }),
+    [
+      locale,
+      activeLocale,
+      company?.dateFormat,
+      company?.timeFormat,
+      branchTimeZone,
+      company?.timezone,
+      currencyCode,
+      company?.currency,
+      clock,
+    ],
+  )
+
+  // The language, the title and the settings of the document are captured when
+  // the preview opens, before the settings are loaded, and they do not change
+  // while it stays open.
   const [wasOpen, setWasOpen] = useState(isOpen)
-  const [snapshot, setSnapshot] = useState<{ locale: AppLocale; title: string }>({
+  const [snapshot, setSnapshot] = useState<{
+    locale: AppLocale
+    title: string
+    context: PrintContext
+  }>(() => ({
     locale: resolvePrintLocale(locale ?? activeLocale),
     title,
-  })
+    context: captureContext(),
+  }))
 
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen)
@@ -77,6 +125,7 @@ export function PrintPreview({
       setSnapshot({
         locale: resolvePrintLocale(locale ?? activeLocale),
         title,
+        context: captureContext(),
       })
     }
   }
@@ -94,18 +143,20 @@ export function PrintPreview({
     <NextIntlClientProvider
       locale={snapshot.locale}
       messages={previewMessages}
-      timeZone="Asia/Kuwait"
+      timeZone={snapshot.context.timeZone}
     >
-      <PrintPreviewDialog
-        isOpen={isOpen}
-        onClose={onClose}
-        documentType={documentType}
-        title={snapshot.title}
-        locale={snapshot.locale}
-        onPrint={onPrint}
-      >
-        {children}
-      </PrintPreviewDialog>
+      <PrintFormattingProvider value={snapshot.context}>
+        <PrintPreviewDialog
+          isOpen={isOpen}
+          onClose={onClose}
+          documentType={documentType}
+          title={snapshot.title}
+          locale={snapshot.locale}
+          onPrint={onPrint}
+        >
+          {children}
+        </PrintPreviewDialog>
+      </PrintFormattingProvider>
     </NextIntlClientProvider>
   )
 }
@@ -182,16 +233,6 @@ function PrintPreviewDialog({
       queuedSettingsRef.current = null
     }
   }, [isOpen, loadSettings])
-
-  // Keyboard: Escape to close
-  useEffect(() => {
-    if (!isOpen) return
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
 
   // Debounced save (500ms)
   function debouncedSave(newSettings: PrintSettings) {
@@ -304,19 +345,24 @@ function PrintPreviewDialog({
   const maxPreviewWidth = 500
   const scale = Math.min(1, maxPreviewWidth / previewWidth)
 
+  const paperOptions = (Object.keys(PAPER_SIZES) as PaperSize[]).map(value => ({
+    value,
+    label: paperSizeLabel(t, value, PAPER_SIZES[value].label),
+  }))
+
   return (
-    <div
-      className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50 p-2 md:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('preview.dialogLabel', { title })}
-    >
-      <div className="bg-pp-surface rounded-md shadow-pp-lg max-w-6xl w-full max-h-[100dvh] md:max-h-[90dvh] flex flex-col">
+    <Dialog open={isOpen} modal closeOnOutsidePress={false} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)]" />
+      <DialogContent
+        aria-label={t('preview.dialogLabel', { title })}
+        dir={dirOf(locale)}
+        className="fixed inset-0 z-50 m-auto h-fit w-[calc(100%-1rem)] md:w-[calc(100%-2rem)] max-w-6xl max-h-[calc(100dvh-1rem)] md:max-h-[90dvh] border-0 p-0 gap-0 bg-pp-surface text-pp-fg rounded-md shadow-pp-lg flex flex-col"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-pp-border">
+        <div className="flex shrink-0 items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-pp-border">
           <div className="flex items-center gap-3 min-w-0">
             <FileText className="w-5 h-5 text-pp-fg-soft shrink-0" />
-            <h2 className="text-base md:text-lg font-semibold truncate">{t('preview.heading')} - {title}</h2>
+            <DialogTitle className="text-base md:text-lg font-semibold truncate">{t('preview.heading')} - {title}</DialogTitle>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Button
@@ -325,7 +371,7 @@ function PrintPreviewDialog({
               size="icon"
               onClick={() => setShowSettings(!showSettings)}
               className={cn(
-                'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2',
+                'size-[44px] xl:size-8 p-2',
                 showSettings
                   ? 'bg-pp-info-soft text-pp-primary hover:bg-pp-info-soft hover:text-pp-primary dark:hover:bg-pp-info-soft dark:hover:text-pp-primary'
                   : 'text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg'
@@ -335,20 +381,17 @@ function PrintPreviewDialog({
             >
               <Settings2 className="w-5 h-5" />
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+            <DialogClose
+              render={<Button type="button" variant="ghost" size="icon" />}
+              className="size-[44px] xl:size-8 p-2 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               aria-label={t('preview.close')}
             >
               <X className="w-5 h-5" />
-            </Button>
+            </DialogClose>
           </div>
         </div>
 
-        <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-col md:flex-row flex-1 overflow-hidden">
           {/* Preview Area */}
           <div className="flex-1 min-w-0 bg-pp-surface-2 p-2 md:p-6 overflow-auto flex items-start justify-center">
             {loading ? (
@@ -380,19 +423,25 @@ function PrintPreviewDialog({
 
               {/* Paper Size */}
               <div className="mb-4">
-                <label className="block text-sm font-medium text-pp-fg-soft mb-1" htmlFor="print-paper-size">
-                  {t('preview.paperSize')}
-                </label>
-                <select
-                  id="print-paper-size"
+                <Select<PaperSize>
+                  items={paperOptions}
                   value={settings.paperSize}
-                  onChange={(e) => updateSettings({ paperSize: e.target.value as PaperSize })}
-                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                  onValueChange={(value) => { if (value) updateSettings({ paperSize: value }) }}
                 >
-                  {Object.entries(PAPER_SIZES).map(([key, { label }]) => (
-                    <option key={key} value={key}>{paperSizeLabel(t, key, label)}</option>
-                  ))}
-                </select>
+                  <SelectLabel className="block text-sm font-medium text-pp-fg-soft mb-1">
+                    {t('preview.paperSize')}
+                  </SelectLabel>
+                  <SelectTrigger className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start border border-pp-border rounded focus:ring-2 focus:ring-pp-ring focus:border-pp-primary">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="z-[60] min-w-[var(--anchor-width)] max-h-[var(--available-height)] overflow-y-auto bg-pp-surface text-pp-fg border border-pp-border rounded shadow-pp-lg">
+                    {paperOptions.map(({ value, label }) => (
+                      <SelectItem key={value} value={value} className="flex items-center min-h-[44px] xl:min-h-0 cursor-pointer px-3 py-2 data-highlighted:bg-pp-surface-2">
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Orientation */}
@@ -439,7 +488,7 @@ function PrintPreviewDialog({
                     variant="outline"
                     size="icon"
                     onClick={() => updateSettings({ copies: Math.max(1, settings.copies - 1) })}
-                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+                    className="size-[44px] xl:size-8 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                     aria-label={t('preview.decreaseCopies')}
                   >
                     <Minus className="w-4 h-4" />
@@ -458,7 +507,7 @@ function PrintPreviewDialog({
                     variant="outline"
                     size="icon"
                     onClick={() => updateSettings({ copies: Math.min(MAX_COPIES, settings.copies + 1) })}
-                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+                    className="size-[44px] xl:size-8 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                     aria-label={t('preview.increaseCopies')}
                   >
                     <Plus className="w-4 h-4" />
@@ -592,15 +641,13 @@ function PrintPreviewDialog({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-end gap-3 px-4 md:px-6 py-3 md:py-4 border-t border-pp-border bg-pp-surface-2">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onClose}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 px-4 md:px-6 py-3 md:py-4 border-t border-pp-border bg-pp-surface-2">
+          <DialogClose
+            render={<Button type="button" variant="ghost" />}
             className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-3 dark:hover:text-pp-fg"
           >
             {t('preview.cancel')}
-          </Button>
+          </DialogClose>
           <Button
             type="button"
             onClick={handlePrint}
@@ -612,8 +659,8 @@ function PrintPreviewDialog({
             {t('preview.print')}
           </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
