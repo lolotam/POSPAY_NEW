@@ -735,6 +735,31 @@ async function lockInspectionRows(
   return found
 }
 
+/**
+ * The work orders of these inspections, read WITHOUT a lock.
+ *
+ * The ids are read first, so the work orders can be locked BEFORE the
+ * inspections that name them: the removal of an inspection locks the work
+ * order first and the inspection afterwards (review round 4, CX-R4-02).
+ */
+async function readInspectionWorkOrders(
+  ctx: LoadContext,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select({ id: vehicleInspections.id, workOrderId: vehicleInspections.workOrderId })
+    .from(vehicleInspections)
+    .where(and(eq(vehicleInspections.tenantId, ctx.tenantId), inArray(vehicleInspections.id, [...ids])))
+    .orderBy(vehicleInspections.id)
+  for (const row of rows) {
+    if (row.workOrderId) found.set(row.id, row.workOrderId)
+  }
+  return found
+}
+
 /** The inspections of these ids, locked in id order, with their work order. */
 async function lockInspections(
   ctx: LoadContext,
@@ -1469,8 +1494,20 @@ async function loadParentBranches(
         .for('share')
       for (const row of found) branches.set(`purchase-order:${row.id}`, row.branchId ?? null)
     } else if (type === 'inspection') {
+      // Spec 007, review round 4 (CX-R4-02): the work order is locked BEFORE
+      // the inspection. The removal of an inspection locks the work order
+      // first and the inspection afterwards, so the two requests that met on
+      // these two rows took them in the opposite order, and PostgreSQL
+      // answered one of them with 40P01.
+      //
+      // The work orders are read WITHOUT a lock first, so they can be locked
+      // before the inspections that name them.
+      const workOrderIds = await readInspectionWorkOrders(ctx, list)
+      const orders = await lockWorkOrders(ctx, uniqueIds([...workOrderIds.values()]), 'share')
       const inspections = await lockInspections(ctx, list, 'share')
-      const orders = await lockWorkOrders(ctx, uniqueIds([...inspections.values()]), 'share')
+      // The relation is verified after the locks: an inspection that names a
+      // work order that was not locked answers no parent at all, and the
+      // source is unavailable.
       for (const [id, workOrderId] of inspections) {
         const branchId = orders.get(workOrderId)
         if (branchId === undefined) continue

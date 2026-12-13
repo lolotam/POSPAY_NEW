@@ -21,7 +21,10 @@
 
 import { and, eq } from 'drizzle-orm'
 import { scopeOf, visibleRow } from '@/lib/branches/scope'
-import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+import {
+  lockAttachmentParent,
+  resolveAttachmentBranchFromParent,
+} from '@/lib/files/attachment-access'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { files } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -37,6 +40,46 @@ export interface DedupCandidate {
   branchId: string | null
   linkedFromFileId: string | null
   linkSourceBranchId: string | null
+}
+
+/**
+ * The columns of the source row the decision of the reuse reads.
+ */
+const sourceColumns = {
+  id: files.id,
+  fileUrl: files.fileUrl,
+  contentHash: files.contentHash,
+  isPrivate: files.isPrivate,
+  attachedToType: files.attachedToType,
+  attachedToId: files.attachedToId,
+  branchId: files.branchId,
+  linkedFromFileId: files.linkedFromFileId,
+  linkSourceBranchId: files.linkSourceBranchId,
+}
+
+/**
+ * The row of the source, read WITHOUT a lock.
+ *
+ * The read learns the document the source hangs on, so the document can be
+ * locked BEFORE the row of the source: the removal of a document locks the
+ * document and then its files, and the two requests that met on these two
+ * rows took them in the opposite order, and PostgreSQL answered one of them
+ * with 40P01.
+ *
+ * null means the source is gone: the bytes are stored again.
+ */
+async function readSourceRow(
+  db: TenantDb,
+  id: string,
+  tenantId: string,
+): Promise<DedupCandidate | null> {
+  const rows = await db
+    .select(sourceColumns)
+    .from(files)
+    .where(and(eq(files.id, id), eq(files.tenantId, tenantId)))
+    .limit(1)
+
+  return rows[0] ?? null
 }
 
 /**
@@ -56,17 +99,7 @@ async function lockSourceRow(
   tenantId: string,
 ): Promise<DedupCandidate | null> {
   const rows = await db
-    .select({
-      id: files.id,
-      fileUrl: files.fileUrl,
-      contentHash: files.contentHash,
-      isPrivate: files.isPrivate,
-      attachedToType: files.attachedToType,
-      attachedToId: files.attachedToId,
-      branchId: files.branchId,
-      linkedFromFileId: files.linkedFromFileId,
-      linkSourceBranchId: files.linkSourceBranchId,
-    })
+    .select(sourceColumns)
     .from(files)
     .where(and(eq(files.id, id), eq(files.tenantId, tenantId)))
     .for('share')
@@ -108,6 +141,19 @@ export async function findReusableObject(
   const scope = scopeOf(session)
 
   for (const candidate of candidates) {
+    // Spec 007, review round 4 (CX-R4-01): the document the source hangs on
+    // is discovered WITHOUT a lock, and it is locked BEFORE the row of the
+    // source. The removal of a document locks the document first and its
+    // files afterwards, so the two requests that met on these two rows took
+    // them in the opposite order, and PostgreSQL answered one of them with
+    // 40P01.
+    const preview = await readSourceRow(db, candidate.id, tenantId)
+    if (!preview) continue
+
+    // The document of the source is locked first, in the order of the
+    // project: the estimate, the work order, the inspection.
+    const parent = await lockAttachmentParent(db, preview, tenantId)
+
     // Spec 007, review round 2 (CX-R2-02): the row of the source is locked
     // here, and everything this decision needs is read again from the
     // locked row. A source that is gone is not a candidate any more: the
@@ -123,9 +169,16 @@ export async function findReusableObject(
     // row needs: a private row never points at an object the CDN serves.
     if (!canReuseStoredObject(source, wantPrivate)) continue
 
+    // The document of the source did not move between the two reads, so the
+    // locked document is the document of the locked row. A row that moved is
+    // not a candidate any more: the bytes are stored again, and the upload
+    // never reuses an object whose scope was not locked.
+    if (preview.attachedToType !== source.attachedToType) continue
+    if (preview.attachedToId !== source.attachedToId) continue
+
     // The ancestors that decide the scope of the source are locked with it,
     // so the branch of the source cannot change while the row is written.
-    const resolution = await resolveAttachmentBranch(db, source, tenantId, 'share')
+    const resolution = resolveAttachmentBranchFromParent(source, parent?.branchId)
 
     if (resolution.kind === 'branch') {
       // The source has to be inside the scope of the person.

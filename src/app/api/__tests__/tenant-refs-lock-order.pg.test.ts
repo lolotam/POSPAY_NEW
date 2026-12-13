@@ -161,6 +161,8 @@ import {
   DELETE as deleteAttachment,
 } from '@/app/api/insurance-estimates/[id]/attachments/route'
 import { POST as convertEstimate } from '@/app/api/insurance-estimates/[id]/convert/route'
+import { DELETE as deleteEstimate } from '@/app/api/insurance-estimates/[id]/route'
+import { POST as linkAttachments } from '@/app/api/insurance-estimates/[id]/attachments/link/route'
 import { DELETE as deleteInspection } from '@/app/api/work-orders/[id]/inspections/[inspectionId]/route'
 import { POST as uploadPhoto } from '@/app/api/work-orders/[id]/inspections/[inspectionId]/photos/route'
 import { PUT as updateWorkOrder, DELETE as deleteWorkOrder } from '@/app/api/work-orders/[id]/route'
@@ -198,6 +200,23 @@ const LINE_REJECTED = '0c000000-0000-4000-8000-0000000000c5'
 const WORK_ORDER_INVOICE = '0c000000-0000-4000-8000-0000000000d1'
 const SERVICE_LINE = '0c000000-0000-4000-8000-0000000000d2'
 const PART_LINE = '0c000000-0000-4000-8000-0000000000d3'
+
+/**
+ * The two estimates of the case of the de-duplication: the one that receives
+ * the upload, and the one that owns the source of the bytes.
+ */
+const ESTIMATE_DEDUP_TARGET = '0c000000-0000-4000-8000-0000000000e1'
+const ESTIMATE_DEDUP_SOURCE = '0c000000-0000-4000-8000-0000000000e2'
+const FILE_DEDUP_SOURCE = '0c000000-0000-4000-8000-0000000000e3'
+
+/**
+ * The estimate that receives the link, the work order, the inspection and the
+ * file row of the case of the link.
+ */
+const ESTIMATE_LINK = '0c000000-0000-4000-8000-0000000000e4'
+const WORK_ORDER_LINK_SOURCE = '0c000000-0000-4000-8000-0000000000e5'
+const INSPECTION_LINK_SOURCE = '0c000000-0000-4000-8000-0000000000e6'
+const FILE_INSPECTION_SOURCE = '0c000000-0000-4000-8000-0000000000e7'
 
 const originalAppRole = process.env.DATABASE_APP_ROLE
 
@@ -556,6 +575,131 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
         total: '90.000',
       })
     })
+  }
+
+  /**
+   * Two draft estimates and the file row that holds the bytes of the upload
+   * on the second one: the source of a de-duplication.
+   *
+   * The row carries the stamp of its branch, but an estimate reaches its
+   * branch through its stock location, so the stamp of an estimate that is
+   * not a link is never authoritative: the source of the bytes is decided by
+   * the estimate that owns it.
+   */
+  async function seedDedupSourceCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.insuranceEstimates).values([
+        {
+          id: ESTIMATE_DEDUP_TARGET,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-LOCK-DEDUP-TARGET',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseA1,
+          insuranceCompanyId: IDS.insuranceCompanyA,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+          workOrderId: null,
+          workOrderIds: [],
+          holdStock: false,
+        },
+        {
+          id: ESTIMATE_DEDUP_SOURCE,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-LOCK-DEDUP-SOURCE',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseA1,
+          insuranceCompanyId: IDS.insuranceCompanyA,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+          workOrderId: null,
+          workOrderIds: [],
+          holdStock: false,
+        },
+      ])
+      await tx.insert(schema.files).values({
+        id: FILE_DEDUP_SOURCE,
+        tenantId: IDS.tenantA,
+        fileName: 'photo.png',
+        fileUrl: ATTACHMENT_URL,
+        fileSize: UPLOAD_BYTES.length,
+        fileType: 'image/png',
+        contentHash: UPLOAD_HASH,
+        isPrivate: false,
+        isFolder: false,
+        attachedToType: 'estimate',
+        attachedToId: ESTIMATE_DEDUP_SOURCE,
+        branchId: IDS.branchA1,
+        uploadedBy: IDS.ownerA,
+      })
+    })
+    mockObjectStore.set(ATTACHMENT_KEY, UPLOAD_BYTES)
+  }
+
+  /**
+   * A draft estimate that receives the link, a draft work order with a draft
+   * inspection, and the file row of that inspection.
+   *
+   * The row carries no stamp of a branch: it was written before the stamp was
+   * introduced, so the branch of the row is the branch of its parent
+   * document, and the parent of the row is the inspection.
+   */
+  async function seedLinkSourceCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.insuranceEstimates).values({
+        id: ESTIMATE_LINK,
+        tenantId: IDS.tenantA,
+        estimateNo: 'EST-LOCK-LINK',
+        estimateType: 'insurance',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        insuranceCompanyId: IDS.insuranceCompanyA,
+        status: 'draft',
+        createdBy: IDS.ownerA,
+        workOrderId: null,
+        workOrderIds: [],
+        holdStock: false,
+      })
+      await tx.insert(schema.workOrders).values({
+        id: WORK_ORDER_LINK_SOURCE,
+        tenantId: IDS.tenantA,
+        orderNo: 'WO-LOCK-LINK-SOURCE',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        branchId: IDS.branchA1,
+        status: 'draft',
+        createdBy: IDS.ownerA,
+      })
+      await tx.insert(schema.vehicleInspections).values({
+        id: INSPECTION_LINK_SOURCE,
+        tenantId: IDS.tenantA,
+        workOrderId: WORK_ORDER_LINK_SOURCE,
+        vehicleId: IDS.vehicleA,
+        inspectionType: 'check_in',
+        status: 'draft',
+      })
+      await tx.insert(schema.files).values({
+        id: FILE_INSPECTION_SOURCE,
+        tenantId: IDS.tenantA,
+        fileName: 'photo.png',
+        fileUrl: ATTACHMENT_URL,
+        fileSize: UPLOAD_BYTES.length,
+        fileType: 'image/png',
+        contentHash: UPLOAD_HASH,
+        isPrivate: false,
+        isFolder: false,
+        attachedToType: 'inspection',
+        attachedToId: INSPECTION_LINK_SOURCE,
+        branchId: null,
+        uploadedBy: IDS.ownerA,
+      })
+    })
+    mockObjectStore.set(ATTACHMENT_KEY, UPLOAD_BYTES)
   }
 
   function idParams(id: string): { params: Promise<{ id: string }> } {
@@ -925,6 +1069,128 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
       expect(state.order?.saleId).toBeTruthy()
       expect(Number(state.balance)).toBe(95)
       expect(Number(state.stock)).toBe(98)
+    }, 60_000)
+  })
+
+  describe('CX-R4-01: the document of the source is locked before the row of the source', () => {
+    it('the upload of an attachment against the removal of the estimate that owns the source of the bytes', async () => {
+      await seedDedupSourceCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: uploaded, second: removed } = await runRace({
+        // The first lock of the upload: the document of the source after the
+        // fix, the row of the source before it. The barrier accepts both, so
+        // the same case proves the deadlock of the old order and the quiet
+        // of the new one.
+        afterLock: [
+          /from "files" where \("files"\."id" =[\s\S]*for share/i,
+          /from "insurance_estimates"[\s\S]*for share/i,
+        ],
+        first: () =>
+          uploadAttachment(
+            uploadRequest(estimateUrl(ESTIMATE_DEDUP_TARGET) + '/attachments'),
+            idParams(ESTIMATE_DEDUP_TARGET),
+          ),
+        second: () =>
+          deleteEstimate(
+            new NextRequest(estimateUrl(ESTIMATE_DEDUP_SOURCE), { method: 'DELETE' }),
+            idParams(ESTIMATE_DEDUP_SOURCE),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The upload held the estimate that owns the source, and reused the
+      // object of the source.
+      expect(uploaded.status).toBe(200)
+
+      // The removal waited for the estimate the upload held, and removed the
+      // estimate and the row of the file after the upload committed.
+      expect(removed.status).toBe(200)
+      expect(JSON.parse(removed.body)).toEqual({ success: true })
+
+      const estimates = await withoutTenant((tx) =>
+        tx.select({ id: schema.insuranceEstimates.id }).from(schema.insuranceEstimates),
+      )
+      expect(estimates.map((row) => row.id)).toEqual([ESTIMATE_DEDUP_TARGET])
+
+      const rows = await withoutTenant((tx) =>
+        tx
+          .select({
+            attachedToId: schema.files.attachedToId,
+            linkedFromFileId: schema.files.linkedFromFileId,
+            fileUrl: schema.files.fileUrl,
+          })
+          .from(schema.files),
+      )
+      // The row of the source went with the estimate, and the upload wrote
+      // the row that reuses its object on the estimate it writes on.
+      expect(rows).toHaveLength(1)
+      expect(rows[0].attachedToId).toBe(ESTIMATE_DEDUP_TARGET)
+      expect(rows[0].linkedFromFileId).toBe(FILE_DEDUP_SOURCE)
+      expect(rows[0].fileUrl).toBe(ATTACHMENT_URL)
+    }, 60_000)
+  })
+
+  describe('CX-R4-02: the work order is locked before the inspection of a source', () => {
+    it('the link of an attachment of an inspection against the removal of that inspection', async () => {
+      await seedLinkSourceCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: linked, second: removed } = await runRace({
+        // The first lock of the link: the work order of the inspection after
+        // the fix, the inspection before it.
+        afterLock: [
+          /from "vehicle_inspections"[\s\S]*for share/i,
+          /from "work_orders"[\s\S]*for share/i,
+        ],
+        first: () =>
+          linkAttachments(
+            jsonRequest(estimateUrl(ESTIMATE_LINK) + '/attachments/link', 'POST', {
+              attachmentIds: [FILE_INSPECTION_SOURCE],
+            }),
+            idParams(ESTIMATE_LINK),
+          ),
+        second: () =>
+          deleteInspection(
+            new NextRequest(
+              workOrderUrl(WORK_ORDER_LINK_SOURCE) + '/inspections/' + INSPECTION_LINK_SOURCE,
+              { method: 'DELETE' },
+            ),
+            pairParams(WORK_ORDER_LINK_SOURCE, INSPECTION_LINK_SOURCE),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The link held the work order of the inspection, and copied the row of
+      // the file onto the estimate.
+      expect(linked.status).toBe(200)
+      expect(JSON.parse(linked.body)).toMatchObject({ linked: 1 })
+
+      // The removal waited for the work order the link held, and removed the
+      // inspection after the link committed.
+      expect(removed.status).toBe(200)
+      expect(JSON.parse(removed.body)).toEqual({ success: true })
+
+      const inspections = await withoutTenant((tx) =>
+        tx.select({ id: schema.vehicleInspections.id }).from(schema.vehicleInspections),
+      )
+      expect(inspections).toHaveLength(0)
+
+      const rows = await withoutTenant((tx) =>
+        tx
+          .select({
+            attachedToType: schema.files.attachedToType,
+            attachedToId: schema.files.attachedToId,
+          })
+          .from(schema.files),
+      )
+      // The copy of the link hangs on the estimate. The row of the source
+      // stays: the removal of an inspection removes the rows of the photos it
+      // owns, not a file row it never owned.
+      expect(rows).toHaveLength(2)
+      expect(rows.filter((row) => row.attachedToId === ESTIMATE_LINK)).toHaveLength(1)
     }, 60_000)
   })
 })

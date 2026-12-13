@@ -125,6 +125,21 @@ export type AttachmentParentDb = Pick<TenantDb, 'select'>
  */
 export type AttachmentBranchLock = 'none' | 'share'
 
+/**
+ * The parent document of an attachment, locked by `lockAttachmentParent`.
+ */
+export interface LockedAttachmentParent {
+  /** The type of the parent document. */
+  type: string
+  /** The identifier of the parent document. */
+  id: string
+  /**
+   * The branch of the parent, or null when it reaches no branch: an estimate
+   * without a stock location belongs to no branch (B1a, fail closed).
+   */
+  branchId: string | null
+}
+
 /** True when the parent of the attachment is a document of one branch. */
 export function isBranchParentedAttachmentType(type: string | null | undefined): boolean {
   return (BRANCH_PARENTED_ATTACHMENT_TYPES as readonly string[]).includes(type ?? '')
@@ -152,35 +167,34 @@ async function parentBranchOf(
   type: string,
   id: string,
   tenantId?: string,
-  lock: AttachmentBranchLock = 'none',
 ): Promise<string | null> {
   switch (type) {
     case 'purchase': {
-      const query = db
+      const [row] = await db
         .select({ branchId: purchases.branchId })
         .from(purchases)
         .where(and(eq(purchases.id, id), tenantId ? eq(purchases.tenantId, tenantId) : undefined))
-      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
+        .limit(1)
       return row?.branchId ?? null
     }
     case 'purchase-order': {
-      const query = db
+      const [row] = await db
         .select({ branchId: purchaseOrders.branchId })
         .from(purchaseOrders)
         .where(and(eq(purchaseOrders.id, id), tenantId ? eq(purchaseOrders.tenantId, tenantId) : undefined))
-      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
+        .limit(1)
       return row?.branchId ?? null
     }
     case 'work_order': {
-      const query = db
+      const [row] = await db
         .select({ branchId: workOrders.branchId })
         .from(workOrders)
         .where(and(eq(workOrders.id, id), tenantId ? eq(workOrders.tenantId, tenantId) : undefined))
-      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
+        .limit(1)
       return row?.branchId ?? null
     }
     case 'inspection': {
-      const query = db
+      const [row] = await db
         .select({ branchId: workOrders.branchId })
         .from(vehicleInspections)
         .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
@@ -189,11 +203,11 @@ async function parentBranchOf(
           tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
           tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
         ))
-      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
+        .limit(1)
       return row?.branchId ?? null
     }
     case 'estimate': {
-      const query = db
+      const [row] = await db
         .select({ branchId: warehouses.branchId })
         .from(insuranceEstimates)
         .innerJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
@@ -202,7 +216,7 @@ async function parentBranchOf(
           tenantId ? eq(insuranceEstimates.tenantId, tenantId) : undefined,
           tenantId ? eq(warehouses.tenantId, tenantId) : undefined,
         ))
-      const [row] = await (lock === 'share' ? query.for('share') : query).limit(1)
+        .limit(1)
       return row?.branchId ?? null
     }
     default:
@@ -211,17 +225,14 @@ async function parentBranchOf(
 }
 
 /**
- * The branch of the document the attachment belongs to.
+ * The branch the row of the file answers by itself.
  *
- * @param db - The tenant transaction of the caller
- * @param file - The files row: its type, its parent id and its stamped branch
+ * null means the parent document has to answer: the row carries no stamp of
+ * its own that may be trusted, so the document it hangs on decides.
  */
-export async function resolveAttachmentBranch(
-  db: AttachmentParentDb,
+function branchFromAttachmentRow(
   file: AttachmentBranchInput,
-  tenantId?: string,
-  lock: AttachmentBranchLock = 'none',
-): Promise<AttachmentBranchResolution> {
+): AttachmentBranchResolution | null {
   const type = file.attachedToType ?? null
 
   if (!isBranchParentedAttachmentType(type)) {
@@ -262,9 +273,180 @@ export async function resolveAttachmentBranch(
   }
 
   // A row written before the migration: the parent row answers.
+  return null
+}
+
+/**
+ * The parent of an attachment, locked in the order of the project.
+ *
+ * The lock order of the project is: estimate, work order, inspection, the
+ * rows under the inspection, the lines of the estimate, the files. The parent
+ * of an attachment is locked BEFORE the row of the file, because the removal
+ * of a document locks the document first and its files afterwards: the two
+ * requests that met on these two rows took them in the opposite order, and
+ * PostgreSQL answered one of them with 40P01.
+ *
+ * The locks inside the parent follow the same order: the work order of an
+ * inspection is locked before the inspection, and the stock location of an
+ * estimate after the estimate.
+ *
+ * null means there is no parent to lock: the row answers its own branch, or
+ * it hangs on no document at all.
+ */
+export async function lockAttachmentParent(
+  db: AttachmentParentDb,
+  file: AttachmentBranchInput,
+  tenantId?: string,
+): Promise<LockedAttachmentParent | null> {
+  const type = file.attachedToType ?? null
+  if (!type || !isBranchParentedAttachmentType(type)) return null
+  // The row answers its own branch: there is no parent to lock.
+  if (branchFromAttachmentRow(file) !== null) return null
+  if (!file.attachedToId) return null
+  const id = file.attachedToId
+
+  switch (type) {
+    case 'estimate': {
+      // The estimate reaches its branch through its stock location: the
+      // estimate is locked first, the stock location afterwards.
+      const [estimate] = await db
+        .select({ warehouseId: insuranceEstimates.warehouseId })
+        .from(insuranceEstimates)
+        .where(and(
+          eq(insuranceEstimates.id, id),
+          tenantId ? eq(insuranceEstimates.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      if (!estimate?.warehouseId) return { type, id, branchId: null }
+      const [warehouse] = await db
+        .select({ branchId: warehouses.branchId })
+        .from(warehouses)
+        .where(and(
+          eq(warehouses.id, estimate.warehouseId),
+          tenantId ? eq(warehouses.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      return { type, id, branchId: warehouse?.branchId ?? null }
+    }
+    case 'work_order': {
+      const [order] = await db
+        .select({ branchId: workOrders.branchId })
+        .from(workOrders)
+        .where(and(
+          eq(workOrders.id, id),
+          tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      return { type, id, branchId: order?.branchId ?? null }
+    }
+    case 'inspection': {
+      // The work order is the parent of the inspection: it is locked BEFORE
+      // the inspection.
+      const [inspection] = await db
+        .select({ workOrderId: vehicleInspections.workOrderId })
+        .from(vehicleInspections)
+        .where(and(
+          eq(vehicleInspections.id, id),
+          tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
+        ))
+        .limit(1)
+      if (!inspection?.workOrderId) return { type, id, branchId: null }
+      const [order] = await db
+        .select({ branchId: workOrders.branchId })
+        .from(workOrders)
+        .where(and(
+          eq(workOrders.id, inspection.workOrderId),
+          tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      await db
+        .select({ id: vehicleInspections.id })
+        .from(vehicleInspections)
+        .where(and(
+          eq(vehicleInspections.id, id),
+          tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      return { type, id, branchId: order?.branchId ?? null }
+    }
+    case 'purchase': {
+      const [purchase] = await db
+        .select({ branchId: purchases.branchId })
+        .from(purchases)
+        .where(and(
+          eq(purchases.id, id),
+          tenantId ? eq(purchases.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      return { type, id, branchId: purchase?.branchId ?? null }
+    }
+    case 'purchase-order': {
+      const [order] = await db
+        .select({ branchId: purchaseOrders.branchId })
+        .from(purchaseOrders)
+        .where(and(
+          eq(purchaseOrders.id, id),
+          tenantId ? eq(purchaseOrders.tenantId, tenantId) : undefined,
+        ))
+        .for('share')
+        .limit(1)
+      return { type, id, branchId: order?.branchId ?? null }
+    }
+    default:
+      return null
+  }
+}
+
+/**
+ * The branch of the document the attachment belongs to, with the parent that
+ * was locked already.
+ *
+ * The caller locked the parent, so the answer cannot change while the caller
+ * writes.
+ */
+export function resolveAttachmentBranchFromParent(
+  file: AttachmentBranchInput,
+  parentBranchId: string | null | undefined,
+): AttachmentBranchResolution {
+  const own = branchFromAttachmentRow(file)
+  if (own) return own
+  if (!file.attachedToId) return { kind: 'company-only' }
+  if (!parentBranchId) return { kind: 'company-only' }
+  return { kind: 'branch', branchId: parentBranchId }
+}
+
+/**
+ * The branch of the document the attachment belongs to.
+ *
+ * @param db - The tenant transaction of the caller
+ * @param file - The files row: its type, its parent id and its stamped branch
+ */
+export async function resolveAttachmentBranch(
+  db: AttachmentParentDb,
+  file: AttachmentBranchInput,
+  tenantId?: string,
+  lock: AttachmentBranchLock = 'none',
+): Promise<AttachmentBranchResolution> {
+  const own = branchFromAttachmentRow(file)
+  if (own) return own
+
+  // A row written before the migration: the parent row answers.
   if (!file.attachedToId) return { kind: 'company-only' }
 
-  const branchId = await parentBranchOf(db, type as string, file.attachedToId, tenantId, lock)
+  if (lock === 'share') {
+    // The parent is locked in the order of the project, before the row of the
+    // file that asks for it.
+    const parent = await lockAttachmentParent(db, file, tenantId)
+    return resolveAttachmentBranchFromParent(file, parent?.branchId)
+  }
+
+  const branchId = await parentBranchOf(db, file.attachedToType as string, file.attachedToId, tenantId)
   if (!branchId) return { kind: 'company-only' }
   return { kind: 'branch', branchId }
 }
