@@ -210,7 +210,7 @@ export async function GET(
       // shift. The close dialog warns with them before the cashier counts
       // the drawer.
       const openTableBills = visible.status === 'open'
-        ? await loadOpenTableBills(db, session.user.tenantId, visible.branchId)
+        ? await loadOpenTableBills(db, session.user.tenantId, visible.branchId, currency)
         : []
 
       return NextResponse.json({

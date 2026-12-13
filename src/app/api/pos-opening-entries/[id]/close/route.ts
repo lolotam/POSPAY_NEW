@@ -268,7 +268,7 @@ export async function POST(
       // confirms it. The confirmation is the close itself: the approver signs
       // in and closes the shift, the way every approval of this product is
       // the approver acting on the document.
-      const openBills = await loadOpenTableBills(db, session.user.tenantId, openingEntry.branchId)
+      const openBills = await loadOpenTableBills(db, session.user.tenantId, openingEntry.branchId, currency)
       const openBillsConfirmed = openBills.length === 0 || canConfirmOpenBills({
         // The role of the database, read a few lines above: a session that
         // was issued before the role was lowered never confirms a close.
@@ -309,6 +309,10 @@ export async function POST(
       if (openBills.length > 0) {
         const confirmation = openBillsConfirmation ?? null
         const confirmedIds = new Set(confirmation?.billIds ?? [])
+        // The version is recomputed HERE, under the branch lock, from the
+        // list that was read under the same lock: the confirmation is
+        // compared with the list of the moment, never with a list that was
+        // read before the lock was taken.
         const currentVersion = openBillsVersion(openBills)
         const listMatches =
           !!confirmation &&

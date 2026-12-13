@@ -16,6 +16,7 @@ import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/r
 import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
@@ -250,6 +251,12 @@ export async function POST(request: NextRequest) {
         // be inside the scope of the person. Station 1.9b, B15: the check runs
         // before the counter is written, so a refused request consumes no number.
         requireBranchAccess(scopeOf(session), holdBranchId)
+
+        // B8 (fix round 4): the amount of a hold is money of its branch, so
+        // the hold takes the SAME branch lock the close of a shift takes: a
+        // close that confirmed a list of bills can never be followed by an
+        // amount change it did not see.
+        await lockBranchTableBills(tx, session.user.tenantId, holdBranchId)
 
         // Generate hold number from per-tenant counter (safe under branch RLS, B26)
         const holdNumber = await nextCounterNumber(tx, session.user.tenantId, 'HOLD')

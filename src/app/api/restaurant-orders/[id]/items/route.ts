@@ -18,6 +18,7 @@ import { addRestaurantOrderItemSchema } from '@/lib/validation/schemas/restauran
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { canChangeTableBillAmount, lockTableBillWrites } from '@/lib/pos/open-table-bills'
 
 // GET all items for a restaurant order
 export async function GET(
@@ -192,15 +193,46 @@ export async function POST(
         // The currency of the tenant decides the number of decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
 
+        // The branch of the order, read WITHOUT a lock: the locks of this
+        // write are taken in the order every writer of these rows uses (the
+        // row of the shift, the branch lock of the open table bills, the row
+        // of the order), so the branch has to be known before the first lock
+        // is taken. The branch of an order is stamped when it is taken and
+        // never changes.
+        const [orderPreview] = await tx
+          .select({ branchId: restaurantOrders.branchId })
+          .from(restaurantOrders)
+          .where(eq(restaurantOrders.id, orderId))
+          .limit(1)
+
+        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are written (B15).
+        assertRowFoundInScope(scopeOf(session), orderPreview)
+
+        // B8 (fix round 4): the amount of a table bill is one of the three
+        // things the version of the list of the open bills is made of, so a
+        // write that changes it takes the SAME locks the close of a shift
+        // takes: the row of the open shift of the branch, then the branch
+        // lock of the open table bills. A close that confirmed a list can
+        // therefore never be followed by an amount change it did not see.
+        //
+        // The money of a table belongs to the drawer of the shift that is
+        // open: the amount of a bill that is still open may only change
+        // while a shift of the branch is open.
+        const writeLock = await lockTableBillWrites(
+          tx,
+          session.user.tenantId,
+          orderPreview.branchId,
+        )
+        if (!canChangeTableBillAmount(writeLock)) {
+          throw new Error('SHIFT_NOT_OPEN')
+        }
+
         // Verify order exists and is open
         const [order] = await tx
           .select()
           .from(restaurantOrders)
           .where(eq(restaurantOrders.id, orderId))
           .for('update')
-
-        // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are written (B15).
-        assertRowFoundInScope(scopeOf(session), order)
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')
@@ -288,6 +320,16 @@ export async function POST(
     }
     if (message === 'ORDER_NOT_OPEN') {
       return NextResponse.json({ error: 'Can only add items to open orders' }, { status: 400 })
+    }
+    if (message === 'SHIFT_NOT_OPEN') {
+      // B8 (fix round 4): the shift of the branch is closed, so the money of
+      // the table is counted and reconciled. The amount of the bill may not
+      // change any more.
+      return NextResponse.json({
+        error: 'The shift of this branch is closed. Open a shift before you change the amount of a table bill.',
+        code: 'SHIFT_NOT_OPEN',
+        reason: 'SHIFT_NOT_OPEN',
+      }, { status: 409 })
     }
     if (message === 'ITEM_NOT_FOUND') {
       return NextResponse.json({ error: 'Item not found' }, { status: 404 })

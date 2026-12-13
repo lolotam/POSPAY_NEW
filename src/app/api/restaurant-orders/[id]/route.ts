@@ -24,7 +24,11 @@ import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, COMPAN
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
-import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+import {
+  canChangeTableBillAmount,
+  lockBranchTableBills,
+  lockTableBillWrites,
+} from '@/lib/pos/open-table-bills'
 import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
@@ -286,7 +290,29 @@ export async function PUT(
             // table bills of its branch (a completion, a cancellation) or link
             // an invoice to it. The close of a shift reads that set under this
             // lock, so it can never decide on a list that is already stale.
-            await lockBranchTableBills(tx, session.user.tenantId, previewBranchId)
+            //
+            // Fix round 4: the row of the shift is locked BEFORE the branch
+            // lock, the order every writer of these rows uses. The close of a
+            // shift locks its row FOR UPDATE, so a write that changes the
+            // amount of a bill and the close of the shift are serialized on
+            // that row.
+            const writeLock = await lockTableBillWrites(
+              tx,
+              session.user.tenantId,
+              previewBranchId,
+            )
+            // The money of a table belongs to the drawer of the shift that is
+            // open: the amount of a bill that is still open may only change
+            // while a shift of the branch is open. A completion or a
+            // cancellation takes the bill out of the set, so it changes no
+            // amount of a bill that is still open.
+            const changesOpenBillAmount =
+              tipAmountText !== undefined &&
+              status !== 'completed' &&
+              status !== 'cancelled'
+            if (changesOpenBillAmount && !canChangeTableBillAmount(writeLock)) {
+              throw new Error('SHIFT_NOT_OPEN')
+            }
           }
         }
 
@@ -1168,6 +1194,16 @@ export async function PUT(
     }
     if (message === 'INVALID_TIP') {
       return NextResponse.json({ error: 'Tip amount must be a non-negative number' }, { status: 400 })
+    }
+    if (message === 'SHIFT_NOT_OPEN') {
+      // B8 (fix round 4): the shift of the branch is closed, so the money of
+      // the table is counted and reconciled. The amount of the bill may not
+      // change any more.
+      return NextResponse.json({
+        error: 'The shift of this branch is closed. Open a shift before you change the amount of a table bill.',
+        code: 'SHIFT_NOT_OPEN',
+        reason: 'SHIFT_NOT_OPEN',
+      }, { status: 409 })
     }
     if (message === 'CANCELLATION_REASON_REQUIRED') {
       return NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 })

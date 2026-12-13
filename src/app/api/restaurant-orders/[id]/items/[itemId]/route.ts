@@ -16,6 +16,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { assertRowFoundInScope, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { canChangeTableBillAmount, lockTableBillWrites } from '@/lib/pos/open-table-bills'
 import { z } from 'zod'
 
 /**
@@ -194,6 +195,27 @@ export async function PUT(
         // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are written (B15).
         assertRowFoundInScope(scopeOf(session), order)
 
+        // B8 (fix round 4): a write that changes the AMOUNT of a table bill
+        // takes the SAME locks the close of a shift takes: the row of the open
+        // shift of the branch, then the branch lock of the open table bills.
+        // A write that changes no amount (a note, the state of the line in
+        // the kitchen) changes no list and takes no lock.
+        //
+        // The money of a table belongs to the drawer of the shift that is
+        // open: the amount of a bill that is still open may only change
+        // while a shift of the branch is open.
+        const changesAmount = quantity !== undefined || modifiers !== undefined
+        if (changesAmount) {
+          const writeLock = await lockTableBillWrites(
+            tx,
+            session.user.tenantId,
+            order.branchId,
+          )
+          if (!canChangeTableBillAmount(writeLock)) {
+            throw new Error('SHIFT_NOT_OPEN')
+          }
+        }
+
         // Get the item
         const [currentItem] = await tx
           .select()
@@ -300,6 +322,16 @@ export async function PUT(
     if (message === 'CANNOT_UPDATE_QUANTITY_CLOSED_ORDER') {
       return NextResponse.json({ error: 'Cannot update quantity on closed orders' }, { status: 400 })
     }
+    if (message === 'SHIFT_NOT_OPEN') {
+      // B8 (fix round 4): the shift of the branch is closed, so the money of
+      // the table is counted and reconciled. The amount of the bill may not
+      // change any more.
+      return NextResponse.json({
+        error: 'The shift of this branch is closed. Open a shift before you change the amount of a table bill.',
+        code: 'SHIFT_NOT_OPEN',
+        reason: 'SHIFT_NOT_OPEN',
+      }, { status: 409 })
+    }
     if (message === 'CANNOT_UPDATE_MODIFIERS_CLOSED_ORDER') {
       return NextResponse.json({ error: 'Cannot update modifiers on closed orders' }, { status: 400 })
     }
@@ -341,6 +373,23 @@ export async function DELETE(
 
         // Station 1.9b, B27: fail when RLS hides the restaurant order BEFORE lines are deleted (B15).
         assertRowFoundInScope(scopeOf(session), order)
+
+        // B8 (fix round 4): removing a line changes the amount of the bill,
+        // so it takes the SAME locks the close of a shift takes: the row of
+        // the open shift of the branch, then the branch lock of the open
+        // table bills.
+        //
+        // The money of a table belongs to the drawer of the shift that is
+        // open: the amount of a bill that is still open may only change
+        // while a shift of the branch is open.
+        const writeLock = await lockTableBillWrites(
+          tx,
+          session.user.tenantId,
+          order.branchId,
+        )
+        if (!canChangeTableBillAmount(writeLock)) {
+          throw new Error('SHIFT_NOT_OPEN')
+        }
 
         if (order.status !== 'open') {
           throw new Error('ORDER_NOT_OPEN')
@@ -417,6 +466,16 @@ export async function DELETE(
     }
     if (message === 'ITEM_NOT_FOUND') {
       return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+    }
+    if (message === 'SHIFT_NOT_OPEN') {
+      // B8 (fix round 4): the shift of the branch is closed, so the money of
+      // the table is counted and reconciled. The amount of the bill may not
+      // change any more.
+      return NextResponse.json({
+        error: 'The shift of this branch is closed. Open a shift before you change the amount of a table bill.',
+        code: 'SHIFT_NOT_OPEN',
+        reason: 'SHIFT_NOT_OPEN',
+      }, { status: 409 })
     }
     if (message === 'ITEM_ALREADY_SENT_TO_KITCHEN') {
       return NextResponse.json({

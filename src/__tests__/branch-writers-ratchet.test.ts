@@ -892,6 +892,13 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // Station 4.5 adds the shared active-return guard, bounded ledger history,
     // historical work-order fallback and return replay evidence.
     //
+    // Fix round 4 (MEDIUM-2) adds the read of the money of the open table
+    // bills: the balance of the invoice of a table is read with the shared
+    // definition of the money of a sale, and a payment of that invoice (and a
+    // return that was posted against it) may live in another branch than the
+    // table. The read lifts the scope for the time of the read and writes
+    // nothing.
+    //
     // Fix round 3 (B9/R2 HIGH-1, round 3 HIGH-2): the drawer reads the money
     // of the invoice of a table with the ONE definition the product uses
     // (readSalePaymentAllocations and saleOutstanding). A receipt of that
@@ -909,6 +916,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       'src/lib/commissions/cancellation.ts',
       'src/lib/commissions/reversals.ts',
       'src/lib/payments/gateways/tenant-sale-payment.ts',
+      // Fix round 4 (MEDIUM-2): the close of a shift lists the table bills
+      // that are still open, and a bill is open by the money it still owes.
+      // The balance of the invoice of a table is read with the shared
+      // definition of the money of a sale, and a payment of that invoice (and
+      // a return that was posted against it) may live in another branch than
+      // the table, so the read lifts the scope for the time of the read. It
+      // reads only.
+      'src/lib/pos/open-table-bills.ts',
       'src/lib/pos/shift-drawer-cash.ts',
       'src/lib/sales/invoice-collection.ts',
       'src/lib/sales/return-replay.ts',
