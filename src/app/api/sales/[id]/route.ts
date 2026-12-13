@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, restaurantOrders } from '@/lib/db/schema'
-import { eq, and, asc, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
+import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -39,6 +39,13 @@ import {
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { errorResponse } from '@/lib/errors/response'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+
+/**
+ * The movements of the history of a gift card that are its own issuance: they
+ * do not touch the card, so they do not stop the void of the invoice that
+ * issued it.
+ */
+const GIFT_CARD_ISSUANCE_TYPES = new Set(['issuance', 'issue'])
 
 // GET single sale
 export async function GET(
@@ -579,6 +586,23 @@ export async function PUT(
           throw new Error('CANNOT_VOID_RETURN')
         }
 
+        // Fix round 4 (HIGH-1): the customer row is locked BEFORE the gift
+        // cards of this invoice, in the order every other writer of a sale
+        // uses (station 1.10, D2): original sale -> customer -> gift card ->
+        // counter. A sale that is paid with the card of the customer locks the
+        // customer first and the card after it, so a void that took the card
+        // first and the customer after it would deadlock with it.
+        //
+        // The credit and the loyalty of the customer are read and reversed
+        // under this lock, so the row is locked once and stays locked for the
+        // whole transaction.
+        const { customer, creditReversal } = await prepareSaleVoid(
+          scopeOf(session),
+          tx,
+          sale,
+          currency,
+        )
+
         // Fix round 3 (HIGH-6): the gift cards this invoice issued are closed
         // with it, inside the same transaction.
         //
@@ -587,7 +611,7 @@ export async function PUT(
         // the void of the invoice that issued it is a card that can be spent
         // against money that was never paid.
         //
-        // A card that was ALREADY spent cannot be closed: its money was given
+        // A card that was ALREADY used cannot be closed: its money was given
         // to a customer, and the void of the invoice would take it back a
         // second time. The void is refused with a clear error, and nothing is
         // written at all.
@@ -605,19 +629,50 @@ export async function PUT(
           ))
           .for('update')
 
-        const spentGiftCard = issuedGiftCards.find(
-          (card) =>
-            compareMoney(
-              String(card.currentBalance),
-              String(card.initialBalance),
-              currency,
-            ) < 0,
-        )
-        if (spentGiftCard) {
+        // Fix round 4 (HIGH-2): the history of the card decides whether it was
+        // used, and not the sign of its balance. A card that was spent 30 and
+        // topped up 50 carries more than it was issued with, and a comparison
+        // of the balances alone would let it through.
+        //
+        // A card is untouched when it has no movement of its history other
+        // than its own issuance AND its balance is still the amount this
+        // invoice issued on it: `initialBalance` is the amount of the gift
+        // card item of this invoice.
+        const cardMovements = issuedGiftCards.length > 0
+          ? await tx
+              .select({
+                giftCardId: giftCardTransactions.giftCardId,
+                type: giftCardTransactions.type,
+              })
+              .from(giftCardTransactions)
+              .where(and(
+                eq(giftCardTransactions.tenantId, session.user.tenantId),
+                inArray(
+                  giftCardTransactions.giftCardId,
+                  issuedGiftCards.map((card) => card.id),
+                ),
+              ))
+          : []
+
+        const usedGiftCard = issuedGiftCards.find((card) => {
+          const moved = cardMovements.some(
+            (movement) =>
+              movement.giftCardId === card.id &&
+              !GIFT_CARD_ISSUANCE_TYPES.has(movement.type),
+          )
+          const balanceChanged = compareMoney(
+            String(card.currentBalance),
+            String(card.initialBalance),
+            currency,
+          ) !== 0
+          return moved || balanceChanged
+        })
+        if (usedGiftCard) {
           throw new Error(
-            `GIFT_CARD_SPENT:The gift card ${spentGiftCard.cardNumber} of this invoice was already used, so the invoice cannot be voided`,
+            `GIFT_CARD_SPENT:The gift card ${usedGiftCard.cardNumber} of this invoice was already used, so the invoice cannot be voided`,
           )
         }
+        // Only a card that nobody touched is closed with the invoice.
         if (issuedGiftCards.length > 0) {
           await tx.update(giftCards)
             .set({ status: 'inactive' })
@@ -653,8 +708,8 @@ export async function PUT(
         // of the customer back; the void would take the store credit of the
         // original sale a second time and the customer would end up with twice
         // the credit. Both void routes call the same guard: it runs under the
-        // lock of the verified original, before prepareSaleVoid and before any
-        // mutation, so no return can slip in between the check and the void.
+        // lock of the verified original and before any mutation, so no return
+        // can slip in between the check and the void.
         await assertNoActiveReturn(tx as unknown as TenantDb, {
           tenantId: session.user.tenantId,
           originalSaleId: id,
@@ -663,8 +718,6 @@ export async function PUT(
         const instant = await sampleOperationClock(tx)
         const eventTime = new Date(instant)
         const preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
-
-        const { customer, creditReversal } = await prepareSaleVoid(scopeOf(session), tx, sale, currency)
 
         // Get sale items to restore stock (RLS scopes the query)
         const saleItemsList = await tx.query.saleItems.findMany({

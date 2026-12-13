@@ -387,8 +387,10 @@ async function resetSales() {
   await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
   await db.delete(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
   await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
-  // The gift cards and the payment entries point at the invoice: they are
-  // cut before it.
+  // The history of the gift cards points at the cards, and the gift cards
+  // point at the invoice: they are cut before it. The payment entries point
+  // at the invoice as well.
+  await db.delete(schema.giftCardTransactions).where(eq(schema.giftCardTransactions.tenantId, TENANT_ID))
   await db.delete(schema.giftCards).where(eq(schema.giftCards.tenantId, TENANT_ID))
   await db.delete(schema.paymentEntryReferences).where(eq(schema.paymentEntryReferences.tenantId, TENANT_ID))
   await db.delete(schema.paymentEntries).where(eq(schema.paymentEntries.tenantId, TENANT_ID))
@@ -1472,6 +1474,158 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
       .from(schema.giftCards)
       .where(eq(schema.giftCards.id, GIFT_CARD_ID))
     expect(card.status).toBe('active')
+  })
+
+  // ── Fix round 4 (HIGH-1): the order of the locks of the void ─────────────
+
+  it('locks the customer before the gift cards of the invoice, like the sale does', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    await db.insert(schema.giftCards).values({
+      id: GIFT_CARD_ID,
+      tenantId: TENANT_ID,
+      cardNumber: 'GC-LOCK-1',
+      initialBalance: '100.000',
+      currentBalance: '100.000',
+      status: 'active',
+      purchaseSaleId: invoice.id,
+    })
+
+    mockSqlLog.length = 0
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(200)
+
+    // The order of the statements is the order of the locks. A sale that is
+    // paid with the card of the customer locks the customer first and the
+    // card after it, so the void has to take the same order: the customer
+    // row before the gift cards.
+    const customerLock = mockSqlLog.findIndex(
+      (text) => text.includes('"customers"') && /for update/i.test(text),
+    )
+    const giftCardLock = mockSqlLog.findIndex(
+      (text) => text.includes('"gift_cards"') && /for update/i.test(text),
+    )
+    expect(customerLock).toBeGreaterThanOrEqual(0)
+    expect(giftCardLock).toBeGreaterThanOrEqual(0)
+    expect(customerLock).toBeLessThan(giftCardLock)
+  })
+
+  // ── Fix round 4 (HIGH-2): the gift cards that were used ──────────────────
+
+  it('refuses the void of an invoice whose gift card was topped up after it was issued', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    await db.insert(schema.giftCards).values({
+      id: GIFT_CARD_ID,
+      tenantId: TENANT_ID,
+      cardNumber: 'GC-TOPUP-1',
+      initialBalance: '100.000',
+      currentBalance: '150.000',
+      status: 'active',
+      purchaseSaleId: invoice.id,
+    })
+    // The card was topped up with 50: it carries more than the invoice
+    // issued on it, and its history says so.
+    await db.insert(schema.giftCardTransactions).values({
+      tenantId: TENANT_ID,
+      giftCardId: GIFT_CARD_ID,
+      type: 'reload',
+      amount: '50.000',
+      balanceAfter: '150.000',
+      createdBy: USER_ID,
+    })
+
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('GIFT_CARD_SPENT')
+
+    // Nothing was written: the card is still active and still carries its
+    // money, and the invoice is not void.
+    const [card] = await db
+      .select({
+        status: schema.giftCards.status,
+        currentBalance: schema.giftCards.currentBalance,
+      })
+      .from(schema.giftCards)
+      .where(eq(schema.giftCards.id, GIFT_CARD_ID))
+    expect(card.status).toBe('active')
+    expect(String(card.currentBalance)).toBe('150.000')
+    const [sale] = await db
+      .select({ status: schema.sales.status })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+  })
+
+  it('refuses the void of an invoice whose gift card was used and filled up again', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    await db.insert(schema.giftCards).values({
+      id: GIFT_CARD_ID,
+      tenantId: TENANT_ID,
+      cardNumber: 'GC-USED-1',
+      initialBalance: '100.000',
+      currentBalance: '100.000',
+      status: 'active',
+      purchaseSaleId: invoice.id,
+    })
+    // The card was spent 30 and topped up with 30 again: the balance is the
+    // amount of the invoice, but the card was used in between.
+    await db.insert(schema.giftCardTransactions).values([
+      {
+        tenantId: TENANT_ID,
+        giftCardId: GIFT_CARD_ID,
+        type: 'redemption',
+        amount: '30.000',
+        balanceAfter: '70.000',
+        createdBy: USER_ID,
+      },
+      {
+        tenantId: TENANT_ID,
+        giftCardId: GIFT_CARD_ID,
+        type: 'reload',
+        amount: '30.000',
+        balanceAfter: '100.000',
+        createdBy: USER_ID,
+      },
+    ])
+
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('GIFT_CARD_SPENT')
+
+    const [card] = await db
+      .select({ status: schema.giftCards.status })
+      .from(schema.giftCards)
+      .where(eq(schema.giftCards.id, GIFT_CARD_ID))
+    expect(card.status).toBe('active')
+  })
+
+  it('closes a gift card of the invoice that nobody touched', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    await db.insert(schema.giftCards).values({
+      id: GIFT_CARD_ID,
+      tenantId: TENANT_ID,
+      cardNumber: 'GC-UNTOUCHED-1',
+      initialBalance: '100.000',
+      currentBalance: '100.000',
+      status: 'active',
+      purchaseSaleId: invoice.id,
+    })
+
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(200)
+
+    const [card] = await db
+      .select({
+        status: schema.giftCards.status,
+        currentBalance: schema.giftCards.currentBalance,
+      })
+      .from(schema.giftCards)
+      .where(eq(schema.giftCards.id, GIFT_CARD_ID))
+    expect(card.status).toBe('inactive')
+    expect(String(card.currentBalance)).toBe('100.000')
   })
 
   // ── Fix round 3 (MEDIUM): the void of the invoice of a table ─────────────
