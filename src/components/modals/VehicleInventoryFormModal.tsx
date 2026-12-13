@@ -30,11 +30,11 @@ interface VehicleModel {
 
 interface EditableVehicleItem {
   id: string
-  stockNo?: string
+  stockNo?: string | null
   makeId?: string
-  make?: string
+  make?: string | null
   modelId?: string
-  model?: string
+  model?: string | null
   year?: number | null
   trim?: string | null
   exteriorColor?: string | null

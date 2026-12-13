@@ -11,6 +11,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleWarrantiesListSchema, createVehicleWarrantySchema } from '@/lib/validation/schemas/vehicles'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields, vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 // GET all vehicle warranties for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -78,11 +79,23 @@ export async function GET(request: NextRequest) {
 
       const data = result.map(r => ({
         ...r.warranty,
+        // The names of the make and the model are joined columns, so every row
+        // carries them twice: under makeName/modelName and under make/model.
+        ...vehicleNameFields({
+          makeName: r.vehicleMakeName,
+          modelName: r.vehicleModelName,
+        }),
         vehicleMake: r.vehicleMakeName,
         vehicleModel: r.vehicleModelName,
         vehicleYear: r.vehicleYear,
         vehicleVin: r.vehicleVin,
         vehicleStockNo: r.vehicleStockNo,
+        vehicleName: vehicleListLabel({
+          make: r.vehicleMakeName,
+          model: r.vehicleModelName,
+          year: r.vehicleYear,
+          stockNo: r.vehicleStockNo,
+        }),
       }))
 
       // Return paginated response

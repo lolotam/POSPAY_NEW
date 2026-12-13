@@ -5,13 +5,21 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
+import { vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 interface VehicleOption {
   id: string
-  stockNo: string
-  make: string
-  model: string
+  stockNo: string | null
+  make: string | null
+  model: string | null
+  makeName?: string | null
+  modelName?: string | null
   year: number | null
+}
+
+interface StaffMember {
+  id: string
+  name: string
 }
 
 interface TestDrive {
@@ -53,6 +61,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
   const [error, setError] = useState('')
   const [formData, setFormData] = useState(initialFormData)
   const [vehicles, setVehicles] = useState<VehicleOption[]>([])
+  const [staff, setStaff] = useState<StaffMember[]>([])
 
   const fetchVehicles = useCallback(async () => {
     try {
@@ -67,9 +76,28 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
     }
   }, [])
 
+  // The staff of the company: the salesperson is one of them, so the field
+  // offers the names of the company.
+  const fetchStaff = useCallback(async () => {
+    try {
+      const res = await fetch('/api/users/directory')
+      if (res.ok) {
+        const data = await res.json()
+        const items = Array.isArray(data) ? data : (data.data || [])
+        setStaff(items.map((member: { id: string; name?: string; fullName?: string }) => ({
+          id: member.id,
+          name: member.name ?? member.fullName ?? '',
+        })))
+      }
+    } catch (error) {
+      console.error('Error fetching staff:', error)
+    }
+  }, [])
+
   useEffect(() => {
     if (isOpen) {
       fetchVehicles()
+      fetchStaff()
       if (editItem) {
         setFormData({
           vehicleInventoryId: editItem.vehicleInventoryId || '',
@@ -87,7 +115,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
         resetForm()
       }
     }
-  }, [isOpen, editItem, fetchVehicles])
+  }, [isOpen, editItem, fetchVehicles, fetchStaff])
 
   function resetForm() {
     setFormData(initialFormData)
@@ -196,7 +224,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
             <option value="">Select vehicle</option>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.stockNo} - {v.year ? `${v.year} ` : ''}{v.make} {v.model}
+                {`${v.stockNo ? `${v.stockNo} - ` : ''}${vehicleListLabel(v)}`}
               </option>
             ))}
           </FormSelect>
@@ -287,10 +315,16 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
             <FormLabel htmlFor="salesperson">Salesperson</FormLabel>
             <FormInput
               id="salesperson"
+              list="test-drive-salesperson"
               value={formData.salesperson}
               onChange={(e) => setFormData(prev => ({ ...prev, salesperson: e.target.value }))}
               placeholder="Sales rep name"
             />
+            <datalist id="test-drive-salesperson">
+              {staff.map((member) => (
+                <option key={member.id} value={member.name} />
+              ))}
+            </datalist>
           </div>
           <div>
             <FormLabel htmlFor="testDriveStatus">Status</FormLabel>

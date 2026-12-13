@@ -12,6 +12,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { dealerAllocationsListSchema, createDealerAllocationSchema } from '@/lib/validation/schemas/dealership'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { vehicleNamesFromRelations } from '@/lib/dealership/vehicle-names'
 
 // GET all dealer allocations for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -63,7 +64,9 @@ export async function GET(request: NextRequest) {
         where: whereClause,
         with: {
           dealer: true,
-          vehicleInventory: true,
+          // The names of the make and the model are joined columns, so the
+          // vehicle of the allocation carries them.
+          vehicleInventory: { with: { make: true, model: true } },
           allocatedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           returnedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           stockTransfer: true,
@@ -73,12 +76,22 @@ export async function GET(request: NextRequest) {
         offset,
       })
 
+      const data = result.map((allocation) => ({
+        ...allocation,
+        vehicleInventory: allocation.vehicleInventory
+          ? {
+              ...allocation.vehicleInventory,
+              ...vehicleNamesFromRelations(allocation.vehicleInventory),
+            }
+          : null,
+      }))
+
       if (all) {
-        return NextResponse.json(result)
+        return NextResponse.json(data)
       }
 
       return NextResponse.json({
-        data: result,
+        data,
         pagination: {
           page,
           pageSize,

@@ -11,6 +11,7 @@ import { updateVehicleWarrantySchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields, vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 // GET single vehicle warranty
 export async function GET(
@@ -57,11 +58,23 @@ export async function GET(
 
       const data = {
         ...result[0].warranty,
+        // The names of the make and the model are joined columns, so every row
+        // carries them twice: under makeName/modelName and under make/model.
+        ...vehicleNameFields({
+          makeName: result[0].vehicleMakeName,
+          modelName: result[0].vehicleModelName,
+        }),
         vehicleMake: result[0].vehicleMakeName,
         vehicleModel: result[0].vehicleModelName,
         vehicleYear: result[0].vehicleYear,
         vehicleVin: result[0].vehicleVin,
         vehicleStockNo: result[0].vehicleStockNo,
+        vehicleName: vehicleListLabel({
+          make: result[0].vehicleMakeName,
+          model: result[0].vehicleModelName,
+          year: result[0].vehicleYear,
+          stockNo: result[0].vehicleStockNo,
+        }),
       }
 
       return NextResponse.json(data)

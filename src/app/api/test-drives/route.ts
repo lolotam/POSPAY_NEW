@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { testDrives, vehicleInventory, vehicleMakes, vehicleModels, customers, warehouses } from '@/lib/db/schema'
+import { testDrives, vehicleInventory, vehicleMakes, vehicleModels, customers, users, warehouses } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -11,6 +11,8 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { testDrivesListSchema, createTestDriveSchema } from '@/lib/validation/schemas/dealership'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields, vehicleListLabel } from '@/lib/dealership/vehicle-names'
+import { resolveSalespersonId } from '@/lib/dealership/salesperson'
 
 // GET all test drives for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -75,12 +77,14 @@ export async function GET(request: NextRequest) {
           vehicleStockNo: vehicleInventory.stockNo,
           customerName: customers.name,
           customerPhone: customers.phone,
+          salespersonName: users.fullName,
         })
         .from(testDrives)
         .leftJoin(vehicleInventory, eq(testDrives.vehicleInventoryId, vehicleInventory.id))
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(customers, eq(testDrives.customerId, customers.id))
+        .leftJoin(users, eq(testDrives.salespersonId, users.id))
         .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
         .where(whereClause)
         .orderBy(desc(testDrives.scheduledDate))
@@ -89,10 +93,25 @@ export async function GET(request: NextRequest) {
 
       const data = result.map(r => ({
         ...r.testDrive,
+        // The names of the make and the model are joined columns, so every row
+        // carries them twice: under makeName/modelName and under make/model.
+        ...vehicleNameFields({
+          makeName: r.vehicleMakeName,
+          modelName: r.vehicleModelName,
+        }),
         vehicleMake: r.vehicleMakeName,
         vehicleModel: r.vehicleModelName,
         vehicleYear: r.vehicleYear,
         vehicleStockNo: r.vehicleStockNo,
+        vehicleName: vehicleListLabel({
+          make: r.vehicleMakeName,
+          model: r.vehicleModelName,
+          year: r.vehicleYear,
+          stockNo: r.vehicleStockNo,
+        }),
+        // The name of the salesperson is joined from the staff of the company.
+        salesperson: r.salespersonName ?? null,
+        salespersonName: r.salespersonName ?? null,
         customerName: r.customerName || r.testDrive.customerName,
         customerPhone: r.customerPhone || r.testDrive.customerPhone,
       }))
@@ -138,7 +157,7 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createTestDriveSchema)
     if (!parsed.success) return parsed.response
     const {
-      vehicleInventoryId, customerId, salespersonId,
+      vehicleInventoryId, customerId, salespersonId, salesperson,
       scheduledDate, scheduledTime, durationMinutes,
       customerName, customerPhone, customerEmail,
       notes,
@@ -181,11 +200,20 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // The name of the salesperson is matched against the staff of the
+      // company: the row stores the id of the person, and the screens read the
+      // name that is joined from the staff.
+      const typedSalespersonId = await resolveSalespersonId(
+        db,
+        session.user.tenantId,
+        salesperson
+      )
+
       const [newTestDrive] = await db.insert(testDrives).values({
         tenantId: session.user.tenantId,
         vehicleInventoryId,
         customerId: customerId || null,
-        salespersonId: salespersonId || session.user.id,
+        salespersonId: salespersonId || typedSalespersonId || session.user.id,
         scheduledDate,
         scheduledTime: scheduledTime || null,
         durationMinutes,

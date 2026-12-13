@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { testDrives, vehicleInventory, vehicleMakes, vehicleModels, customers, warehouses } from '@/lib/db/schema'
+import { testDrives, vehicleInventory, vehicleMakes, vehicleModels, customers, users, warehouses } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -11,6 +11,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateTestDriveSchema } from '@/lib/validation/schemas/dealership'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields, vehicleListLabel } from '@/lib/dealership/vehicle-names'
+import { resolveSalespersonId } from '@/lib/dealership/salesperson'
 
 // The branch of a test drive is the branch of the stock location of its
 // vehicle. A vehicle without a stock location belongs to no branch, so the
@@ -60,12 +62,14 @@ export async function GET(
           customerName: customers.name,
           customerPhone: customers.phone,
           customerEmail: customers.email,
+          salespersonName: users.fullName,
         })
         .from(testDrives)
         .leftJoin(vehicleInventory, eq(testDrives.vehicleInventoryId, vehicleInventory.id))
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(customers, eq(testDrives.customerId, customers.id))
+        .leftJoin(users, eq(testDrives.salespersonId, users.id))
         .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
         .where(and(eq(testDrives.id, id), scoped))
         .limit(1)
@@ -76,11 +80,26 @@ export async function GET(
 
       const data = {
         ...result[0].testDrive,
+        // The names of the make and the model are joined columns, so every row
+        // carries them twice: under makeName/modelName and under make/model.
+        ...vehicleNameFields({
+          makeName: result[0].vehicleMakeName,
+          modelName: result[0].vehicleModelName,
+        }),
         vehicleMake: result[0].vehicleMakeName,
         vehicleModel: result[0].vehicleModelName,
         vehicleYear: result[0].vehicleYear,
         vehicleStockNo: result[0].vehicleStockNo,
         vehicleVin: result[0].vehicleVin,
+        vehicleName: vehicleListLabel({
+          make: result[0].vehicleMakeName,
+          model: result[0].vehicleModelName,
+          year: result[0].vehicleYear,
+          stockNo: result[0].vehicleStockNo,
+        }),
+        // The name of the salesperson is joined from the staff of the company.
+        salesperson: result[0].salespersonName ?? null,
+        salespersonName: result[0].salespersonName ?? null,
         customerName: result[0].customerName || result[0].testDrive.customerName,
         customerPhone: result[0].customerPhone || result[0].testDrive.customerPhone,
         customerEmail: result[0].customerEmail || result[0].testDrive.customerEmail,
@@ -118,7 +137,7 @@ export async function PUT(
     const parsed = await validateBody(request, updateTestDriveSchema)
     if (!parsed.success) return parsed.response
     const {
-      vehicleInventoryId, customerId, salespersonId,
+      vehicleInventoryId, customerId, salespersonId, salesperson,
       scheduledDate, scheduledTime, durationMinutes,
       customerName, customerPhone, customerEmail,
       status, notes, feedback, cancellationReason,
@@ -150,6 +169,15 @@ export async function PUT(
           requireBranchAccess(scopeOf(session), await vehicleBranchId(tx, vehicleInventoryId))
         }
 
+        // The name of the salesperson is matched against the staff of the
+        // company: the row stores the id of the person, and the screens read the
+        // name that is joined from the staff. A name that belongs to nobody
+        // leaves the salesperson of the test drive as it is.
+        const typedSalespersonId =
+          salesperson !== undefined
+            ? await resolveSalespersonId(tx, session.user.tenantId, salesperson)
+            : null
+
         // Build update data
         const updateData: Record<string, unknown> = {
           updatedAt: new Date(),
@@ -158,6 +186,7 @@ export async function PUT(
         if (vehicleInventoryId !== undefined) updateData.vehicleInventoryId = vehicleInventoryId
         if (customerId !== undefined) updateData.customerId = customerId || null
         if (salespersonId !== undefined) updateData.salespersonId = salespersonId
+        else if (typedSalespersonId) updateData.salespersonId = typedSalespersonId
         if (scheduledDate !== undefined) updateData.scheduledDate = scheduledDate
         if (scheduledTime !== undefined) updateData.scheduledTime = scheduledTime
         if (durationMinutes !== undefined) updateData.durationMinutes = durationMinutes ?? null

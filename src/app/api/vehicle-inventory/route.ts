@@ -12,6 +12,8 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleInventoryListSchema, createVehicleInventorySchema } from '@/lib/validation/schemas/vehicles'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields } from '@/lib/dealership/vehicle-names'
+import { nextCounterNumber } from '@/lib/db/document-number'
 
 // GET all vehicle inventory for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -84,10 +86,11 @@ export async function GET(request: NextRequest) {
         .limit(limit)
         .offset(offset ?? 0)
 
+      // The names of the make and the model are joined columns, so every row
+      // carries them twice: under makeName/modelName and under make/model.
       const data = result.map(r => ({
         ...r.vehicle,
-        makeName: r.makeName,
-        modelName: r.modelName,
+        ...vehicleNameFields({ makeName: r.makeName, modelName: r.modelName }),
       }))
 
       // Return paginated response (or just array for backward compatibility with all=true)
@@ -172,9 +175,16 @@ export async function POST(request: NextRequest) {
         : []
       requireBranchAccess(scopeOf(session!), vehicleWarehouse?.branchId ?? null)
 
+      // An empty stock number is generated here, inside the same transaction
+      // as the insert: the number is unique per company (the counter row is
+      // per company, not per branch).
+      const finalStockNo = stockNo
+        ? stockNo.trim()
+        : await nextCounterNumber(db, session!.user.tenantId, 'STK')
+
       const [newVehicle] = await db.insert(vehicleInventory).values({
         tenantId: session!.user.tenantId,
-        stockNo: stockNo ? stockNo.trim() : null,
+        stockNo: finalStockNo,
         vin: vin ? vin.trim().toUpperCase() : null,
         makeId: makeId || null,
         modelId: modelId || null,

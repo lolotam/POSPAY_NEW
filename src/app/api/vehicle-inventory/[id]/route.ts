@@ -11,6 +11,7 @@ import { updateVehicleInventorySchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields } from '@/lib/dealership/vehicle-names'
 
 // GET single vehicle inventory record
 export async function GET(
@@ -58,8 +59,10 @@ export async function GET(
 
       const vehicle = {
         ...result[0].vehicle,
-        makeName: result[0].makeName,
-        modelName: result[0].modelName,
+        ...vehicleNameFields({
+          makeName: result[0].makeName,
+          modelName: result[0].modelName,
+        }),
       }
 
       return NextResponse.json(vehicle)

@@ -11,6 +11,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { tradeInsListSchema, createTradeInSchema } from '@/lib/validation/schemas/dealership'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNamesFromRelations } from '@/lib/dealership/vehicle-names'
 
 // GET all trade-ins for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -69,18 +70,33 @@ export async function GET(request: NextRequest) {
 
       const result = await db.query.tradeInVehicles.findMany({
         where: whereClause,
+        with: {
+          // The names of the make and the model are joined columns, so the
+          // vehicle the trade-in was added to carries them.
+          addedToInventory: { with: { make: true, model: true } },
+        },
         orderBy: (tradeInVehicles, { desc: d }) => [d(tradeInVehicles.createdAt)],
         limit,
         offset,
       })
 
+      const data = result.map((tradeIn) => ({
+        ...tradeIn,
+        addedToInventory: tradeIn.addedToInventory
+          ? {
+              ...tradeIn.addedToInventory,
+              ...vehicleNamesFromRelations(tradeIn.addedToInventory),
+            }
+          : null,
+      }))
+
       // Return paginated response
       if (all) {
-        return NextResponse.json(result)
+        return NextResponse.json(data)
       }
 
       return NextResponse.json({
-        data: result,
+        data,
         pagination: {
           page,
           pageSize,
