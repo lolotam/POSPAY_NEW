@@ -4,7 +4,10 @@
  * for the SMS, the subject and the HTML body of a message.
  */
 
+let mockTenantSettings: Record<string, string> | undefined
+
 jest.mock('@/lib/db', () => ({
+  withTenant: jest.fn((_context, callback) => callback(jest.requireMock('@/lib/db').db)),
   db: {
     select: jest.fn(() => {
       const chain: Record<string, unknown> = {}
@@ -14,18 +17,24 @@ jest.mock('@/lib/db', () => ({
       chain.then = (
         resolve: (value: unknown[]) => unknown,
         reject: (reason: unknown) => unknown,
-      ) => Promise.resolve([]).then(resolve, reject)
+      ) => Promise.resolve(mockTenantSettings ? [mockTenantSettings] : []).then(resolve, reject)
       return chain
     }),
   },
 }))
 
 import { previewTemplate, sampleTemplateVariables } from '@/lib/notifications/templates/preview'
-import { renderTemplate } from '@/lib/notifications/templates/renderer'
+import { renderTemplate as renderWithContext, type RenderContext } from '@/lib/notifications/templates/renderer'
 import { substituteTemplate } from '@/lib/notifications/templates/substitute'
-import { COMPANY_SCOPE } from '@/lib/branches/scope'
+import { COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
+import { systemTenant } from '@/lib/db/system-tenant'
+import { subMoney, toDbAmount } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+
+function renderTemplate(scope: BranchScope, template: string, context: RenderContext) {
+  return renderWithContext(scope, template, context, systemTenant(context.tenantId, 'render a test notification'))
+}
 
 const NOW = new Date('2024-03-15T09:30:00.000Z')
 
@@ -168,16 +177,50 @@ describe('the clock and the money of the preview', () => {
   test('the date and the time of the preview are the ones of the moment it is given', () => {
     const sample = sampleTemplateVariables('KWD', NOW)
 
-    expect(sample.current_date).toBe(
-      NOW.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' }),
-    )
-    expect(sample.current_time).toBe(
-      NOW.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
-    )
+    expect(sample.current_date).toBe('03/15/2024')
+    expect(sample.current_time).toMatch(/^12:30.*PM$/)
     expect(sample.current_year).toBe('2024')
   })
 
   test('the money of the preview is the money of the sender', () => {
     expect(displayMoney(25000, 'KWD', { symbol: true })).toBe(formatCurrencyWithSymbol(25000, 'KWD'))
+  })
+})
+
+describe('typed sample presentation', () => {
+  test.each([
+    ['KWD', '1234.567', '1234.566', '1,234.566'],
+    ['BHD', '1234.567', '1234.566', '1,234.566'],
+    ['OMR', '1234.567', '1234.566', '1,234.566'],
+    ['SAR', '1234.570', '1234.57', '1,234.57'],
+    ['AED', '1234.570', '1234.57', '1,234.57'],
+    ['QAR', '1234.570', '1234.57', '1,234.57'],
+  ])('%s preserves K1 arithmetic independently of display', (currency, storage, balance, display) => {
+    expect(toDbAmount('1234.567', currency)).toBe(storage)
+    expect(subMoney('1234.567', '0.001', currency)).toBe(balance)
+    const sample = sampleTemplateVariables(currency, NOW)
+    expect(sample.balance_due).toContain(display)
+  })
+
+  test.each(['en', 'ar'] as const)('uses explicit %s and a Gregorian reference in the effective zone', async locale => {
+    const now = new Date('2024-12-31T21:30:00Z')
+    const settings = { locale, timeZone: 'Asia/Dubai', dateFormat: 'YYYY-MM-DD', timeFormat: '24h' } as const
+    const sample = sampleTemplateVariables('KWD', now, settings)
+    expect(sample).toMatchObject({
+      current_date: '2025-01-01', current_time: '01:30', current_year: '2025',
+      appointment_date: '2024-01-20', appointment_time: '10:00',
+    })
+    expect(sample.appointment_datetime).toBe(locale === 'ar' ? '2024-01-20 الساعة 10:00' : '2024-01-20 at 10:00')
+    const twelveHour = sampleTemplateVariables('KWD', now, { ...settings, timeFormat: '12h' })
+    expect(twelveHour.appointment_time).toMatch(locale === 'ar' ? /^10:00.*ص$/ : /^10:00.*AM$/)
+    mockTenantSettings = { timezone: settings.timeZone, dateFormat: settings.dateFormat, timeFormat: settings.timeFormat }
+    try {
+      const template = '{{current_date}}|{{current_time}}|{{current_year}}'
+      await expect(renderTemplate(COMPANY_SCOPE, template, { tenantId: 'tenant-1', locale, now })).resolves.toBe(
+        previewTemplate(template, 'KWD', sample),
+      )
+    } finally {
+      mockTenantSettings = undefined
+    }
   })
 })

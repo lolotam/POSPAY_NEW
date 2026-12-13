@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
     // The country of the company decides how a test number that carries no
     // country code is read.
-    const company = await companyCountry(session.user.tenantId)
+    const company = await companyCountry(session)
 
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:

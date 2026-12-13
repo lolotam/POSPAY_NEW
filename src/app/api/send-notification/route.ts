@@ -4,9 +4,11 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { notificationTemplates } from '@/lib/db/schema'
-import { sendSmsWithLogging, sendEmailWithLogging, renderTemplate, companyCountry, recipientCountry } from '@/lib/notifications'
+import { sendSmsWithLogging, sendEmailWithLogging, companyCountry } from '@/lib/notifications'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { toGccCountryCode } from '@/lib/utils/countries'
+import { NotificationReferenceError, prepareTemplate, type RenderContext } from '@/lib/notifications/templates/renderer'
 import type { GccCountryCode } from '@/lib/utils/countries'
 import type { SendNotificationResult } from '@/lib/notifications/types'
 import { logError } from '@/lib/ai/error-logger'
@@ -17,6 +19,7 @@ import { errorResponse, varyHeaderOf } from '@/lib/errors/response'
 import { isErrorContractEnabled } from '@/lib/errors/contract'
 import {
   resolveRecipientLocale,
+  recipientReference,
   savedLocaleOfRecipient,
 } from '@/lib/notifications/recipient-locale'
 
@@ -67,6 +70,20 @@ export async function POST(request: Request) {
       entityReference,
     } = parsed.data
 
+    const tenantId = session.user.tenantId
+    const now = new Date()
+    const references = {
+      customer: 'customerId', vehicle: 'vehicleId', appointment: 'appointmentId', sale: 'saleId',
+      work_order: 'workOrderId', 'work-order': 'workOrderId',
+      estimate: 'estimateId', insurance_estimate: 'estimateId', 'insurance-estimate': 'estimateId',
+    } as const
+    const reference = entityType && Object.hasOwn(references, entityType)
+      ? references[entityType as keyof typeof references]
+      : undefined
+    if (entityId && !reference) {
+      return errorResponse(request, { error: 'Invalid notification entity' }, { status: 400, issue: { code: 'VALIDATION_FAILED' } })
+    }
+
     // Get template if using one (within RLS context)
     let template: typeof notificationTemplates.$inferSelect | null = null
     if (templateId) {
@@ -84,6 +101,9 @@ export async function POST(request: Request) {
           ))
         return t || null
       })
+      if (!template) {
+        return errorResponse(request, { error: 'Template not found' }, { status: 404, issue: { code: 'NOT_FOUND' } })
+      }
     }
 
     // The content of the tenant is rendered inside the loop of the
@@ -91,23 +111,21 @@ export async function POST(request: Request) {
     // follow the language of the recipient, so one template can carry two
     // languages in the same batch. The text the operator typed is never
     // rendered: it is what it is.
-    const renderFor = async (
-      content: string,
-      locale: AppLocale,
-      escapeHtml: boolean,
-    ): Promise<string> =>
-      renderTemplate(COMPANY_SCOPE, content, {
-        tenantId: session.user.tenantId,
-        variables: templateVariables,
-        locale,
-        escapeHtml,
-      })
+    const entityContext: RenderContext = {
+      tenantId,
+      now,
+      variables: templateVariables,
+      requireReferences: true,
+      ...(entityId && reference ? { [reference]: entityId } : {}),
+    }
+    const renderFor = (locale: AppLocale, channel: 'sms' | 'email') =>
+      prepareTemplate(COMPANY_SCOPE, { ...entityContext, locale, channel }, session)
 
-    // The country of the recipient decides how a number that carries no
-    // country code is read: the country of the customer when the recipient is
-    // a customer, otherwise the country of the company.
-    const company = channel === 'email' ? null : await companyCountry(session.user.tenantId)
-    const knownCustomerCountries = new Map<string, GccCountryCode | null>()
+    // Entity metadata is persisted for free-form sends as well.
+    if (entityId) await renderFor(resolveRecipientLocale({}), channel === 'email' ? 'email' : 'sms')
+
+    // The country decides how a number without an international code is read.
+    const company = channel === 'email' ? null : await companyCountry(session)
 
     // The results of the batch: one entry per message, in the order of the
     // recipients.
@@ -132,6 +150,11 @@ export async function POST(request: Request) {
     }
 
     const prepared: PreparedRecipient[] = []
+    const failPreparation = (entry: PreparedRecipient) => {
+      if (channel !== 'email') entry.failures.push('sms')
+      if (channel !== 'sms') entry.failures.push('email')
+      prepared.push(entry)
+    }
 
     for (const recipient of recipients) {
       const entry: PreparedRecipient = {
@@ -146,9 +169,18 @@ export async function POST(request: Request) {
       // destination that the row does not carry and a manual address all end
       // at Arabic.
       let savedLocale: AppLocale | null = null
+      let recipientCountry: GccCountryCode | null = null
       try {
+        if (recipient.id) {
+          const row = await withTenant(session, tx => recipientReference(tx, tenantId, recipient))
+          if (!row) {
+            failPreparation(entry)
+            continue
+          }
+          recipientCountry = toGccCountryCode(row.country)
+        }
         savedLocale = await savedLocaleOfRecipient({
-          tenantId: session.user.tenantId,
+          session,
           type: recipient.type,
           id: recipient.id,
           contact: recipient.contact,
@@ -159,9 +191,7 @@ export async function POST(request: Request) {
         // without a message, and the failure is the failure of this
         // recipient.
         logError('api/send-notification', error)
-        if (channel !== 'email') entry.failures.push('sms')
-        if (channel !== 'sms') entry.failures.push('email')
-        prepared.push(entry)
+        failPreparation(entry)
         continue
       }
 
@@ -170,17 +200,12 @@ export async function POST(request: Request) {
       // Send SMS
       if (channel === 'sms' || channel === 'both') {
         try {
-          const defaultCountry = await recipientCountry(
-            session.user.tenantId,
-            recipient,
-            company,
-            knownCustomerCountries,
-          )
+          const defaultCountry = recipientCountry ?? company ?? undefined
 
           // The template is rendered for this recipient, in this language. A
           // text message carries no markup, so its values are not escaped.
           const finalSmsContent = template?.smsContent
-            ? await renderFor(template.smsContent, locale, false)
+            ? (await renderFor(locale, 'sms'))(template.smsContent)
             : smsContent
 
           if (finalSmsContent) {
@@ -197,12 +222,9 @@ export async function POST(request: Request) {
         try {
           // The subject carries no markup; the body is HTML, so the values of
           // the body are escaped and a name that carries tags stays a name.
-          const finalEmailSubject = template?.emailSubject
-            ? await renderFor(template.emailSubject, locale, false)
-            : emailSubject
-          const finalEmailBody = template?.emailBody
-            ? await renderFor(template.emailBody, locale, true)
-            : emailBody
+          const render = template?.emailSubject || template?.emailBody ? await renderFor(locale, 'email') : null
+          const finalEmailSubject = template?.emailSubject && render ? render(template.emailSubject) : emailSubject
+          const finalEmailBody = template?.emailBody && render ? render(template.emailBody, true) : emailBody
 
           if (finalEmailSubject && finalEmailBody) {
             entry.email = { subject: finalEmailSubject, body: finalEmailBody, locale }
@@ -225,7 +247,6 @@ export async function POST(request: Request) {
         const smsResult = await sendSmsWithLogging({
           to: recipient.contact,
           message: entry.sms.content,
-          tenantId: session.user.tenantId,
           userId: session.user.id,
           recipientType: recipient.type || 'manual',
           recipientId: recipient.id,
@@ -236,7 +257,7 @@ export async function POST(request: Request) {
           templateId,
           defaultCountry: entry.sms.defaultCountry,
           locale: entry.sms.locale,
-        })
+        }, session)
 
         const smsOutcome: SendNotificationResult['results'][number] = {
           channel: 'sms',
@@ -278,7 +299,6 @@ export async function POST(request: Request) {
           to: recipient.contact,
           subject: entry.email.subject,
           body: entry.email.body,
-          tenantId: session.user.tenantId,
           userId: session.user.id,
           recipientType: recipient.type || 'manual',
           recipientId: recipient.id,
@@ -288,7 +308,7 @@ export async function POST(request: Request) {
           entityReference,
           templateId,
           locale: entry.email.locale,
-        })
+        }, session)
 
         const emailOutcome: SendNotificationResult['results'][number] = {
           channel: 'email',
@@ -339,6 +359,10 @@ export async function POST(request: Request) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+
+    if (error instanceof NotificationReferenceError) {
+      return errorResponse(request, { error: 'Notification entity not found' }, { status: 404, issue: { code: 'NOT_FOUND' } })
+    }
 
     logError('api/send-notification', error)
     return errorResponse(

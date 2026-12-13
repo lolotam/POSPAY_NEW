@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
-import { Check } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
+import { Textarea } from '@ui-sdk/react/textarea'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,7 +13,9 @@ import { Modal } from '@/components/ui/modal'
 import { VariablePicker } from './VariablePicker'
 import { translateDynamic } from './translation-keys'
 import { touchCheckbox, touchCheckboxMark } from '@/components/ui/touch-target'
-import { previewTemplate } from '@/lib/notifications/templates/preview'
+import { useFormatting } from '@/hooks/useFormatting'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
+import { previewTemplate, sampleTemplateVariables } from '@/lib/notifications/templates/preview'
 import type { NotificationChannel, TriggerEvent } from '@/lib/notifications/types'
 
 interface Template {
@@ -53,8 +57,33 @@ const TRIGGER_EVENTS: { value: TriggerEvent; key: string }[] = [
   { value: 'estimate.rejected', key: 'editor.events.estimateRejected' },
 ]
 
+function TemplateSelect({ label, items, value, onChange }: {
+  label: string
+  items: { value: string; label: string }[]
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Select items={items} value={value} onValueChange={next => { if (typeof next === 'string') onChange(next) }}>
+      <SelectLabel className="text-sm font-medium">{label}</SelectLabel>
+      <SelectTrigger className={`mt-1 xl:min-h-0 ${hierarchyStyles.selectTrigger}`}>
+        <SelectValue />
+        <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+      </SelectTrigger>
+      <SelectContent className={hierarchyStyles.selectContent}>
+        {items.map(item => (
+          <SelectItem key={item.value} value={item.value} className={`xl:min-h-0 ${hierarchyStyles.selectItem}`}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEditorProps) {
   const t = useTranslations('notificationSettings')
+  const { context: formatting } = useFormatting({ channel: 'sms' })
   const [formData, setFormData] = useState<Template>({
     name: '',
     channel: 'sms',
@@ -125,9 +154,16 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
    * them, and the text of an SMS and the subject of an email are written as
    * they are.
    */
-  const getPreviewContent = (content: string, escapeHtml = false) => {
-    return previewTemplate(content, undefined, undefined, { escapeHtml })
-  }
+  const previewVariables = previewMode
+    ? sampleTemplateVariables(formatting.currency ?? undefined, formatting.referenceTime, {
+        locale: formatting.locale,
+        dateFormat: formatting.dateFormat,
+        timeFormat: formatting.timeFormat,
+        timeZone: formatting.timeZone,
+      })
+    : undefined
+  const getPreviewContent = (content: string, escapeHtml = false) =>
+    previewTemplate(content, undefined, previewVariables, { escapeHtml })
 
   return (
     <Modal
@@ -140,6 +176,8 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         <div>
           <Label>{t('editor.name')}</Label>
           <Input
+            aria-label={t('editor.name')}
+            className="min-h-[44px] xl:min-h-0"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             placeholder={t('editor.namePlaceholder')}
@@ -147,18 +185,12 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         </div>
 
         {/* Channel */}
-        <div>
-          <Label>{t('editor.channel')}</Label>
-          <select
-            className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
-            value={formData.channel}
-            onChange={(e) => setFormData({ ...formData, channel: e.target.value as NotificationChannel })}
-          >
-            <option value="sms">{t('editor.channelLabels.sms')}</option>
-            <option value="email">{t('editor.channelLabels.email')}</option>
-            <option value="both">{t('editor.channelLabels.both')}</option>
-          </select>
-        </div>
+        <TemplateSelect
+          label={t('editor.channel')}
+          value={formData.channel}
+          items={(['sms', 'email', 'both'] as const).map(value => ({ value, label: t(`editor.channelLabels.${value}`) }))}
+          onChange={value => setFormData({ ...formData, channel: value as NotificationChannel })}
+        />
 
         {/* Auto-Trigger Settings */}
         <div className="space-y-2">
@@ -179,21 +211,15 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
           </label>
 
           {formData.isAutoTrigger && (
-            <div>
-              <Label>{t('editor.triggerEvent')}</Label>
-              <select
-                className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
-                value={formData.triggerEvent || ''}
-                onChange={(e) => setFormData({ ...formData, triggerEvent: e.target.value || null })}
-              >
-                <option value="">{t('editor.selectEvent')}</option>
-                {TRIGGER_EVENTS.map((event) => (
-                  <option key={event.value} value={event.value}>
-                    {translateDynamic(t, event.key, event.value)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <TemplateSelect
+              label={t('editor.triggerEvent')}
+              value={formData.triggerEvent || 'none'}
+              items={[
+                { value: 'none', label: t('editor.selectEvent') },
+                ...TRIGGER_EVENTS.map(event => ({ value: event.value, label: translateDynamic(t, event.key, event.value) })),
+              ]}
+              onChange={value => setFormData({ ...formData, triggerEvent: value === 'none' ? null : value })}
+            />
           )}
         </div>
 
@@ -235,8 +261,9 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
                 {getPreviewContent(formData.smsContent || '')}
               </div>
             ) : (
-              <textarea
+              <Textarea
                 className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
+                aria-label={t('editor.smsContent')}
                 rows={4}
                 value={formData.smsContent || ''}
                 onChange={(e) => setFormData({ ...formData, smsContent: e.target.value })}
@@ -270,6 +297,8 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
                 </div>
               ) : (
                 <Input
+                  aria-label={t('editor.emailSubject')}
+                  className="min-h-[44px] xl:min-h-0"
                   value={formData.emailSubject || ''}
                   onChange={(e) => setFormData({ ...formData, emailSubject: e.target.value })}
                   onFocus={() => setActiveField('subject')}
@@ -292,8 +321,9 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
                   }}
                 />
               ) : (
-                <textarea
+                <Textarea
                   className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2 font-mono"
+                  aria-label={t('editor.emailBody')}
                   rows={8}
                   value={formData.emailBody || ''}
                   onChange={(e) => setFormData({ ...formData, emailBody: e.target.value })}

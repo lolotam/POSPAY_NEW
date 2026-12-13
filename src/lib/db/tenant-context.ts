@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm'
 import { getSharedPool, getTenantPool } from './pool'
 import { assertUnprivilegedLogin } from './login-checks'
 import { branchScopeSetting, COMPANY_SCOPE, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
-import { isSystemTenant, type SystemTenant } from './system-tenant'
+import { isSystemTenant, tenantIdOf, type SystemTenant } from './system-tenant'
 
 // Use a more flexible type that works with both Pool and PoolClient
 export type TenantDb = NodePgDatabase<typeof schema>
@@ -127,11 +127,6 @@ async function runInTransaction<T>(
     // $client/$cache, which no caller uses. Cast keeps every TenantDb user compiling.
     return callback(tx as unknown as TenantDb)
   })
-}
-
-/** The tenant the context runs in. */
-function tenantIdOf(ctx: TenantContext): string {
-  return isSystemTenant(ctx) ? ctx.tenantId : ctx.user.tenantId
 }
 
 /**

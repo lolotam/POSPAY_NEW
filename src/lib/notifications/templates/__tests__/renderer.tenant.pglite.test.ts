@@ -8,51 +8,32 @@
  * the reader of the renderer must refuse it: the message of a company
  * never carries the name, the plate or the complaint of another one.
  */
-import fs from 'node:fs'
-import Module from 'node:module'
-import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
-
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
-
-type PgQueryConfig = {
-  text: string
-  values?: unknown[]
-  rowMode?: 'array'
-  types?: unknown
-}
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { notificationPool } from '../../test-fixtures/notification-fixtures'
+import { __resetAppRoleCheckForTests, withTenant } from '@/lib/db/tenant-context'
+import { systemTenant } from '@/lib/db/system-tenant'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { createFormatting } from '@/i18n/formatting'
 
 let pglite: PGliteType
-let testDb: ReturnType<typeof drizzle<typeof schema>>
-
-function getTestDb() {
-  if (!testDb) {
-    throw new Error('PGlite testDb is not initialized yet')
-  }
-  return testDb
-}
-
-jest.mock('@/lib/db', () => ({
-  db: new Proxy(
-    {},
-    {
-      get(_target, prop) {
-        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
-        const value = instance[prop]
-        return typeof value === 'function' ? value.bind(instance) : value
-      },
-    }
-  ),
+jest.mock('@/lib/auth', () => ({ auth: jest.fn() }))
+const mockPool = () => notificationPool(pglite)
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => mockPool(),
+  getTenantPool: () => mockPool(),
 }))
 
-import { renderTemplate } from '@/lib/notifications/templates/renderer'
-import { COMPANY_SCOPE } from '@/lib/branches/scope'
+const originalRole = process.env.DATABASE_APP_ROLE
+
+import { renderTemplate as renderWithContext, type RenderContext } from '@/lib/notifications/templates/renderer'
+import { COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
+
+function renderTemplate(scope: BranchScope, template: string, context: RenderContext) {
+  return renderWithContext(scope, template, context, systemTenant(context.tenantId, 'render a test notification'))
+}
 
 const TENANT_A = '11111111-1111-4111-8111-11111111111a'
 const TENANT_B = '22222222-2222-4222-8222-22222222222b'
@@ -73,57 +54,22 @@ const ESTIMATE_A = 'eeeeeeee-8888-4888-8888-88888888888a'
 // company, so the reader must refuse it.
 const ESTIMATE_CROSS = 'ffffffff-8888-4888-8888-88888888888a'
 
+const SALE_A = '00000000-0000-4000-8000-000000000001'
+const SALE_B = '00000000-0000-4000-8000-000000000002'
+const APPOINTMENT_A = '00000000-0000-4000-8000-000000000003'
+const APPOINTMENT_B = '00000000-0000-4000-8000-000000000004'
+const VEHICLE_A = '00000000-0000-4000-8000-000000000005'
+
 describe('the renderer of the templates reads the rows of its own company only', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
-
-    const fakeClient = {
-      async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
-        const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
-        const params =
-          values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
-        const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
-
-        const res = await pglite.query(
-          text,
-          params,
-          rowMode === 'array' ? { rowMode: 'array' } : undefined
-        )
-
-        return {
-          rows: res.rows,
-          rowCount: res.affectedRows ?? res.rows.length,
-          fields: res.fields,
-          command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
-        }
-      },
-      release: () => {},
-    }
-
-    const drizzleDir = path.join(process.cwd(), 'drizzle')
-    const journalPath = path.join(drizzleDir, 'meta', '_journal.json')
-    const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
-      entries: Array<{ tag: string }>
-    }
-
-    for (const entry of journal.entries) {
-      const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
-      const rawSql = fs.readFileSync(sqlPath, 'utf8')
-      const statements = rawSql
-        .split('--> statement-breakpoint')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0)
-
-      for (const piece of statements) {
-        await pglite.exec(piece)
-      }
-    }
-
-    testDb = drizzle(fakeClient as never, { schema })
+    pglite = await createMigratedPglite()
+    const testDb = drizzle(notificationPool(pglite) as never, { schema })
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
 
     await testDb.insert(schema.tenants).values([
-      { id: TENANT_A, name: 'Company A', slug: 'company-a', email: 'a@example.com' },
-      { id: TENANT_B, name: 'Company B', slug: 'company-b', email: 'b@example.com' },
+      { id: TENANT_A, name: 'Company A', slug: 'company-a', email: 'a@example.com', timezone: 'America/New_York', timeFormat: '24h' },
+      { id: TENANT_B, name: 'Company B', slug: 'company-b', email: 'b@example.com', timezone: 'UTC', currency: 'AED', dateFormat: 'YYYY-MM-DD' },
     ])
 
     await testDb.insert(schema.activities).values([
@@ -132,7 +78,7 @@ describe('the renderer of the templates reads the rows of its own company only',
     ])
 
     await testDb.insert(schema.branches).values([
-      { id: BRANCH_A, tenantId: TENANT_A, activityId: ACTIVITY_A, name: 'Main', code: 'MAIN-A' },
+      { id: BRANCH_A, tenantId: TENANT_A, activityId: ACTIVITY_A, name: 'Main', code: 'MAIN-A', timezone: 'Asia/Dubai' },
       { id: BRANCH_B, tenantId: TENANT_B, activityId: ACTIVITY_B, name: 'Main', code: 'MAIN-B' },
     ])
 
@@ -211,9 +157,25 @@ describe('the renderer of the templates reads the rows of its own company only',
         customerComplaint: 'Complaint of B',
       },
     ])
+    await testDb.insert(schema.sales).values([
+      { id: SALE_A, tenantId: TENANT_A, branchId: BRANCH_A, invoiceNo: 'INV-A', total: '1234.567', paidAmount: '0.001' },
+      { id: SALE_B, tenantId: TENANT_B, branchId: BRANCH_B, invoiceNo: 'INV-B', total: '99.975', paidAmount: '0.001' },
+    ])
+    await testDb.insert(schema.payments).values({
+      tenantId: TENANT_A, branchId: BRANCH_A, saleId: SALE_A, amount: '34.001', method: 'cash',
+    })
+    await testDb.insert(schema.vehicles).values({
+      id: VEHICLE_A, tenantId: TENANT_A, customerId: CUSTOMER_A, make: 'Toyota', model: 'Corolla', licensePlate: 'PLATE-A', vin: 'VIN-A',
+    })
+    await testDb.insert(schema.appointments).values([
+      { id: APPOINTMENT_A, tenantId: TENANT_A, branchId: BRANCH_A, customerId: CUSTOMER_A, scheduledDate: '2025-01-02', scheduledTime: '16:05', notes: 'A note' },
+      { id: APPOINTMENT_B, tenantId: TENANT_B, branchId: BRANCH_B, customerId: CUSTOMER_B, scheduledDate: '2025-01-03', scheduledTime: '09:20', notes: 'B note' },
+    ])
   }, 240_000)
 
   afterAll(async () => {
+    if (originalRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalRole
     if (pglite) {
       await pglite.close()
     }
@@ -297,5 +259,40 @@ describe('the renderer of the templates reads the rows of its own company only',
 
     expect(english).toBe('In Progress')
     expect(arabic).toBe('قيد التنفيذ')
+  })
+
+  it('uses an authorized document branch, keeps civil appointment values and matches the server sale balance', async () => {
+    const now = new Date('2024-12-31T21:15:00Z')
+    const authoritative = await withTenant(systemTenant(TENANT_A, 'test the server balance'), async tx =>
+      saleOutstanding('1234.567', await readSalePaymentAllocations(
+        { elevated: true }, COMPANY_SCOPE, tx, TENANT_A, SALE_A, 'KWD',
+      ), 'KWD').outstanding,
+    )
+    expect(authoritative).toBe('1200.566')
+    const formatting = createFormatting({
+      locale: 'en', channel: 'sms', dateFormat: 'DD/MM/YYYY', timeFormat: '24h',
+      timeZone: 'Asia/Dubai', currency: 'KWD', referenceTime: now,
+    })
+    const text = await renderTemplate(
+      { mode: 'scoped', branchIds: [BRANCH_A] },
+      '{{vehicle_plate}}|{{invoice_no}}|{{balance_due}}|{{appointment_datetime}}|{{current_date}}|{{current_year}}',
+      { tenantId: TENANT_A, vehicleId: VEHICLE_A, saleId: SALE_A, appointmentId: APPOINTMENT_A, now, locale: 'en' },
+    )
+    expect(text.split('|')).toEqual([
+      'PLATE-A', 'INV-A', formatting.formatMoney(authoritative, { symbol: true }),
+      '02/01/2025 at 16:05', '01/01/2025', '2025',
+    ])
+    expect(text).toContain('1,200.566')
+
+    const template = '{{invoice_no}}|{{appointment_notes}}|{{current_year}}'
+    await expect(renderTemplate(COMPANY_SCOPE, template, {
+      tenantId: TENANT_A, saleId: SALE_B, appointmentId: APPOINTMENT_B, now,
+    })).resolves.toBe('{{invoice_no}}|{{appointment_notes}}|2024')
+    await expect(renderTemplate({ mode: 'scoped', branchIds: [] }, template, {
+      tenantId: TENANT_A, saleId: SALE_A, appointmentId: APPOINTMENT_A, now,
+    })).resolves.toBe('{{invoice_no}}|{{appointment_notes}}|2024')
+    await expect(renderTemplate(COMPANY_SCOPE, template, {
+      tenantId: TENANT_B, saleId: SALE_B, appointmentId: APPOINTMENT_B, now,
+    })).resolves.toBe('INV-B|B note|2024')
   })
 })

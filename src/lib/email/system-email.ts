@@ -1,5 +1,9 @@
+import { EMAIL_OTP_EXPIRY_MINUTES } from '@/lib/auth/email-otp-policy'
 import { CONTACT_EMAILS } from '@/lib/config/contact'
 import { DEFAULT_LOCALE, dirOf, type AppLocale } from '@/i18n/config'
+import { FALLBACK_TIME_ZONE } from '@/i18n/formatting'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { gregorianYear, notificationFormatting } from '@/lib/notifications/templates/presentation'
 import { deliveryMessage } from '@/lib/i18n/delivery-messages'
 
 // System-level email transport for OTP and system emails
@@ -107,7 +111,7 @@ export async function sendSystemEmail(options: {
 /** The footer of a message: the name of the product and the year. */
 function footerOf(locale: AppLocale): string {
   return deliveryMessage(locale, 'footer.rights', {
-    year: new Date().getFullYear(),
+    year: gregorianYear(new Date(), FALLBACK_TIME_ZONE),
     appName: appNameOf(locale),
   })
 }
@@ -130,6 +134,7 @@ export function composeStaffInviteEmail(options: {
   const locale = options.locale ?? DEFAULT_LOCALE
   const appName = appNameOf(locale)
   const { inviterName, companyName, role, inviteUrl } = options
+  const days = notificationFormatting(DEFAULT_CURRENCY_CODE, new Date(), { locale, channel: 'email' }).formatCount(7)
 
   // Escape user-provided values to prevent HTML injection in emails. The
   // sentences that carry a name are escaped whole, so the name never reaches
@@ -150,6 +155,7 @@ export function composeStaffInviteEmail(options: {
       inviterName,
       role,
       inviteUrl,
+      days,
     }),
     html: htmlDocument(
       locale,
@@ -195,7 +201,7 @@ export function composeStaffInviteEmail(options: {
           <!-- Timer badge -->
           <div style="text-align: center; margin-bottom: 28px;">
             <span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 20px;">
-              ${escapeHtml(deliveryMessage(locale, 'invite.expires'))}
+              ${escapeHtml(deliveryMessage(locale, 'invite.expires', { days }))}
             </span>
           </div>
 
@@ -245,11 +251,13 @@ export function composeOtpEmail(options: { otp: string; locale?: AppLocale }): C
   const otp = options.otp
   const digits = otp.split('')
 
+  const minutes = notificationFormatting(DEFAULT_CURRENCY_CODE, new Date(), { locale, channel: 'email' })
+    .formatCount(EMAIL_OTP_EXPIRY_MINUTES)
   const subject = deliveryMessage(locale, 'otp.subject', { code: otp, appName })
 
   return {
     subject,
-    text: deliveryMessage(locale, 'otp.text', { code: otp, appName }),
+    text: deliveryMessage(locale, 'otp.text', { code: otp, appName, minutes }),
     html: htmlDocument(
       locale,
       subject,
@@ -285,7 +293,7 @@ export function composeOtpEmail(options: { otp: string; locale?: AppLocale }): C
           <!-- Timer badge -->
           <div style="text-align: center; margin-bottom: 28px;">
             <span style="display: inline-block; background: #fef3c7; color: #92400e; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 20px;">
-              ${escapeHtml(deliveryMessage(locale, 'otp.expires'))}
+              ${escapeHtml(deliveryMessage(locale, 'otp.expires', { minutes }))}
             </span>
           </div>
 

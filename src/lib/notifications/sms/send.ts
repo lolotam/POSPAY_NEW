@@ -1,4 +1,6 @@
-import { db } from '@/lib/db'
+import { withTenant, type TenantDb } from '@/lib/db'
+import { tenantIdOf } from '@/lib/db/system-tenant'
+import type { TenantContext } from '@/lib/db/tenant-context'
 import { eq, and, gte, sql } from 'drizzle-orm'
 import { smsSettings, notificationLogs, notificationUsage, customers, tenants } from '@/lib/db/schema'
 import type { SendSmsRequest, SendSmsResult, SmsSettings } from '../types'
@@ -10,14 +12,17 @@ import { rateLimitedDeliveryFailure } from '../delivery'
 /**
  * Send SMS with full logging and rate limiting
  */
-export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendSmsResult & { logId?: string }> {
-  const { to, message, tenantId, userId, templateId, defaultCountry, ...metadata } = request
+export async function sendSmsWithLogging(
+  request: SendSmsRequest,
+  tenant: TenantContext,
+): Promise<SendSmsResult & { logId?: string }> {
+  const { to, message, userId, templateId, defaultCountry, ...metadata } = request
+  const tenantId = tenantIdOf(tenant)
 
   // 1. Get SMS settings
-  const [settings] = await db
-    .select()
-    .from(smsSettings)
-    .where(eq(smsSettings.tenantId, tenantId))
+  const [settings] = await withTenant(tenant, tx =>
+    tx.select().from(smsSettings).where(eq(smsSettings.tenantId, tenantId)),
+  )
 
   if (!settings) {
     return {
@@ -37,7 +42,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
 
   // 2. Check rate limits
   try {
-    const rateLimitResult = await checkRateLimits(tenantId, settings)
+    const rateLimitResult = await withTenant(tenant, tx => checkRateLimits(tx, tenantId, settings))
     if (!rateLimitResult.allowed) {
       const failure = rateLimitedDeliveryFailure()
       return {
@@ -53,7 +58,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
   // 3. Create pending log entry
   let logId: string | undefined
   try {
-    const [logEntry] = await db
+    const [logEntry] = await withTenant(tenant, tx => tx
       .insert(notificationLogs)
       .values({
         tenantId,
@@ -71,7 +76,8 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
         provider: settings.provider,
         sentBy: userId,
       })
-      .returning()
+      .returning(),
+    )
     logId = logEntry.id
   } catch (e) {
     console.error('Failed to create SMS log entry:', e)
@@ -81,9 +87,10 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
   const result = await sendSms(settings as SmsSettings, to, message, defaultCountry)
 
   // 5. Update log with result
-  if (logId) {
+  const pendingLogId = logId
+  if (pendingLogId) {
     try {
-      await db
+      await withTenant(tenant, tx => tx
         .update(notificationLogs)
         .set({
           status: result.success ? 'sent' : 'failed',
@@ -94,7 +101,8 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
           segments: result.segments,
           sentAt: result.success ? new Date() : null,
         })
-        .where(eq(notificationLogs.id, logId))
+        .where(and(eq(notificationLogs.id, pendingLogId), eq(notificationLogs.tenantId, tenantId))),
+      )
     } catch (e) {
       console.error('Failed to update SMS log:', e)
     }
@@ -102,7 +110,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
 
   // 6. Update usage statistics
   try {
-    await updateUsageStats(tenantId, 'sms', result.success)
+    await withTenant(tenant, tx => updateUsageStats(tx, tenantId, 'sms', result.success))
   } catch (e) {
     console.error('Failed to update SMS usage stats:', e)
   }
@@ -117,6 +125,7 @@ export async function sendSmsWithLogging(request: SendSmsRequest): Promise<SendS
  * Check daily and monthly rate limits
  */
 async function checkRateLimits(
+  db: TenantDb,
   tenantId: string,
   settings: typeof smsSettings.$inferSelect
 ): Promise<{ allowed: boolean; message?: string }> {
@@ -168,7 +177,7 @@ async function checkRateLimits(
 /**
  * Update monthly usage statistics
  */
-async function updateUsageStats(tenantId: string, channel: 'sms' | 'email', success: boolean): Promise<void> {
+async function updateUsageStats(db: TenantDb, tenantId: string, channel: 'sms' | 'email', success: boolean): Promise<void> {
   const now = new Date()
   const periodMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
 
@@ -198,54 +207,57 @@ async function updateUsageStats(tenantId: string, channel: 'sms' | 'email', succ
 /**
  * Get current usage for a tenant
  */
-export async function getSmsUsage(tenantId: string): Promise<{
+export async function getSmsUsage(tenant: TenantContext): Promise<{
   sentToday: number
   sentThisMonth: number
   dailyLimit: number
   monthlyLimit: number
 }> {
+  const tenantId = tenantIdOf(tenant)
   const now = new Date()
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
   // Get settings
-  const [settings] = await db
-    .select()
-    .from(smsSettings)
-    .where(eq(smsSettings.tenantId, tenantId))
+  return withTenant(tenant, async db => {
+    const [settings] = await db
+      .select()
+      .from(smsSettings)
+      .where(eq(smsSettings.tenantId, tenantId))
 
-  // Count today's messages
-  const [dailyCount] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(notificationLogs)
-    .where(
-      and(
-        eq(notificationLogs.tenantId, tenantId),
-        eq(notificationLogs.channel, 'sms'),
-        eq(notificationLogs.status, 'sent'),
-        gte(notificationLogs.createdAt, startOfDay)
+    // Count today's messages
+    const [dailyCount] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(notificationLogs)
+      .where(
+        and(
+          eq(notificationLogs.tenantId, tenantId),
+          eq(notificationLogs.channel, 'sms'),
+          eq(notificationLogs.status, 'sent'),
+          gte(notificationLogs.createdAt, startOfDay)
+        )
       )
-    )
 
-  // Count this month's messages
-  const [monthlyCount] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(notificationLogs)
-    .where(
-      and(
-        eq(notificationLogs.tenantId, tenantId),
-        eq(notificationLogs.channel, 'sms'),
-        eq(notificationLogs.status, 'sent'),
-        gte(notificationLogs.createdAt, startOfMonth)
+    // Count this month's messages
+    const [monthlyCount] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(notificationLogs)
+      .where(
+        and(
+          eq(notificationLogs.tenantId, tenantId),
+          eq(notificationLogs.channel, 'sms'),
+          eq(notificationLogs.status, 'sent'),
+          gte(notificationLogs.createdAt, startOfMonth)
+        )
       )
-    )
 
-  return {
-    sentToday: Number(dailyCount.count) || 0,
-    sentThisMonth: Number(monthlyCount.count) || 0,
-    dailyLimit: settings?.dailyLimit || 500,
-    monthlyLimit: settings?.monthlyLimit || 10000,
-  }
+    return {
+      sentToday: Number(dailyCount.count) || 0,
+      sentThisMonth: Number(monthlyCount.count) || 0,
+      dailyLimit: settings?.dailyLimit || 500,
+      monthlyLimit: settings?.monthlyLimit || 10000,
+    }
+  })
 }
 
 /**
@@ -254,14 +266,17 @@ export async function getSmsUsage(tenantId: string): Promise<{
  * The country decides how a recipient number that carries no country code is
  * read, so it is looked up before the number is normalized.
  *
- * @param tenantId The company the message belongs to.
+ * @param tenantContext The authorized context of the company the message belongs to.
  * @returns The country of the company, or null when it names no GCC country.
  */
-export async function companyCountry(tenantId: string): Promise<GccCountryCode | null> {
-  const tenant = await db.query.tenants.findFirst({
-    where: eq(tenants.id, tenantId),
-    columns: { country: true },
-  })
+export async function companyCountry(tenantContext: TenantContext): Promise<GccCountryCode | null> {
+  const tenant = await withTenant(
+    tenantContext,
+    tx => tx.query.tenants.findFirst({
+      where: eq(tenants.id, tenantIdOf(tenantContext)),
+      columns: { country: true },
+    }),
+  )
 
   return toGccCountryCode(tenant?.country)
 }
@@ -270,7 +285,7 @@ export async function companyCountry(tenantId: string): Promise<GccCountryCode |
  * The country of a recipient: the country of the customer when the recipient
  * is a customer, otherwise the country of the company.
  *
- * @param tenantId The company the message belongs to.
+ * @param tenantContext The authorized context of the company the message belongs to.
  * @param recipient The recipient the message goes to.
  * @param fallback The country of the company, used when the recipient is not
  *   a customer or its country is not known.
@@ -278,25 +293,26 @@ export async function companyCountry(tenantId: string): Promise<GccCountryCode |
  * @returns The country of the recipient, or undefined when it is not known.
  */
 export async function recipientCountry(
-  tenantId: string,
+  tenantContext: TenantContext,
   recipient: { type?: string; id?: string },
   fallback: GccCountryCode | null,
   known: Map<string, GccCountryCode | null>
 ): Promise<GccCountryCode | undefined> {
-  if (recipient.type === 'customer' && recipient.id) {
-    let country = known.get(recipient.id)
+  const { id } = recipient
+  if (recipient.type === 'customer' && id) {
+    let country = known.get(id)
 
     if (country === undefined) {
-      const customer = await db.query.customers.findFirst({
+      const customer = await withTenant(tenantContext, tx => tx.query.customers.findFirst({
         where: and(
-          eq(customers.tenantId, tenantId),
-          eq(customers.id, recipient.id),
+          eq(customers.tenantId, tenantIdOf(tenantContext)),
+          eq(customers.id, id),
         ),
         columns: { country: true },
-      })
+      }))
 
       country = toGccCountryCode(customer?.country)
-      known.set(recipient.id, country)
+      known.set(id, country)
     }
 
     if (country) return country

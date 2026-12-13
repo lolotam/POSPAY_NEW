@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { withTenant } from '@/lib/db'
-import { systemTenant } from '@/lib/db/system-tenant'
-import { users } from '@/lib/db/schema'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+import { customers, suppliers, users } from '@/lib/db/schema'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
 import { savedLocaleOfLinkedAccount } from './account-locale'
 
@@ -58,7 +58,7 @@ export function flowLocaleOf(value: unknown): AppLocale | null {
  * preference of their own.
  */
 export async function savedLocaleOfRecipient(options: {
-  tenantId: string
+  session: TenantSessionContext
   type?: string | null
   id?: string | null
   contact: string
@@ -75,12 +75,12 @@ export async function savedLocaleOfRecipient(options: {
     // inside a tenant transaction: the policy of the table keeps the read
     // inside the company even if the filter of the query is wrong.
     const row = await withTenant(
-      systemTenant(options.tenantId, 'the message of the company names its recipient'),
+      options.session,
       async (tx) => {
         const [found] = await tx
           .select({ email: users.email, accountId: users.accountId })
           .from(users)
-          .where(and(eq(users.id, id), eq(users.tenantId, options.tenantId)))
+          .where(and(eq(users.id, id), eq(users.tenantId, options.session.user.tenantId)))
           .limit(1)
         return found
       },
@@ -109,4 +109,33 @@ export function resolveRecipientLocale(options: {
   flow?: AppLocale | null
 }): AppLocale {
   return options.saved ?? options.flow ?? DEFAULT_LOCALE
+}
+
+/** Validate an identified recipient inside the authorized company transaction. */
+export async function recipientReference(
+  tx: TenantDb,
+  tenantId: string,
+  recipient: { type?: string; id?: string },
+): Promise<{ country?: string | null } | null> {
+  if (!recipient.id) return {}
+  const id = recipient.id
+  switch (recipient.type) {
+    case 'customer':
+      return await tx.query.customers.findFirst({
+        columns: { country: true },
+        where: and(eq(customers.tenantId, tenantId), eq(customers.id, id)),
+      }) ?? null
+    case 'supplier':
+      return await tx.query.suppliers.findFirst({
+        columns: { id: true },
+        where: and(eq(suppliers.tenantId, tenantId), eq(suppliers.id, id)),
+      }) ? {} : null
+    case 'staff':
+      return await tx.query.users.findFirst({
+        columns: { id: true },
+        where: and(eq(users.tenantId, tenantId), eq(users.id, id)),
+      }) ? {} : null
+    default:
+      return null
+  }
 }

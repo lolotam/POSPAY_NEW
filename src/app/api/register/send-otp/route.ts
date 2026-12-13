@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import { db } from '@/lib/db'
 import { emailVerificationOtps } from '@/lib/db/schema'
 import { eq, and, gt, sql } from 'drizzle-orm'
+import { EMAIL_OTP_EXPIRY_MINUTES } from '@/lib/auth/email-otp-policy'
 import { sendOtpEmail } from '@/lib/email/system-email'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
       otpHash,
       type,
       attempts: 0,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      expiresAt: new Date(Date.now() + EMAIL_OTP_EXPIRY_MINUTES * 60 * 1000),
     })
 
     // Send OTP email

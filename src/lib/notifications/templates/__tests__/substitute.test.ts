@@ -225,3 +225,9 @@ describe('the substitution of the variables of a template', () => {
     )
   })
 })
+
+it('substitutes machine values once and preserves token spelling and authored text', () => {
+  expect(substituteTemplate('Tenant ١٢: {{otp}} | {{reset_token}} | {{unknown_token}}', {
+    otp: '001234', reset_token: 'a+%2F{{otp}}',
+  })).toBe('Tenant ١٢: 001234 | a+%2F{{otp}} | {{unknown_token}}')
+})

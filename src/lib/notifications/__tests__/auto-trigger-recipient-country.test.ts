@@ -12,6 +12,7 @@ import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { sendSmsWithLogging, companyCountry } from '@/lib/notifications/sms/send'
 
 jest.mock('@/lib/db', () => ({
+  withTenant: jest.fn((_context, callback) => callback(jest.requireMock('@/lib/db').db)),
   db: {
     query: {
       notificationTemplates: { findMany: jest.fn() },
@@ -22,7 +23,7 @@ jest.mock('@/lib/db', () => ({
 }))
 
 jest.mock('@/lib/notifications/templates/renderer', () => ({
-  renderTemplate: jest.fn(async (template: string) => template),
+  prepareTemplate: jest.fn(async () => (template: string) => template),
 }))
 
 jest.mock('@/lib/notifications/sms/send', () => ({
@@ -35,6 +36,7 @@ const findRecentLog = db.query.notificationLogs.findFirst as unknown as jest.Moc
 const findCustomer = db.query.customers.findFirst as unknown as jest.Mock
 const sendSmsMock = sendSmsWithLogging as unknown as jest.Mock
 const companyCountryMock = companyCountry as unknown as jest.Mock
+const jobContext = expect.objectContaining({ kind: 'system', tenantId: 'tenant-1' })
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -65,6 +67,7 @@ describe('the auto-triggered notification', () => {
     expect(sendSmsMock).toHaveBeenCalledTimes(1)
     expect(sendSmsMock).toHaveBeenCalledWith(
       expect.objectContaining({ to: '55123456', defaultCountry: 'QA' }),
+      jobContext,
     )
   })
 
@@ -75,6 +78,7 @@ describe('the auto-triggered notification', () => {
 
     expect(sendSmsMock).toHaveBeenCalledWith(
       expect.objectContaining({ defaultCountry: 'QA' }),
+      jobContext,
     )
   })
 
@@ -86,6 +90,7 @@ describe('the auto-triggered notification', () => {
 
     expect(sendSmsMock).toHaveBeenCalledWith(
       expect.objectContaining({ to: '50000000', defaultCountry: 'OM' }),
+      jobContext,
     )
   })
 
@@ -97,6 +102,7 @@ describe('the auto-triggered notification', () => {
 
     expect(sendSmsMock).toHaveBeenCalledWith(
       expect.objectContaining({ defaultCountry: 'BH' }),
+      jobContext,
     )
   })
 })

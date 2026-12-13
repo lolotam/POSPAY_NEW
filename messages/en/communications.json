@@ -4,9 +4,9 @@
     "subject": "{code} is your verification code - {appName}",
     "greeting": "Hi there,",
     "intro": "Use this code to verify your email address. It only takes a moment - type the code and you are done.",
-    "expires": "Expires in 10 minutes",
+    "expires": "Expires in {minutes} minutes",
     "ignore": "If you did not request this code, no worries - just ignore this email. Someone may have typed your address by mistake.",
-    "text": "Your verification code is: {code}\n\nThis code expires in 10 minutes.\n\nIf you did not request this, please ignore this email.\n\n- {appName}"
+    "text": "Your verification code is: {code}\n\nThis code expires in {minutes} minutes.\n\nIf you did not request this, please ignore this email.\n\n- {appName}"
   },
   "invite": {
     "subject": "You have been invited to join {companyName} - {appName}",
@@ -14,9 +14,9 @@
     "intro": "{inviterName} has invited you to join {companyName} as a {role} on {appName}.",
     "roleLabel": "Role: {role}",
     "cta": "Accept Invitation",
-    "expires": "Expires in 7 days",
+    "expires": "Expires in {days} days",
     "ignore": "If you did not expect this invitation, no worries - just ignore this email.",
-    "text": "Hi there,\n\n{inviterName} has invited you to join {companyName} as a {role} on {appName}.\n\nAccept your invitation here: {inviteUrl}\n\nThis invitation expires in 7 days.\n\nIf you did not expect this invite, you can safely ignore this email.\n\n- {appName}"
+    "text": "Hi there,\n\n{inviterName} has invited you to join {companyName} as a {role} on {appName}.\n\nAccept your invitation here: {inviteUrl}\n\nThis invitation expires in {days} days.\n\nIf you did not expect this invite, you can safely ignore this email.\n\n- {appName}"
   },
   "reset": {
     "subject": "Reset your password - {appName}",
@@ -52,5 +52,29 @@
   },
   "footer": {
     "rights": "© {year} {appName}. All rights reserved."
+  },
+  "template": {
+    "appointmentDateTime": "{date} at {time}",
+    "status": {
+      "draft": "Draft",
+      "confirmed": "Confirmed",
+      "in_progress": "In Progress",
+      "completed": "Completed",
+      "invoiced": "Invoiced",
+      "cancelled": "Cancelled",
+      "submitted": "Submitted",
+      "under_review": "Under Review",
+      "approved": "Approved",
+      "partially_approved": "Partially Approved",
+      "rejected": "Rejected",
+      "work_order_created": "Work Order Created",
+      "scheduled": "Scheduled",
+      "arrived": "Arrived",
+      "no_show": "No Show",
+      "pending": "Pending",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "failed": "Failed"
+    }
   }
 }

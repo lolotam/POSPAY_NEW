@@ -1742,3 +1742,49 @@ Round 2 recorded seven assertion failures before the fixes. After the fixes, Typ
 
 Pre-existing coverage gap. `ReceiptTemplate` and the `usePrint` hook have no production consumer. The live POS receipt is HTML built by `src/app/c/[slug]/pos/page.tsx` and sent through `quickPrint`. The Chromium measurements cover `ReceiptTemplate` only.
 
+
+## 2.7i — SMS and email
+
+Phase 10 (US8) working tree based on `2fccd01d59c755e8a001d096deb81ff266f2a5ca`, stacked on PR #171 (2.7h). The implementation follows the owner's 2026-12-13 routing and local gate instructions.
+
+| Task | Evidence |
+| --- | --- |
+| T087 | Preview tests cover explicit Arabic and English, both clocks, Gregorian year rollover, civil dates and wall times. The six GCC currency cases pin K1 storage and subtraction independently of the rendered amount. |
+| T088 | Tests pin verified recipient preference, validated self-service language and Arabic fallback for manual and unlinked addresses. The manual route verifies the saved staff preference with an opposite operator language. The automatic job runs without a request. |
+| T089 | Three separate entry points use real migrated PGlite with two tenants and the `app_user` role. Fixtures cover foreign IDs, branch and company restrictions, distinct tenant settings, recipient resolution, actual notification logs and deduplication. |
+| T090 | Delivery, substitution, sanitizer and batch tests cover OTPs, encoded URLs, token spelling, entered text, HTML escaping, historical log content and partial batch results. Country-resolution coverage remains in the checkpoint. |
+| T091 | Renderer, automatic trigger, sender settings, usage and notification persistence use tenant transactions and explicit tenant predicates. Provider calls run outside those transactions. Automatic deduplication still uses five minutes and checks each channel's own destination. |
+| T092 | Shared formatters render exact decimal strings. The renderer uses the sales API's `readSalePaymentAllocations` and `saleOutstanding` calculation. Authorized document branches supply the zone with tenant and Kuwait inheritance. One composition reference supplies the current date, time and year. |
+| T093 | The editor preview and variable picker use typed examples and the delivery formatters. The active editor locale and authorized company currency, date and clock settings drive the sample. |
+| T094 | The manual handler validates named template, entity and recipient references. A refused recipient keeps its ordered failure result while valid destinations send. Company-screen authorization remains enforced. Automatic triggers retain system-tenant scope and refuse foreign record references. |
+| T095 | System emails use a Gregorian footer year in the Kuwait zone and Latin digits for OTP and invitation expiry counts. OTP persistence and the displayed expiry share a 10-minute lifetime. Registration keeps validated flow language. Account recovery keeps verified preference before flow language. Recovery transport, signed tokens and URLs retain their existing behavior. Catalogue changes are paired in `communications`. |
+| T096 | The company templates page test opens the editor and verifies the 24-hour clock, civil date, AED balance and matching variable-picker sample. Independent notification persistence results are recorded below. |
+
+The tests-first preview run failed eight assertions on the base. All six arithmetic assertions held before the display checks failed. The renderer fixture's authoritative KWD balance was `1200.566` for a `1234.567` invoice with a persisted `34.001` cash payment. The base rendered `1,234.566` using the stale `0.001` sale header. The candidate renders `1,200.566` in the shared currency presentation. The base trigger sent once when the context supplied a foreign customer ID with an explicit destination. The base manual route returned HTTP 200 for an unavailable foreign template. The candidate refuses those paths. A separate red check exposed the system email footer's host-calendar year at the Kuwait year boundary.
+
+### UI SDK inventory (T005)
+
+| Component | File | SDK equivalent and contract |
+| --- | --- | --- |
+| Template editor | `src/components/notifications/TemplateEditor.tsx` | SDK-backed Modal, Button, Input and Label wrappers and SDK Checkbox preserve editor props, callbacks and fields. |
+| Channel and trigger selects | `src/components/notifications/TemplateEditor.tsx` | SDK Select, Label, Trigger, Content and Item. Existing labels and selected machine values are preserved. Triggers and options have 44 px minimum height below 1280 px. |
+| SMS and email body fields | `src/components/notifications/TemplateEditor.tsx` | SDK Textarea keeps controlled values, rows, placeholders and focus handlers. Text fields have 44 px minimum height below 1280 px. |
+| Variable picker | `src/components/notifications/VariablePicker.tsx` | SDK Button and existing SDK-backed Modal. Picker props, callbacks and token names are preserved. Variable actions have 44 px minimum height below 1280 px. |
+
+### Verification
+
+The notification isolation checkpoint in `plan.md` used three separate commands with `--ci --maxWorkers=2 --runTestsByPath <file>` under the owner's single-file Jest instruction.
+
+| Entry point | Tests | Result |
+| --- | ---: | --- |
+| `renderTemplate` — `renderer.tenant.pglite.test.ts` | 8 | PASS |
+| `triggerNotification` — `auto-trigger.tenant.pglite.test.ts` | 1 | PASS |
+| `POST /api/send-notification` — `route.tenant.pglite.test.ts` | 1 | PASS |
+
+Targeted Jest passed 179 tests in 16 files. Preview, recipient locale, delivery, substitution, email sanitation, manual batch and automatic country routing accounted for 101 tests beyond the checkpoint. Company page and editor wiring accounted for nine tests, touch targets for six, messages for 30, and OTP rate limits, self-service locale and account recovery for 23. No external SMS or email was sent.
+
+The OTP rate-limit regression initially returned 500 because its transport mock replaced a module that exported the shared lifetime. Moving the constant to the transport-independent OTP policy restored all four PGlite tests and kept the stored window at 10 minutes.
+
+Migration numbering validation passed for 160 existing files. The schema, migrations and both `common` and `nav` catalogues have zero diff. Live viewport measurements and cross-channel Playwright belong to Phase 11. Phase 10 used the company page DOM test and touch-target assertions without running the dev server.
+
+Final gates passed. TypeScript used `tsc --noEmit --incremental false -p .`. ESLint covered every changed or new TypeScript and TSX file with zero problems. The 60 bilingual `communications` keys and their placeholder lists match. `git diff --check` passed.
