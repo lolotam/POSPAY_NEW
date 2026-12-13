@@ -1,5 +1,6 @@
 /**
- * The fresh permission read of a company (owner decision, 2026-12-12).
+ * The fresh permission read of a company (owner decision, 2026-12-12; the
+ * third review of the station).
  *
  * The permission cache of the application answers the permission of a role
  * for up to five minutes, so a company that revokes a permission of a role
@@ -21,38 +22,116 @@
  *   - it fails CLOSED: a read that fails refuses the permission instead of
  *     admitting it on a guess.
  *
- * The order of the sources is the one of hasPermission (src/lib/auth/roles.ts):
+ * ONE snapshot, ONE statement.
  *
- *   1. the explicit permission of the custom role of the actor;
- *   2. the base role of that custom role;
- *   3. the explicit override of the company for that role;
- *   4. the default of the system for that role.
+ * The state of the company is read in a SINGLE SQL statement, so the rows it
+ * decides on belong to the same instant of the database. Under READ
+ * COMMITTED, two statements may see two different states: a company that
+ * changes the base role of a custom role and the overrides of that role in
+ * one transaction would otherwise be seen half-applied, and a permission that
+ * no approved state carries could be granted (P1-1 of the third review).
  *
- * After the permission itself, the module that carries it is checked: a
- * company that closed a module for a role closes the permissions of that
- * module for the role too.
+ * The decision itself:
+ *
+ *   1. the person: the row of the user of the company, active, and linked to
+ *      the account of the session when the session carries one. The id of the
+ *      user is used alone when it is given; the account is the fallback when
+ *      it is not, and several rows of the same account are refused
+ *      (P2-3 of the third review);
+ *   2. the overrides that apply: the explicit permission of the custom role,
+ *      and the explicit permission of the role the custom role is based on.
+ *      When several apply, the most restrictive one wins: a refusal is never
+ *      overridden by a grant (owner decision, 2026-12-13);
+ *   3. the default of the system for the role, when no override applies;
+ *   4. the module that carries the permission: only an explicit row that
+ *      closes the module for the role refuses it. A module with no row is
+ *      enabled, exactly as the interface reads it.
+ *
+ * The owner holds every permission and it cannot be overridden, as
+ * hasPermission (src/lib/auth/roles.ts) says.
  */
 
-import { and, eq, isNull, sql } from 'drizzle-orm'
-import { customRoles, moduleAccess, rolePermissionOverrides, users } from '@/lib/db/schema'
+import { sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { ROLE_PERMISSIONS, type Permission, type UserRole } from './roles'
 
 /**
+ * The types of the helper are part of its contract: a caller that asks for a
+ * permission names it with the type of the system, and reads the answer with
+ * the types of the helper.
+ */
+export type { Permission, UserRole } from './roles'
+
+/**
  * The module each permission opens, as the tabs of the product declare them
- * (src/lib/navigation/module-sidebar.ts). A permission that opens no module
- * is never affected by the matrix of the modules.
+ * (src/lib/navigation/module-sidebar.ts and its route map).
+ *
+ * Only the permissions whose module is NOT in doubt are mapped here: the
+ * module of a permission is the module that shows its screens, and a screen
+ * of the module is closed when the company closes the module for the role.
+ *
+ * The permissions that are NOT in the map are permission-only: no module
+ * owns them without a doubt, so the matrix of the modules never touches
+ * them. They are manageTenant and manageUsers (the screens of the company
+ * are shared by several modules), manageCommissions (the commissions screens
+ * live in the settings module, but the settings module is not the owner of
+ * the permission) and managePaymentConnectors (the connectors are a
+ * configuration of the company and of the accounting, not of one module).
  */
 export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
+  // Stock: the items, the categories and the movements of the stock.
   manageItems: 'stock',
-  managePurchases: 'buying',
-  manageEmployees: 'hr',
-  manageAccounting: 'accounting',
-  viewReports: 'reports',
-  viewOwnPaySlips: 'my',
-  manageSettings: 'settings',
-  manageCommissions: 'settings',
+  manageCategories: 'stock',
+  manageInventory: 'stock',
+  // Selling: the sales of the company, the point of sale and its customers.
   createSales: 'selling',
+  manageSales: 'selling',
+  voidSales: 'selling',
+  processReturns: 'selling',
+  managePOS: 'selling',
+  manageCustomers: 'selling',
+  manageCustomerCredit: 'selling',
+  // Buying: the purchases, the suppliers and the requisitions of them.
+  managePurchases: 'buying',
+  createRequisitions: 'buying',
+  approveRequisitions: 'buying',
+  // HR: the employees, their contracts and their payroll.
+  manageEmployees: 'hr',
+  manageSalaryComponents: 'hr',
+  processPayroll: 'hr',
+  viewPayroll: 'hr',
+  // Accounting: the ledger, its configuration and its reports.
+  manageAccounting: 'accounting',
+  viewAccounting: 'accounting',
+  // Reports: the reports of the company and the log of its activity.
+  viewReports: 'reports',
+  viewActivityLogs: 'reports',
+  manageSavedReports: 'reports',
+  // My portal: the slips, the commissions and the advances of the person.
+  viewOwnPaySlips: 'my',
+  viewOwnCommissions: 'my',
+  requestAdvance: 'my',
+  approveAdvances: 'my',
+  disburseAdvances: 'my',
+  // Settings: the configuration of the company.
+  manageSettings: 'settings',
+  manageFiles: 'settings',
+  managePrintTemplates: 'settings',
+  manageModuleAccess: 'settings',
+  // Auto service: the work orders, the vehicles and the appointments.
+  manageServiceTypes: 'auto-service',
+  manageVehicleTypes: 'auto-service',
+  manageInspectionTemplates: 'auto-service',
+  manageVehicles: 'auto-service',
+  manageWorkOrders: 'auto-service',
+  manageAppointments: 'auto-service',
+  manageInsuranceEstimates: 'auto-service',
+  manageInsuranceCompanies: 'auto-service',
+  // Restaurant: the orders and the tables.
+  manageRestaurantOrders: 'restaurant',
+  manageTables: 'restaurant',
+  // Dealership: the dealers of the company.
+  manageDealers: 'dealership',
 }
 
 /**
@@ -62,6 +141,7 @@ export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
 export type FreshPermissionRefusalCode =
   | 'NO_TENANT_CONTEXT'
   | 'NO_ACTIVE_ACTOR'
+  | 'AMBIGUOUS_ACTOR'
   | 'PERMISSION_NOT_HELD'
   | 'MODULE_DISABLED'
   | 'PERMISSION_UNREADABLE'
@@ -70,9 +150,17 @@ export type FreshPermissionRefusalCode =
 export interface FreshPermissionRequest {
   /** The permission the operation needs. */
   permission: Permission
-  /** The tenant user of the person who acts. */
-  userId: string
-  /** The account of the person, when the session carries the account id. */
+  /**
+   * The tenant user of the person who acts. When it is given, it is the only
+   * row the helper reads: the account is never a second chance for a row
+   * that does not exist or that is not active.
+   */
+  userId?: string | null
+  /**
+   * The account of the person, used only when no user id is given. Several
+   * rows of the same account are refused: the role of the person would
+   * otherwise be picked by the order of the rows.
+   */
   accountId?: string | null
 }
 
@@ -80,7 +168,10 @@ export interface FreshPermissionRequest {
 export interface FreshPermissionGranted {
   kind: 'granted'
   permission: Permission
-  /** The effective role of the person: the base role of its custom role, or its own role. */
+  /**
+   * The effective role of the person: the base role of its custom role, or
+   * its own role. The decision of the permission is taken on this role.
+   */
   role: UserRole
   /** The custom role of the person, when it has one. */
   customRoleId: string | null
@@ -98,16 +189,28 @@ export interface FreshPermissionRefused {
 /** The answer of the helper: the permission is held, or it is refused. */
 export type FreshPermissionDecision = FreshPermissionGranted | FreshPermissionRefused
 
-/** The row of the person who acts in the company. */
-interface FreshActor {
-  role: UserRole
-  customRoleId: string | null
-}
-
-/** The permission of the person, and the role it was decided on. */
-interface FreshResolution {
-  role: UserRole
-  holds: boolean
+/** The state of the company, as the single snapshot of the helper sees it. */
+interface FreshSnapshot {
+  /** The transaction carries the company of the request. */
+  hasTenant: boolean
+  /** The rows of the person that match the request. */
+  actorCount: number
+  /** The role of the person. */
+  actorRole: UserRole | null
+  /** The custom role of the person, when it has one. */
+  actorCustomRoleId: string | null
+  /** The role the permission is decided on. */
+  effectiveRole: UserRole | null
+  /** The overrides that refuse the permission. */
+  denials: number
+  /** The overrides that grant the permission. */
+  grants: number
+  /**
+   * The state of the module that carries the permission for the role of the
+   * person: null when the company has no row for it, and the module is
+   * enabled.
+   */
+  moduleEnabled: boolean | null
 }
 
 /** The refusal of the helper. */
@@ -120,147 +223,208 @@ function refused(
 }
 
 /**
- * The company of the transaction, read from its context. Null when the
- * transaction runs without one: the helper never guesses a company.
+ * The number of the savepoint of the helper. Every call takes a savepoint of
+ * its own, so two calls that overlap on one transaction never restore the
+ * savepoint of the other (P2-2 of the third review).
  */
-async function readTenantOf(tx: TenantDb): Promise<string | null> {
-  const result = await tx.execute(sql`SELECT current_setting('app.tenant_id', true) AS tenant_id`)
-  const rows = (result as unknown as { rows?: Array<{ tenant_id?: string | null }> }).rows ?? []
-  const tenantId = rows[0]?.tenant_id
-  return tenantId && tenantId.length > 0 ? tenantId : null
+let savepointCounter = 0
+
+/**
+ * The calls that run on one transaction are serialized, so the savepoint of
+ * one call is never released by another one.
+ */
+const transactionChains = new WeakMap<object, Promise<unknown>>()
+
+/**
+ * Runs the work after the previous work of the same transaction, whatever
+ * that work answered.
+ */
+function serialize<T>(tx: object, work: () => Promise<T>): Promise<T> {
+  const previous = transactionChains.get(tx) ?? Promise.resolve()
+  const run = previous.then(work, work)
+  transactionChains.set(
+    tx,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  )
+  return run
 }
 
 /**
- * The ACTIVE row of the person in the company: by the id of the person
- * first, and by the account of the person after it (a session may carry the
- * account instead of the tenant user).
+ * The state of the company, read in ONE statement.
+ *
+ * The statement reads the row of the person, the base role of its custom
+ * role, the overrides that apply to the permission and the state of the
+ * module that carries it, so every row of the decision belongs to the same
+ * instant of the database.
  */
-async function readActiveActor(
+async function readSnapshot(
   tx: TenantDb,
-  tenantId: string,
   request: FreshPermissionRequest,
-): Promise<FreshActor | null> {
-  const columns = { role: users.role, customRoleId: users.customRoleId }
+  moduleKey: string | null,
+): Promise<FreshSnapshot> {
+  const userId = request.userId ?? null
+  const accountId = request.accountId ?? null
 
-  const [byId] = await tx
-    .select(columns)
-    .from(users)
-    .where(
-      and(
-        eq(users.tenantId, tenantId),
-        eq(users.id, request.userId),
-        eq(users.isActive, true),
-      ),
+  const result = await tx.execute(sql`
+    WITH params AS (
+      SELECT ${userId}::uuid AS user_id,
+             ${accountId}::uuid AS account_id,
+             ${request.permission}::text AS permission_key,
+             ${moduleKey}::text AS module_key
+    ),
+    ctx AS (
+      SELECT nullif(current_setting('app.tenant_id', true), '')::uuid AS tenant_id
+    ),
+    actor AS (
+      SELECT u.id, u.role::text AS role, u.custom_role_id
+        FROM public.users u
+        JOIN ctx ON ctx.tenant_id = u.tenant_id
+        JOIN params p ON TRUE
+       WHERE u.is_active
+         AND (
+           (p.user_id IS NOT NULL AND u.id = p.user_id)
+           OR (p.user_id IS NULL AND p.account_id IS NOT NULL AND u.account_id = p.account_id)
+         )
+         AND (p.account_id IS NULL OR u.account_id = p.account_id)
+    ),
+    custom_role AS (
+      SELECT cr.base_role::text AS base_role
+        FROM public.custom_roles cr
+        JOIN ctx ON ctx.tenant_id = cr.tenant_id
+       WHERE cr.id = (SELECT custom_role_id FROM actor LIMIT 1)
+    ),
+    effective AS (
+      SELECT COALESCE(
+               (SELECT base_role FROM custom_role),
+               (SELECT role FROM actor LIMIT 1)
+             )::text AS role
+    ),
+    overrides AS (
+      SELECT DISTINCT ro.id, ro.is_granted
+        FROM public.role_permission_overrides ro
+        JOIN ctx ON ctx.tenant_id = ro.tenant_id
+        JOIN params p ON p.permission_key = ro.permission_key
+       WHERE (ro.role IS NULL AND ro.custom_role_id = (SELECT custom_role_id FROM actor LIMIT 1))
+          OR ro.role::text = (SELECT role FROM effective)
+    ),
+    module_state AS (
+      SELECT ma.is_enabled
+        FROM public.module_access ma
+        JOIN ctx ON ctx.tenant_id = ma.tenant_id
+        JOIN params p ON p.module_key = ma.module_key
+       WHERE ma.role::text = (SELECT role FROM actor LIMIT 1)
     )
-    .limit(1)
-  if (byId) return byId
+    SELECT
+      (SELECT count(*)::int FROM ctx WHERE tenant_id IS NOT NULL) AS has_tenant,
+      (SELECT count(*)::int FROM actor) AS actor_count,
+      (SELECT role FROM actor LIMIT 1) AS actor_role,
+      (SELECT custom_role_id::text FROM actor LIMIT 1) AS actor_custom_role_id,
+      (SELECT role FROM effective) AS effective_role,
+      (SELECT count(*)::int FROM overrides WHERE NOT is_granted) AS denials,
+      (SELECT count(*)::int FROM overrides WHERE is_granted) AS grants,
+      (SELECT is_enabled FROM module_state LIMIT 1) AS module_enabled
+  `)
 
-  const accountId = request.accountId
-  if (!accountId) return null
+  const rows = (result as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? []
+  const row = rows[0] ?? {}
 
-  const [byAccount] = await tx
-    .select(columns)
-    .from(users)
-    .where(
-      and(
-        eq(users.tenantId, tenantId),
-        eq(users.accountId, accountId),
-        eq(users.isActive, true),
-      ),
-    )
-    .limit(1)
-  return byAccount ?? null
+  return {
+    hasTenant: Number(row.has_tenant ?? 0) > 0,
+    actorCount: Number(row.actor_count ?? 0),
+    actorRole: (row.actor_role as UserRole | null) ?? null,
+    actorCustomRoleId: (row.actor_custom_role_id as string | null) ?? null,
+    effectiveRole: (row.effective_role as UserRole | null) ?? null,
+    denials: Number(row.denials ?? 0),
+    grants: Number(row.grants ?? 0),
+    moduleEnabled:
+      row.module_enabled === null || row.module_enabled === undefined
+        ? null
+        : row.module_enabled === true,
+  }
 }
 
 /**
- * The permission of the person, read from the rows of the company, and the
- * effective role it was decided on.
+ * The decision of the helper, taken on the snapshot of the company.
  */
-async function resolvePermission(
-  tx: TenantDb,
-  tenantId: string,
-  actor: FreshActor,
+function decide(
+  snapshot: FreshSnapshot,
   permission: Permission,
-): Promise<FreshResolution> {
-  // The owner holds every permission, and it cannot be overridden.
-  if (actor.role === 'owner' && !actor.customRoleId) {
-    return { role: actor.role, holds: true }
-  }
-
-  let role: UserRole = actor.role
-  let holds = false
-  let decided = false
-
-  if (actor.customRoleId) {
-    const explicit = await tx
-      .select({ isGranted: rolePermissionOverrides.isGranted })
-      .from(rolePermissionOverrides)
-      .where(
-        and(
-          eq(rolePermissionOverrides.tenantId, tenantId),
-          eq(rolePermissionOverrides.customRoleId, actor.customRoleId),
-          isNull(rolePermissionOverrides.role),
-          eq(rolePermissionOverrides.permissionKey, permission),
-        ),
-      )
-    if (explicit.length > 0) {
-      holds = explicit[explicit.length - 1].isGranted
-      decided = true
-    }
-
-    const [custom] = await tx
-      .select({ baseRole: customRoles.baseRole })
-      .from(customRoles)
-      .where(and(eq(customRoles.tenantId, tenantId), eq(customRoles.id, actor.customRoleId)))
-      .limit(1)
-    if (custom?.baseRole) role = custom.baseRole
-  }
-
-  if (!decided) {
-    const override = await tx
-      .select({ isGranted: rolePermissionOverrides.isGranted })
-      .from(rolePermissionOverrides)
-      .where(
-        and(
-          eq(rolePermissionOverrides.tenantId, tenantId),
-          eq(rolePermissionOverrides.role, role),
-          eq(rolePermissionOverrides.permissionKey, permission),
-        ),
-      )
-    if (override.length > 0) {
-      holds = override[override.length - 1].isGranted
-    } else {
-      const allowedRoles = ROLE_PERMISSIONS[permission] as readonly string[]
-      holds = allowedRoles.includes(role)
-    }
-  }
-
-  return { role, holds }
-}
-
-/**
- * Whether the company closed the module for the role. A row that says the
- * module is off closes it; the absence of a row says nothing.
- */
-async function isModuleClosed(
-  tx: TenantDb,
-  tenantId: string,
-  moduleKey: string,
-  role: UserRole,
-): Promise<boolean> {
-  const rows = await tx
-    .select({ isEnabled: moduleAccess.isEnabled })
-    .from(moduleAccess)
-    .where(
-      and(
-        eq(moduleAccess.tenantId, tenantId),
-        eq(moduleAccess.moduleKey, moduleKey),
-        eq(moduleAccess.role, role),
-      ),
+): FreshPermissionDecision {
+  if (!snapshot.hasTenant) {
+    return refused(
+      permission,
+      'NO_TENANT_CONTEXT',
+      'The transaction carries no company context, so no permission can be read.',
     )
-    .limit(1)
-  const row = rows[0]
-  return row ? !row.isEnabled : false
+  }
+
+  if (snapshot.actorCount === 0) {
+    return refused(
+      permission,
+      'NO_ACTIVE_ACTOR',
+      'The person is not an active user of the company.',
+    )
+  }
+
+  if (snapshot.actorCount > 1) {
+    return refused(
+      permission,
+      'AMBIGUOUS_ACTOR',
+      'The account of the person has several rows in the company, so the role of the person is not decided.',
+    )
+  }
+
+  const actorRole = snapshot.actorRole
+  if (!actorRole) {
+    return refused(
+      permission,
+      'NO_ACTIVE_ACTOR',
+      'The person is not an active user of the company.',
+    )
+  }
+
+  const customRoleId = snapshot.actorCustomRoleId
+  const effectiveRole = snapshot.effectiveRole ?? actorRole
+
+  // The owner holds every permission, and it cannot be overridden. The matrix
+  // of the modules still applies to the owner: the interface hides a module
+  // of the owner when the company closes it for the owner.
+  //
+  // Otherwise the most restrictive override wins: a refusal is never
+  // overridden by a grant of another row (owner decision, 2026-12-13).
+  const holds =
+    actorRole === 'owner' && !customRoleId
+      ? true
+      : snapshot.denials > 0
+        ? false
+        : snapshot.grants > 0
+          ? true
+          : (ROLE_PERMISSIONS[permission] as readonly string[]).includes(effectiveRole)
+
+  if (!holds) {
+    return refused(
+      permission,
+      'PERMISSION_NOT_HELD',
+      'The person does not hold the permission in the company.',
+    )
+  }
+
+  // The module that carries the permission: the role of the person is the
+  // role of its own row, the role the interface reads the matrix with. Only
+  // an explicit row that closes the module refuses the permission; a module
+  // with no row is enabled (owner decision, 2026-12-13).
+  if (snapshot.moduleEnabled === false) {
+    return refused(
+      permission,
+      'MODULE_DISABLED',
+      'The company closed the module that carries the permission for the role.',
+    )
+  }
+
+  return { kind: 'granted', permission, role: effectiveRole, customRoleId }
 }
 
 /**
@@ -275,92 +439,48 @@ export async function requireFreshPermission(
   tx: TenantDb,
   request: FreshPermissionRequest,
 ): Promise<FreshPermissionDecision> {
-  const permission = request.permission
-
-  // The reads run inside a savepoint: a read that fails aborts the whole
-  // transaction of the caller in PostgreSQL, and a refusal of the helper must
-  // leave the transaction of the caller usable.
-  try {
-    await tx.execute(sql`SAVEPOINT fresh_permission_read`)
-  } catch {
-    return refused(
-      permission,
-      'PERMISSION_UNREADABLE',
-      'The permissions of the company could not be read.',
-    )
-  }
-
-  let decision: FreshPermissionDecision
-  try {
-    decision = await decidePermission(tx, request)
-    await tx.execute(sql`RELEASE SAVEPOINT fresh_permission_read`)
-    return decision
-  } catch {
-    try {
-      await tx.execute(sql`ROLLBACK TO SAVEPOINT fresh_permission_read`)
-      await tx.execute(sql`RELEASE SAVEPOINT fresh_permission_read`)
-    } catch {
-      // The transaction of the caller is lost anyway: the refusal stands.
-    }
-    // The permissions of the company could not be read: the operation is
-    // refused, never admitted on a guess (fail closed).
-    return refused(
-      permission,
-      'PERMISSION_UNREADABLE',
-      'The permissions of the company could not be read.',
-    )
-  }
+  return serialize(tx, () => readPermission(tx, request))
 }
 
 /**
- * The decision of the helper, read from the rows of the company.
+ * One call of the helper: the savepoint, the snapshot and the decision.
  */
-async function decidePermission(
+async function readPermission(
   tx: TenantDb,
   request: FreshPermissionRequest,
 ): Promise<FreshPermissionDecision> {
   const permission = request.permission
+  const moduleKey = PERMISSION_MODULE[permission] ?? null
+  const savepoint = `fresh_permission_${(savepointCounter += 1)}`
 
-  const tenantId = await readTenantOf(tx)
-  if (!tenantId) {
+  // The read runs inside a savepoint: a read that fails aborts the whole
+  // transaction of the caller in PostgreSQL, and a refusal of the helper must
+  // leave the transaction of the caller usable.
+  try {
+    await tx.execute(sql`SAVEPOINT ${sql.raw(savepoint)}`)
+  } catch {
     return refused(
       permission,
-      'NO_TENANT_CONTEXT',
-      'The transaction carries no company context, so no permission can be read.',
+      'PERMISSION_UNREADABLE',
+      'The permissions of the company could not be read.',
     )
   }
 
-  const actor = await readActiveActor(tx, tenantId, request)
-  if (!actor) {
+  try {
+    const snapshot = await readSnapshot(tx, request, moduleKey)
+    const decision = decide(snapshot, permission)
+    await tx.execute(sql`RELEASE SAVEPOINT ${sql.raw(savepoint)}`)
+    return decision
+  } catch {
+    // The transaction of the caller is restored. A failure of the restore is
+    // NOT swallowed: the caller has to know that its transaction is broken,
+    // and it rolls it back itself (P2-2 of the third review).
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT ${sql.raw(savepoint)}`)
+    await tx.execute(sql`RELEASE SAVEPOINT ${sql.raw(savepoint)}`)
     return refused(
       permission,
-      'NO_ACTIVE_ACTOR',
-      'The person is not an active user of the company.',
+      'PERMISSION_UNREADABLE',
+      'The permissions of the company could not be read.',
     )
-  }
-
-  const resolution = await resolvePermission(tx, tenantId, actor, permission)
-  if (!resolution.holds) {
-    return refused(
-      permission,
-      'PERMISSION_NOT_HELD',
-      'The person does not hold the permission in the company.',
-    )
-  }
-
-  const moduleKey = PERMISSION_MODULE[permission]
-  if (moduleKey && (await isModuleClosed(tx, tenantId, moduleKey, resolution.role))) {
-    return refused(
-      permission,
-      'MODULE_DISABLED',
-      'The company closed the module that carries the permission for the role.',
-    )
-  }
-
-  return {
-    kind: 'granted',
-    permission,
-    role: resolution.role,
-    customRoleId: actor.customRoleId,
   }
 }

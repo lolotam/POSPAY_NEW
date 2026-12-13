@@ -172,12 +172,14 @@ async function insertSalonStatement(input: {
   const id = input.id ?? randomUUID()
   const status = input.status ?? 'draft'
   const approved = status === 'approved'
+  // The lifecycle of the station: a salon statement is CREATED as a draft and
+  // APPROVED afterwards (P2-4 of the third review).
   await fixture.query(
     'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
       ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-      ' created_by, created_at, approved_by, approved_at, disposition)' +
-      " VALUES ($1, $2, 'salon', $3, $4, $5, $6, $7::date, $8::date, $9, $10, $11, $12, $13," +
-      " '2026-12-01T07:00:00.000Z', $14, $15, $16)",
+      ' created_by, created_at)' +
+      " VALUES ($1, $2, 'salon', $3, $4, $5, $6, $7::date, $8::date, $9, 'draft', $10, $11, $12," +
+      " '2026-12-01T07:00:00.000Z')",
     [
       id,
       input.tenantId ?? ids.tenantA,
@@ -188,15 +190,18 @@ async function insertSalonStatement(input: {
       input.periodStart,
       input.periodEnd,
       input.edition ?? 1,
-      status,
       input.commissionsCount ?? 1,
       input.totalAmount,
       input.createdBy ?? ids.managerA,
-      approved ? ids.managerA : null,
-      approved ? '2026-12-01T07:00:00.000Z' : null,
-      approved ? (input.disposition ?? 'payable') : null,
     ],
   )
+  if (approved) {
+    await fixture.query(
+      "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+        " approved_at = $3::timestamptz, disposition = $4 WHERE id = $1",
+      [id, ids.managerA, '2026-12-01T07:00:00.000Z', input.disposition ?? 'payable'],
+    )
+  }
   return id
 }
 

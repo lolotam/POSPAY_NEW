@@ -304,9 +304,9 @@ async function seedApproved(input: SeedInput): Promise<string> {
   await fixture.query(
     'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
       ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-      ' created_by, created_at, approved_by, approved_at, disposition)' +
-      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, 1, $10, 1, $11, $12,' +
-      ' $13::timestamptz, $14, $15::timestamptz, $16)',
+      ' created_by, created_at)' +
+      " VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, 1, 'draft', 1, $10, $11," +
+      ' $12::timestamptz)',
     [
       id,
       ids.tenantA,
@@ -317,14 +317,17 @@ async function seedApproved(input: SeedInput): Promise<string> {
       input.currency ?? 'KWD',
       input.periodStart ?? '2026-11-01',
       input.periodEnd ?? '2026-11-30',
-      'approved',
       input.totalAmount,
       ids.managerA,
       '2026-11-01T08:00:00.000Z',
-      ids.managerA,
-      '2026-12-01T07:00:00.000Z',
-      'payable',
     ],
+  )
+  // The lifecycle of the station: a salon statement is CREATED as a draft and
+  // APPROVED afterwards (P2-4 of the third review).
+  await fixture.query(
+    "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+      " approved_at = $3::timestamptz, disposition = 'payable' WHERE id = $1",
+    [id, ids.managerA, '2026-12-01T07:00:00.000Z'],
   )
   return id
 }
@@ -429,7 +432,7 @@ async function seedSettings(input: {
   )
 }
 
-async function seedTransferMode(accountId: string, enabled = true): Promise<void> {
+async function seedTransferMode(accountId: string | null, enabled = true): Promise<void> {
   await fixture.query(
     'INSERT INTO public.modes_of_payment (id, tenant_id, name, type, method_key, default_account_id,' +
       ' is_enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)',
@@ -989,6 +992,83 @@ describe('station 4.6 US3: the accounting persistence of the settlement (PGlite)
     expect(await headerOf(id)).toEqual(before)
     expect(await vouchersOf()).toBe(0)
     expect(await balanceOf(ACCOUNTING.otherBank)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses a bank transfer whose payment method mapping names no account', async () => {
+    await seedAccounts()
+    await seedAccount({
+      id: ACCOUNTING.otherBank,
+      name: 'Default bank',
+      accountNumber: '1103',
+      rootType: 'asset',
+      accountType: 'bank',
+    })
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.otherBank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedBankAccountRow(ACCOUNTING.otherBank)
+    // The mapping of the transfer exists and it is enabled, but it names no
+    // account: the settlement may not fall back to the default bank the
+    // company configured for another purpose.
+    await seedTransferMode(null)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001031', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    // The payment is refused, not silently re-routed to the default bank.
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
+    expect(await balanceOf(ACCOUNTING.otherBank)).toBe('0.000')
+    expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
+  })
+
+  it('refuses a bank transfer whose bank account is not an asset of the company', async () => {
+    await seedAccounts()
+    // The account the transfer leaves says it is a bank, but it is not an
+    // asset of the company: the classification of the locked row decides.
+    await fixture.query(
+      'UPDATE public.chart_of_accounts SET root_type = $2 WHERE id = $1',
+      [ACCOUNTING.bank, 'expense'],
+    )
+    const fiscalYearId = await seedFiscalYear({
+      name: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      isClosed: false,
+    })
+    await seedSettings({
+      autoPost: true,
+      fiscalYearId,
+      expenseAccountId: ACCOUNTING.expense,
+      bankAccountId: ACCOUNTING.bank,
+      cashAccountId: ACCOUNTING.cash,
+    })
+    await seedTransferMode(ACCOUNTING.bank)
+    await actAs(ids.payerA, ids.tenantA)
+    fixture.setOperationInstant('2026-12-01T08:00:00.000Z')
+    const id = await seedApproved({ payoutNo: 'PAY-001032', totalAmount: '18.000' })
+    const before = await headerOf(id)
+
+    const response = await pay(id)
+    await expectRefusedPosting(response)
+
+    expect(await headerOf(id)).toEqual(before)
+    expect(await vouchersOf()).toBe(0)
     expect(await balanceOf(ACCOUNTING.bank)).toBe('0.000')
   })
 

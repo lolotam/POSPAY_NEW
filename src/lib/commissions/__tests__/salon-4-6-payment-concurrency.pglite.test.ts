@@ -313,9 +313,9 @@ async function seedApproved(input: {
   await fixture.query(
     'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
       ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-      ' created_by, created_at, approved_by, approved_at, disposition)' +
-      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, 1, $10, 1, $11, $12,' +
-      ' $13::timestamptz, $14, $15::timestamptz, $16)',
+      ' created_by, created_at)' +
+      " VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, 1, 'draft', 1, $10, $11," +
+      ' $12::timestamptz)',
     [
       id,
       ids.tenantA,
@@ -326,14 +326,17 @@ async function seedApproved(input: {
       'KWD',
       input.periodStart ?? '2026-11-01',
       input.periodEnd ?? '2026-11-30',
-      'approved',
       input.totalAmount,
       ids.managerA,
       '2026-11-01T08:00:00.000Z',
-      ids.managerA,
-      '2026-12-01T07:00:00.000Z',
-      'payable',
     ],
+  )
+  // The lifecycle of the station: a salon statement is CREATED as a draft and
+  // APPROVED afterwards (P2-4 of the third review).
+  await fixture.query(
+    "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+      " approved_at = $3::timestamptz, disposition = 'payable' WHERE id = $1",
+    [id, ids.managerA, '2026-12-01T07:00:00.000Z'],
   )
   return id
 }
@@ -632,9 +635,12 @@ describe('station 4.6 US3: the concurrency and the retries of the settlement (PG
 
     // The accounts of the voucher are locked in the order of their
     // identifiers, so two writers of the same accounts never wait for each
-    // other (P2-1 of the review of the station).
+    // other (P2-1 of the review of the station). The lock is a NO KEY UPDATE:
+    // it moves the balance of the account, but it never changes its key, so a
+    // foreign key that names the account may take its KEY SHARE at the same
+    // time (P1-3 of the third review).
     const accountLock = texts.findIndex(
-      (text) => text.includes('chart_of_accounts') && text.includes('for update'),
+      (text) => text.includes('chart_of_accounts') && text.includes('for no key update'),
     )
     expect(accountLock).toBeGreaterThanOrEqual(0)
     expect(texts[accountLock]).toMatch(/order by\s+id/)
@@ -645,7 +651,7 @@ describe('station 4.6 US3: the concurrency and the retries of the settlement (PG
     // of the station).
     const accountReads = texts.filter((text) => text.includes('from chart_of_accounts'))
     expect(accountReads).toHaveLength(1)
-    expect(accountReads[0]).toContain('for update')
+    expect(accountReads[0]).toContain('for no key update')
     expect(accountReads[0]).toContain('account_type')
     expect(accountReads[0]).toContain('root_type')
     expect(accountReads[0]).toContain('currency')

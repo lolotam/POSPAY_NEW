@@ -104,19 +104,30 @@ export async function createGLEntries(
     throw new Error(`Double-entry validation failed: debits and credits differ by ${validation.difference}`)
   }
 
-  // Validate fiscal year is open and posting date falls within it
-  if (fiscalYearId && !skipFiscalYearValidation) {
+  // The fiscal year of the entry is LOCKED before the accounts, and its
+  // state is read on the locked row.
+  //
+  // The order of the locks is always the year, then the accounts: the closing
+  // of a year locks the row of the year and then the accounts, and a voucher
+  // that waits for the accounts while the closing waits for the year is a
+  // deadlock (P1-2 of the third review). The lock of the year is a KEY SHARE:
+  // it waits for a closing that holds the row, and it never makes two
+  // vouchers of the same year wait for each other.
+  if (fiscalYearId) {
     const [fy] = await tx.select().from(fiscalYears)
       .where(eq(fiscalYears.id, fiscalYearId))
+      .for('key share')
 
     if (!fy) {
       throw new Error('Fiscal year not found')
     }
-    if (fy.isClosed) {
-      throw new Error(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`)
-    }
-    if (postingDate < fy.startDate || postingDate > fy.endDate) {
-      throw new Error(`Posting date ${postingDate} is outside fiscal year "${fy.name}" (${fy.startDate} to ${fy.endDate})`)
+    if (!skipFiscalYearValidation) {
+      if (fy.isClosed) {
+        throw new Error(`Cannot post to closed fiscal year "${fy.name}". Reopen the fiscal year first.`)
+      }
+      if (postingDate < fy.startDate || postingDate > fy.endDate) {
+        throw new Error(`Posting date ${postingDate} is outside fiscal year "${fy.name}" (${fy.startDate} to ${fy.endDate})`)
+      }
     }
   }
 
@@ -127,6 +138,13 @@ export async function createGLEntries(
   // voucher moves it must not close a balance that is still being written, and
   // two writers of the same accounts must never wait for each other (P2-1 of
   // the review of the station).
+  //
+  // The lock is a NO KEY UPDATE: it moves the balance of the account, but it
+  // never changes its key, so a foreign key that names the account may take
+  // its KEY SHARE lock at the same time. A plain FOR UPDATE would wait for
+  // every draft that names the account, and a draft that names two accounts
+  // would wait for a voucher that holds the first one (P1-3 of the third
+  // review).
   const uniqueAccountIds = [...new Set(entries.map(e => e.accountId))]
   const accountStatuses = await tx.select({
     id: chartOfAccounts.id,
@@ -136,7 +154,7 @@ export async function createGLEntries(
     .from(chartOfAccounts)
     .where(inArray(chartOfAccounts.id, uniqueAccountIds))
     .orderBy(chartOfAccounts.id)
-    .for('update')
+    .for('no key update')
 
   const inactiveAccounts = accountStatuses.filter((a: { isActive: boolean }) => !a.isActive)
   if (inactiveAccounts.length > 0) {
@@ -484,6 +502,10 @@ export async function createExactGLEntries(
   // The rows are locked in the order of their identifiers, so two writers of
   // the accounts of the same company never wait for each other (P2-1 of the
   // review of the station).
+  //
+  // The lock is a NO KEY UPDATE: it moves the balance of the account, but it
+  // never changes its key, so a foreign key that names the account may take
+  // its KEY SHARE lock at the same time (P1-3 of the third review).
   const identifiers = sql.join(
     [...new Set(entries.map((entry) => entry.accountId))].map((id) => sql`${id}::uuid`),
     sql`, `,
@@ -495,7 +517,7 @@ export async function createExactGLEntries(
         FROM chart_of_accounts
        WHERE tenant_id = ${tenantId}::uuid AND id IN (${identifiers})
          ORDER BY id
-         FOR UPDATE
+         FOR NO KEY UPDATE
     `,
   )
   // The checks of the caller run on the LOCKED row, before the generic checks

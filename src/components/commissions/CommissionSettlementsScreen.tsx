@@ -78,13 +78,20 @@ export function CommissionSettlementsScreen() {
   // answer of a newer one, so the queue always shows the page the reader
   // asked for last (P2-4 of the review of the station).
   const request = useRef(0)
+  // The page the reader is on NOW. A payment that ends after the reader moved
+  // to another page refreshes the page the reader is on, and not the page the
+  // payment was started from (P2-5 of the third review).
+  const pageRef = useRef(page)
+  const pageSizeRef = useRef(pageSize)
+  pageRef.current = page
+  pageSizeRef.current = pageSize
 
-  const load = useCallback(async () => {
+  const loadPage = useCallback(async (targetPage: number, targetSize: number) => {
     const answer = request.current + 1
     request.current = answer
     try {
       const response = await fetch(
-        `/api/salon-statements/payable?page=${page}&pageSize=${pageSize}`,
+        `/api/salon-statements/payable?page=${targetPage}&pageSize=${targetSize}`,
       )
       // The answer of an older request is late: it is dropped.
       if (answer !== request.current) return
@@ -109,8 +116,8 @@ export function CommissionSettlementsScreen() {
       if (answer !== request.current) return
 
       const items = body.items ?? []
-      const answeredPage = body.page ?? page
-      const answeredSize = body.pageSize ?? pageSize
+      const answeredPage = body.page ?? targetPage
+      const answeredSize = body.pageSize ?? targetSize
       const answeredTotal = body.total ?? items.length
       const pages = Math.max(1, Math.ceil(answeredTotal / Math.max(1, answeredSize)))
 
@@ -137,7 +144,18 @@ export function CommissionSettlementsScreen() {
     } finally {
       if (answer === request.current) setLoading(false)
     }
-  }, [page, pageSize])
+    // The page and the size are the arguments of the call: the callback does
+    // not read them, so it never changes with the pagination of the screen.
+  }, [])
+
+  const load = useCallback(() => loadPage(page, pageSize), [loadPage, page, pageSize])
+
+  // The completion of a payment refreshes the page the reader is on now, and
+  // never the page the payment was started from (P2-5 of the third review).
+  const refresh = useCallback(
+    () => loadPage(pageRef.current, pageSizeRef.current),
+    [loadPage],
+  )
 
   useEffect(() => {
     void load()
@@ -248,7 +266,7 @@ export function CommissionSettlementsScreen() {
         <StatementSettlement
           key={current.id}
           statement={statementOf(current)}
-          onRefresh={load}
+          onRefresh={refresh}
         />
       )}
     </main>

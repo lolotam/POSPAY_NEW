@@ -2,8 +2,8 @@
 
 /**
  * The fresh permission read of the company (owner decision, 2026-12-12; the
- * P1-1 fix of the second review of the station, shared with the payments of
- * station B8).
+ * P1-1 fix of the second review and the third review of the station, shared
+ * with the payments of station B8).
  *
  * The helper reads the role of the person, the base role of its custom role,
  * the overrides of the company and the matrix of the modules INSIDE the
@@ -18,7 +18,14 @@
  *   - the very next call after the revocation of that permission is refused,
  *     with the custom role of the person unchanged;
  *   - the permission is refused when the company closed the module that
- *     carries it for the role;
+ *     carries it for the role, for EVERY module of the map;
+ *   - a module with no row at all is enabled;
+ *   - the most restrictive override wins;
+ *   - the state of the company is read in ONE statement, so a company that
+ *     changes the role and the overrides in one transaction is never seen
+ *     half-applied;
+ *   - the id of the person is used alone, and the account is a fallback that
+ *     refuses an account with several rows;
  *   - the permission is refused when the permissions of the company cannot be
  *     read at all (fail closed);
  *   - a person who is not an active user of the company holds nothing, and
@@ -32,15 +39,35 @@ import type { PoolClient } from 'pg'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import {
+  PERMISSION_MODULE,
+  requireFreshPermission,
+  type Permission,
+} from '@/lib/auth/require-fresh-permission'
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const OTHER_TENANT_ID = '11111111-1111-4111-8111-111111111112'
 const USER_ID = '22222222-2222-4222-8222-222222222222'
+const OWNER_USER_ID = '22222222-2222-4222-8222-222222222224'
+const TWIN_USER_ID = '22222222-2222-4222-8222-222222222225'
 const OTHER_USER_ID = '22222222-2222-4222-8222-222222222223'
 const CUSTOM_ROLE_ID = '33333333-3333-4333-8333-333333333333'
+const ACCOUNT_ID = '44444444-4444-4444-8444-444444444444'
+
+/** The modules of the map, and one permission of each of them. */
+const MAPPED_MODULES: Array<{ moduleKey: string; permission: Permission }> = (() => {
+  const byModule = new Map<string, Permission>()
+  for (const [permission, moduleKey] of Object.entries(PERMISSION_MODULE)) {
+    if (!moduleKey || byModule.has(moduleKey)) continue
+    byModule.set(moduleKey, permission as Permission)
+  }
+  return [...byModule.entries()].map(([moduleKey, permission]) => ({ moduleKey, permission }))
+})()
 
 let pglite: PGliteType
+
+/** The statements the helper sent to the database. */
+let statements: string[] = []
 
 /** A statement of the database, as the helper reads it. */
 async function exec(text: string, params: unknown[] = []): Promise<void> {
@@ -71,6 +98,7 @@ async function inTenantTransaction<T>(callback: (tx: TenantDb) => Promise<T>): P
           params,
           rowMode === 'array' ? { rowMode: 'array' } : undefined,
         )
+        statements.push(text)
         return {
           rows: result.rows,
           rowCount: result.affectedRows ?? result.rows.length,
@@ -88,10 +116,13 @@ async function inTenantTransaction<T>(callback: (tx: TenantDb) => Promise<T>): P
 
 /** The decision of the helper, read inside a transaction of the company. */
 function decide(
-  permission: 'manageCommissions' | 'manageAccounting',
-  userId: string = USER_ID,
+  permission: Permission,
+  userId: string | null = USER_ID,
+  accountId: string | null = null,
 ) {
-  return inTenantTransaction((tx) => requireFreshPermission(tx, { permission, userId }))
+  return inTenantTransaction((tx) =>
+    requireFreshPermission(tx, { permission, userId, accountId }),
+  )
 }
 
 describe('the fresh permission read of the company (PGlite)', () => {
@@ -104,6 +135,12 @@ describe('the fresh permission read of the company (PGlite)', () => {
         " 'retail', 'KWD', '0', false, 'Asia/Kuwait')," +
         " ($2, 'Other Co', 'other-co', 'owner@other.test', 'retail', 'KWD', '0', false, 'Asia/Kuwait')",
       [TENANT_ID, OTHER_TENANT_ID],
+    )
+
+    await exec(
+      'INSERT INTO public.accounts (id, email, password_hash, full_name)' +
+        " VALUES ($1, 'person@fresh.test', 'h', 'Person')",
+      [ACCOUNT_ID],
     )
 
     // The person holds a custom role whose base role carries no permission of
@@ -126,9 +163,25 @@ describe('the fresh permission read of the company (PGlite)', () => {
     )
     await exec(
       'INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role,' +
-        " access_mode, is_active, custom_role_id) VALUES ($1, $2, 'person@fresh.test', 'h'," +
-        " 'Person', 'cashier', 'company', true, $3)",
-      [USER_ID, TENANT_ID, CUSTOM_ROLE_ID],
+        " access_mode, is_active, custom_role_id, account_id)" +
+        " VALUES ($1, $2, 'person@fresh.test', 'h', 'Person', 'cashier', 'company', true, $3, $4)",
+      [USER_ID, TENANT_ID, CUSTOM_ROLE_ID, ACCOUNT_ID],
+    )
+    // The account of the person has a second row in the company: the fallback
+    // on the account may not pick one of them by the order of the rows.
+    await exec(
+      'INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role,' +
+        " access_mode, is_active, account_id) VALUES ($1, $2, 'twin@fresh.test', 'h', 'Twin'," +
+        " 'manager', 'company', true, $3)",
+      [TWIN_USER_ID, TENANT_ID, ACCOUNT_ID],
+    )
+    // The owner of the company: it holds every permission, and the matrix of
+    // the modules applies to it as well.
+    await exec(
+      'INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role,' +
+        " access_mode, is_active) VALUES ($1, $2, 'owner@fresh.test', 'h', 'Owner', 'owner'," +
+        " 'company', true)",
+      [OWNER_USER_ID, TENANT_ID],
     )
     await exec(
       'INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role,' +
@@ -140,6 +193,10 @@ describe('the fresh permission read of the company (PGlite)', () => {
 
   afterAll(async () => {
     if (pglite) await pglite.close()
+  })
+
+  beforeEach(() => {
+    statements = []
   })
 
   it('grants the permission the company granted to the custom role of the person', async () => {
@@ -198,6 +255,155 @@ describe('the fresh permission read of the company (PGlite)', () => {
     )
     const opened = await decide('manageAccounting')
     expect(opened.kind).toBe('granted')
+  })
+
+  it.each(MAPPED_MODULES)(
+    'refuses the permission of the $moduleKey module when the company closes it for the role',
+    async ({ moduleKey, permission }) => {
+      await exec(
+        'INSERT INTO public.module_access (id, tenant_id, module_key, role, is_enabled)' +
+          " VALUES ($1, $2, $3, 'owner', false)",
+        [randomUUID(), TENANT_ID, moduleKey],
+      )
+
+      const closed = await decide(permission, OWNER_USER_ID)
+      expect(closed.kind).toBe('refused')
+      if (closed.kind === 'refused') {
+        expect(closed.code).toBe('MODULE_DISABLED')
+      }
+
+      // The company opens the module again: the permission answers at once.
+      await exec(
+        'UPDATE public.module_access SET is_enabled = true' +
+          ' WHERE tenant_id = $1 AND module_key = $2 AND role = $3',
+        [TENANT_ID, moduleKey, 'owner'],
+      )
+      const opened = await decide(permission, OWNER_USER_ID)
+      expect(opened.kind).toBe('granted')
+
+      // The row of the matrix is removed: the company that closes a module
+      // for a role and opens it again has one row, and the suite of the
+      // modules leaves no row behind.
+      await exec(
+        'DELETE FROM public.module_access WHERE tenant_id = $1 AND module_key = $2 AND role = $3',
+        [TENANT_ID, moduleKey, 'owner'],
+      )
+    },
+  )
+
+  it('grants the permission of a role that holds it when the company has no module rows at all', async () => {
+    // No row of the matrix for the role of the owner: every module is
+    // enabled, exactly as the interface reads it (owner decision, 2026-12-13).
+    const rows = (await pglite.query(
+      "SELECT count(*)::int AS n FROM public.module_access WHERE tenant_id = $1 AND role = 'owner'",
+      [TENANT_ID],
+    )) as unknown as { rows: Array<{ n: number }> }
+    expect(rows.rows[0].n).toBe(0)
+
+    const decision = await decide('manageAccounting', OWNER_USER_ID)
+    expect(decision.kind).toBe('granted')
+  })
+
+  it('refuses the permission when an override refuses it and another one grants it', async () => {
+    // The custom role of the person grants the permission, and the built-in
+    // role it is based on refuses it: the most restrictive row wins.
+    await exec(
+      'INSERT INTO public.role_permission_overrides (id, tenant_id, role, permission_key,' +
+        ' is_granted) VALUES ($1, $2, $3, $4, false)',
+      [randomUUID(), TENANT_ID, 'cashier', 'manageCommissions'],
+    )
+
+    const denied = await decide('manageCommissions')
+    expect(denied.kind).toBe('refused')
+    if (denied.kind === 'refused') {
+      expect(denied.code).toBe('PERMISSION_NOT_HELD')
+    }
+
+    // The other way around: the custom role refuses and the built-in role
+    // grants. The refusal still wins.
+    await exec(
+      'UPDATE public.role_permission_overrides SET is_granted = true' +
+        " WHERE tenant_id = $1 AND role = 'cashier' AND permission_key = 'manageCommissions'",
+      [TENANT_ID],
+    )
+    await exec(
+      'UPDATE public.role_permission_overrides SET is_granted = false' +
+        ' WHERE tenant_id = $1 AND custom_role_id = $2 AND permission_key = $3',
+      [TENANT_ID, CUSTOM_ROLE_ID, 'manageCommissions'],
+    )
+
+    const stillDenied = await decide('manageCommissions')
+    expect(stillDenied.kind).toBe('refused')
+    if (stillDenied.kind === 'refused') {
+      expect(stillDenied.code).toBe('PERMISSION_NOT_HELD')
+    }
+
+    await exec(
+      'DELETE FROM public.role_permission_overrides' +
+        " WHERE tenant_id = $1 AND role = 'cashier' AND permission_key = 'manageCommissions'",
+      [TENANT_ID],
+    )
+    await exec(
+      'UPDATE public.role_permission_overrides SET is_granted = true' +
+        ' WHERE tenant_id = $1 AND custom_role_id = $2 AND permission_key = $3',
+      [TENANT_ID, CUSTOM_ROLE_ID, 'manageCommissions'],
+    )
+  })
+
+  it('reads the state of the company in one statement', async () => {
+    const decision = await decide('manageCommissions')
+    expect(decision.kind).toBe('granted')
+
+    // One snapshot, one statement: the rows of the decision belong to the
+    // same instant of the database.
+    const snapshots = statements.filter((text) => text.includes('WITH params AS'))
+    expect(snapshots).toHaveLength(1)
+  })
+
+  it('never sees a company that changed the role and the overrides half-applied', async () => {
+    // Before the change: the custom role of the person grants the permission.
+    const before = await decide('manageAccounting')
+    expect(before.kind).toBe('granted')
+
+    // The company changes the base role of the custom role AND the override
+    // of that role in ONE transaction: the state it approves is a refusal.
+    await pglite.transaction(async (tx) => {
+      await tx.query(
+        "UPDATE public.custom_roles SET base_role = 'accounts_manager' WHERE id = $1",
+        [CUSTOM_ROLE_ID],
+      )
+      await tx.query(
+        'UPDATE public.role_permission_overrides SET is_granted = false' +
+          ' WHERE tenant_id = $1 AND custom_role_id = $2 AND permission_key = $3',
+        [TENANT_ID, CUSTOM_ROLE_ID, 'manageAccounting'],
+      )
+    })
+
+    const after = await decide('manageAccounting')
+    expect(after.kind).toBe('refused')
+    if (after.kind === 'refused') {
+      expect(after.code).toBe('PERMISSION_NOT_HELD')
+    }
+  })
+
+  it('refuses the permission when the id of the person names no row, without falling back to the account', async () => {
+    const decision = await decide(
+      'manageCommissions',
+      '99999999-9999-4999-8999-999999999999',
+      ACCOUNT_ID,
+    )
+    expect(decision.kind).toBe('refused')
+    if (decision.kind === 'refused') {
+      expect(decision.code).toBe('NO_ACTIVE_ACTOR')
+    }
+  })
+
+  it('refuses a person whose account has several rows in the company', async () => {
+    const decision = await decide('manageCommissions', null, ACCOUNT_ID)
+    expect(decision.kind).toBe('refused')
+    if (decision.kind === 'refused') {
+      expect(decision.code).toBe('AMBIGUOUS_ACTOR')
+    }
   })
 
   it('refuses the permission when the permissions of the company cannot be read', async () => {

@@ -128,28 +128,75 @@ async function insertSalonStatement(
   push('period_start', input.periodStart ?? '2026-11-01')
   push('period_end', input.periodEnd ?? '2026-11-30')
   push('edition', input.edition ?? 1)
-  push('status', input.status ?? 'draft')
+  push('status', 'draft')
   push('commissions_count', input.commissionsCount ?? 1)
   push('total_amount', input.totalAmount ?? '18.000')
   push('created_by', input.createdBy ?? ids.managerA)
   push('created_at', input.createdAt ?? '2026-12-01T07:00:00.000Z')
-  if (input.approvedBy !== undefined) push('approved_by', input.approvedBy)
-  if (input.approvedAt !== undefined) push('approved_at', input.approvedAt)
-  if (input.disposition !== undefined) push('disposition', input.disposition)
-  if (input.paidBy !== undefined) push('paid_by', input.paidBy)
-  if (input.paidAt !== undefined) push('paid_at', input.paidAt)
-  if (input.paymentMethod !== undefined) push('payment_method', input.paymentMethod)
-  if (input.paymentReference !== undefined) push('payment_reference', input.paymentReference)
-  if (input.settledAmount !== undefined) push('settled_amount', input.settledAmount)
-  if (input.autoPosted !== undefined) push('auto_posted', input.autoPosted)
-  if (input.postingNote !== undefined) push('posting_note', input.postingNote)
+
+  // A salon statement is CREATED as a draft: the lifecycle of the station is
+  // DRAFT, then APPROVED, then PAID (P2-4 of the third review).
+  //
+  // A draft that the caller asked with the evidence of an approval or of a
+  // payment is written as it was asked, so the constraint of the database
+  // refuses it.
+  const asked = input.status ?? 'draft'
+  if (asked === 'draft') {
+    if (input.approvedBy !== undefined) push('approved_by', input.approvedBy)
+    if (input.approvedAt !== undefined) push('approved_at', input.approvedAt)
+    if (input.disposition !== undefined) push('disposition', input.disposition)
+    if (input.paidBy !== undefined) push('paid_by', input.paidBy)
+    if (input.paidAt !== undefined) push('paid_at', input.paidAt)
+    if (input.paymentMethod !== undefined) push('payment_method', input.paymentMethod)
+    if (input.paymentReference !== undefined) push('payment_reference', input.paymentReference)
+    if (input.settledAmount !== undefined) push('settled_amount', input.settledAmount)
+    if (input.autoPosted !== undefined) push('auto_posted', input.autoPosted)
+    if (input.postingNote !== undefined) push('posting_note', input.postingNote)
+  }
 
   const placeholders = values.map((_, index) => `$${index + 1}`).join(', ')
   await target.query(
     `INSERT INTO public.commission_payouts (${columns.join(', ')}) VALUES (${placeholders})`,
     values,
   )
-  return values[0] as string
+  const id = values[0] as string
+
+  if (asked === 'draft') return id
+
+  // The statement walks its lifecycle: the draft is approved, and an
+  // approved statement is settled.
+  await target.query(
+    'UPDATE public.commission_payouts SET status = $1, approved_by = $2, approved_at = $3,' +
+      ' disposition = $4 WHERE id = $5',
+    [
+      asked === 'paid' ? 'approved' : asked,
+      input.approvedBy ?? null,
+      input.approvedAt ?? null,
+      input.disposition ?? null,
+      id,
+    ],
+  )
+
+  if (asked === 'paid') {
+    await target.query(
+      'UPDATE public.commission_payouts SET status = $1, paid_by = $2, paid_at = $3,' +
+        ' payment_method = $4, payment_reference = $5, settled_amount = $6, auto_posted = $7,' +
+        ' posting_note = $8 WHERE id = $9',
+      [
+        'paid',
+        input.paidBy ?? null,
+        input.paidAt ?? null,
+        input.paymentMethod ?? null,
+        input.paymentReference ?? null,
+        input.settledAmount ?? null,
+        input.autoPosted ?? null,
+        input.postingNote ?? null,
+        id,
+      ],
+    )
+  }
+
+  return id
 }
 
 /** A membership line, written with the columns of data-model.md section 3. */
@@ -1044,6 +1091,60 @@ describe('station 4.6 foundation: the migration and the persistence of the salon
           settlement,
         ),
       ).resolves.toEqual(expect.any(String))
+    })
+
+    it('refuses a salon statement that the company creates as a paid row', async () => {
+      // The lifecycle of the station is DRAFT, then APPROVED, then PAID: a row
+      // that starts as a paid statement carries an approval and a settlement
+      // that never happened (P2-4 of the third review).
+      //
+      // The row below satisfies every column of the paid state, so the only
+      // thing that may refuse it is the guard of the station.
+      await expectRefusedWhateverTheWording(() =>
+        fixture.inTenantTransaction(ids.tenantA, '*', async (_tx, run) => {
+          await run(
+            'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id,' +
+              ' employee_name, currency, period_start, period_end, edition, status,' +
+              ' commissions_count, total_amount, created_by, created_at, approved_by, approved_at,' +
+              ' disposition, paid_by, paid_at, payment_method, payment_reference, settled_amount,' +
+              ' auto_posted)' +
+              ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,' +
+              ' $18, $19, $20, $21, $22, $23, $24)',
+            [
+              randomUUID(),
+              ids.tenantA,
+              'salon',
+              'PAY-000950',
+              ids.stylistA,
+              'Stylist One',
+              'KWD',
+              '2026-01-01',
+              '2026-01-31',
+              1,
+              'paid',
+              1,
+              '18.000',
+              ids.managerA,
+              '2026-02-01T07:00:00.000Z',
+              ids.managerA,
+              '2026-02-01T07:00:00.000Z',
+              'payable',
+              ids.payerA,
+              '2026-02-02T07:00:00.000Z',
+              'bank_transfer',
+              'BANK-20260202-950',
+              '18.000',
+              true,
+            ],
+          )
+        }),
+      )
+
+      // The statement was not written at all.
+      const rows = await fixture.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM public.commission_payouts WHERE payout_no = 'PAY-000950'",
+      )
+      expect(rows[0].count).toBe(0)
     })
 
     it('declares the same check of the commission payout in the database and in the drizzle schema', async () => {

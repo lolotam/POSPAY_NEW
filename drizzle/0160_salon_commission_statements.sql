@@ -207,6 +207,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.salon_statement_lines TO app_user
 -- the approval itself survive every later write. The payment columns are the only ones a
 -- settlement writes.
 --
+-- A salon statement is CREATED as a draft: the lifecycle of the station is DRAFT, then APPROVED,
+-- then PAID, and a row that starts at another state carries an approval and a settlement that
+-- never happened (P2-4 of the third review). The guard reads the INSERT as well as the UPDATE.
+--
 -- The function runs as the caller (SECURITY INVOKER) with a pinned search_path.
 CREATE OR REPLACE FUNCTION public.pospay_salon_payout_guard()
 RETURNS trigger
@@ -215,6 +219,14 @@ SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $func$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.origin = 'salon' AND NEW.status <> 'draft' THEN
+      RAISE EXCEPTION 'A salon statement may not be created as a % row: it is created as a draft (statement %)', NEW.status, NEW.id
+        USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF NEW.origin IS DISTINCT FROM OLD.origin THEN
     RAISE EXCEPTION 'The origin of a payout is immutable (payout %)', OLD.id
       USING ERRCODE = '42501';
@@ -287,7 +299,7 @@ BEGIN
       AND tgrelid = 'public.commission_payouts'::regclass
   ) THEN
     CREATE TRIGGER salon_payout_guard_trigger
-      BEFORE UPDATE ON public.commission_payouts
+      BEFORE INSERT OR UPDATE ON public.commission_payouts
       FOR EACH ROW EXECUTE FUNCTION public.pospay_salon_payout_guard();
   END IF;
 END $$;

@@ -20,6 +20,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import {
@@ -357,13 +358,14 @@ async function insertSalonStatement(input: {
   const id = input.id ?? randomUUID()
   const approved = input.status !== 'draft'
   const paid = input.status === 'paid'
+  // A salon statement is CREATED as a draft: the lifecycle of the station is
+  // DRAFT, then APPROVED, then PAID (P2-4 of the third review).
   await fixture.query(
     'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
       " currency, period_start, period_end, edition, status, commissions_count, total_amount," +
-      " created_by, created_at, approved_by, approved_at, disposition, paid_by, paid_at," +
-      ' payment_method, payment_reference, settled_amount, auto_posted, posting_note)' +
-      " VALUES ($1, $2, 'salon', $3, $4, $5, 'KWD', $6::date, $7::date, $8, $9, 1, $10, $11," +
-      " '2026-12-01T07:00:00.000Z', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+      " created_by, created_at)" +
+      " VALUES ($1, $2, 'salon', $3, $4, $5, 'KWD', $6::date, $7::date, $8, 'draft', 1, $9, $10," +
+      " '2026-12-01T07:00:00.000Z')",
     [
       id,
       input.tenantId ?? ids.tenantA,
@@ -373,21 +375,44 @@ async function insertSalonStatement(input: {
       input.periodStart,
       input.periodEnd,
       input.edition ?? 1,
-      input.status,
       input.totalAmount,
       input.createdBy ?? ids.managerA,
-      approved ? ids.managerA : null,
-      approved ? '2026-12-01T07:00:00.000Z' : null,
-      approved ? (input.disposition ?? 'payable') : null,
-      paid ? ids.payerA : null,
-      paid ? '2026-12-01T08:00:00.000Z' : null,
-      paid ? 'bank_transfer' : null,
-      paid ? 'BANK-20261201-018' : null,
-      paid ? input.totalAmount : null,
-      paid ? false : null,
-      paid ? 'posting skipped: auto-post off' : null,
     ],
   )
+
+  if (approved) {
+    await fixture.query(
+      'UPDATE public.commission_payouts SET status = $1, approved_by = $2, approved_at = $3,' +
+        ' disposition = $4 WHERE id = $5',
+      [
+        'approved',
+        ids.managerA,
+        '2026-12-01T07:00:00.000Z',
+        input.disposition ?? 'payable',
+        id,
+      ],
+    )
+  }
+
+  if (paid) {
+    await fixture.query(
+      'UPDATE public.commission_payouts SET status = $1, paid_by = $2, paid_at = $3,' +
+        ' payment_method = $4, payment_reference = $5, settled_amount = $6, auto_posted = $7,' +
+        ' posting_note = $8 WHERE id = $9',
+      [
+        'paid',
+        ids.payerA,
+        '2026-12-01T08:00:00.000Z',
+        'bank_transfer',
+        'BANK-20261201-018',
+        input.totalAmount,
+        false,
+        'posting skipped: auto-post off',
+        id,
+      ],
+    )
+  }
+
   return id
 }
 
@@ -1245,6 +1270,71 @@ describe('station 4.6 US2: the approval contract of the salon commission stateme
 
     // The conflict is a stale review, never a failure of the server.
     expect(result.kind).toBe('stale_review')
+
+    // The header and the membership of the statement are exactly what they
+    // were: the conflict happened at the claim, and nothing survived it.
+    expect(await headerOf(draft.id)).toEqual(headerBefore)
+    const membershipAfter = await membershipIdentityOf(draft.id)
+    expect(membershipAfter.length).toBe(membershipBefore.length)
+    expect(membershipAfter.map((line) => line.id)).toEqual(membershipBefore.map((line) => line.id))
+    expect(membershipAfter.every((line) => line.claimed === false)).toBe(true)
+  })
+
+  it('recovers the transaction of a real conflict of the claim', async () => {
+    await actAs(ids.managerA, ids.tenantA)
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await earn(ids.stylistA, ids.branchKuwait, '125.000')
+    fixture.setOperationInstant('2026-12-15T07:00:00.000Z')
+
+    const draft = await prepareDraft({ userId: ids.stylistA, month: '2026-11' })
+    const headerBefore = await headerOf(draft.id)
+    const membershipBefore = await membershipIdentityOf(draft.id)
+    expect(membershipBefore.length).toBeGreaterThan(0)
+
+    // Another statement of the company already claimed the event of the
+    // draft: the claim of the approval is a REAL violation of the unique
+    // index of the database, and PostgreSQL aborts the transaction itself.
+    const lines = await linesOf(draft.id)
+    const eventId = lines.find((line) => line.event_id !== null)?.event_id
+    expect(eventId).toBeTruthy()
+
+    const other = await insertSalonStatement({
+      payoutNo: 'PAY-000841',
+      userId: ids.stylistA,
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+      status: 'draft',
+      totalAmount: '12.500',
+    })
+    await fixture.query(
+      'INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, claimed)' +
+        ' VALUES ($1, $2, $3, true)',
+      [ids.tenantA, other, eventId],
+    )
+
+    const result = await fixture.inTenantTransaction(ids.tenantA, '*', async (tx) => {
+      const decision = await approveSalonStatement(tx, {
+        tenantId: ids.tenantA,
+        actorId: ids.managerA,
+        statementId: draft.id,
+        reviewDigest: draft.reviewDigest,
+      })
+
+      // The transaction of the caller is usable again: the statement is read
+      // inside the same transaction, after the conflict.
+      const read = await tx.execute(sql`
+        SELECT status FROM public.commission_payouts WHERE id = ${draft.id}
+      `)
+      return { decision, read }
+    })
+
+    // The conflict is a stale review, never a failure of the server.
+    expect(result.decision.kind).toBe('stale_review')
+
+    // The transaction was restored: the read after the conflict answered, and
+    // the statement is the draft it was.
+    const rows = (result.read as unknown as { rows?: Array<{ status: string }> }).rows ?? []
+    expect(rows[0]?.status).toBe('draft')
 
     // The header and the membership of the statement are exactly what they
     // were: the conflict happened at the claim, and nothing survived it.

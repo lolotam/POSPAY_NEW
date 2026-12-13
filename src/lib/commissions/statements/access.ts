@@ -123,7 +123,9 @@ async function effectivePermissionRefusal(
 ): Promise<NextResponse | null> {
   const decision = await requireFreshPermission(db, {
     permission: salonStatementPermission(surface),
-    userId: session.user.id,
+    // The id of the person is the row the helper reads; the account is the
+    // fallback of a session that carries no id of its own.
+    userId: session.user.id || null,
     accountId: session.user.accountId ?? null,
   })
 

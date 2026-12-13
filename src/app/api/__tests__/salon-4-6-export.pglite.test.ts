@@ -381,13 +381,14 @@ async function seedStatement(input: SeedInput): Promise<string> {
   const id = randomUUID()
   const approved = input.status !== 'draft'
   const paid = input.status === 'paid'
+  // The lifecycle of the station: a salon statement is CREATED as a draft,
+  // APPROVED afterwards and PAID last (P2-4 of the third review).
   await fixture.query(
     'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
       ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-      ' created_by, created_at, approved_by, approved_at, disposition, paid_by, paid_at,' +
-      ' payment_method, payment_reference, settled_amount, auto_posted, posting_note)' +
-      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $10, $11, $12, $13, $14,' +
-      ' $15::timestamptz, $16, $17::timestamptz, $18, $19, $20::timestamptz, $21, $22, $23, $24, $25)',
+      ' created_by, created_at)' +
+      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $10, \'draft\', 1, $11, $12,' +
+      ' $13::timestamptz)',
     [
       id,
       input.tenantId ?? ids.tenantA,
@@ -399,23 +400,40 @@ async function seedStatement(input: SeedInput): Promise<string> {
       input.periodStart ?? '2026-11-01',
       input.periodEnd ?? '2026-11-30',
       input.edition ?? 1,
-      input.status,
-      1,
       input.totalAmount ?? '0.000',
       input.createdBy ?? ids.managerA,
       '2026-11-01T08:00:00.000Z',
-      approved ? (input.approvedBy ?? ids.managerA) : null,
-      approved ? (input.approvedAt ?? '2026-12-01T07:00:00.000Z') : null,
-      approved ? (input.disposition ?? 'payable') : null,
-      paid ? (input.paidBy ?? ids.payerA) : null,
-      paid ? (input.paidAt ?? '2026-12-01T08:00:00.000Z') : null,
-      paid ? 'bank_transfer' : null,
-      paid ? (input.paymentReference ?? 'BANK-20261101-001') : null,
-      paid ? (input.settledAmount ?? input.totalAmount ?? '0.000') : null,
-      paid ? (input.autoPosted ?? false) : null,
-      paid ? (input.postingNote ?? null) : null,
     ],
   )
+  if (approved) {
+    await fixture.query(
+      "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+        " approved_at = $3::timestamptz, disposition = $4 WHERE id = $1",
+      [
+        id,
+        input.approvedBy ?? ids.managerA,
+        input.approvedAt ?? '2026-12-01T07:00:00.000Z',
+        input.disposition ?? 'payable',
+      ],
+    )
+  }
+  if (paid) {
+    const autoPosted = input.autoPosted ?? false
+    await fixture.query(
+      "UPDATE public.commission_payouts SET status = 'paid', paid_by = $2," +
+        " paid_at = $3::timestamptz, payment_method = 'bank_transfer', payment_reference = $4," +
+        ' settled_amount = $5, auto_posted = $6, posting_note = $7 WHERE id = $1',
+      [
+        id,
+        input.paidBy ?? ids.payerA,
+        input.paidAt ?? '2026-12-01T08:00:00.000Z',
+        input.paymentReference ?? 'BANK-20261101-001',
+        input.settledAmount ?? input.totalAmount ?? '0.000',
+        autoPosted,
+        input.postingNote ?? (autoPosted ? null : 'posting skipped: auto-post off'),
+      ],
+    )
+  }
   return id
 }
 

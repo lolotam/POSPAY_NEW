@@ -154,13 +154,21 @@ describe('cascadeDeleteTenant removes the salon commission ledger of the company
       // proves the erasure order, not the preparation.
       "INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name," +
         ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-        ' created_by, created_at, approved_by, approved_at, disposition) VALUES' +
+        ' created_by, created_at) VALUES' +
         " ('" + CARRIED_STATEMENT_ID + "', '" + TENANT_ID + "', 'salon', 'PAY-000001', '" + USER_ID + "', 'One'," +
-        " 'KWD', '2026-10-01', '2026-10-31', 1, 'approved', 1, '-3.000'," +
-        " '" + USER_ID + "', '2026-11-01T08:00:00.000Z', '" + USER_ID + "', '2026-11-02T08:00:00.000Z', 'carry_forward')," +
+        " 'KWD', '2026-10-01', '2026-10-31', 1, 'draft', 1, '-3.000'," +
+        " '" + USER_ID + "', '2026-11-01T08:00:00.000Z')," +
         " ('" + STATEMENT_ID + "', '" + TENANT_ID + "', 'salon', 'PAY-000002', '" + USER_ID + "', 'One'," +
-        " 'KWD', '2026-11-01', '2026-11-30', 1, 'approved', 1, '-2.990'," +
-        " '" + USER_ID + "', '2026-11-01T08:00:00.000Z', '" + USER_ID + "', '2026-11-02T08:00:00.000Z', 'payable')",
+        " 'KWD', '2026-11-01', '2026-11-30', 1, 'draft', 1, '-2.990'," +
+        " '" + USER_ID + "', '2026-11-01T08:00:00.000Z')",
+      // The lifecycle of the station: a salon statement is CREATED as a draft
+      // and APPROVED afterwards (P2-4 of the third review).
+      "UPDATE public.commission_payouts SET status = 'approved', approved_by = '" + USER_ID + "'," +
+        " approved_at = '2026-11-02T08:00:00.000Z', disposition = 'carry_forward'" +
+        " WHERE id = '" + CARRIED_STATEMENT_ID + "'",
+      "UPDATE public.commission_payouts SET status = 'approved', approved_by = '" + USER_ID + "'," +
+        " approved_at = '2026-11-02T08:00:00.000Z', disposition = 'payable'" +
+        " WHERE id = '" + STATEMENT_ID + "'",
       "INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed) VALUES" +
         " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', '" + EARN_ID + "', NULL, true)," +
         " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', NULL, '" + CARRIED_STATEMENT_ID + "', true)",

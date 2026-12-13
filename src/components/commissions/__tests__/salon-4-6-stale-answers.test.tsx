@@ -13,6 +13,8 @@
  * exists instead of showing an empty list.
  */
 
+import fs from 'node:fs'
+import path from 'node:path'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -123,6 +125,22 @@ function statementBody(page: number, pageSize: number) {
     approval: null,
     reviewDigest: '3132333435363738393031323334353637383930313233343536373839303132',
   }
+}
+
+/** The message of one key of the catalog of the station. */
+function message(key: string): string {
+  const file = path.join(process.cwd(), 'messages', 'en', 'commissions.json')
+  const catalog = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+  const value = key
+    .split('.')
+    .reduce<unknown>(
+      (node, part) => (node as Record<string, unknown> | undefined)?.[part],
+      catalog,
+    )
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error('messages/en/commissions.json must define ' + key)
+  }
+  return value
 }
 
 /** The control of the pager that moves the screen to a numbered page. */
@@ -298,5 +316,143 @@ describe('station 4.6 P2-4: a late answer never rolls the screen back', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.getByText('+51.000')).toBeInTheDocument()
     expect(screen.queryByText('+26.000')).toBeNull()
+  })
+})
+
+describe('station 4.6 P2-5: the completion of an operation refreshes the page the reader is on', () => {
+  const originalFetch = global.fetch
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('refreshes the page of the queue the reader is on when a payment ends after the reader moved on', async () => {
+    const requested: number[] = []
+    let releasePayment: () => void = () => {}
+    const paymentAnswer = new Promise<void>((resolve) => {
+      releasePayment = resolve
+    })
+    let paymentDelivered: () => void = () => {}
+    const paymentSent = new Promise<void>((resolve) => {
+      paymentDelivered = resolve
+    })
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const parsed = new URL(url, 'http://localhost')
+
+      if (parsed.pathname.endsWith('/pay')) {
+        await paymentAnswer
+        paymentDelivered()
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: STATEMENT_ID, status: 'PAID' }),
+        } as Response
+      }
+
+      const page = Number(parsed.searchParams.get('page') ?? '1')
+      const pageSize = Number(parsed.searchParams.get('pageSize') ?? '25')
+      requested.push(page)
+      const first = (page - 1) * pageSize
+      const items = Array.from({ length: 60 }, (_, index) => queueItem(index + 1)).slice(
+        first,
+        first + pageSize,
+      )
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ items, page, pageSize, total: 60 }),
+      } as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<CommissionSettlementsScreen />)
+    expect(await screen.findByText('PAY-000001')).toBeInTheDocument()
+
+    // The payer opens the statement and confirms the payment; the answer of
+    // the payment is on its way.
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: message('salonStatements.actions.open') }))[0],
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('salonStatements.settlement.pay') }),
+    )
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'BANK-20261201-018' } })
+    fireEvent.click(
+      screen.getByRole('button', { name: message('salonStatements.settlement.confirm') }),
+    )
+
+    // The reader moves to the second page while the payment is on its way.
+    fireEvent.click(pageControl(2))
+    await waitFor(() => expect(requested).toContain(2))
+    const before = requested.length
+
+    // The payment ends now: the screen refreshes the page the reader is on,
+    // and not the page the payment was started from.
+    releasePayment()
+    await paymentSent
+    await waitFor(() => expect(requested.length).toBeGreaterThan(before))
+    expect(requested[requested.length - 1]).toBe(2)
+  })
+
+  it('refreshes the page of the evidence the reader is on when an approval ends after the reader moved on', async () => {
+    const requested: number[] = []
+    let releaseApproval: () => void = () => {}
+    const approvalAnswer = new Promise<void>((resolve) => {
+      releaseApproval = resolve
+    })
+    let approvalDelivered: () => void = () => {}
+    const approvalSent = new Promise<void>((resolve) => {
+      approvalDelivered = resolve
+    })
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const parsed = new URL(url, 'http://localhost')
+
+      if (parsed.pathname.endsWith('/approve')) {
+        await approvalAnswer
+        approvalDelivered()
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: STATEMENT_ID, status: 'APPROVED' }),
+        } as Response
+      }
+
+      const page = Number(parsed.searchParams.get('page') ?? '1')
+      const pageSize = Number(parsed.searchParams.get('pageSize') ?? '25')
+      requested.push(page)
+      return {
+        ok: true,
+        status: 200,
+        json: async () => statementBody(page, pageSize),
+      } as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<SalonStatementDetailScreen />)
+    expect(await screen.findByText('+1.000')).toBeInTheDocument()
+
+    // The reviewer approves the statement; the answer of the approval is on
+    // its way.
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('salonStatements.approval.confirm') }),
+    )
+
+    // The reader moves to the second page of the evidence while the approval
+    // is on its way.
+    fireEvent.click(pageControl(2))
+    await waitFor(() => expect(requested).toContain(2))
+    const before = requested.length
+
+    // The approval ends now: the screen refreshes the page the reader is on,
+    // and not the page the approval was started from.
+    releaseApproval()
+    await approvalSent
+    await waitFor(() => expect(requested.length).toBeGreaterThan(before))
+    expect(requested[requested.length - 1]).toBe(2)
   })
 })

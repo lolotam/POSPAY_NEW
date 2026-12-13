@@ -223,9 +223,9 @@ async function seedApproved(input: {
   await fixture.query(
     'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
       ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-      ' created_by, created_at, approved_by, approved_at, disposition)' +
-      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $17, $10, 1, $11, $12,' +
-      ' $13::timestamptz, $14, $15::timestamptz, $16)',
+      ' created_by, created_at)' +
+      " VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $10, 'draft', 1, $11, $12," +
+      ' $13::timestamptz)',
     [
       id,
       ids.tenantA,
@@ -236,15 +236,18 @@ async function seedApproved(input: {
       'KWD',
       '2026-11-01',
       '2026-11-30',
-      'approved',
+      input.edition ?? 1,
       input.totalAmount,
       ids.managerA,
       '2026-11-01T08:00:00.000Z',
-      ids.managerA,
-      '2026-12-01T07:00:00.000Z',
-      'payable',
-      input.edition ?? 1,
     ],
+  )
+  // The lifecycle of the station: a salon statement is CREATED as a draft and
+  // APPROVED afterwards (P2-4 of the third review).
+  await fixture.query(
+    "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+      " approved_at = $3::timestamptz, disposition = 'payable' WHERE id = $1",
+    [id, ids.managerA, '2026-12-01T07:00:00.000Z'],
   )
   return id
 }
@@ -332,7 +335,8 @@ const LOCK_PROBE = [
   'CREATE FUNCTION public.salon46_probe_payout_locks() RETURNS trigger LANGUAGE plpgsql AS $fn$',
   'BEGIN',
   '  INSERT INTO public.salon46_lock_probe (seq, moment, voucher_type, locked_relations)',
-  "  VALUES (nextval('public.salon46_lock_probe_seq'), 'statement_paid', NULL," +
+  "  VALUES (nextval('public.salon46_lock_probe_seq')," +
+    "    CASE WHEN NEW.status = 'paid' THEN 'statement_paid' ELSE 'statement_updated' END, NULL," +
     '    public.salon46_locked_relations());',
   '  RETURN NEW;',
   'END',

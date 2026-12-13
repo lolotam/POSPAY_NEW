@@ -156,12 +156,16 @@ function assertAccountCurrency(account: ExactGLAccountRow, currency: string, rol
  * instead of being bypassed: the company turned the method off, and a
  * settlement may not settle through a method the company does not use.
  *
- * A mapping that names no account is no mapping at all: the configured bank
- * default of the company answers then. There is no third answer: the first
- * active bank of the company is not a configuration of the settlement, so a
- * company that configured no bank account is refused (409
- * ACCOUNTING_CONFIGURATION_REQUIRED) instead of settling into a bank it never
- * chose (P1-2 of the review of the station).
+ * A mapping that names no account is a broken configuration: the company
+ * bound the transfer to a method that has no account, and the settlement is
+ * refused (409 ACCOUNTING_CONFIGURATION_REQUIRED) instead of falling back to
+ * another bank the company never chose for it (P1-4 of the third review).
+ *
+ * Without a mapping at all, the configured bank default of the company
+ * answers. There is no third answer: the first active bank of the company is
+ * not a configuration of the settlement, so a company that configured no bank
+ * account is refused (409 ACCOUNTING_CONFIGURATION_REQUIRED) instead of
+ * settling into a bank it never chose (P1-2 of the review of the station).
  *
  * The mapping is LOCKED: the account the transfer leaves is fixed for the
  * rest of the transaction, so a change of the payment method waits for the
@@ -190,6 +194,15 @@ async function resolveBankAccountId(
     if (!mapping.is_enabled) {
       throw new AccountingConfigurationError(
         'The bank transfer method of the company is disabled',
+      )
+    }
+    // A mapping that names no account is a broken configuration of the
+    // company: it bound the transfer to a method that has no account. The
+    // settlement may not fall back to another bank the company never chose
+    // for it (P1-4 of the third review).
+    if (!mapping.default_account_id) {
+      throw new AccountingConfigurationError(
+        'The bank transfer method of the company names no account',
       )
     }
     candidate = mapping.default_account_id
@@ -341,7 +354,10 @@ export async function postSalonSettlementVoucher(
         assertAccountCurrency(row, currency, 'commission cost')
       }),
       accountExpectation(bankId, 'bank', (row) => {
-        if (row.account_type !== 'bank') {
+        // The account the transfer leaves is an asset of the company and a
+        // bank account: a row that carries another root type is not a bank,
+        // whatever its account type says (P1-4 of the third review).
+        if (row.account_type !== 'bank' || row.root_type !== 'asset') {
           throw new AccountingConfigurationError(
             'A bank transfer may never settle into an account that is not a bank account',
           )

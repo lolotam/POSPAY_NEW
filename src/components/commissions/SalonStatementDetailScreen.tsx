@@ -84,15 +84,22 @@ export function SalonStatementDetailScreen() {
   // overwrites the answer of a newer one, so the evidence always shows the
   // page the reader asked for last (P2-4 of the review of the station).
   const request = useRef(0)
+  // The page of the evidence the reader is on NOW. An approval that ends after
+  // the reader moved to another page refreshes the page the reader is on, and
+  // not the page the approval was started from (P2-5 of the third review).
+  const eventsPageRef = useRef(eventsPage)
+  const eventsPageSizeRef = useRef(eventsPageSize)
+  eventsPageRef.current = eventsPage
+  eventsPageSizeRef.current = eventsPageSize
 
-  const load = useCallback(async () => {
+  const loadPage = useCallback(async (targetPage: number, targetSize: number) => {
     if (!id) return
     const answer = request.current + 1
     request.current = answer
     setLoading(true)
     try {
       const response = await fetch(
-        `/api/salon-statements/${id}?page=${eventsPage}&pageSize=${eventsPageSize}`,
+        `/api/salon-statements/${id}?page=${targetPage}&pageSize=${targetSize}`,
       )
       // The answer of an older request is late: it is dropped.
       if (answer !== request.current) return
@@ -115,10 +122,10 @@ export function SalonStatementDetailScreen() {
       // The answer of an older request is late: it is dropped.
       if (answer !== request.current) return
 
-      const size = Math.max(1, body.events?.pageSize ?? eventsPageSize)
+      const size = Math.max(1, body.events?.pageSize ?? targetSize)
       const total = body.events?.total ?? 0
       const pages = Math.max(1, Math.ceil(total / size))
-      const answeredPage = body.events?.page ?? eventsPage
+      const answeredPage = body.events?.page ?? targetPage
 
       // The evidence shrank while the reader was on its last page: the page is
       // gone, and the screen returns to the last page that exists instead of
@@ -132,7 +139,7 @@ export function SalonStatementDetailScreen() {
       setDetail(body)
       // The answer is the authority on the pagination of the evidence.
       setEventsPage(answeredPage)
-      setEventsPageSize(body.events?.pageSize ?? eventsPageSize)
+      setEventsPageSize(body.events?.pageSize ?? targetSize)
       setState('ready')
     } catch {
       if (answer !== request.current) return
@@ -141,7 +148,19 @@ export function SalonStatementDetailScreen() {
     } finally {
       if (answer === request.current) setLoading(false)
     }
-  }, [eventsPage, eventsPageSize, id])
+  }, [id])
+
+  const load = useCallback(
+    () => loadPage(eventsPage, eventsPageSize),
+    [loadPage, eventsPage, eventsPageSize],
+  )
+
+  // The completion of an approval refreshes the page the reader is on now, and
+  // never the page the approval was started from (P2-5 of the third review).
+  const refresh = useCallback(
+    () => loadPage(eventsPageRef.current, eventsPageSizeRef.current),
+    [loadPage],
+  )
 
   useRealtimeData(load, { entityType: 'commission-payout', enabled: id !== '' })
 
@@ -358,8 +377,8 @@ export function SalonStatementDetailScreen() {
               earliestApprovalAt: detail.earliestApprovalAt,
             }}
             showIdentity={false}
-            onRefresh={() => void load()}
-            onApproved={() => void load()}
+            onRefresh={() => void refresh()}
+            onApproved={() => void refresh()}
           />
 
           <StatementEvidence events={detail.events} />

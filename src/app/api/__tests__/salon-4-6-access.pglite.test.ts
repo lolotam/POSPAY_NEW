@@ -425,31 +425,34 @@ describe('station 4.6 foundation: the access and replay boundaries of the salon 
   }): Promise<string> {
     const id = randomUUID()
     const approved = (input.status ?? 'approved') === 'approved'
+    // The lifecycle of the station: a salon statement is CREATED as a draft and
+    // APPROVED afterwards (P2-4 of the third review).
     await fixture.query(
       'INSERT INTO public.commission_payouts (id, tenant_id, origin, payout_no, user_id, employee_name,' +
         ' currency, period_start, period_end, edition, status, commissions_count, total_amount,' +
-        ' created_by, created_at, approved_by, approved_at, disposition)' +
-        ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, 1, $10, 1, $11, $12,' +
-        ' $13::timestamptz, $14, $15::timestamptz, $16)',
+        ' created_by, created_at)' +
+        " VALUES ($1, $2, 'salon', $3, $4, $5, 'KWD', $6::date, $7::date, 1, 'draft', 1, $8, $9," +
+        ' $10::timestamptz)',
       [
         id,
         input.tenantId ?? ids.tenantA,
-        'salon',
         input.payoutNo,
         input.userId ?? ids.stylistA2,
         input.employeeName ?? 'Stylist Two',
-        'KWD',
         input.periodStart ?? '2026-09-01',
         input.periodEnd ?? '2026-09-30',
-        approved ? 'approved' : 'draft',
         input.totalAmount,
         input.createdBy ?? ids.managerA,
         '2026-11-01T08:00:00.000Z',
-        approved ? (input.createdBy ?? ids.managerA) : null,
-        approved ? '2026-12-01T07:00:00.000Z' : null,
-        approved ? 'payable' : null,
       ],
     )
+    if (approved) {
+      await fixture.query(
+        "UPDATE public.commission_payouts SET status = 'approved', approved_by = $2," +
+          " approved_at = $3::timestamptz, disposition = 'payable' WHERE id = $1",
+        [id, input.createdBy ?? ids.managerA, '2026-12-01T07:00:00.000Z'],
+      )
+    }
     return id
   }
 
