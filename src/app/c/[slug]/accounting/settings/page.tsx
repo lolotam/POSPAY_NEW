@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
@@ -103,6 +104,7 @@ const defaultSettings: AccountingSettings = {
 
 function AccountingSettingsPageInner() {
   const t = useTranslations('accounting')
+  const formatting = useFormatting()
   const [settings, setSettings] = useState<AccountingSettings>(defaultSettings)
   const [savedSettings, setSavedSettings] = useState<AccountingSettings>(defaultSettings)
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -282,7 +284,7 @@ function AccountingSettingsPageInner() {
                 .filter((fy) => !fy.isClosed)
                 .map((fy) => (
                   <option key={fy.id} value={fy.id}>
-                    {fy.name} (<bdi dir="ltr">{new Date(fy.startDate).toLocaleDateString()} - {new Date(fy.endDate).toLocaleDateString()}</bdi>)
+                    {fy.name} (<bdi dir="ltr">{formatting.formatCivilDate(fy.startDate)} - {formatting.formatCivilDate(fy.endDate)}</bdi>)
                   </option>
                 ))}
             </select>

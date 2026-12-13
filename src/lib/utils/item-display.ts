@@ -8,6 +8,8 @@
  * - Restaurant: Name only (menu items)
  */
 
+const stockQuantity = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 })
+
 export interface ItemDisplayFields {
   name: string
   barcode?: string | null
@@ -72,12 +74,12 @@ export interface SearchableItem extends ItemDisplayFields {
 export function buildItemSearchOption(
   item: SearchableItem,
   businessType?: string | null,
-  options?: { showStock?: boolean; useCostPrice?: boolean; stockLabel?: (count: number) => string }
+  options?: { showStock?: boolean; useCostPrice?: boolean; stockLabel?: (count: number) => string; formatStock?: (quantity: string) => string }
 ): { value: string; label: string; data: Record<string, unknown> } {
   const label = formatItemLabel(item, businessType)
-  const stockCount = options?.showStock && item.availableStock ? parseFloat(item.availableStock) : null
-  const stockSuffix = stockCount !== null
-    ? ` (${stockCount.toFixed(0)} ${options?.stockLabel ? options.stockLabel(stockCount) : 'avail'})`
+  const stock = options?.showStock ? item.availableStock : null
+  const stockSuffix = stock
+    ? ` (${options?.formatStock?.(stock) ?? stockQuantity.format(Number(stock))} ${options?.stockLabel?.(Number(stock)) ?? 'avail'})`
     : ''
 
   return {

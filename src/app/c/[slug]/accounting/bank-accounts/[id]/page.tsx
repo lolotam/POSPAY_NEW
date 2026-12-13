@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
@@ -79,6 +80,7 @@ interface ReconciliationSummary {
 
 function BankAccountDetailPageInner() {
   const t = useTranslations('accountingDocs')
+  const formatting = useFormatting()
 
   // The stored status code stays untouched; only its display label is translated.
   const statusColors: Record<string, string> = {
@@ -740,7 +742,7 @@ function BankAccountDetailPageInner() {
                         className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors"
                       >
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg whitespace-nowrap">
-                          <bdi dir="ltr">{new Date(txn.transactionDate).toLocaleDateString()}</bdi>
+                          <bdi dir="ltr">{formatting.formatCivilDate(txn.transactionDate)}</bdi>
                         </td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg max-w-xs truncate">
                           {txn.description}

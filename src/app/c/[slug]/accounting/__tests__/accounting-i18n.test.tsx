@@ -1,4 +1,5 @@
-import { screen, within, fireEvent, waitFor } from '@testing-library/react'
+import { act, screen, within, fireEvent, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
 const mockPush = jest.fn()
@@ -12,6 +13,7 @@ jest.mock('next/server', () => ({
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
   useParams: () => ({ slug: 'test-shop' }),
+  useSearchParams: () => new URLSearchParams(),
 }))
 
 jest.mock('next-auth/react', () => ({
@@ -33,6 +35,7 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import ModesOfPaymentPage from '@/app/c/[slug]/accounting/modes-of-payment/page'
 import NewBudgetPage from '@/app/c/[slug]/accounting/budgets/new/page'
+import GeneralLedgerPage from '@/app/c/[slug]/accounting/general-ledger/page'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -111,8 +114,29 @@ const COST_CENTER = {
   isActive: true,
 }
 
+const LEDGER_ENTRY = {
+  id: 'entry-1',
+  postingDate: '2026-01-05',
+  accountNumber: '001100',
+  accountName: 'Ledger Cash',
+  debit: '-1234.567',
+  credit: '0.000',
+  voucherType: 'journal_entry',
+  voucherNumber: 'JV-0001',
+}
+
 const mockFetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : String(input)
+
+  if (url.includes('/api/accounting/gl-entries')) {
+    return {
+      ok: true,
+      json: async () => ({
+        data: [LEDGER_ENTRY],
+        pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+      }),
+    }
+  }
 
   if (url.includes('/api/accounting/modes-of-payment')) {
     return {
@@ -146,6 +170,39 @@ const mockFetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) =
 beforeEach(() => {
   mockFetch.mockClear()
   global.fetch = mockFetch as unknown as typeof fetch
+})
+
+it.each(['ar', 'en'] as const)('formats ledger civil dates and retains signed amounts in %s', async (locale) => {
+  renderWithIntl(
+    <CompanyContextProvider value={{ ...BASE_COMPANY, dateFormat: 'DD.MM.YYYY', timezone: 'America/Los_Angeles' }}>
+      <GeneralLedgerPage />
+    </CompanyContextProvider>,
+    { locale },
+  )
+  const row = within((await screen.findByText(LEDGER_ENTRY.accountName)).closest('tr')!)
+  expect(row.getByText('05.01.2026')).toBeInTheDocument()
+  expect(row.getByText(/-1,234\.567/)).toBeInTheDocument()
+  expect(row.getByText('001100')).toBeInTheDocument()
+})
+
+it('keeps the ledger voucher filter machine value and returns focus to its trigger', async () => {
+  const user = userEvent.setup()
+  renderWithIntl(
+    <CompanyContextProvider value={BASE_COMPANY}>
+      <GeneralLedgerPage />
+    </CompanyContextProvider>,
+  )
+
+  const voucher = await screen.findByRole('combobox', { name: 'All Types' })
+  act(() => voucher.focus())
+  await user.keyboard('{Enter}')
+  await user.click(await screen.findByRole('option', { name: 'Journal Entry' }))
+  await waitFor(() => expect(mockFetch.mock.calls.some(
+    ([input]) => String(input).includes('voucherType=journal_entry'),
+  )).toBe(true))
+  expect(voucher).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(voucher).toHaveTextContent('All Types')
 })
 
 function renderList(locale: 'en' | 'ar') {

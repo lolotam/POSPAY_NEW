@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
 import { Plus, Pencil, Trash2, Calendar, Clock } from 'lucide-react'
@@ -45,6 +46,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function TestDrivesPage() {
+  const formatting = useFormatting()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   // Modal states
@@ -211,12 +213,12 @@ export default function TestDrivesPage() {
                       <Calendar size={14} className="text-pp-fg-muted flex-shrink-0" />
                       <div>
                         <div className="font-medium text-pp-fg">
-                          {new Date(td.scheduledDate).toLocaleDateString()}
+                          {formatting.formatCivilDate(td.scheduledDate)}
                         </div>
                         {td.scheduledTime && (
                           <div className="text-xs text-pp-fg-muted flex items-center gap-1">
                             <Clock size={10} />
-                            {td.scheduledTime}
+                            {formatting.formatWallTime(td.scheduledTime)}
                           </div>
                         )}
                       </div>

@@ -57,6 +57,37 @@ interface TestRow extends Record<string, unknown> {
 }
 
 describe('EditableGrid — rows, grouping, totals, and manual save', () => {
+  it.each(['en', 'ar'] as const)('groups the visible row count in %s', (locale) => {
+    const data = Array.from({ length: 1234 }, (_, index) => ({
+      id: String(index),
+      group: 'Stock',
+    }))
+    renderWithIntl(
+      <EditableGrid<TestRow>
+        columns={[{ key: 'id', label: 'ID', type: 'readonly' }]}
+        data={data}
+        groupBy="group"
+        onChange={jest.fn()}
+      />,
+      { locale },
+    )
+
+    expect(within(screen.getByRole('table')).getByText('(1,234', { exact: false })).toBeInTheDocument()
+  })
+
+  it('keeps grouped rows in valid table sections', () => {
+    const { container } = renderWithIntl(
+      <EditableGrid<TestRow>
+        columns={[{ key: 'id', label: 'ID', type: 'readonly' }]}
+        data={[{ id: '1', group: 'Stock' }]}
+        groupBy="group"
+        onChange={jest.fn()}
+      />,
+    )
+
+    expect(container.querySelector('tbody tbody')).toBeNull()
+  })
+
   describe('add, delete and reorder', () => {
     it('awaits zero-arg onRowAdd, appends once, and focuses first eligible column after 50ms', async () => {
       jest.useFakeTimers({ doNotFake: ['performance'] })
@@ -326,7 +357,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
       const groupBBtn = screen.getByRole('button', { name: /Grp:B\(2\)/ })
       const groupABtn = screen.getByRole('button', { name: /Grp:A\(1\)/ })
       expect(groupBBtn).toHaveTextContent('(2 items)')
-      expect(groupABtn).toHaveTextContent('(1 items)')
+      expect(groupABtn).toHaveTextContent('(1 item)')
       expect(screen.queryByText(/__ungrouped__/)).not.toBeInTheDocument()
       expect(screen.getByText('Ungrouped')).toBeInTheDocument()
 

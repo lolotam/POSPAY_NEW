@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect } from 'react'
@@ -48,6 +49,7 @@ const emptyForm = {
 
 function PeriodClosingPageInner() {
   const t = useTranslations('accounting')
+  const formatting = useFormatting()
   const params = useParams()
   const _slug = params.slug as string
   const { currency } = useCurrency()
@@ -264,7 +266,7 @@ function PeriodClosingPageInner() {
                     <span className="font-medium text-pp-fg whitespace-nowrap">{v.fiscalYearName}</span>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
-                    <bdi dir="ltr">{new Date(v.closingDate).toLocaleDateString()}</bdi>
+                    <bdi dir="ltr">{formatting.formatCivilDate(v.closingDate)}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                     {v.closingAccountName}

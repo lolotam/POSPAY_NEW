@@ -105,12 +105,14 @@ export async function GET(
           assignedUser: { columns: { id: true, fullName: true, email: true, role: true } },
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           services: {
+            where: eq(workOrderServices.tenantId, tenantId),
             with: {
               serviceType: true,
               technician: { columns: { id: true, fullName: true, email: true, role: true } },
             },
           },
           parts: {
+            where: eq(workOrderParts.tenantId, tenantId),
             with: {
               item: true,
             },
@@ -152,6 +154,7 @@ export async function GET(
           })
           .from(warehouseStock)
           .where(and(
+            eq(warehouseStock.tenantId, tenantId),
             eq(warehouseStock.warehouseId, warehouseId),
             inArray(warehouseStock.itemId, stockItemIds)
           ))
@@ -169,8 +172,9 @@ export async function GET(
             totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
           })
           .from(warehouseStock)
-          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+          .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
           .where(and(
+            eq(warehouseStock.tenantId, tenantId),
             inArray(warehouseStock.itemId, stockItemIds),
             warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           ))
@@ -200,8 +204,8 @@ export async function GET(
           reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
         })
         .from(workOrderParts)
-        .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-        .where(woReservedWhere)
+        .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
+        .where(and(eq(workOrderParts.tenantId, tenantId), woReservedWhere))
         .groupBy(workOrderParts.itemId)
       for (const r of woReserved) {
         reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
@@ -211,7 +215,7 @@ export async function GET(
       const heldSalesWhere = warehouseId
         ? and(eq(heldSales.warehouseId, warehouseId), sql`${heldSales.expiresAt} > NOW()`)
         : sql`${heldSales.expiresAt} > NOW()`
-      const heldSalesData = await tenantDb.query.heldSales.findMany({ where: heldSalesWhere })
+      const heldSalesData = await tenantDb.query.heldSales.findMany({ where: and(eq(heldSales.tenantId, tenantId), heldSalesWhere) })
       for (const held of heldSalesData) {
         const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
         if (Array.isArray(cartItems)) {
@@ -248,9 +252,9 @@ export async function GET(
           reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
         })
         .from(insuranceEstimateItems)
-        .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-        .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
-        .where(estReservedWhere)
+        .innerJoin(insuranceEstimates, and(eq(insuranceEstimateItems.estimateId, insuranceEstimates.id), eq(insuranceEstimates.tenantId, tenantId)))
+        .leftJoin(warehouses, and(eq(insuranceEstimates.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+        .where(and(eq(insuranceEstimateItems.tenantId, tenantId), estReservedWhere))
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
         if (r.itemId) {
@@ -266,8 +270,9 @@ export async function GET(
             reservedQty: sql<string>`COALESCE(SUM(CAST(${stockTransferItems.quantity} AS DECIMAL)), 0)`,
           })
           .from(stockTransferItems)
-          .innerJoin(stockTransfers, eq(stockTransferItems.transferId, stockTransfers.id))
+          .innerJoin(stockTransfers, and(eq(stockTransferItems.transferId, stockTransfers.id), eq(stockTransfers.tenantId, tenantId)))
           .where(and(
+            eq(stockTransferItems.tenantId, tenantId),
             inArray(stockTransferItems.itemId, stockItemIds),
             eq(stockTransfers.fromWarehouseId, warehouseId),
             sql`${stockTransfers.status} IN ('approved', 'in_transit')`

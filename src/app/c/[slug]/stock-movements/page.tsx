@@ -6,6 +6,7 @@ import { ExternalLink, Download, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
+import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +54,7 @@ const typeColors: Record<string, string> = {
 
 export default function StockMovementsPage() {
   const t = useTranslations('inventory')
+  const formatting = useFormatting()
   const { tenantSlug, businessType } = useCompany()
   const stockModuleTerm = t(`business.${resolveBusinessType(businessType)}.stockModule`)
 
@@ -129,16 +131,6 @@ export default function StockMovementsPage() {
     defaultPageSize: 100,
     realtimeEnabled: false,
   })
-
-  function formatDate(dateString: string) {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
 
   function getReferenceLink(refType: string | null, refId: string | null): string | null {
     if (!refType || !refId) return null
@@ -279,7 +271,7 @@ export default function StockMovementsPage() {
                 return (
                   <tr key={movement.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
-                      {formatDate(movement.createdAt)}
+                      {formatting.formatDateTime(movement.createdAt)}
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="text-sm font-medium">{movement.itemName || '-'}</div>
@@ -302,7 +294,7 @@ export default function StockMovementsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-end font-mono">
-                      <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}</bdi>
+                      <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{formatting.formatQuantity(movement.quantity)}</bdi>
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       {refLink ? (

@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'No valid metric keys provided' }, { status: 400 })
       }
 
-      const results = await fetchMetrics(scopeOf(session), db, validKeys)
+      const results = await fetchMetrics(scopeOf(session), db, validKeys, session.user.tenantId)
       return NextResponse.json(results)
     })
   } catch (error) {

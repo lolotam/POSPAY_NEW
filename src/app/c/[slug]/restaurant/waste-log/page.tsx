@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Trash2, Calendar, TrendingDown, DollarSign, AlertTriangle, Download } from 'lucide-react'
@@ -85,6 +86,7 @@ const WASTE_UNITS = [
 // ============================================
 
 export default function WasteLogPage() {
+  const formatting = useFormatting()
   const { currency } = useCurrency()
   const { showExportDialog, openExport, closeExport } = useExport()
   const [showLogModal, setShowLogModal] = useState(false)
@@ -294,16 +296,6 @@ export default function WasteLogPage() {
   // HELPERS
   // ============================================
 
-  function formatDateTime(dateString: string) {
-    return new Date(dateString).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    })
-  }
-
   function getReasonBadgeColor(reason: string): string {
     switch (reason) {
       case 'Expired':
@@ -487,7 +479,7 @@ export default function WasteLogPage() {
                 wasteEntries.map((entry) => (
                   <tr key={entry.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 text-sm text-pp-fg-soft whitespace-nowrap">
-                      {formatDateTime(entry.createdAt)}
+                      {formatting.formatInstant(entry.createdAt)}
                     </td>
                     <td className="px-4 py-3">
                       <div className="text-sm font-medium text-pp-fg">{entry.itemName}</div>
@@ -498,7 +490,7 @@ export default function WasteLogPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft text-end whitespace-nowrap tabular-nums">
-                      {parseFloat(entry.quantity).toFixed(2)} {entry.unit}
+                      {formatting.formatQuantity(entry.quantity)} {entry.unit}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${getReasonBadgeColor(entry.reason)}`}>

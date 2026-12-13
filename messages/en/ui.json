@@ -71,7 +71,7 @@
     "toggleOptions": "Toggle options",
     "searching": "Searching...",
     "loading": "Loading...",
-    "resultsCount": "{countText} results",
+    "resultsCount": "{count, plural, =0 {No results} one {{countText} result} other {{countText} results}}",
     "noResults": "No results found",
     "noItems": "No items found",
     "typeToSearch": "Type to search..."
@@ -140,7 +140,7 @@
   "grid": {
     "addRow": "Add Row",
     "emptyMessage": "No items. Click \"Add Row\" to add one.",
-    "groupItemCount": "{countText} items",
+    "groupItemCount": "{count, plural, =0 {No items} one {{countText} item} other {{countText} items}}",
     "deleteRow": "Delete row",
     "unsavedChanges": "{count, plural, one {{countText} unsaved change} other {{countText} unsaved changes}}",
     "pendingDeletions": "{count, plural, one {{countText} pending deletion} other {{countText} pending deletions}}",

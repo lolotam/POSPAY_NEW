@@ -1788,3 +1788,226 @@ The OTP rate-limit regression initially returned 500 because its transport mock 
 Migration numbering validation passed for 160 existing files. The schema, migrations and both `common` and `nav` catalogues have zero diff. Live viewport measurements and cross-channel Playwright belong to Phase 11. Phase 10 used the company page DOM test and touch-target assertions without running the dev server.
 
 Final gates passed. TypeScript used `tsc --noEmit --incremental false -p .`. ESLint covered every changed or new TypeScript and TSX file with zero problems. The 60 bilingual `communications` keys and their placeholder lists match. `git diff --check` passed.
+
+## Phase 11 — Integration and delivery (2.7j)
+
+Working tree on `feat/i18n-2-7j`, based on `8f257e2147d4b8322d3fe4b9d535bf191c2dd1c9`. The owner assigned this implementation directly and limited local gates to changed-file ESLint and individually invoked Jest files with two workers. Browser execution, review, publication and post-merge operations remain with the delivery team.
+
+| Task | Result |
+| --- | --- |
+| T097 | Recursive key and nonempty-value checks cover all shipped catalogues. ICU argument signatures include nested branches and cover `ui`, `workspace`, `print` and `communications`. Plural assertions vary the numeric selector separately from the grouped display value. 36 catalogue tests and 12 plural tests passed. |
+| T098 | The [delivery register](STATION_2_7_DELIVERY_CALL_SITES.md) contains 2,392 call sites, of which 2,020 are outside tests. Its additional matches include shared helpers, date-fns imports, the live inline receipt and static legacy imports. The original T003 expression set counts 2,130 versus the refreshed T003 baseline of 2,070. Native date calls fell from 161 to 129, time calls from 34 to 22 and number locale calls from 182 to 139. The planning baseline of 535 used a narrower set. Caller, contract and reachability classification is incomplete for rows marked for review. |
+| T099 | Fixed grouped grid counts, invalid nested table sections, the print CSS placeholder and the ledger's host-dependent posting date and dropped negative amount. Outstanding visible paths include item and stock-transfer quantities, HR dates, settings, restaurant views and accounting report families. The register records locations for the remaining trace. |
+| T100 | Paired edits to `ui`, `workspace` and `print`. The `communications` checks passed with its existing catalogues. All four `common` and `nav` files have zero diff against the 2.7j base. |
+| T101 | `09-formatting-responsive.spec.ts` implements the eight locale and viewport combinations, measures page width and touch targets and checks table columns, phone font and final-column access. It requires explicit fixture entries and can check Escape and focus return for fixture dialogs. Complete touched-component and screen coverage and fixture validation remain open. |
+| T102 | `10-formatting-channels.spec.ts` implements a persisted return read, a simulated checkout replay with the real POS print frame, render of the shared receipt template, snapshot reuse and fresh capture, mixed-locale template substitution and an exact API reread. It measures the signed text against printable bounds on 58 mm, 80 mm and A4. The shared template has no production receipt-preview consumer. The test therefore renders that template with the captured provider and measures the output in Chromium when the orchestrator runs it. Actual shared preview interaction and independent delivery entry-point results are separate; this specification uses simulated notification substitution. |
+| T103 | Pending orchestrator execution. Commands and fixture contract below. |
+| T104 | Reviewed the priority components and migrated the daily summary and ledger controls below. The station-wide individual component and browser audit remains open. |
+| T105 | Reran ten focused PGlite files and added a two-tenant regression for the ledger route. The confirmed paths and remaining coverage gaps are below. |
+| T106 | 2.7j changes 26 Drizzle relation definitions in `src/lib/db/schema.ts` to composite `(tenantId, id)` references. All 11 target tables already have `tenantId NOT NULL`. The changes affect relations only, so no migration is needed. `drizzle/` and `drizzle/meta/_journal.json` have zero branch diff. The branch base already includes salon migration 0160. |
+| T107 | TypeScript passed with `node node_modules/typescript/bin/tsc --noEmit --incremental false -p .`. |
+| T108 | ESLint passed with zero warnings or errors on changed and new code under the owner's scope. |
+| T109 | `node scripts/validate-migration-numbers.js` passed for all 161 migration files, 0000 through 0160. |
+| T110 | 424 targeted tests passed across 33 files using `node node_modules/jest/bin/jest.js --ci --maxWorkers=2 --runTestsByPath <file>`, one file per invocation. Four opt-in Chromium cases were skipped. The whole-repository suite was outside this run. |
+| T111–T115, T117 | Pending browser and audit evidence, independent review, candidate identity, publication, merge and read-only operations as applicable. |
+
+PM3 remains covered by [STATION-2.7-PM3-EXCEPTION-01](#t025--the-pm3-boundary). The 2.7j diff leaves dealership currency files and callers untouched. The earlier T073 date and mileage changes are recorded in 2.7g.
+
+### Failing regressions before fixes
+
+| Regression | Observed on the prior implementation | Verified result |
+| --- | --- | --- |
+| ICU and CSS placeholder | Five catalogue assertions failed. The English grid and shortcut messages ignored the raw ICU count. Both CSS placeholders raised `MALFORMED_ARGUMENT`. | Catalogue signatures and formatting pass. The English grid test now expects the singular `1 item`. |
+| Grid count and HTML | Both locales lacked `1,234` for 1,234 rows. The separate DOM regression found an inner `tbody` and React reported invalid table nesting. | Grouped text and valid DOM pass, with original grouping, total, keyboard and callback checks. |
+| General ledger presentation | Both locale assertions found `1/5/2026` instead of `05.01.2026`. The rendered debit cell displayed a dash for `-1234.567`. | Both locales show the civil-date pattern and retain the sign and decimal digits. Account code `001100` is preserved. |
+| General ledger tenant query | The two-tenant test captured the count query without an explicit `gl_entries.tenant_id` predicate. The account join compared IDs alone. | Both statements name the tenant. Account and cost-centre filters bind to tenant-qualified joins. Foreign accounts return no rows, and stored date and decimal strings round-trip. |
+
+### Priority ui-sdk audit
+
+| Component | Exact file | SDK equivalent or gap | Public contract checked |
+| --- | --- | --- | --- |
+| DocumentCommentsAndActivity | `src/components/ui/document-comments.tsx` | Button and Input wrappers, Timeline. Tab constituent audit open. | Named export, entity selectors and realtime/comment behavior. 13 tests passed. |
+| Timeline / TimelineItem | `src/components/ui/timeline.tsx` | SDK Timeline and Timeline parts. Native show-more control remains for review. | Item data, dates, status text and max-items behavior. |
+| ActivityFeed | `src/components/ui/timeline.tsx` | Timeline inside existing form. Native text field and submit button remain suitable migration candidates. | Optional input and trimmed comment callback. |
+| ActivityList | `src/components/ui/timeline.tsx` | SDK Timeline and item, marker, title and time parts. | Props and maximum-item behavior. The timeline file test suite passed all 13 tests. |
+| Pagination | `src/components/ui/pagination.tsx` | SDK Pagination with native render adapter for disabled steps. Page-size select remains open. | The native disabled state, page numbers, count, and page and page-size callbacks. 17 tests passed. |
+| EditableGrid / EditableCell | `src/components/ui/editable-grid.tsx` | SDK Checkbox and Button/Input wrappers. No editable data-grid primitive in the installed SDK. Link and select constituents need the remaining audit. | Generic props, callbacks, raw edits, keyboard behavior, grouping, totals and save. 40 tests across three files passed. |
+| DailySummaryPage | `src/app/c/[slug]/pos/daily-summary/page.tsx` | No SDK equivalent for route data/shift presentation. SDK Button for print and shift expand, SDK-backed Input for the date. | Business date, filters and API remain stable. Focus and `aria-expanded` stay on the keyboard-operated shift action. 24 tests across two files passed. |
+| GeneralLedgerPage / GeneralLedgerPageInner | `src/app/c/[slug]/accounting/general-ledger/page.tsx` | No SDK equivalent for ledger route and semantic data table. SDK Select for account, voucher and cost centre. SDK-backed Input and Button for date bounds and clear. SDK-backed Pagination. | Date and filter values sent to the same endpoint. Ledger account and voucher identifiers remain verbatim. The voucher selection preserves the request's machine value and returns focus to the trigger. 11 component tests passed. |
+| PrintPreview | `src/components/print/PrintPreview.tsx` | SDK Dialog and Select with shared formatting provider. | Captured preferences, reopening and keyboard focus behavior. 15 tests passed. |
+
+### Tenant and precision evidence
+
+| Path | Scope and evidence |
+| --- | --- |
+| Tenant layout and settings | The layout resolves presentation from session tenant context. `formatting-context.pglite.test.ts` passed 13 tests, including the actual production-loader query parity at 1 and 100 rows. |
+| Sales | `formatting.tenant.pglite.test.ts` passed six cases for owned, foreign and branch-scoped sales and original stored amounts. |
+| POS daily summary | `route.timezone.pglite.test.ts` passed 12 cases. The selected branch is authorized before the tenant-and-branch timezone query. Invalid, aggregate and refused requests do not expose the optional header. |
+| Transfers and accounting | Branch-scoped transfer (5), accounting refusal/rollback (8), scoped reports (7), money reports (7) and branch report (14) suites passed. The ledger regression covers count and data joins independently. The separate aggregate-timezone family and per-path transfer and accounting audit remain open. |
+| Notification renderer, background trigger and manual route | Independent PGlite suites passed 8, 1 and 1 tests respectively. Renderer and manual delivery use `withTenant`; the background trigger derives system-tenant scope. Each path checks tenant identity and authorized reference loads. Preview substitution independently passed 18 tests. |
+| Workspace chart data | `formatting.pglite.test.ts` passed eight tests, including one actual settings read for both the small and large datasets and equal statement counts. The chart route uses `withTenant`, company-screen authorization and tenant-specific settings. |
+| K1 / print | Independent currency storage (11), arithmetic (36), display (13) and POS receipt (30) tests passed. The static receipt width suite passed 12 with four opt-in Chromium cases left to browser execution. Formatting performance passed six tests, including equal formatter construction counts for the 1- and 100-row cases. |
+
+### Continuation from `122504df`
+
+| Task | Continuation result and remaining work |
+| --- | --- |
+| T097, T100 | Existing completion retained. All 36 catalogue tests and 12 plural tests passed again. `common` and `nav` have zero diff against the integration base in both languages. |
+| T098 | Regenerated the [delivery register](STATION_2_7_DELIVERY_CALL_SITES.md) with 2,444 occurrences, 2,046 outside tests. It records the call text, JSX output or control-attribute context where detectable, and static importers that bypass the legacy dashboard layout. Native date, time and locale-string calls are 100, 21 and 133, down from 129, 22 and 139 at the start of this continuation. The expanded scanner also includes counts, weekdays, months and day comparisons. The original T003 expression set now counts 2,051 versus the recorded T003 baseline of 2,070. Rows marked for caller verification still need semantic and reachability review. The 2.7j PM3 paths retain zero diff. |
+| T099 | Item and transfer displays keep fractional quantities. Transfer, serial detail, HR recovery and self-service, restaurant delivery and reservations, accounting, audit and operational reports use shared date, clock, quantity and percentage formatters where changed. The tests for transfer quantities, HR recovery, HR self-service, delivery time and stock movement exposed the old output in both locales. All ten passed after the fixes. The register still flags the all-items serial search, warehouse stock, legacy purchase-order receipt quantities, insurance estimate quantities, balance-sheet and profit-and-loss variances, settings, and in-scope dealership dates and counts. Remaining fixed-English restaurant captions and raw outputs without an inventoried helper also require review. |
+| T101 | 101 distinct screen keys map to existing route files, including the stock workspace and live dashboard. Added setup actions for reports, mixed-direction row checks, and dialog keyboard/focus checks at every width. The isolated records, selectors, per-dialog states and browser evidence still need provisioning and validation. Shared component usage outside this list needs a route-by-route check. |
+| T102 | Added both maximum-amount fixtures for all three papers, direction and reopened capture checks, and separate simulated SMS and escaped email assertions. Browser run pending. A production shared receipt-preview interaction for the persisted return is still required by the spec. The browser test renders the actual shared receipt template as standalone HTML and tests the inline POS print frame. Independent renderer, automatic and manual notification tests ran in embedded PGlite. |
+| T103 | Pending orchestrator execution. Use the commands and fixture contract below. |
+| T104 | [Component and path audit](STATION_2_7_DELIVERY_AUDIT.md) records 155 named JSX declarations. Timeline uses existing SDK-backed Button and Input wrappers, and its 13 tests pass. Native interactive constituents are identified for review. Remaining work includes Pagination page-size select, EditableGrid select/link contracts, constituent controls across the indexed screens, and individual props, refs, keyboard, name and focus evidence. |
+| T105 | The [tenant-path audit](STATION_2_7_DELIVERY_AUDIT.md#t105--changed-backend-source-and-tenant-predicate-trace) indexes 43 paths with wrapper and predicate evidence. The stock-movement PGlite regression found an ID-only item join and now passes with a tenant-qualified join. The report still uses tenant presentation context when a single branch is selected. The PM5 multi-branch, reversed-order, single-branch and invalid-zone cases from T056/T058 remain open. The indexed purchase and purchase-order child reads, sales-order/work-order and recipe child reads, and other flagged filters need explicit tenant predicate and two-tenant caller verification. Some filters run after parent authorization. |
+| T106, T109 | See T106 above for the branch's relation changes. Migration paths have zero branch diff. Migration numbering validation passed for 0000–0160. |
+| T107–T110 | TypeScript passed. ESLint inspected all 52 changed code files with zero errors or warnings. The targeted Jest continuation passed 206 tests in 19 files, one file per Jest invocation. The full suite is still due under T110. |
+| T111–T115, T117 | Pending complete audit, browser evidence and full gate, then independent review, publication and post-merge verification as applicable. |
+
+The targeted PGlite counts were 13 for the layout formatting context and its 1/100-row query check, 8 for the workspace chart context and its 1/100-row query check, 12 for daily-summary timezone and refusal metadata, 5 for transfers, 15 for branch reports, 7 for scoped reports, 7 for money reports, and 8, 1 and 1 for the independent notification renderer, automatic trigger and manual route. Notification preview parity passed 18 tests and shared PrintPreview passed 15.
+
+The delivery register flags 303 live JSX display expressions for policy review, plus 158 native conversions without a confirmed consumer, 81 indirect formatting helper uses, 388 plain decimal adapter calls and 20 remaining API-path entries requiring contract checks. These are review queues. A verified display adapter, infrastructure serialization and an unresolved display regression can have the same syntax.
+
+### Continuation from `d431deed`
+
+| Task | Result and remaining work |
+| --- | --- |
+| T097 / T100 | 36 message tests and 12 plural tests passed. The receipt action adds one paired key under the sales namespace. Both `common` files and both `nav` files have zero diff. |
+| T098 | Refreshed the [executable register](STATION_2_7_DELIVERY_CALL_SITES.md) to 2,444 occurrences, including 2,042 outside tests. The T003 expression set counts 2,037 against its 2,070 baseline. The remaining review dispositions still require caller-level classification and resolution of visible findings. PM3 dealership currency paths have zero diff against the integration base. |
+| T099 | The new regressions failed against the previous displays. The invoice and estimate lines dropped grouping or fractional digits, serial dates followed the fixed English pattern, comparison percentages omitted grouping, and notification return totals dropped the sign. Both locales pass after the changes. Remaining visible work includes the receipt quantities on the live legacy purchase-order detail, indirect stock quantities in item selectors, in-scope dealership presentation, settings and residual restaurant captions. Other rows awaiting semantic review remain in the delivery register. |
+| T101 | The Kuwaiti UI bootstrap and source-checked fixtures for sale detail and the stock-movement report use the canonical app-created return. The other 99 screen keys still need records, selectors and explicit table or dialog states. |
+| T102 | Specification and authenticated receipt-preview entry point complete. The sales screen, POS print and shared receipt use the same persisted return. Shared preview uses the active paper settings with the captured locale and authorized branch timezone. Inline, shared preview and simulated notification share the exact signed total rule. The browser paper and screenshot evidence belongs to T103. |
+| T103 | Left open for the orchestrator. The commands and seed contract are below. |
+| T104 | Page-size and grid select now use SDK controls and retain existing callbacks, values, labels and focus contracts. The grid LinkField already uses the SDK Combobox. Also migrated the stock report and serial filters and the estimate part input. Remaining work is constituent-level review and browser verification for the additional components in the [audit](STATION_2_7_DELIVERY_AUDIT.md). |
+| T105 | Actual PGlite handlers cover the new stock-movement PM5 behavior, sale/daily-summary branch metadata and five detail routes with explicit tenant predicates. The report discards a stale result even if a branch switch happens after a report date is cleared. The layout and workspace settings loaders were rerun against their query assertions. Remaining work covers flagged ID-only mutation queries, delegated write helpers and one-to-one relations, plus broader aggregate report coverage. |
+| T106 / T109 | See T106 above for the branch's relation changes. Migration paths have zero branch diff. Migration numbering passed for 161 files, `0000` through `0160`. |
+| T107 | `node node_modules/typescript/bin/tsc --noEmit --incremental false -p .` passed after the final code change. |
+| T108 | ESLint checked 82 changed code files relative to the integration base, with zero errors. The pre-existing POS checkout-recovery effect still emits one `react-hooks/exhaustive-deps` warning for `t`. |
+| T110 / T111 | 314 targeted Jest tests passed in 28 files, using `--ci --maxWorkers=2 --runTestsByPath` with one file per invocation. Full Jest, complete fixture/browser evidence and the complete T098/T104/T105 audits remain prerequisites for delivery verification. |
+| T112–T115 / T117 | Independent review and debate, final identity, publication, merge and post-merge checks remain downstream. |
+
+This continuation uses base `8f257e2147d4b8322d3fe4b9d535bf191c2dd1c9` and existing HEAD `d431deed90dcb2c8f74f2a51957a2e60211c090a`. During verification the local `pospay/main` ref advanced to `857731b45962ef5f80e3fadf6f40fbf39d04a1b7`, leaving HEAD two commits ahead and 22 behind that ref. The work is in the original worktree. Freshness and gates need to be checked again on the coordinated delivery candidate.
+
+The tenant verification reran the two production settings-query suites at 1 and 100 rows (layout 13, workspace 8), the sale-detail suite (6), branch reports (17), daily-summary PGlite and component suites (12 each), recipes (7, 2 and 5) and scoped transfers (5). Three independent notification entry points passed (renderer 10, automatic 1 and manual 1). These runs used embedded PGlite or component fixtures and generated no external deliveries.
+
+#### T098 caller dispositions reviewed in this continuation
+
+| Source | Verified consumer and disposition |
+| --- | --- |
+| `src/app/(dashboard)/sales/[id]/page.tsx` and `src/components/print/templates/ReceiptTemplate.tsx` | The company route re-exports the archived-location sales file. Its table and receipt are live. Receipt line quantity stays decimal text and the preview takes the same signed presentation total as POS. |
+| `src/app/c/[slug]/pos/page.tsx` and `src/lib/sales/presentation-total.ts` | The POS writes live inline HTML with the shared formatter, then calls `quickPrint`. The signed total helper serves the inline receipt, shared preview, and notification output. The sales API preserves the positive header and negative line amounts. |
+| `src/lib/notifications/templates/renderer.ts` | `sale_total` is recipient presentation. The allocation and outstanding calculations still consume the stored header value and retain their machine semantics. The tenants table lookup itself binds the tenant primary key from the verified render context. |
+| `src/lib/reports/variance.ts` and `src/lib/reports/export.ts` | Balance sheet and profit-and-loss comparison cells use the shared money and percent formatters. The exporter still uses the existing row keys and plain numeric CSV serialization. |
+| `src/lib/utils/menu-availability.ts` | The live `OrderDetailDrawer` passes the shared wall-clock formatter. The default formatter path has no live production consumer. |
+| `src/lib/utils/pos-calculations.ts` and `src/lib/utils/validation.ts` | `getVarianceDescription` and `formatCurrencySimple` have no callers under `src/`. The private `formatPOSCurrency` is reached only from `getVarianceDescription`. |
+| `src/lib/workspace/metrics.ts` | `GET /api/workspace/chart-data` is the production caller of `fetchChartData` and passes its authorized formatting context. The bare weekday fallback is a compatibility path. |
+| `src/lib/utils/item-display.ts` and `src/app/(dashboard)/purchase-orders/[id]/page.tsx` | The stock label from `buildItemSearchOption` reaches live work-order and insurance-estimate selectors. The company purchase-order route re-exports the legacy detail and renders rounded receipt quantities. These remain visible findings. |
+
+### PM must-ship scope for 2.7j
+
+This working-tree pass is on `feat/i18n-2-7j` at `d2eda3bf`.
+
+| Task | Disposition and exact remaining rows |
+| --- | --- |
+| T098 | **moved to 2.7-gap**. In the checked-in [call-site register](STATION_2_7_DELIVERY_CALL_SITES.md#the-register), every row carrying one of these exact Disposition values requires census reconciliation: “Outstanding visible display; verify presentation policy”, “Native conversion; verify display, form state, computation or serialization”, “Indirect formatting helper; confirm caller contract”, “Plain decimal adapter; verify caller preserves the intended value contract”, “API path; confirm machine contract or indirect display”, and “Shared money adapter; check currency-prefix and locale contract where displayed”. Identify each occurrence by File, Line, Expression and Call expression as printed there. Reconcile the now-corrected T099 occurrences against the existing row identities during that census. |
+| T104 | **moved to 2.7-gap**. Every named JSX declaration row in the [component inventory](STATION_2_7_DELIVERY_AUDIT.md#t104--component-inventory) retains its unverified component or constituent contracts and browser evidence. The [nine control-contract rows](STATION_2_7_DELIVERY_AUDIT.md#continuation-control-contracts) carry the existing local evidence. The remaining browser checks for those rows are also in 2.7-gap. |
+| T101 uncovered | **moved to 2.7-gap**. The 99 screen keys below require app-created records, fixture selectors and view states, and browser evidence. Shared component usage outside the responsive screen list also needs caller verification. The canonical fixture keys are `sales/detail` and `accounting/reports/stock-movement`. |
+
+#### Deferred T101 screen rows
+
+| Area | Exact keys in `09-formatting-responsive.spec.ts` |
+| --- | --- |
+| accounting | `accounting/bank-accounts/detail`, `accounting/budgets`, `accounting/dunning-types`, `accounting/fiscal-years`, `accounting/journal-entries`, `accounting/opening-balances`, `accounting/period-closing`, `accounting/recurring-entries`, `accounting/recurring-entries/detail`, `accounting/reports/item-profitability`, `accounting/reports/payment-collection`, `accounting/reports/purchase-by-supplier`, `accounting/reports/sales-by-customer`, `accounting/reports/sales-pipeline`, `accounting/reports/saved`, `accounting/reports/shrinkage-report`, `accounting/reports/vehicle-aging`, `accounting/reports/warranty-tracker`, `accounting/reports/waste-analysis`, `accounting/settings`, `accounting/audit`, `accounting/commission-settlements`, `accounting/general-ledger`, `accounting/payment-requests`, `accounting/reports/balance-sheet`, `accounting/reports/general-ledger`, `accounting/reports/profit-and-loss`, `accounting/reports/purchase-summary`, `accounting/reports/sales-summary`, `accounting/reports/stock-balance`, `accounting/reports/trial-balance` |
+| hr | `hr/employee-advances`, `hr/employee-advances/detail`, `hr/salary-components`, `hr/employees`, `hr/payroll-runs/detail`, `hr/salary-slips/detail` |
+| items | `items/serial-numbers/detail`, `items` |
+| restaurant | `restaurant/deliveries`, `restaurant/recipes`, `restaurant/reservations`, `restaurant/waitstaff`, `restaurant/waste-log`, `restaurant/orders`, `restaurant/recipes/detail` |
+| settings | `settings/gift-cards`, `settings`, `settings/activities`, `settings/salon-statements`, `settings/salon-statements/detail`, `settings/notifications/templates`, `settings/notifications/logs`, `settings/print-templates` |
+| stock-transfers | `stock-transfers/new`, `stock-transfers`, `stock-transfers/detail` |
+| account | `account/messages`, `account/messages/detail` |
+| activity-log | `activity-log` |
+| appointments | `appointments`, `appointments/detail` |
+| auto-service | `auto-service` |
+| buying | `buying` |
+| customers | `customers` |
+| dashboard | `dashboard` |
+| dealership | `dealership/imports`, `dealership/imports/detail`, `dealership/inventory`, `dealership/reports` |
+| files | `files` |
+| insurance-estimates | `insurance-estimates`, `insurance-estimates/detail` |
+| layaways | `layaways`, `layaways/detail` |
+| my | `my/advances`, `my/commissions`, `my/salary-slips/detail` |
+| pos | `pos`, `pos/daily-summary` |
+| purchases | `purchases`, `purchases/detail` |
+| purchase-orders | `purchase-orders`, `purchase-orders/detail` |
+| reports | `reports` |
+| sales | `sales` |
+| sales-orders | `sales-orders`, `sales-orders/detail` |
+| selling | `selling` |
+| serial-numbers | `serial-numbers` |
+| service-types | `service-types` |
+| stock | `stock` |
+| stock-movements | `stock-movements` |
+| stock-takes | `stock-takes`, `stock-takes/detail` |
+| suppliers | `suppliers` |
+| vehicles | `vehicles` |
+| work-orders | `work-orders`, `work-orders/detail` |
+
+#### Must-ship implementation
+
+- The stock-movement report keeps its date-only column and uses the authorized zone to resolve the calendar day. The Jest fetch fixture includes the Response headers API. The original Arabic and English date and quantity assertions are unchanged.
+- T099 adds regressions for fractional receipt and selector quantities, dealership civil dates, settings dates and quantities, and restaurant presentation. Receipt quantities use separate labels and numeric presentation so the digits of fractional values remain visible in both languages.
+- T105 adds tenant predicates to flagged write and aggregate queries and tenant-qualified Drizzle relations for tenant-owned records. Shared vehicle types retain their existing RLS rules for system defaults. The Drizzle changes affect relation metadata only.
+- This scope uses TypeScript, ESLint on changed code files, and individually invoked Jest files with two workers. Browser fixture evidence and the full Jest run were outside this pass.
+
+| T105 path | Local proof |
+| --- | --- |
+| Stock movement | Dedicated test in `branch-reports.pglite.test.ts` asserts the tenant on the movement predicate and item join and exercises the report with two tenants. The separate timezone test covers authorized and refused branch selections. |
+| Purchase, purchase-order, sales-order, work-order and estimate details | The same suite exercises the real GET handlers, line queries and joined customer relation. It checks owner writes and deletes, foreign tenant refusals and explicit tenant conditions on locks and deletes. |
+| Work-order part and service writes | The same suite exercises add, update and delete with the owning tenant and a second tenant. It checks tenant conditions on the parent lock and child write statements. `branch-scope-child-writes.pglite.test.ts` covers branch refusals and side effects. |
+| Purchase defaults, transaction overrides and item tax templates | The same suite resolves each tenant's own templates and components, and rejects the other tenant's override and item on an unscoped PGlite connection. The production callers pass the authenticated tenant into the shared resolver. |
+| Inventory, purchasing, aged payables, tender and workspace aggregates | The same suite checks independent tenant data, predicates and joined presentation fields. It uses an unscoped PGlite connection for these helpers so RLS cannot mask a missing predicate. |
+
+The targeted Jest gate passed 173 tests across 10 files, one file per invocation with `--maxWorkers=2 --runTestsByPath`. This includes 21 tests in `delivery-formatting.test.tsx` and 21 in `branch-reports.pglite.test.ts`. ESLint passed for all 51 changed TypeScript and TSX files. The four changed message catalogues parse as JSON. The final project-wide `tsc --noEmit` passed with its incremental cache in the temporary directory.
+
+The work-order delete fixture removes its parts and services through their handlers before deleting the parent. The existing foreign keys restrict direct deletion while those child rows exist.
+
+### T103 — orchestrator handoff
+
+Use the exact delivery candidate at `http://localhost:3000` with a fresh throwaway database. The environment needs the app schema and disconnected or simulated payment, email and SMS providers. Start with no `e2e/.ui-test-state.json` from a different database. Keep the generated account state and the file at `FORMATTING_E2E_FIXTURES` out of the candidate. In the orchestrator process set `TEST_BASE_URL=http://localhost:3000` and set `FORMATTING_E2E_FIXTURES` to the fixture manifest's absolute path. Playwright's configured web server belongs to the orchestrator run.
+
+```sh
+npx playwright test --project=ui-workflows e2e/tests/ui-workflows/00-register-login.spec.ts e2e/tests/ui-workflows/01-setup-infrastructure.spec.ts e2e/tests/ui-workflows/02-master-data.spec.ts
+```
+
+Provision the canonical document through the app with these steps after registration and setup.
+
+1. Use the retail owner from the generated state. Confirm KWD, `DD/MM/YYYY`, `24h` and `Asia/Kuwait` on its company, and `Asia/Kuwait` on the branch of its register. Leave one accessible POS register and enable cash. Turn off taxes and automatic outbound notifications for the fixture.
+2. Create one stock-tracked, non-serial, non-batch item with no tax or discount and a selling price of `1234.567`. Use a unique name containing Arabic and Latin characters, for example `FormattingFixtureLongIdentifier0123456789 مرحباً ببيانات اختبار إيصال المرتجع`. Receive at least one unit into the register's own warehouse through the app.
+3. Open a shift as that owner at the register with at least `1234.567` opening cash. Sell exactly one unit for `1234.567` in cash. In the POS return lookup select that original invoice and refund the full line to cash. Leave the owner's shift open and the item available in the register's product list. Save the return ID from the sale details URL.
+4. Read the return as that owner from `GET /api/sales/{saleId}`. Copy `invoiceNo`, `createdAt`, `total` and `items[0].itemName` into the manifest. Expect `isReturn: true`, header total `1234.567`, and one line with quantity `-1.000` and total `-1234.567`. The positive header is the machine contract. The signed amount is a presentation of the refund.
+
+```json
+{
+  "screens": {},
+  "channel": {
+    "business": "retail",
+    "saleId": "<return UUID>",
+    "invoiceNo": "<return invoice number>",
+    "itemName": "<exact itemName from the return line>",
+    "total": "1234.567",
+    "createdAt": "<exact createdAt from the return GET>"
+  }
+}
+```
+
+The sample is enough for the channel spec and the responsive sales detail and stock-movement report cases. The other 99 responsive entries still need their app-created records and view state. Add them to `screens` using the full list in `09-formatting-responsive.spec.ts` and the schema in `formatting-fixtures.ts`. Use `{slug}` in company paths, require a visible loaded marker and name the affected controls. Seed transactions for reports, purchases, sales, work orders and inventory via their app workflows. Use the matching company activity for HR, automotive, dealership and restaurant workflows. Use a long mixed Arabic/Latin name or description for every table row. Supply generation and selection actions to load reports, plus dialog triggers and readiness selectors for the workflows that require them. Each table entry needs the row text, expected column count and internal-scroll expectation. Empty states, a missing manifest entry and redirects fail the relevant scenario.
+
+The channel spec reads the original stored return through the real sales GET. It enters manual return mode with that item and intercepts the return POST so no second refund or stock movement is posted. The opening-entry response retains the real authorized shift and overrides the receipt format inside that browser only. The spec opens POS's print frame and the return detail's shared receipt preview and captures both outputs on 58 mm, 80 mm and A4. It simulates notification substitution locally and blocks browser sends. The dedicated PrintPreview Jest cases exercise the snapshot with a live provider locale change.
+
+Run the two required commands after provisioning the complete manifest.
+
+```sh
+npx playwright test --project=ui-workflows e2e/tests/ui-workflows/09-formatting-responsive.spec.ts e2e/tests/ui-workflows/10-formatting-channels.spec.ts
+npx playwright test --project=ui-workflows e2e/tests/ui-workflows/03-purchasing.spec.ts e2e/tests/ui-workflows/04-pos-sales.spec.ts e2e/tests/ui-workflows/05-work-orders.spec.ts e2e/tests/ui-workflows/06-accounting.spec.ts e2e/tests/ui-workflows/07-inventory.spec.ts
+```
+
+Preserve the first HTML report before the second command replaces `playwright-report/`. Save the report, scenario counts, all eight viewport screenshots per screen, keyboard and accessible-name evidence, focus-return evidence and 58 mm, 80 mm and A4 captures under the exact candidate identity. Required missing, failing or skipped scenarios leave T103 open.

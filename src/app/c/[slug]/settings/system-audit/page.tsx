@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -76,6 +77,7 @@ const severityConfig = {
 }
 
 function SystemAuditPageInner() {
+  const formatting = useFormatting()
   const { tenantSlug } = useCompany()
   const t = useTranslations('settings')
   const tNav = useTranslations('nav')
@@ -385,7 +387,7 @@ function SystemAuditPageInner() {
             </span>
           </div>
           <span className="text-xs text-pp-success">
-            {progress.completedAt ? new Date(progress.completedAt).toLocaleString() : ''}
+            {progress.completedAt ? formatting.formatInstant(progress.completedAt) : ''}
           </span>
         </div>
       )}
@@ -471,7 +473,7 @@ function SystemAuditPageInner() {
         {progress?.completedAt && (
           <span className="text-xs text-pp-fg-muted flex items-center gap-1">
             <Clock size={12} aria-hidden="true" />
-            {t('systemAudit.lastAudit', { date: new Date(progress.completedAt).toLocaleString() })}
+            {t('systemAudit.lastAudit', { date: formatting.formatInstant(progress.completedAt) })}
           </span>
         )}
         <div className="ms-auto flex items-center gap-2">
@@ -573,7 +575,7 @@ function SystemAuditPageInner() {
                           )}
                         </td>
                         <td className="px-2.5 py-2.5 text-pp-2xs sm:text-pp-xs text-pp-fg-muted whitespace-nowrap sm:px-4">
-                          {new Date(finding.createdAt).toLocaleDateString()}
+                          {formatting.formatCivilDate(finding.createdAt)}
                         </td>
                         <td className="px-2.5 py-2.5 text-end sm:px-4">
                           <button

@@ -10,6 +10,8 @@ import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { reportVariance } from '@/lib/reports/variance'
 
 interface AccountRow {
   accountNumber: string
@@ -40,14 +42,6 @@ interface BalanceSheetData {
   comparison?: ComparisonData
 }
 
-function formatVariancePercent(current: number, comparison: number): string {
-  if (comparison === 0) return '-'
-  const pct = ((current - comparison) / Math.abs(comparison)) * 100
-  if (!isFinite(pct)) return '-'
-  const sign = pct > 0 ? '+' : ''
-  return `${sign}${pct.toFixed(1)}%`
-}
-
 function getComparisonAmount(rows: AccountRow[], accountName: string, accountNumber: string): number {
   const match = rows.find(
     r => r.accountName === accountName || r.accountNumber === accountNumber
@@ -61,6 +55,7 @@ function BalanceSheetPageInner() {
   const ts = useTranslations('reports.shell')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
+  const formatting = useFormatting()
   const [asOfDate, setAsOfDate] = useState('')
   const [costCenterId, setCostCenterId] = useState('')
   const [costCentersList, setCostCentersList] = useState<{ id: string; name: string }[]>([])
@@ -143,18 +138,18 @@ function BalanceSheetPageInner() {
   const colSpanAll = hasComparison ? 4 : 2
 
   function renderChange(current: number, comparison: number) {
-    const change = current - comparison
-    const colorClass = change === 0
+    const change = reportVariance(current, comparison, currency, formatting)
+    const colorClass = change.direction === 0
       ? 'text-pp-fg-muted'
-      : change > 0
+      : change.direction > 0
         ? 'text-pp-success'
         : 'text-pp-danger'
 
     return (
       <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${colorClass}`}>
-        {change > 0 ? '+' : ''}{displayMoney(change, currency, { symbol: true })}
+        <bdi dir="ltr">{change.amount}</bdi>
         {' '}
-        <span className="text-xs">({formatVariancePercent(current, comparison)})</span>
+        <bdi dir="ltr" className="text-xs">({change.percent})</bdi>
       </td>
     )
   }

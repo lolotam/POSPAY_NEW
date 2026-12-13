@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -40,6 +40,12 @@ jest.mock('@/lib/reports/export', () => ({
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { exportToExcel, type ExportColumn } from '@/lib/reports/export'
 import CashFlowPage from '@/app/c/[slug]/accounting/reports/cash-flow/page'
+import BalanceSheetPage from '@/app/c/[slug]/accounting/reports/balance-sheet/page'
+import ProfitAndLossPage from '@/app/c/[slug]/accounting/reports/profit-and-loss/page'
+import StockMovementPage from '@/app/c/[slug]/accounting/reports/stock-movement/page'
+import { useSelectedBranch } from '@/hooks/useSelectedBranch'
+import enReports from '../../../../../../../messages/en/reports.json'
+import arReports from '../../../../../../../messages/ar/reports.json'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -129,6 +135,74 @@ describe('report export rows follow the screen language', () => {
 
   afterEach(() => {
     global.fetch = originalFetch
+  })
+
+  it.each([
+    { locale: 'en', Page: BalanceSheetPage },
+    { locale: 'ar', Page: BalanceSheetPage },
+    { locale: 'en', Page: ProfitAndLossPage },
+    { locale: 'ar', Page: ProfitAndLossPage },
+  ] as const)('groups the signed comparison percentage in $locale', async ({ locale, Page }) => {
+    const row = { accountNumber: '001000', accountName: 'Fixture Account', amount: 1235 }
+    const baseline = { ...row, amount: 1 }
+    const amounts = (entry: typeof row) => ({
+      assets: [entry], liabilities: [], equity: [],
+      income: [entry], expenses: [],
+      totalAssets: entry.amount, totalLiabilities: 0, totalEquity: entry.amount, netProfit: 0,
+      totalIncome: entry.amount, totalExpenses: 0, netProfitLoss: entry.amount,
+    })
+    global.fetch = jest.fn(async (input: string) => ({
+      ok: true,
+      json: async () => input.includes('/reports/') ? { ...amounts(row), comparison: amounts(baseline) } : [],
+    })) as unknown as typeof fetch
+    const { container } = renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}><Page /></CompanyContextProvider>,
+      { locale },
+    )
+    for (const input of container.querySelectorAll('input[type="date"]')) {
+      fireEvent.change(input, { target: { value: '2026-01-01' } })
+    }
+    const reports = locale === 'ar' ? arReports : enReports
+    await userEvent.click(screen.getByRole('button', { name: reports.common.filters.generate }))
+    const percent = locale === 'ar' ? '+123,400.0\u200e%\u200e' : '+123,400.0%'
+    expect(await screen.findByRole('row', { name: /Fixture Account/ })).toHaveTextContent(percent)
+  })
+
+  it('discards pending stock movements when the branch changes with an incomplete date range', async () => {
+    const tenant = { ...KWD_COMPANY, tenantId: 'stock-movement-fixture', timezone: 'UTC' }
+    function FixtureBranchSwitch() {
+      const { setBranchId } = useSelectedBranch(tenant.tenantId)
+      return <button type="button" onClick={() => setBranchId('kuwait')}>Choose Kuwait branch</button>
+    }
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { finish = resolve })
+    const fetchReport = jest.fn(() => pending)
+    global.fetch = fetchReport as unknown as typeof fetch
+    renderWithIntl(
+      <CompanyContextProvider value={tenant}>
+        <FixtureBranchSwitch />
+        <StockMovementPage />
+      </CompanyContextProvider>,
+    )
+
+    const fromDate = screen.getByLabelText(enReports.common.filters.fromDate)
+    fireEvent.change(fromDate, { target: { value: '2026-01-01' } })
+    fireEvent.change(screen.getByLabelText(enReports.common.filters.toDate), { target: { value: '2026-01-02' } })
+    await userEvent.click(screen.getByRole('button', { name: enReports.common.filters.generate }))
+    expect(fetchReport).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(fromDate, { target: { value: '' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Choose Kuwait branch' }))
+    await act(async () => finish({
+      ok: true,
+      headers: { get: () => null },
+      json: async () => [{
+        id: 'movement', date: '2026-01-01T21:05:00.000Z', itemName: 'Old aggregate result', sku: 'ITEM-1', type: 'out',
+        qtyIn: 0, qtyOut: 1, adjustment: 0, referenceType: 'sale', notes: null,
+      }],
+    } as unknown as Response))
+    expect(screen.queryByText('Old aggregate result')).toBeNull()
+    expect(screen.getByRole('button', { name: enReports.common.filters.generate })).toBeEnabled()
   })
 
   it('exports the cash flow rows with Arabic headers and row labels', async () => {

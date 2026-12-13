@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -51,6 +52,7 @@ const REASON_KEYS: Record<string, string> = {
 
 export default function WasteAnalysisPage() {
   const t = useTranslations('reports.wasteAnalysis')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
@@ -129,7 +131,7 @@ export default function WasteAnalysisPage() {
       exportName="Waste Analysis"
       summaryCards={data ? <>
         <SummaryCard label={t('summary.totalWasteValue')} value={formatCurrency(data.summary.totalWasteValue, currency)} color="red" />
-        <SummaryCard label={t('summary.itemsWasted')} value={(Number(data.summary.totalItemsWasted) || 0).toFixed(0)} color="amber" />
+        <SummaryCard label={t('summary.itemsWasted')} value={formatting.formatQuantity(data.summary.totalItemsWasted)} color="amber" />
         <SummaryCard label={t('summary.records')} value={(data.summary.recordCount ?? 0).toString()} color="blue" />
         <SummaryCard label={t('summary.topWastedItem')} value={data.summary.topWastedItem === 'N/A' ? t('messages.notAvailable') : data.summary.topWastedItem.slice(0, 20)} color="purple" />
       </> : undefined}
@@ -155,7 +157,7 @@ export default function WasteAnalysisPage() {
               <tbody>
                 {data.data.map((row) => (
                   <tr key={row.id} className="border-t border-pp-border">
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{new Date(row.date).toLocaleDateString()}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{formatting.formatCivilDate(row.date)}</td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.itemName}
                       {row.sku && <span className="ms-2 text-xs text-pp-fg-muted font-mono"><bdi dir="ltr">{row.sku}</bdi></span>}

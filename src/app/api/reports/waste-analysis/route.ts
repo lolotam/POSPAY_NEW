@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, sumMoney } from '@/lib/money'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 export async function GET(request: NextRequest) {
   try {
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest) {
         totalValue: moneyNumber(Number(r.totalValue) || 0, currency),
         reason: r.reason,
         notes: r.notes,
-        date: r.date,
+        date: utcTimestampToIso(r.date),
       }))
 
       // Money: the waste value is the exact sum of the wasted values, at the tenant's

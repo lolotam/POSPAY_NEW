@@ -44,7 +44,7 @@ function toResolved(raw: {
 export async function resolveTaxTemplatesForItems(
   db: DbLike,
   itemIds: string[],
-  tenantId?: string,
+  tenantId: string,
 ): Promise<Map<string, ResolvedTaxTemplate | null>> {
   const result = new Map<string, ResolvedTaxTemplate | null>()
   if (itemIds.length === 0) return result
@@ -53,7 +53,7 @@ export async function resolveTaxTemplatesForItems(
   const itemRows = await db
     .select({ id: items.id, taxTemplateId: items.taxTemplateId })
     .from(items)
-    .where(and(inArray(items.id, itemIds), tenantId ? eq(items.tenantId, tenantId) : undefined))
+    .where(and(inArray(items.id, itemIds), eq(items.tenantId, tenantId)))
 
   // Collect unique template IDs
   const templateIds = new Set<string>()
@@ -65,8 +65,8 @@ export async function resolveTaxTemplatesForItems(
   const templateMap = new Map<string, ResolvedTaxTemplate>()
   if (templateIds.size > 0) {
     const templates = await db.query.taxTemplates.findMany({
-      where: and(inArray(taxTemplates.id, Array.from(templateIds)), tenantId ? eq(taxTemplates.tenantId, tenantId) : undefined),
-      with: { items: { where: tenantId ? eq(taxTemplateItems.tenantId, tenantId) : undefined } },
+      where: and(inArray(taxTemplates.id, Array.from(templateIds)), eq(taxTemplates.tenantId, tenantId)),
+      with: { items: { where: eq(taxTemplateItems.tenantId, tenantId) } },
     })
 
     for (const t of templates) {
@@ -99,15 +99,7 @@ export async function getDefaultTaxTemplate(
     where: eq(accountingSettings.tenantId, tenantId),
   })
 
-  if (!settings?.defaultTaxTemplateId) return null
-
-  const template = await db.query.taxTemplates.findFirst({
-    where: and(eq(taxTemplates.id, settings.defaultTaxTemplateId), eq(taxTemplates.tenantId, tenantId)),
-    with: { items: { where: eq(taxTemplateItems.tenantId, tenantId) } },
-  })
-
-  if (!template || !template.isActive) return null
-  return toResolved(template)
+  return resolveTransactionTaxTemplate(db, settings?.defaultTaxTemplateId, tenantId)
 }
 
 /**
@@ -122,15 +114,7 @@ export async function getDefaultPurchaseTaxTemplate(
     where: eq(accountingSettings.tenantId, tenantId),
   })
 
-  if (!settings?.defaultPurchaseTaxTemplateId) return null
-
-  const template = await db.query.taxTemplates.findFirst({
-    where: and(eq(taxTemplates.id, settings.defaultPurchaseTaxTemplateId), eq(taxTemplates.tenantId, tenantId)),
-    with: { items: { where: eq(taxTemplateItems.tenantId, tenantId) } },
-  })
-
-  if (!template || !template.isActive) return null
-  return toResolved(template)
+  return resolveTransactionTaxTemplate(db, settings?.defaultPurchaseTaxTemplateId, tenantId)
 }
 
 /**
@@ -139,12 +123,13 @@ export async function getDefaultPurchaseTaxTemplate(
 export async function resolveTransactionTaxTemplate(
   db: DbLike,
   taxTemplateId: string | null | undefined,
+  tenantId: string,
 ): Promise<ResolvedTaxTemplate | null> {
   if (!taxTemplateId) return null
 
   const template = await db.query.taxTemplates.findFirst({
-    where: eq(taxTemplates.id, taxTemplateId),
-    with: { items: true },
+    where: and(eq(taxTemplates.id, taxTemplateId), eq(taxTemplates.tenantId, tenantId)),
+    with: { items: { where: eq(taxTemplateItems.tenantId, tenantId) } },
   })
 
   if (!template || !template.isActive) return null

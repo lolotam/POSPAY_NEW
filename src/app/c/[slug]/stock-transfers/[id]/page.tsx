@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useParams, useRouter } from 'next/navigation'
@@ -64,6 +65,7 @@ const statusColors: Record<string, string> = {
 
 
 export default function StockTransferDetailPage() {
+  const formatting = useFormatting()
   const t = useTranslations('inventory')
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
@@ -155,17 +157,6 @@ export default function StockTransferDetailPage() {
     setShowReceiveModal(false)
   }
 
-  function formatDate(dateString: string | null) {
-    if (!dateString) return '-'
-    return new Date(dateString).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
   if (loading) {
     return <PageLoading text={t('stockTransfers.detail.loading')} />
   }
@@ -200,7 +191,7 @@ export default function StockTransferDetailPage() {
               {statusLabels[transfer.status]}
             </span>
             <span className="text-sm text-pp-fg-muted">
-              {t('stockTransfers.detail.createdLabel')} {formatDate(transfer.createdAt)}
+              {t('stockTransfers.detail.createdLabel')} {formatting.formatInstant(transfer.createdAt)}
             </span>
           </div>
         </div>
@@ -245,19 +236,19 @@ export default function StockTransferDetailPage() {
             {transfer.approvedBy && (
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">{t('stockTransfers.detail.approvedBy')}</span>
-                <span>{transfer.approvedBy.fullName} ({formatDate(transfer.approvedAt)})</span>
+                <span>{transfer.approvedBy.fullName} ({formatting.formatInstant(transfer.approvedAt)})</span>
               </div>
             )}
             {transfer.shippedAt && (
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">{t('stockTransfers.detail.shippedAt')}</span>
-                <span>{formatDate(transfer.shippedAt)}</span>
+                <span>{formatting.formatInstant(transfer.shippedAt)}</span>
               </div>
             )}
             {transfer.receivedBy && (
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">{t('stockTransfers.detail.receivedBy')}</span>
-                <span>{transfer.receivedBy.fullName} ({formatDate(transfer.receivedAt)})</span>
+                <span>{transfer.receivedBy.fullName} ({formatting.formatInstant(transfer.receivedAt)})</span>
               </div>
             )}
           </div>
@@ -304,12 +295,12 @@ export default function StockTransferDetailPage() {
                   <div className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : t('stockTransfers.detail.unknownItem')}</div>
                 </td>
                 <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap font-medium">
-                  {parseFloat(item.quantity).toFixed(0)}
+                  {formatting.formatQuantity(item.quantity)}
                 </td>
                 {transfer.status === 'completed' && (
                   <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                     <span className={parseFloat(item.receivedQuantity || '0') < parseFloat(item.quantity) ? 'text-pp-warning' : 'text-pp-success'}>
-                      {parseFloat(item.receivedQuantity || '0').toFixed(0)}
+                      {formatting.formatQuantity(item.receivedQuantity || '0')}
                     </span>
                   </td>
                 )}
@@ -466,7 +457,7 @@ export default function StockTransferDetailPage() {
                     <div id={`receive-item-${item.id}`} className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : t('stockTransfers.detail.unknownItem')}</div>
                   </td>
                   <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
-                    {parseFloat(item.quantity).toFixed(0)}
+                    {formatting.formatQuantity(item.quantity)}
                   </td>
                   <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
 

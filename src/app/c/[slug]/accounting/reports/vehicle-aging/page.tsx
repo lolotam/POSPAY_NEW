@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -88,6 +89,7 @@ const CONDITION_KEYS: Record<string, string> = {
 
 export default function VehicleAgingPage() {
   const t = useTranslations('reports.vehicleAging')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split('T')[0])
@@ -246,7 +248,7 @@ export default function VehicleAgingPage() {
                           {statusLabel(row.status)}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.acquiredDate ? new Date(row.acquiredDate).toLocaleDateString() : '-'}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.acquiredDate ? formatting.formatCivilDate(row.acquiredDate) : '-'}</td>
                       <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${AGING_COLORS[getAgingBucketLabel(row.daysInInventory)] || ''}`}>
                         {row.daysInInventory}
                       </td>

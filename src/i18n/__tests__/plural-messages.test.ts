@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { IntlMessageFormat } from 'intl-messageformat'
+import { intlLocaleOf } from '../config'
+import { createFormatting } from '../formatting'
 
 const MESSAGES_DIR = path.join(process.cwd(), 'messages')
 const NAMESPACES = ['inventory', 'purchasing']
@@ -43,5 +45,36 @@ describe.each(NAMESPACES)('%s plural messages', (namespace) => {
       const fmt = new IntlMessageFormat(text, 'ar')
       expect({ key, differs: fmt.format(valuesFor(text, variable, 2)) !== fmt.format(valuesFor(text, variable, 11)) }).toEqual({ key, differs: true })
     }
+  })
+})
+
+describe.each(['en', 'ar'] as const)('station plural values in %s', (locale) => {
+  const read = (namespace: string) =>
+    new Map(flatten(JSON.parse(fs.readFileSync(path.join(MESSAGES_DIR, locale, `${namespace}.json`), 'utf8'))))
+  const formatting = createFormatting({
+    locale,
+    channel: 'screen',
+    dateFormat: null,
+    timeFormat: null,
+    timeZone: 'Asia/Kuwait',
+    currency: 'KWD',
+    referenceTime: new Date('2026-01-01T00:00:00Z'),
+  })
+
+  it.each([
+    ['inventory', 'items.selectedCount'],
+    ['accountingDocs', 'paymentReconciliation.allocationsProposed'],
+    ['ui', 'grid.groupItemCount'],
+    ['workspace', 'customizer.blockLabels.shortcuts'],
+  ])('%s.%s selects with a raw count and inserts the grouped display value', (namespace, key) => {
+    const message = read(namespace).get(key)
+    expect(message).toBeDefined()
+    const format = new IntlMessageFormat(message!, intlLocaleOf(locale))
+    if (locale === 'ar' || namespace !== 'inventory') {
+      expect(format.format({ count: 1, countText: '1' }))
+        .not.toEqual(format.format({ count: 2, countText: '1' }))
+    }
+    const count = 1234
+    expect(format.format({ count, countText: formatting.formatQuantity(count) })).toContain('1,234')
   })
 })

@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -45,6 +46,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function TradeInsPage() {
+  const formatting = useFormatting()
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
@@ -193,7 +195,7 @@ export default function TradeInsPage() {
                     {ti.vin ? <bdi dir="ltr">{`...${ti.vin.slice(-6)}`}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
-                    {ti.mileage != null ? ti.mileage.toLocaleString() : '-'}
+                    {ti.mileage != null ? formatting.formatCount(ti.mileage) : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className="capitalize text-pp-fg-soft">{ti.condition}</span>

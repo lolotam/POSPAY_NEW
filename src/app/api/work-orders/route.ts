@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { workOrders, workOrderServices, workOrderParts, items, vehicles, customers, warehouseStock, warehouses, sales } from '@/lib/db/schema'
-import { eq, desc, and, sql, or, ilike, inArray } from 'drizzle-orm'
+import { eq, desc, and, sql, or, ilike, inArray, type SQL } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
@@ -43,9 +43,10 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
     })
     .from(workOrderParts)
-    .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
+    .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
     .where(
       and(
+        eq(workOrderParts.tenantId, tenantId),
         eq(workOrderParts.itemId, itemId),
         eq(workOrderParts.tenantId, tenantId),
         eq(workOrders.tenantId, tenantId),
@@ -66,9 +67,10 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
       totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
     })
     .from(warehouseStock)
-    .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+    .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
     .where(
       and(
+        eq(warehouseStock.tenantId, tenantId),
         eq(warehouseStock.itemId, itemId),
         eq(warehouseStock.tenantId, tenantId),
         eq(warehouses.tenantId, tenantId),
@@ -101,8 +103,7 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Build where clause (tenantId filter handled by RLS)
-      const conditions = []
+      const conditions: (SQL | undefined)[] = [eq(workOrders.tenantId, session.user.tenantId)]
       if (customerId) {
         conditions.push(eq(workOrders.customerId, customerId))
       }
@@ -124,7 +125,7 @@ export async function GET(request: NextRequest) {
       const scoped = branchFilter(scopeOf(session), workOrders.branchId)
       if (scoped) conditions.push(scoped)
 
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined
+      const whereClause = and(...conditions)
 
       // Get total count for pagination
       const [{ count: totalCount }] = await db
@@ -179,7 +180,7 @@ export async function GET(request: NextRequest) {
             status: sales.status,
           })
           .from(sales)
-          .where(inArray(sales.workOrderId, invoicedIds))
+          .where(and(inArray(sales.workOrderId, invoicedIds), eq(sales.tenantId, session.user.tenantId)))
 
         for (const row of saleRows) {
           if (row.workOrderId) {

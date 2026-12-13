@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -28,6 +29,7 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 export default function ItemProfitabilityPage() {
+  const formatting = useFormatting()
   const t = useTranslations('reports.itemProfitability')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -98,7 +100,7 @@ export default function ItemProfitabilityPage() {
       summaryCards={data ? <>
         <SummaryCard label={t('summary.totalRevenue')} value={formatCurrency(totalRevenue, currency)} color="blue" />
         <SummaryCard label={t('summary.totalProfit')} value={formatCurrency(totalProfit, currency)} color="green" />
-        <SummaryCard label={t('summary.avgMargin')} value={`${(Number(avgMargin) || 0).toFixed(1)}%`} color="purple" />
+        <SummaryCard label={t('summary.avgMargin')} value={formatting.formatPercent(avgMargin ?? 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} color="purple" />
         <SummaryCard label={t('summary.items')} value={(data?.length || 0).toString()} color="amber" />
       </> : undefined}
       chart={top10.length > 0 ? (
@@ -129,7 +131,7 @@ export default function ItemProfitabilityPage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.costPrice, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.sellingPrice, currency)}</td>
-                    <td className={`px-4 py-2.5 text-sm text-end font-semibold ${(row.marginPercent ?? 0) >= 20 ? 'text-pp-success' : (row.marginPercent ?? 0) >= 0 ? 'text-pp-warning' : 'text-pp-danger'}`}>{(Number(row.marginPercent) || 0).toFixed(1)}%</td>
+                    <td className={`px-4 py-2.5 text-sm text-end font-semibold ${(row.marginPercent ?? 0) >= 20 ? 'text-pp-success' : (row.marginPercent ?? 0) >= 0 ? 'text-pp-warning' : 'text-pp-danger'}`}>{formatting.formatPercent(row.marginPercent ?? 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.qtySold}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalRevenue, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${row.totalProfit >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>{formatCurrency(row.totalProfit, currency)}</td>

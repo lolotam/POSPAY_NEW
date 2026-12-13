@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useRef, useCallback, useEffect, KeyboardEvent } from 'react'
+import { Fragment, useState, useRef, useCallback, useEffect, KeyboardEvent } from 'react'
 import { useTranslations } from 'next-intl'
 import { Plus, Trash2, ChevronDown, ChevronRight, Save, RotateCcw, Check } from 'lucide-react'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { cn } from '@/lib/utils'
 import { useFormatting } from '@/hooks/useFormatting'
 import type { Formatting } from '@/i18n/formatting'
@@ -105,12 +106,12 @@ interface EditableCellProps<T> {
   row: T
   rowIndex: number
   onChange: (value: unknown, option?: LinkFieldOption) => void
-  onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => void
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLButtonElement>) => void
   disabled?: boolean
   isEditing: boolean
   onStartEdit: () => void
   onEndEdit: () => void
-  inputRef?: React.RefObject<HTMLInputElement | HTMLSelectElement | null>
+  inputRef?: React.RefObject<HTMLInputElement | HTMLButtonElement | null>
   /**
    * The formatting of the screen.
    *
@@ -172,7 +173,7 @@ function EditableCell<T extends Record<string, unknown>>({
     onEndEdit()
   }
 
-  const handleKeyDownLocal = (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleKeyDownLocal = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
       handleBlur()
@@ -242,28 +243,35 @@ function EditableCell<T extends Record<string, unknown>>({
 
   // Select dropdown
   if (column.type === 'select' && column.options) {
+    const placeholder = column.placeholder || t('select.selectPlaceholder')
+    const options = [{ value: '', label: placeholder }, ...column.options.filter(option => option.value !== '')]
     return (
-      <select
-        ref={inputRef as React.RefObject<HTMLSelectElement>}
+      <Select
         value={String(localValue ?? '')}
-        onChange={(e) => {
-          setLocalValue(e.target.value)
-          onChange(e.target.value)
+        items={options}
+        virtualFocus
+        onValueChange={(next) => {
+          if (next === null) return
+          setLocalValue(next)
+          onChange(next)
         }}
-        onBlur={onEndEdit}
-        onKeyDown={handleKeyDownLocal}
         disabled={disabled || column.editable === false}
-        className={cn(
-          'w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 text-sm bg-transparent text-pp-fg border-0 rounded',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring',
-          disabled && 'opacity-50 cursor-not-allowed'
-        )}
       >
-        <option value="">{column.placeholder || t('select.selectPlaceholder')}</option>
-        {column.options.map((opt) => (
-          <option key={opt.value} value={opt.value}>{opt.label}</option>
-        ))}
-      </select>
+        <SelectTrigger
+          ref={inputRef as React.RefObject<HTMLButtonElement>}
+          aria-label={column.label}
+          onBlur={onEndEdit}
+          onKeyDown={onKeyDown}
+          className="w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 text-sm text-start bg-transparent text-pp-fg border-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent className="z-50 max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-auto rounded border border-pp-border bg-pp-surface shadow-pp-lg">
+          {options.map(({ value, label }) => (
+            <SelectItem key={value} value={value} className="flex min-h-[44px] xl:min-h-0 cursor-pointer items-center px-2 py-1.5 text-sm data-highlighted:bg-pp-surface-2">{label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     )
   }
 
@@ -431,7 +439,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
   const [pendingChanges, setPendingChanges] = useState<Map<string, Record<string, unknown>>>(new Map())
   // Track rows marked for deletion (in manual save mode)
   const [pendingDeletions, setPendingDeletions] = useState<Set<string>>(new Set())
-  const inputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
+  const inputRef = useRef<HTMLInputElement | HTMLButtonElement | null>(null)
   const tableRef = useRef<HTMLTableElement>(null)
 
   // Use external or internal dirty state
@@ -609,7 +617,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
     // Note: This doesn't revert data - parent should handle that if needed
   }, [setDirtyRowIds])
 
-  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>, rowIndex: number, colIndex: number) => {
+  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement | HTMLButtonElement>, rowIndex: number, colIndex: number) => {
     if (e.key === 'Tab') {
       e.preventDefault()
       const nextCol = e.shiftKey ? colIndex - 1 : colIndex + 1
@@ -747,7 +755,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 const isUngrouped = groupValue === '__ungrouped__'
 
                 return (
-                  <tbody key={groupValue}>
+                  <Fragment key={groupValue}>
                     {!isUngrouped && (
                       <tr className="bg-pp-accent-soft">
                         <td
@@ -758,14 +766,14 @@ export function EditableGrid<T extends Record<string, unknown>>({
                             type="button"
                             variant="ghost"
                             onClick={() => isGroupCollapsible && toggleGroup(groupValue)}
-                            className="min-h-[44px] xl:min-h-0 px-2 text-sm font-medium text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-2 text-sm font-medium text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
                           >
                             {isGroupCollapsible && (
                               isCollapsed ? <ChevronRight size={16} aria-hidden="true" className="rtl:-scale-x-100" /> : <ChevronDown size={16} aria-hidden="true" />
                             )}
                             {groupHeader ? groupHeader(groupValue, rows.map(r => r.row)) : groupValue}
                             <span className="text-xs text-pp-fg-muted">
-                              ({t('grid.groupItemCount', { count: rows.length, countText: String(rows.length) })})
+                              ({t('grid.groupItemCount', { count: rows.length, countText: formatting.formatQuantity(rows.length) })})
                             </span>
                           </Button>
                         </td>
@@ -827,7 +835,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                         )}
                       </tr>
                     ))}
-                  </tbody>
+                  </Fragment>
                 )
               })
             ) : (

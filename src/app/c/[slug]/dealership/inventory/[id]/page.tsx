@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, use } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -62,6 +63,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function VehicleDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const formatting = useFormatting()
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
@@ -115,7 +117,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
   const purchasePrice = vehicle.purchasePrice ? parseFloat(vehicle.purchasePrice) : 0
   const askingPrice = vehicle.askingPrice ? parseFloat(vehicle.askingPrice) : 0
   const minimumPrice = vehicle.minimumPrice ? parseFloat(vehicle.minimumPrice) : 0
-  const margin = askingPrice > 0 && purchasePrice > 0 ? ((askingPrice - purchasePrice) / purchasePrice * 100).toFixed(1) : null
+  const margin = askingPrice > 0 && purchasePrice > 0 ? (askingPrice - purchasePrice) / purchasePrice * 100 : null
 
   return (
     <div className="space-y-6">
@@ -177,7 +179,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
               <InfoField label="Exterior Color" value={vehicle.exteriorColor} />
               <InfoField label="Interior Color" value={vehicle.interiorColor} />
               <InfoField label="Body Type" value={vehicle.bodyType} capitalize />
-              <InfoField label="Mileage" value={vehicle.mileage != null ? `${vehicle.mileage.toLocaleString()} mi` : null} />
+              <InfoField label="Mileage" value={vehicle.mileage != null ? `${formatting.formatCount(vehicle.mileage)} mi` : null} />
             </div>
             <hr className="border-pp-border" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -234,9 +236,9 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
                 <div className="bg-pp-info-soft rounded p-3">
                   <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Margin</div>
                   <div className={`text-lg font-bold mt-1 tabular-nums ${
-                    margin && parseFloat(margin) > 0 ? 'text-pp-info' : 'text-pp-danger'
+                    margin !== null && margin > 0 ? 'text-pp-info' : 'text-pp-danger'
                   }`}>
-                    {margin ? `${margin}%` : '-'}
+                    {margin !== null ? formatting.formatPercent(margin, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '-'}
                   </div>
                 </div>
               </div>

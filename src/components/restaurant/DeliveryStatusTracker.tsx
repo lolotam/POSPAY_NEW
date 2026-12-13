@@ -1,13 +1,15 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useTranslations } from 'next-intl'
 
 import { CheckCircle, Clock, MapPin, Truck, XCircle } from 'lucide-react'
 
 const DELIVERY_STEPS = [
-  { key: 'pending', label: 'Pending', icon: Clock },
-  { key: 'dispatched', label: 'Dispatched', icon: Truck },
-  { key: 'in_transit', label: 'In Transit', icon: MapPin },
-  { key: 'delivered', label: 'Delivered', icon: CheckCircle },
-]
+  { key: 'pending', icon: Clock },
+  { key: 'dispatched', icon: Truck },
+  { key: 'in_transit', icon: MapPin },
+  { key: 'delivered', icon: CheckCircle },
+] as const
 
 interface DeliveryStatusTrackerProps {
   status: string
@@ -16,6 +18,8 @@ interface DeliveryStatusTrackerProps {
 }
 
 export function DeliveryStatusTracker({ status, estimatedTime, actualTime }: DeliveryStatusTrackerProps) {
+  const t = useTranslations('restaurant.deliveries')
+  const formatting = useFormatting()
   const isFailed = status === 'failed'
   const currentIdx = DELIVERY_STEPS.findIndex(s => s.key === status)
 
@@ -24,7 +28,7 @@ export function DeliveryStatusTracker({ status, estimatedTime, actualTime }: Del
       {isFailed ? (
         <div className="flex items-center gap-2 text-pp-danger bg-pp-danger-soft p-3 rounded">
           <XCircle size={20} />
-          <span className="font-medium">Delivery Failed</span>
+          <span className="font-medium">{t('failed')}</span>
         </div>
       ) : (
         <div className="flex items-center gap-1 overflow-x-auto py-1">
@@ -41,7 +45,7 @@ export function DeliveryStatusTracker({ status, estimatedTime, actualTime }: Del
                     <StepIcon size={16} />
                   </div>
                   <span className={`text-xs mt-1 text-center ${isCompleted ? 'text-pp-success font-medium' : 'text-pp-fg-muted'}`}>
-                    {step.label}
+                    {t(`status.${step.key}`)}
                   </span>
                 </div>
                 {idx < DELIVERY_STEPS.length - 1 && (
@@ -54,10 +58,10 @@ export function DeliveryStatusTracker({ status, estimatedTime, actualTime }: Del
       )}
       <div className="mt-3 flex flex-wrap gap-4 text-xs text-pp-fg-muted">
         {estimatedTime && (
-          <span>ETA: {new Date(estimatedTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+          <span>{t('eta', { time: formatting.formatWallTime(estimatedTime) })}</span>
         )}
         {actualTime && (
-          <span>Delivered: {new Date(actualTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+          <span>{t('actual', { time: formatting.formatWallTime(actualTime) })}</span>
         )}
       </div>
     </div>

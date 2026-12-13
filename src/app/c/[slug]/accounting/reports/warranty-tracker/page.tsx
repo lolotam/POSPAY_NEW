@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -67,6 +68,7 @@ const STATUS_KEYS: Record<string, string> = {
 
 export default function WarrantyTrackerPage() {
   const t = useTranslations('reports.warrantyTracker')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
@@ -181,7 +183,7 @@ export default function WarrantyTrackerPage() {
               <tbody>
                 {data.data.map((row) => (
                   <tr key={row.id} className="border-t border-pp-border">
-                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{new Date(row.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{formatting.formatCivilDate(row.createdAt)}</td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {customerNameLabel(row.customerName)}
                       <span className="ms-2 text-xs text-pp-fg-muted font-mono"><bdi dir="ltr">{row.invoiceNo}</bdi></span>

@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -139,6 +140,7 @@ interface WarehouseStockDetails {
 }
 
 export default function ItemsPage() {
+  const formatting = useFormatting()
   const t = useTranslations('inventory')
   const tCommon = useTranslations('common')
   const tUi = useTranslations('ui')
@@ -678,7 +680,7 @@ export default function ItemsPage() {
                         aria-label={t('items.viewWarehouseStock', { name: item.name })}
                         className="min-h-[44px] xl:min-h-0 text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
-                        {parseFloat(item.currentStock).toFixed(0)}
+                        {formatting.formatQuantity(item.currentStock)}
                         <Warehouse size={14} />
                       </button>
                     ) : (
@@ -695,7 +697,7 @@ export default function ItemsPage() {
                         aria-label={t('items.viewReservations', { name: item.name })}
                         className="min-h-[44px] xl:min-h-0 text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
-                        {parseFloat(item.reservedStock).toFixed(0)}
+                        {formatting.formatQuantity(item.reservedStock)}
                         <Eye size={14} />
                       </button>
                     ) : (
@@ -707,7 +709,7 @@ export default function ItemsPage() {
                       <span className="text-pp-fg-muted">-</span>
                     ) : (
                       <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-pp-danger font-medium' : 'text-pp-success font-medium'}>
-                        {parseFloat(item.availableStock).toFixed(0)}
+                        {formatting.formatQuantity(item.availableStock)}
                       </span>
                     )}
                   </td>
@@ -725,7 +727,7 @@ export default function ItemsPage() {
                             daysUntil <= 30 ? 'text-pp-warning font-medium' :
                             'text-pp-fg-soft'
                           }>
-                            {new Date(item.expiryDate).toLocaleDateString()}
+                            {formatting.formatCivilDate(item.expiryDate)}
                             {daysUntil < 0 && t('items.expiredSuffix')}
                             {daysUntil >= 0 && daysUntil <= 7 && ` ${t('items.daysSuffix', { count: daysUntil, countText: String(daysUntil) })}`}
                           </span>
@@ -821,16 +823,16 @@ export default function ItemsPage() {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
                 <div className="bg-pp-surface-2 p-3 rounded text-center">
-                  <div className="text-2xl font-bold">{parseFloat(reservationDetails.item.currentStock).toFixed(0)}</div>
+                  <div className="text-2xl font-bold">{formatting.formatQuantity(reservationDetails.item.currentStock)}</div>
                   <div className="text-sm text-pp-fg-muted">{t('items.currentStock')}</div>
                 </div>
                 <div className="bg-pp-warning-soft p-3 rounded text-center">
-                  <div className="text-2xl font-bold text-pp-warning">{reservationDetails.totalReserved.toFixed(0)}</div>
+                  <div className="text-2xl font-bold text-pp-warning">{formatting.formatQuantity(reservationDetails.totalReserved)}</div>
                   <div className="text-sm text-pp-fg-muted">{t('common.reserved')}</div>
                 </div>
                 <div className="bg-pp-success-soft p-3 rounded text-center">
                   <div className={`text-2xl font-bold ${reservationDetails.availableStock < 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
-                    {reservationDetails.availableStock.toFixed(0)}
+                    {formatting.formatQuantity(reservationDetails.availableStock)}
                   </div>
                   <div className="text-sm text-pp-fg-muted">{t('common.available')}</div>
                 </div>
@@ -887,7 +889,7 @@ export default function ItemsPage() {
                         <td className="px-3 py-2 text-pp-fg-soft">{r.customer}</td>
                         <td className="px-3 py-2 text-pp-fg-soft">{r.vehicle || '-'}</td>
                         <td className="px-3 py-2 text-end font-medium text-pp-warning">
-                          {r.quantity.toFixed(0)}
+                          {formatting.formatQuantity(r.quantity)}
                         </td>
                       </tr>
                     ))}
@@ -940,7 +942,7 @@ export default function ItemsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div className="bg-pp-info-soft p-3 rounded">
                   <div className="text-2xl font-bold text-pp-primary">
-                    {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
+                    {formatting.formatQuantity(warehouseStockDetails.totalStock)}
                   </div>
                   <div className="text-sm text-pp-fg-muted">{t('items.totalStock')}</div>
                 </div>
@@ -997,11 +999,11 @@ export default function ItemsPage() {
                               ? 'text-pp-success font-medium'
                               : 'text-pp-fg-muted'
                           }>
-                            {parseFloat(ws.currentStock).toFixed(0)}
+                            {formatting.formatQuantity(ws.currentStock)}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-end text-pp-fg-muted">
-                          {parseFloat(ws.minStock) > 0 ? parseFloat(ws.minStock).toFixed(0) : '-'}
+                          {parseFloat(ws.minStock) > 0 ? formatting.formatQuantity(ws.minStock) : '-'}
                         </td>
                       </tr>
                     ))}
@@ -1010,7 +1012,7 @@ export default function ItemsPage() {
                     <tr>
                       <td colSpan={2} className="px-3 py-2 text-end">{t('common.total')}</td>
                       <td className="px-3 py-2 text-end text-pp-primary">
-                        {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
+                        {formatting.formatQuantity(warehouseStockDetails.totalStock)}
                       </td>
                       <td></td>
                     </tr>

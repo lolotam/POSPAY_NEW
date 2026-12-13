@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, subMoney } from '@/lib/money'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 export async function GET(request: NextRequest) {
   try {
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
         costPrice: moneyNumber(Number(r.costPrice) || 0, currency),
         varianceValue: moneyNumber(Number(r.varianceValue) || 0, currency),
         stockTakeNo: r.stockTakeNo,
-        stockTakeDate: r.stockTakeDate,
+        stockTakeDate: utcTimestampToIso(r.stockTakeDate),
         notes: r.notes,
       }))
 

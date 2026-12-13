@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
@@ -48,6 +49,7 @@ const entityIcons: Record<string, string> = {
 }
 
 export default function ImportExportSettingsPage() {
+  const formatting = useFormatting()
   const t = useTranslations('settings')
   const tNav = useTranslations('nav')
   const tEntities = useTranslations('importExport')
@@ -324,8 +326,8 @@ export default function ImportExportSettingsPage() {
                       : t('importExport.activity.exportedFallback', { entity: log.entityType }))}
                   </p>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-pp-fg-muted">
-                    <span>{new Date(log.createdAt).toLocaleDateString()}</span>
-                    <span>{new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span>{formatting.formatCivilDate(log.createdAt)}</span>
+                    <span>{formatting.formatWallTime(log.createdAt)}</span>
                     {log.metadata && (
                       <>
                         {metadata.format && (

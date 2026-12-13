@@ -6,6 +6,7 @@ import { resolveBranchFilter } from '@/lib/branches'
 import { scopeOf } from '@/lib/branches/scope'
 import { scopeForBranchParam } from '@/lib/reports/branch-scope'
 import { getStockMovement } from '@/lib/reports/inventory'
+import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 
 export async function GET(request: NextRequest) {
   const session = await authWithCompany()
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
       return { error: branch.error ?? 'Invalid branchId', reason: branch.reason, status: branch.status ?? 400 }
     }
     return {
+      timeZone: branch.branchId ? await readBranchTimeZone(db, tenantId, branch.branchId) : null,
       data: await getStockMovement(db, tenantId, {
         fromDate,
         toDate,
@@ -63,5 +65,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: result.error, reason: result.reason }, { status: result.status })
   }
 
-  return NextResponse.json(result.data)
+  return NextResponse.json(result.data, result.timeZone
+    ? { headers: { 'X-PosPay-Branch-Timezone': result.timeZone } }
+    : undefined)
 }

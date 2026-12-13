@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, useEffect } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -68,28 +69,10 @@ function generateCardNumber(): string {
   return segments.join('-')
 }
 
-function formatDate(dateString: string | null): string {
-  if (!dateString) return '-'
-  return new Date(dateString).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
-function formatDateTime(dateString: string): string {
-  return new Date(dateString).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function GiftCardsPageInner() {
   const { currency } = useCurrency()
   const t = useTranslations('posCheckout')
+  const formatting = useFormatting()
 
   const statusOptions = [
     { value: '', label: t('giftCards.statusAll') },
@@ -474,7 +457,7 @@ function GiftCardsPageInner() {
                         <StatusBadge status={card.status} size="sm" />
                       </td>
                       <td className="px-4 py-3 text-pp-fg-soft">
-                        {formatDate(card.expiryDate)}
+                        {formatting.formatCivilDate(card.expiryDate)}
                       </td>
                       <td className="px-4 py-3 text-pp-fg-soft">
                         {card.issuedToCustomer?.name || '-'}
@@ -767,7 +750,7 @@ function GiftCardsPageInner() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>
                   <span className="text-pp-fg-muted">{t('giftCards.expiryDate')}</span>
-                  <span className="ms-2 text-pp-fg">{formatDate(selectedCard.expiryDate)}</span>
+                  <span className="ms-2 text-pp-fg">{formatting.formatCivilDate(selectedCard.expiryDate)}</span>
                 </div>
                 <div>
                   <span className="text-pp-fg-muted">{t('giftCards.pin')}</span>
@@ -787,7 +770,7 @@ function GiftCardsPageInner() {
                 </div>
                 <div className="sm:col-span-2">
                   <span className="text-pp-fg-muted">{t('giftCards.createdAt')}</span>
-                  <span className="ms-2 text-pp-fg">{formatDateTime(selectedCard.createdAt)}</span>
+                  <span className="ms-2 text-pp-fg">{formatting.formatInstant(selectedCard.createdAt)}</span>
                 </div>
               </div>
 
@@ -831,7 +814,7 @@ function GiftCardsPageInner() {
                               {tx.sale?.invoiceNo ? <bdi dir="ltr">{tx.sale.invoiceNo}</bdi> : '-'}
                             </td>
                             <td className="px-3 py-2 text-pp-fg-soft">
-                              {formatDateTime(tx.createdAt)}
+                              {formatting.formatInstant(tx.createdAt)}
                             </td>
                           </tr>
                         ))}

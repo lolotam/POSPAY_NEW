@@ -74,10 +74,10 @@ export async function GET(
       })
       .from(purchases)
       .leftJoin(branches, and(eq(purchases.branchId, branches.id), eq(branches.tenantId, tenantId)))
-      .leftJoin(suppliers, eq(purchases.supplierId, suppliers.id))
-      .leftJoin(warehouses, eq(purchases.warehouseId, warehouses.id))
-      .leftJoin(users, eq(purchases.createdBy, users.id))
-      .leftJoin(purchaseOrders, eq(purchases.purchaseOrderId, purchaseOrders.id))
+      .leftJoin(suppliers, and(eq(purchases.supplierId, suppliers.id), eq(suppliers.tenantId, tenantId)))
+      .leftJoin(warehouses, and(eq(purchases.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+      .leftJoin(users, and(eq(purchases.createdBy, users.id), eq(users.tenantId, tenantId)))
+      .leftJoin(purchaseOrders, and(eq(purchases.purchaseOrderId, purchaseOrders.id), eq(purchaseOrders.tenantId, tenantId)))
       .where(and(eq(purchases.id, id), eq(purchases.tenantId, tenantId)))
 
     // Station 1.9b, disposition D: an invoice of a branch outside the scope of
@@ -102,8 +102,8 @@ export async function GET(
         total: purchaseItems.total,
       })
       .from(purchaseItems)
-      .leftJoin(itemsTable, eq(purchaseItems.itemId, itemsTable.id))
-      .where(eq(purchaseItems.purchaseId, id))
+      .leftJoin(itemsTable, and(eq(purchaseItems.itemId, itemsTable.id), eq(itemsTable.tenantId, tenantId)))
+      .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, tenantId)))
 
     // Get payments
     const payments = await db
@@ -117,8 +117,8 @@ export async function GET(
         createdByName: users.fullName,
       })
       .from(purchasePayments)
-      .leftJoin(users, eq(purchasePayments.createdBy, users.id))
-      .where(eq(purchasePayments.purchaseId, id))
+      .leftJoin(users, and(eq(purchasePayments.createdBy, users.id), eq(users.tenantId, tenantId)))
+      .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, tenantId)))
 
     const currencyCode = await getTenantCurrency(db, tenantId)
     return { data: { ...purchase, items, payments, currencyCode } }
@@ -180,7 +180,7 @@ export async function PUT(
       const [currentPurchase] = await tx
         .select()
         .from(purchases)
-        .where(eq(purchases.id, id))
+        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
         .for('update')
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
@@ -250,7 +250,7 @@ export async function PUT(
         const [currentSupplier] = await tx
           .select({ balance: suppliers.balance })
           .from(suppliers)
-          .where(eq(suppliers.id, currentPurchase.supplierId))
+          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
           .for('update')
 
         const previousBalanceStr = currentSupplier?.balance || '0'
@@ -258,7 +258,7 @@ export async function PUT(
 
         await tx.update(suppliers)
           .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-          .where(eq(suppliers.id, currentPurchase.supplierId))
+          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
         // Create audit record
         await tx.insert(supplierBalanceAudit).values({
@@ -291,7 +291,7 @@ export async function PUT(
         const purchaseItemsList = await tx
           .select()
           .from(purchaseItems)
-          .where(eq(purchaseItems.purchaseId, id))
+          .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
 
         for (const item of purchaseItemsList) {
           if (item.itemId && currentPurchase.warehouseId) {
@@ -313,7 +313,7 @@ export async function PUT(
                   currentStock: sql`GREATEST(0, ${warehouseStock.currentStock} - ${qty})`,
                   updatedAt: new Date(),
                 })
-                .where(eq(warehouseStock.id, existingStock.id))
+                .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
             }
 
             // Station 1.9, K6: the movement lands in the branch of its own
@@ -343,7 +343,7 @@ export async function PUT(
             const [currentItem] = await tx
               .select({ costPrice: itemsTable.costPrice })
               .from(itemsTable)
-              .where(eq(itemsTable.id, item.itemId))
+              .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
               .for('update')
 
             if (currentItem) {
@@ -361,7 +361,7 @@ export async function PUT(
 
               await tx.update(itemsTable)
                 .set({ costPrice: reversedCost.toString() })
-                .where(eq(itemsTable.id, item.itemId))
+                .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
 
               // Log cost reversal history
               await tx.insert(itemCostHistory).values({
@@ -408,7 +408,7 @@ export async function PUT(
         const invoiceItemsList = await tx
           .select({ itemId: purchaseItems.itemId, quantity: purchaseItems.quantity })
           .from(purchaseItems)
-          .where(eq(purchaseItems.purchaseId, id))
+          .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
 
         // Build a map of itemId Ã¢â€ â€™ total invoice qty to reverse
         const reverseMap = new Map<string, number>()
@@ -427,7 +427,7 @@ export async function PUT(
             receivedQuantity: purchaseOrderItems.receivedQuantity,
           })
           .from(purchaseOrderItems)
-          .where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId))
+          .where(and(eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
 
         let totalOrdered = 0
         let totalReceived = 0
@@ -441,7 +441,7 @@ export async function PUT(
           if (reverseQty > 0) {
             await tx.update(purchaseOrderItems)
               .set({ receivedQuantity: newReceived.toString() })
-              .where(eq(purchaseOrderItems.id, poItem.id))
+              .where(and(eq(purchaseOrderItems.id, poItem.id), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
 
             // Remove used qty from map so duplicate itemIds are handled one at a time
             const remaining = reverseQty - (currentReceived - newReceived)
@@ -467,7 +467,7 @@ export async function PUT(
 
         const [revertedOrder] = await tx.update(purchaseOrders)
           .set({ status: revertStatus, updatedAt: new Date() })
-          .where(eq(purchaseOrders.id, purchaseOrderId))
+          .where(and(eq(purchaseOrders.id, purchaseOrderId), eq(purchaseOrders.tenantId, session.user.tenantId)))
           .returning({ branchId: purchaseOrders.branchId })
         purchaseOrderBranchId = revertedOrder?.branchId ?? null
       }
@@ -483,7 +483,7 @@ export async function PUT(
 
       const [updated] = await tx.update(purchases)
         .set(updateData)
-        .where(eq(purchases.id, id))
+        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
         .returning()
 
       return { data: updated, tenantId: session.user.tenantId, userId: session.user.id, supplierId: currentPurchase.supplierId, purchaseOrderId, purchaseOrderBranchId }
@@ -536,7 +536,7 @@ export async function PUT(
       const [currentPurchase] = await tx
         .select()
         .from(purchases)
-        .where(eq(purchases.id, id))
+        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
         .for('update')
 
       // Station 1.9, K6: the invoice is a row of a branch, so the branch it
@@ -590,7 +590,7 @@ export async function PUT(
       const purchaseItemsList = await tx
         .select()
         .from(purchaseItems)
-        .where(eq(purchaseItems.purchaseId, id))
+        .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
 
       // Salon 4.2: services carry no stock.
       const purchasedItemIds = purchaseItemsList
@@ -640,7 +640,7 @@ export async function PUT(
         const [currentSupplier] = await tx
           .select({ balance: suppliers.balance })
           .from(suppliers)
-          .where(eq(suppliers.id, currentPurchase.supplierId))
+          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
           .for('update')
 
         const previousBalanceStr = currentSupplier?.balance || '0'
@@ -649,7 +649,7 @@ export async function PUT(
 
         await tx.update(suppliers)
           .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-          .where(eq(suppliers.id, currentPurchase.supplierId))
+          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
         // Create audit record
         await tx.insert(supplierBalanceAudit).values({
@@ -690,7 +690,7 @@ export async function PUT(
                   currentStock: sql`${warehouseStock.currentStock} + ${qty}`,
                   updatedAt: new Date(),
                 })
-                .where(eq(warehouseStock.id, existingStock.id))
+                .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
             } else {
               await tx.insert(warehouseStock).values({
                 tenantId: session.user.tenantId,
@@ -724,7 +724,7 @@ export async function PUT(
             // Serial number tracking: create serial numbers for serialized items
             const [itemRecord] = await tx.select({ trackSerialNumbers: itemsTable.trackSerialNumbers })
               .from(itemsTable)
-              .where(eq(itemsTable.id, item.itemId))
+              .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
               .limit(1)
 
             if (itemRecord?.trackSerialNumbers && itemSerials[item.itemId]) {
@@ -774,7 +774,7 @@ export async function PUT(
             const [currentItem] = await tx
               .select({ costPrice: itemsTable.costPrice })
               .from(itemsTable)
-              .where(eq(itemsTable.id, item.itemId))
+              .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
               .for('update')
 
             if (currentItem) {
@@ -790,7 +790,7 @@ export async function PUT(
 
               await tx.update(itemsTable)
                 .set({ costPrice: weightedAvgCost.toString() })
-                .where(eq(itemsTable.id, item.itemId))
+                .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
 
               // Log cost change history
               await tx.insert(itemCostHistory).values({
@@ -828,7 +828,7 @@ export async function PUT(
                       totalPurchasedQty: sql`${itemSupplierCosts.totalPurchasedQty} + ${qty}`,
                       updatedAt: new Date(),
                     })
-                    .where(eq(itemSupplierCosts.id, existingSupplierCost.id))
+                    .where(and(eq(itemSupplierCosts.id, existingSupplierCost.id), eq(itemSupplierCosts.tenantId, session.user.tenantId)))
                 } else {
                   await tx.insert(itemSupplierCosts).values({
                     tenantId: session.user.tenantId,
@@ -856,7 +856,7 @@ export async function PUT(
           total: toDbAmount(moneyText(total, currency), currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
-        .where(eq(purchases.id, id))
+        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
         .returning()
 
       // Auto-post to General Ledger
@@ -1063,7 +1063,7 @@ export async function DELETE(
     const [currentPurchase] = await tx
       .select()
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
       .for('update')
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
@@ -1088,7 +1088,7 @@ export async function DELETE(
       const [currentSupplier] = await tx
         .select({ balance: suppliers.balance })
         .from(suppliers)
-        .where(eq(suppliers.id, currentPurchase.supplierId))
+        .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
         .for('update')
 
       const previousBalanceStr = currentSupplier?.balance || '0'
@@ -1096,7 +1096,7 @@ export async function DELETE(
 
       await tx.update(suppliers)
         .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-        .where(eq(suppliers.id, currentPurchase.supplierId))
+        .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
       // Create audit record
       await tx.insert(supplierBalanceAudit).values({
@@ -1155,7 +1155,7 @@ export async function DELETE(
       const purchaseItemsList = await tx
         .select()
         .from(purchaseItems)
-        .where(eq(purchaseItems.purchaseId, id))
+        .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
 
       for (const item of purchaseItemsList) {
         if (item.itemId) {
@@ -1176,7 +1176,7 @@ export async function DELETE(
                 currentStock: sql`GREATEST(0, ${warehouseStock.currentStock} - ${qty})`,
                 updatedAt: new Date(),
               })
-              .where(eq(warehouseStock.id, existingStock.id))
+              .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
           }
 
           // Station 1.9, K6: the movement lands in the branch of its own
@@ -1220,15 +1220,15 @@ export async function DELETE(
 
     // Delete items
     await tx.delete(purchaseItems)
-      .where(eq(purchaseItems.purchaseId, id))
+      .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
 
     // Delete payments (should be none)
     await tx.delete(purchasePayments)
-      .where(eq(purchasePayments.purchaseId, id))
+      .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, session.user.tenantId)))
 
     // Delete purchase
     await tx.delete(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
 
     return { data: { success: true }, tenantId: session.user.tenantId, supplierId: currentPurchase.supplierId, branchId: currentPurchase.branchId }
   })

@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -45,6 +46,7 @@ const initialForm = {
 
 function DunningTypesPageInner() {
   const t = useTranslations('accounting')
+  const formatting = useFormatting()
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -202,7 +204,7 @@ function DunningTypesPageInner() {
                     <bdi dir="ltr">{displayMoney(dunningType.dunningFee, currency)}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">
-                    <bdi dir="ltr">{Number(dunningType.interestRate).toFixed(2)}%</bdi>
+                    <bdi dir="ltr">{formatting.formatPercent(dunningType.interestRate, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <span className={`inline-block w-2 h-2 rounded-full ${dunningType.isActive ? 'bg-pp-success' : 'bg-pp-surface-3'}`} />

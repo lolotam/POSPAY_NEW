@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
 import { Trash2, ShieldCheck } from 'lucide-react'
@@ -50,6 +51,7 @@ const warrantyTypeLabels: Record<string, string> = {
 }
 
 export default function VehicleWarrantiesPage() {
+  const formatting = useFormatting()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   // Modal states - no create modal since warranties are typically linked to sales
@@ -182,11 +184,11 @@ export default function VehicleWarrantiesPage() {
                       {w.policyNumber ? <bdi dir="ltr">{w.policyNumber}</bdi> : '-'}
                     </td>
                     <td className="px-4 py-3 text-pp-fg-muted">
-                      {w.startDate ? new Date(w.startDate).toLocaleDateString() : '-'}
+                      {w.startDate ? formatting.formatCivilDate(w.startDate) : '-'}
                     </td>
                     <td className="px-4 py-3">
                       <span className={isExpiringSoon ? 'text-pp-warning font-medium' : 'text-pp-fg-muted'}>
-                        {w.endDate ? new Date(w.endDate).toLocaleDateString() : '-'}
+                        {w.endDate ? formatting.formatCivilDate(w.endDate) : '-'}
                         {isExpiringSoon && ' (expiring soon)'}
                       </span>
                     </td>

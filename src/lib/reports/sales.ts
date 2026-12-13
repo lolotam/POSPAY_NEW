@@ -7,6 +7,7 @@ import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getChangeByDay, getTenderAmountsByMethod, type TenderAmountsByMethod } from '@/lib/reports/tender-amounts'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -449,7 +450,7 @@ export async function getSalesByCustomer(
     orderCount: row.orderCount,
     totalSpent: moneyNumber(row.totalSpent, currency),
     avgOrderValue: moneyNumber(row.avgOrderValue, currency),
-    lastOrderDate: row.lastOrderDate,
+    lastOrderDate: utcTimestampToIso(row.lastOrderDate),
   }))
 }
 

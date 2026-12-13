@@ -129,10 +129,10 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
         reservedQty: sql<string>`COALESCE(SUM(CAST(${stockTransferItems.quantity} AS DECIMAL)), 0)`,
       })
       .from(stockTransferItems)
-      .innerJoin(stockTransfers, eq(stockTransferItems.transferId, stockTransfers.id))
+      .innerJoin(stockTransfers, and(eq(stockTransferItems.transferId, stockTransfers.id), eq(stockTransfers.tenantId, tenantId)))
       .where(
         and(
-          eq(stockTransfers.tenantId, tenantId),
+          eq(stockTransferItems.tenantId, tenantId),
           eq(stockTransferItems.itemId, itemId),
           eq(stockTransfers.fromWarehouseId, warehouseId),
           sql`${stockTransfers.status} IN ('approved', 'in_transit')`
@@ -167,7 +167,7 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
     const stockRows = await db
       .select({ currentStock: warehouseStock.currentStock })
       .from(warehouseStock)
-      .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+      .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
       .where(
         and(
           eq(warehouseStock.tenantId, tenantId),
@@ -270,8 +270,8 @@ export async function POST(
       .from(workOrderParts)
       .where(
         and(
+          eq(workOrderParts.tenantId, session.user.tenantId),
           eq(workOrderParts.workOrderId, workOrderId),
-        eq(workOrderParts.tenantId, session.user.tenantId),
           eq(workOrderParts.itemId, itemId)
         )
       )
@@ -478,8 +478,8 @@ export async function PUT(
         total: toDbAmount(total, currency, { integerDigits: 11 }),
       })
       .where(and(
-        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.id, partId),
+        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.workOrderId, workOrderId),
       ))
       .returning()
@@ -585,8 +585,8 @@ export async function DELETE(
 
     const [deleted] = await db.delete(workOrderParts)
       .where(and(
-        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.id, partId),
+        eq(workOrderParts.tenantId, session.user.tenantId),
         eq(workOrderParts.workOrderId, workOrderId),
       ))
       .returning()

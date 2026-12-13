@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -42,6 +43,7 @@ function formatCurrency(amount: number, currency: string): string {
 
 export default function ShrinkageReportPage() {
   const t = useTranslations('reports.shrinkageReport')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
@@ -147,7 +149,7 @@ export default function ShrinkageReportPage() {
                     <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
                       <span className="font-mono text-xs"><bdi dir="ltr">{row.stockTakeNo}</bdi></span>
                       <br />
-                      <span className="text-xs text-pp-fg-muted">{new Date(row.stockTakeDate).toLocaleDateString()}</span>
+                      <span className="text-xs text-pp-fg-muted">{formatting.formatCivilDate(row.stockTakeDate)}</span>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.itemName}

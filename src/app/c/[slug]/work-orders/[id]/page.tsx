@@ -616,10 +616,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     const result = await res.json()
     const data: Item[] = result.data || result
     return data.map((item) => {
-      const option = buildItemSearchOption(item, businessType, { showStock: true })
+      const option = buildItemSearchOption(item, businessType, { showStock: true, formatStock: formatting.formatQuantity })
       return { ...option, data: { ...option.data, taxTemplateId: item.taxTemplateId ?? null } }
     })
-  }, [businessType, formData.warehouseId])
+  }, [businessType, formData.warehouseId, formatting])
 
   const serviceColumns = useMemo((): ColumnDef<ServiceGridRow>[] => [
     {

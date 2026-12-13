@@ -1,5 +1,6 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -65,6 +66,7 @@ const methodLabels: Record<string, string> = {
 }
 
 function DealerPaymentsPageInner() {
+  const formatting = useFormatting()
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<string>('')
@@ -104,7 +106,7 @@ function DealerPaymentsPageInner() {
 
   function formatDate(value: string | null): string {
     if (!value) return '-'
-    return new Date(value).toLocaleDateString()
+    return formatting.formatCivilDate(value)
   }
 
   return (

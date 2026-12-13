@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
 import { Plus, Pencil, Trash2, Building2 } from 'lucide-react'
@@ -35,6 +36,7 @@ const loanTypeLabels: Record<string, string> = {
 }
 
 export default function FinancingOptionsPage() {
+  const formatting = useFormatting()
   // Modal states
   const [showFormModal, setShowFormModal] = useState(false)
   const [editingItem, setEditingItem] = useState<FinancingOption | null>(null)
@@ -150,25 +152,25 @@ export default function FinancingOptionsPage() {
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.interestRateMin && opt.interestRateMax
-                      ? `${parseFloat(opt.interestRateMin).toFixed(1)}% - ${parseFloat(opt.interestRateMax).toFixed(1)}%`
+                      ? `${formatting.formatPercent(opt.interestRateMin, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} - ${formatting.formatPercent(opt.interestRateMax, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
                       : opt.interestRateMin
-                        ? `From ${parseFloat(opt.interestRateMin).toFixed(1)}%`
+                        ? `From ${formatting.formatPercent(opt.interestRateMin, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
                         : opt.interestRateMax
-                          ? `Up to ${parseFloat(opt.interestRateMax).toFixed(1)}%`
+                          ? `Up to ${formatting.formatPercent(opt.interestRateMax, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
                           : '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minTermMonths && opt.maxTermMonths
-                      ? `${opt.minTermMonths} - ${opt.maxTermMonths} mo`
+                      ? `${formatting.formatCount(opt.minTermMonths)} - ${formatting.formatCount(opt.maxTermMonths)} mo`
                       : opt.maxTermMonths
-                        ? `Up to ${opt.maxTermMonths} mo`
+                        ? `Up to ${formatting.formatCount(opt.maxTermMonths)} mo`
                         : '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minAmount && opt.maxAmount
-                      ? `${parseFloat(opt.minAmount).toLocaleString()} - ${parseFloat(opt.maxAmount).toLocaleString()}`
+                      ? `${formatting.formatMoney(opt.minAmount, { symbol: false })} - ${formatting.formatMoney(opt.maxAmount, { symbol: false })}`
                       : opt.maxAmount
-                        ? `Up to ${parseFloat(opt.maxAmount).toLocaleString()}`
+                        ? `Up to ${formatting.formatMoney(opt.maxAmount, { symbol: false })}`
                         : '-'}
                   </td>
                   <td className="px-4 py-3">

@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -71,6 +72,7 @@ const YIELD_UNITS = [
 // ============================================
 
 export default function RecipesPage() {
+  const formatting = useFormatting()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -262,7 +264,7 @@ export default function RecipesPage() {
                             ? 'bg-pp-warning-soft text-pp-warning'
                             : 'bg-pp-danger-soft text-pp-danger'
                         }`}>
-                          {parseFloat(recipe.foodCostPercent).toFixed(1)}%
+                          {formatting.formatPercent(recipe.foodCostPercent, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
                         </span>
                       ) : (
                         <span className="text-xs text-pp-fg-muted">--</span>

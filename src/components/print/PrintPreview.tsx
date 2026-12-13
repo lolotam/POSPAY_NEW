@@ -44,7 +44,7 @@ interface PrintPreviewProps {
   onClose: () => void
   documentType: DocumentType
   title: string
-  children: ReactNode
+  children: ReactNode | ((settings: PrintSettings) => ReactNode)
   onPrint?: () => void
   /**
    * The language of the printed document.
@@ -167,7 +167,7 @@ interface PrintPreviewDialogProps {
   documentType: DocumentType
   title: string
   locale: AppLocale
-  children: ReactNode
+  children: ReactNode | ((settings: PrintSettings) => ReactNode)
   onPrint?: () => void
 }
 
@@ -410,7 +410,7 @@ function PrintPreviewDialog({
                 }}
               >
                 <div ref={contentRef}>
-                  {children}
+                  {typeof children === 'function' ? children(settings) : children}
                 </div>
               </div>
             )}

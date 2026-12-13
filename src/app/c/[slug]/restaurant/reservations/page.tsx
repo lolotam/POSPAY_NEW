@@ -1,4 +1,6 @@
 'use client'
+import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
@@ -126,21 +128,6 @@ const defaultFormState: CreateReservationForm = {
 
 // ==================== Helper functions ====================
 
-function formatTime(timeStr: string): string {
-  // timeStr is "HH:mm:ss" or "HH:mm"
-  const parts = timeStr.split(':')
-  const hour = parseInt(parts[0])
-  const minute = parts[1]
-  const ampm = hour >= 12 ? 'PM' : 'AM'
-  const displayHour = hour % 12 || 12
-  return `${displayHour}:${minute} ${ampm}`
-}
-
-function formatDate(dateStr: string): string {
-  const date = new Date(dateStr + 'T00:00:00')
-  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-}
-
 function getWeekDays(startDate: Date): Date[] {
   const days: Date[] = []
   const start = new Date(startDate)
@@ -167,6 +154,9 @@ function getTodayString(): string {
 // ==================== Component ====================
 
 function ReservationsPageInner() {
+  const t = useTranslations('restaurant.reservations')
+  const tOrders = useTranslations('restaurant.orders')
+  const formatting = useFormatting()
   // View state
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list')
   const [statusFilter, setStatusFilter] = useState('')
@@ -308,7 +298,7 @@ function ReservationsPageInner() {
   function handleCancelClick(reservation: Reservation) {
     setCancellingId(reservation.id)
     setCancellingName(
-      `Reservation for ${reservation.customerName || 'Unknown'} on ${formatDate(reservation.reservationDate)} at ${formatTime(reservation.reservationTime)}`
+      `Reservation for ${reservation.customerName || 'Unknown'} on ${formatting.formatCivilDate(reservation.reservationDate)} at ${formatting.formatWallTime(reservation.reservationTime)}`
     )
     setShowCancellationModal(true)
   }
@@ -563,7 +553,7 @@ function ReservationsPageInner() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="">All Statuses</option>
+              <option value="">{tOrders('allStatuses')}</option>
               {(Object.entries(statusLabels) as [ReservationStatus, string][]).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
@@ -583,17 +573,17 @@ function ReservationsPageInner() {
           /* ==================== LIST VIEW ==================== */
           <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
             <table className="w-full text-xs sm:text-sm">
-              <caption className="sr-only">List of reservations</caption>
+              <caption className="sr-only">{t('caption')}</caption>
               <thead className="bg-pp-surface-2">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Date & Time</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Customer</th>
-                  <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Party</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Table</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Source</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('dateTime')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('customer')}</th>
+                  <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('party')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('table')}</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('source')}</th>
                   <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Code</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                  <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('status')}</th>
+                  <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -617,11 +607,11 @@ function ReservationsPageInner() {
                           <Calendar size={14} className="text-pp-fg-muted shrink-0" />
                           <div>
                             <p className="font-medium text-pp-fg text-xs sm:text-sm">
-                              {formatDate(reservation.reservationDate)}
+                              {formatting.formatCivilDate(reservation.reservationDate)}
                             </p>
                             <p className="text-xs text-pp-fg-muted flex items-center gap-1">
                               <Clock size={12} />
-                              {formatTime(reservation.reservationTime)}
+                              {formatting.formatWallTime(reservation.reservationTime)}
                             </p>
                           </div>
                         </div>
@@ -748,9 +738,9 @@ function ReservationsPageInner() {
                 </button>
               </div>
               <h3 className="font-semibold text-pp-fg">
-                {weekDays[0].toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                {formatting.formatMonth(dateToString(weekDays[0]), { style: 'long', includeYear: true })}
                 {weekDays[0].getMonth() !== weekDays[6].getMonth() && (
-                  <> - {weekDays[6].toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</>
+                  <> - {formatting.formatMonth(dateToString(weekDays[6]), { style: 'long', includeYear: true })}</>
                 )}
               </h3>
               <div className="flex items-center gap-2 text-xs text-pp-fg-muted">
@@ -777,12 +767,12 @@ function ReservationsPageInner() {
                         }`}
                       >
                         <p className="text-xs font-medium text-pp-fg-muted">
-                          {day.toLocaleDateString('en-US', { weekday: 'short' })}
+                          {formatting.formatWeekday(dateToString(day))}
                         </p>
                         <p className={`text-sm font-semibold ${
                           isToday ? 'text-pp-accent' : 'text-pp-fg'
                         }`}>
-                          {day.getDate()}
+                          {formatting.formatCount(day.getDate())}
                         </p>
                       </div>
                     )
@@ -794,7 +784,7 @@ function ReservationsPageInner() {
                   {timeSlots.map((slot) => (
                     <div key={slot} className="grid grid-cols-[80px_repeat(7,1fr)] border-b border-pp-border last:border-b-0 min-h-[60px]">
                       <div className="px-2 py-1 text-xs font-medium text-pp-fg-muted border-e border-pp-border flex items-start pt-2">
-                        {formatTime(slot)}
+                        {formatting.formatWallTime(slot)}
                       </div>
                       {weekDays.map((day) => {
                         const dayStr = dateToString(day)
@@ -816,7 +806,7 @@ function ReservationsPageInner() {
                                 className={`min-h-[44px] xl:min-h-0 w-full text-start px-1.5 py-1 mb-0.5 rounded text-xs border truncate ${
                                   calendarStatusColors[res.status]
                                 } hover:opacity-80 transition-opacity`}
-                                title={`${res.customerName || 'Unknown'} - ${res.partySize} guests - ${formatTime(res.reservationTime)}`}
+                                title={`${res.customerName || 'Unknown'} - ${res.partySize} guests - ${formatting.formatWallTime(res.reservationTime)}`}
                               >
                                 <span className="font-medium">{res.customerName || 'Unknown'}</span>
                                 <span className="ms-1 opacity-75">({res.partySize})</span>
@@ -1073,14 +1063,14 @@ function ReservationsPageInner() {
                 <p className="text-xs text-pp-fg-muted mb-1">Date</p>
                 <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
                   <Calendar size={14} className="text-pp-fg-muted" />
-                  {formatDate(detailReservation.reservationDate)}
+                  {formatting.formatCivilDate(detailReservation.reservationDate)}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-pp-fg-muted mb-1">Time</p>
                 <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
                   <Clock size={14} className="text-pp-fg-muted" />
-                  {formatTime(detailReservation.reservationTime)}
+                  {formatting.formatWallTime(detailReservation.reservationTime)}
                 </p>
               </div>
               <div>
@@ -1142,7 +1132,7 @@ function ReservationsPageInner() {
                 <p className="text-sm text-pp-danger">{detailReservation.cancellationReason}</p>
                 {detailReservation.cancelledAt && (
                   <p className="text-xs text-pp-danger mt-1">
-                    Cancelled at: {new Date(detailReservation.cancelledAt).toLocaleString()}
+                    Cancelled at: {formatting.formatInstant(detailReservation.cancelledAt)}
                   </p>
                 )}
               </div>
@@ -1221,9 +1211,9 @@ function ReservationsPageInner() {
 
             {/* Created At */}
             <div className="text-xs text-pp-fg-muted border-t border-pp-border pt-3">
-              Created: {new Date(detailReservation.createdAt).toLocaleString()}
+              Created: {formatting.formatInstant(detailReservation.createdAt)}
               {detailReservation.updatedAt && (
-                <> | Last updated: {new Date(detailReservation.updatedAt).toLocaleString()}</>
+                <> | Last updated: {formatting.formatInstant(detailReservation.updatedAt)}</>
               )}
             </div>
           </div>

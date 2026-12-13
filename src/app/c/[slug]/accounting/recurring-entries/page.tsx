@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -27,6 +28,7 @@ interface RecurringTemplate {
 
 function RecurringEntriesPageInner() {
   const t = useTranslations('accountingDocs')
+  const formatting = useFormatting()
   const { tenantSlug } = useCompany()
   const router = useRouter()
   const [statusFilter, setStatusFilter] = useState('')
@@ -195,12 +197,12 @@ function RecurringEntriesPageInner() {
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                     {template.nextRunDate
-                      ? <bdi dir="ltr">{new Date(template.nextRunDate + 'T00:00:00').toLocaleDateString()}</bdi>
+                      ? <bdi dir="ltr">{formatting.formatCivilDate(template.nextRunDate)}</bdi>
                       : '-'}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                     {template.lastGeneratedAt
-                      ? <bdi dir="ltr">{new Date(template.lastGeneratedAt).toLocaleDateString()}</bdi>
+                      ? <bdi dir="ltr">{formatting.formatCivilDate(template.lastGeneratedAt)}</bdi>
                       : t('recurringEntries.never')}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">

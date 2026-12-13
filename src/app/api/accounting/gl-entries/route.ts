@@ -21,13 +21,15 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { search, accountId, fromDate, toDate, partyType, partyId, voucherType, voucherId, costCenterId, page, pageSize } = parsed.data
 
-        return await withTenant(session!, async (db) => {
+    return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
 
       // Build filter conditions
-      const conditions: ReturnType<typeof eq>[] = []
+      const conditions: ReturnType<typeof eq>[] = [eq(glEntries.tenantId, session!.user.tenantId)]
+      const accountJoin = and(eq(glEntries.accountId, chartOfAccounts.id), eq(chartOfAccounts.tenantId, glEntries.tenantId))
+      const costCenterJoin = and(eq(glEntries.costCenterId, costCenters.id), eq(costCenters.tenantId, glEntries.tenantId))
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -41,7 +43,7 @@ export async function GET(request: NextRequest) {
         )
       }
       if (accountId) {
-        conditions.push(eq(glEntries.accountId, accountId))
+        conditions.push(eq(chartOfAccounts.id, accountId))
       }
       if (fromDate) {
         conditions.push(gte(glEntries.postingDate, fromDate))
@@ -62,17 +64,20 @@ export async function GET(request: NextRequest) {
         conditions.push(eq(glEntries.voucherId, voucherId))
       }
       if (costCenterId) {
-        conditions.push(eq(glEntries.costCenterId, costCenterId))
+        conditions.push(eq(costCenters.id, costCenterId))
       }
 
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined
+      const whereClause = and(...conditions)
 
-      // Get total count (join chartOfAccounts when search is active for name/number filtering)
+      // Join the selectable tenant records when they are used to filter the count.
       const countQuery = db
         .select({ count: sql<number>`count(*)::int` })
         .from(glEntries)
-      if (search) {
-        countQuery.leftJoin(chartOfAccounts, eq(glEntries.accountId, chartOfAccounts.id))
+      if (search || accountId) {
+        countQuery.leftJoin(chartOfAccounts, accountJoin)
+      }
+      if (costCenterId) {
+        countQuery.leftJoin(costCenters, costCenterJoin)
       }
       const [{ count }] = await countQuery.where(whereClause)
 
@@ -104,8 +109,8 @@ export async function GET(request: NextRequest) {
           costCenterName: costCenters.name,
         })
         .from(glEntries)
-        .leftJoin(chartOfAccounts, eq(glEntries.accountId, chartOfAccounts.id))
-        .leftJoin(costCenters, eq(glEntries.costCenterId, costCenters.id))
+        .leftJoin(chartOfAccounts, accountJoin)
+        .leftJoin(costCenters, costCenterJoin)
         .where(whereClause)
         .orderBy(desc(glEntries.postingDate), desc(glEntries.createdAt))
         .limit(Math.min(pageSize, 100))

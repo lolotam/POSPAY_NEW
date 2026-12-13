@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -28,6 +29,7 @@ const emptyForm = {
 
 function FiscalYearsPageInner() {
   const t = useTranslations('accounting')
+  const formatting = useFormatting()
   const [showModal, setShowModal] = useState(false)
   const [editingFY, setEditingFY] = useState<FiscalYear | null>(null)
   const [form, setForm] = useState(emptyForm)
@@ -227,10 +229,10 @@ function FiscalYearsPageInner() {
                     <span className="font-medium text-pp-fg whitespace-nowrap">{fy.name}</span>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
-                    <bdi dir="ltr">{new Date(fy.startDate).toLocaleDateString()}</bdi>
+                    <bdi dir="ltr">{formatting.formatCivilDate(fy.startDate)}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
-                    <bdi dir="ltr">{new Date(fy.endDate).toLocaleDateString()}</bdi>
+                    <bdi dir="ltr">{formatting.formatCivilDate(fy.endDate)}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     {fy.isClosed ? (

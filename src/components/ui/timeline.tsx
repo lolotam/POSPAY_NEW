@@ -29,6 +29,7 @@ import { useFormatting } from '@/hooks/useFormatting'
 import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import { parseInstant } from '@/i18n/formatting'
 import { Button } from './button'
+import { Input } from './input'
 
 // ============================================
 // TYPES
@@ -263,15 +264,15 @@ export function Timeline({
       </SdkTimeline>
       {hasMore && (
         <div className="text-center pt-2">
-          <button
+          <Button
             type="button"
             className="text-pp-sm text-pp-accent hover:text-pp-accent-hover min-h-[44px] xl:min-h-0 px-2"
           >
             {(() => {
               const remaining = items.length - (maxItems || 0)
-              return t('timeline.showMore', { count: remaining, countText: String(remaining) })
+              return t('timeline.showMore', { count: remaining, countText: formatting.formatCount(remaining) })
             })()}
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -321,21 +322,22 @@ export function ActivityFeed({
       {showCommentInput && onAddComment && (
         <form onSubmit={handleSubmit} className="mb-4">
           <div className="flex gap-2">
-            <input
+            <Input
               type="text"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder={resolvedPlaceholder}
+              aria-label={resolvedPlaceholder}
               disabled={isSubmitting}
               className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 px-3 py-2 text-pp-sm border border-pp-border-strong rounded-pp-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:opacity-50"
             />
-            <button
+            <Button
               type="submit"
               disabled={!comment.trim() || isSubmitting}
               className="min-h-[44px] xl:min-h-0 px-4 py-2 text-pp-sm font-medium text-pp-primary-fg bg-pp-primary rounded-pp-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isSubmitting ? t('timeline.posting') : t('timeline.post')}
-            </button>
+            </Button>
           </div>
         </form>
       )}

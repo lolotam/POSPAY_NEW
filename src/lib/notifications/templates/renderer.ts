@@ -16,6 +16,7 @@ import {
 } from '@/lib/db/schema'
 import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { salePresentationTotal } from '@/lib/sales/presentation-total'
 import { COMPANY_SCOPE, branchFilter, requireCompanyScreen, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { substituteTemplate } from './substitute'
 import type { AppLocale } from '@/i18n/config'
@@ -223,7 +224,7 @@ async function buildVariables(db: TenantDb, scope: BranchScope, context: RenderC
   // Load sale info
   if (sale) {
     variables.invoice_no = sale.invoiceNo || ''
-    variables.sale_total = money(sale.total)
+    variables.sale_total = money(salePresentationTotal(sale.total, sale.isReturn, currency))
     variables.sale_subtotal = money(sale.subtotal)
     variables.sale_tax = money(sale.taxAmount)
     variables.sale_discount = money(sale.discountAmount)

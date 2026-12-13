@@ -233,6 +233,7 @@
     "walkInCustomer": "Walk-in Customer"
   },
   "salesInvoice": {
+    "previewReceipt": "Preview receipt",
     "loading": "Loading sales invoice...",
     "failedToLoad": "Failed to load sales invoice",
     "breadcrumbSelling": "Selling",

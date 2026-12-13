@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, use } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -333,6 +334,7 @@ function DealerDetailPageInner({ params }: { params: Promise<{ slug: string; id:
 
 // --- Overview Tab ---
 function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Dealer; balance: number; creditLimit: number; currency: string }) {
+  const formatting = useFormatting()
   const commissionRate = parseFloat(dealer.commissionRate || '0')
 
   return (
@@ -450,7 +452,7 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
               <div>
                 <div className="flex justify-between text-xs text-pp-fg-muted mb-1">
                   <span>Credit Used</span>
-                  <span className="tabular-nums">{balance > 0 ? ((balance / creditLimit) * 100).toFixed(1) : '0'}%</span>
+                  <span className="tabular-nums">{formatting.formatPercent(balance > 0 ? balance / creditLimit * 100 : 0, { maximumFractionDigits: 1 })}</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
@@ -485,8 +487,8 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
           </div>
           <div className="p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Created" value={new Date(dealer.createdAt).toLocaleString()} />
-              <InfoField label="Last Updated" value={new Date(dealer.updatedAt).toLocaleString()} />
+              <InfoField label="Created" value={formatting.formatInstant(dealer.createdAt)} />
+              <InfoField label="Last Updated" value={formatting.formatInstant(dealer.updatedAt)} />
             </div>
           </div>
         </div>
@@ -497,6 +499,7 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
 
 // --- Inventory Tab ---
 function InventoryTab({ allocations, tenantSlug, currency }: { allocations: DealerAllocation[]; tenantSlug: string; currency: string }) {
+  const formatting = useFormatting()
   const allocationStatusColors: Record<string, string> = {
     allocated: 'bg-pp-info-soft text-pp-info',
     sold: 'bg-pp-success-soft text-pp-success',
@@ -556,7 +559,7 @@ function InventoryTab({ allocations, tenantSlug, currency }: { allocations: Deal
                   {askingPrice > 0 ? <bdi dir="ltr">{displayMoney(askingPrice, currency)}</bdi> : '-'}
                 </td>
                 <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
-                  {new Date(alloc.createdAt).toLocaleDateString()}
+                  {formatting.formatCivilDate(alloc.createdAt)}
                 </td>
               </tr>
             )
@@ -569,6 +572,7 @@ function InventoryTab({ allocations, tenantSlug, currency }: { allocations: Deal
 
 // --- Payments Tab ---
 function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; currency: string }) {
+  const formatting = useFormatting()
   if (payments.length === 0) {
     return (
       <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
@@ -621,7 +625,7 @@ function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; curren
                   </span>
                 </td>
                 <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
-                  {payment.paymentDate || new Date(payment.createdAt).toLocaleDateString()}
+                  {formatting.formatCivilDate(payment.paymentDate || payment.createdAt)}
                 </td>
               </tr>
             )
@@ -634,6 +638,7 @@ function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; curren
 
 // --- Statement Tab ---
 function StatementTab({ statement, currency }: { statement: Statement | null; currency: string }) {
+  const formatting = useFormatting()
   if (!statement) {
     return (
       <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
@@ -697,7 +702,7 @@ function StatementTab({ statement, currency }: { statement: Statement | null; cu
                 return (
                   <tr key={entry.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
-                      {entry.paymentDate || new Date(entry.createdAt).toLocaleDateString()}
+                      {formatting.formatCivilDate(entry.paymentDate || entry.createdAt)}
                     </td>
                     <td className="px-4 py-3 text-xs sm:text-sm font-mono text-pp-fg"><bdi dir="ltr">{entry.paymentNo}</bdi></td>
                     <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">

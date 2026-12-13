@@ -1,12 +1,13 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { compareMoney } from '@/lib/money'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
 
 interface SaleItem {
   id: string
-  quantity: number
+  quantity: number | string
   unitPrice: string
   totalPrice: string
   discount: string
@@ -80,6 +81,8 @@ export function ReceiptTemplate({
   // document names one of its own.
   const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
+  const discountSign = compareMoney(sale.discountAmount || '0', '0', currency)
+  const hasChange = compareMoney(sale.changeAmount || '0', '0', currency) !== 0
 
   /**
    * The amount of the receipt.
@@ -171,10 +174,10 @@ export function ReceiptTemplate({
             <span>{t('labels.subtotal')}:</span>
             <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.subtotal)}</bdi>
           </div>
-          {isPositiveAmount(sale.discountAmount, currency) && (
+          {discountSign !== 0 && (
             <div className="flex flex-wrap justify-between gap-x-2">
               <span>{t('labels.discount')}:</span>
-              <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(`-${sale.discountAmount}`)}</bdi>
+              <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(discountSign > 0 ? `-${sale.discountAmount}` : sale.discountAmount)}</bdi>
             </div>
           )}
           <div className="flex flex-wrap justify-between gap-x-2">
@@ -198,7 +201,7 @@ export function ReceiptTemplate({
               <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(payment.amount)}</bdi>
             </div>
           ))}
-          {isPositiveAmount(sale.changeAmount, currency) && (
+          {hasChange && (
             <div className="flex justify-between font-medium mt-1">
               <span>{t('labels.change')}:</span>
               <span>{formatAmount(sale.changeAmount)}</span>
@@ -304,10 +307,10 @@ export function ReceiptTemplate({
             <span className="text-gray-600">{t('labels.subtotal')}:</span>
             <span>{formatAmount(sale.subtotal)}</span>
           </div>
-          {isPositiveAmount(sale.discountAmount, currency) && (
+          {discountSign !== 0 && (
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">{t('labels.discount')}:</span>
-              <span>-{formatAmount(sale.discountAmount)}</span>
+              <span>{discountSign > 0 ? '-' : ''}{formatAmount(sale.discountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between text-sm mb-1">
@@ -331,7 +334,7 @@ export function ReceiptTemplate({
               <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
-          {isPositiveAmount(sale.changeAmount, currency) && (
+          {hasChange && (
             <div className="flex justify-between font-medium pt-2 border-t mt-2">
               <span>{t('labels.changeGiven')}:</span>
               <span>{formatAmount(sale.changeAmount)}</span>

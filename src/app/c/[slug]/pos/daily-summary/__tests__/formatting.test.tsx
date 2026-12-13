@@ -14,6 +14,7 @@
 
 import * as React from 'react'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -443,5 +444,17 @@ describe('The shift instants of the daily summary (T038)', () => {
     // The request keeps the parameters it always sent.
     expect(String(mockFetch.mock.calls[0][0])).toContain('branchId=branch-1')
     expect(String(mockFetch.mock.calls[0][0])).toContain('date=')
+  })
+
+  it('keeps focus on the named shift trigger when expanding by keyboard', async () => {
+    mockFetch.mockResolvedValue(makeResponse(SUMMARY, 'Asia/Kuwait'))
+    const user = userEvent.setup()
+    renderSummary()
+    const shift = await screen.findByRole('button', { name: /CL-0001/ })
+    expect(shift).toHaveAttribute('aria-expanded', 'false')
+    shift.focus()
+    await user.keyboard('{Enter}')
+    expect(shift).toHaveAttribute('aria-expanded', 'true')
+    expect(shift).toHaveFocus()
   })
 })

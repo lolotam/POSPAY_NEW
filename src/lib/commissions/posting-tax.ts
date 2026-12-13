@@ -37,7 +37,7 @@ export async function resolveLineTaxFacts(
   )
 
   const defaultTemplate = await getDefaultTaxTemplate(tx, request.tenantId)
-  const itemTemplates = ids.length > 0 ? await resolveTaxTemplatesForItems(tx, ids) : new Map()
+  const itemTemplates = ids.length > 0 ? await resolveTaxTemplatesForItems(tx, ids, request.tenantId) : new Map()
 
   const facts = new Map<string, BasisTaxFacts>()
   for (const id of [...ids, null]) {

@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useEffect, useRef, useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -28,6 +29,7 @@ function formatCurrency(amount: number, currency: string): string {
 export default function SalesByCustomerPage() {
   const { currency } = useCurrency()
   const t = useTranslations('reports.salesByCustomer')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
@@ -129,7 +131,7 @@ export default function SalesByCustomerPage() {
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.orderCount}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalSpent, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.avgOrderValue, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{row.lastOrderDate ? new Date(row.lastOrderDate).toLocaleDateString() : '-'}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{row.lastOrderDate ? formatting.formatCivilDate(row.lastOrderDate) : '-'}</td>
                   </tr>
                 ))}
               </tbody>

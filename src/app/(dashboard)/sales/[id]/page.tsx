@@ -16,7 +16,7 @@ import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
   ChevronRight, Plus, Package, X, Ban,
-  ChevronDown, ChevronUp, CreditCard, RotateCcw, ExternalLink, Info
+  ChevronDown, ChevronUp, CreditCard, RotateCcw, ExternalLink, Info, Printer
 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { CancellationReasonModal, ItemModal, CustomerFormModal } from '@/components/modals'
@@ -32,6 +32,9 @@ import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { builtinReasonKey } from '@/components/modals/cancellation-reasons'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { Button } from '@/components/ui/button'
+import { PrintPreview, ReceiptTemplate } from '@/components/print'
+import { returnReceiptSummary } from '@/lib/sales/presentation-total'
 
 /**
  * The reason the server writes for a return: the number of the invoice of the
@@ -68,6 +71,7 @@ interface PaymentData {
 interface SaleData {
   id: string
   invoiceNo: string
+  branchTimeZone?: string | null
   salesOrderId: string | null
   customerId: string | null
   customerName: string | null
@@ -90,7 +94,7 @@ interface SaleData {
   isReturn: boolean
   createdAt: string
   updatedAt: string
-  customer: { id: string; name: string; balance?: string } | null
+  customer: { id: string; name: string; balance?: string; phone?: string | null; email?: string | null } | null
   user: { fullName: string } | null
   items: SaleItemData[]
   payments: PaymentData[]
@@ -259,7 +263,7 @@ export default function SalesInvoiceDetailPage() {
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
-  const { tenantSlug, businessType, currency } = useCompany()
+  const { tenantSlug, tenantName, businessType, currency } = useCompany()
   const isCreateMode = id === 'new'
   const paymentMethodLabels: Record<string, string> = {
     cash: t('paymentMethods.cash'),
@@ -305,6 +309,7 @@ export default function SalesInvoiceDetailPage() {
 
   // Modals
   const [showVoidModal, setShowVoidModal] = useState(false)
+  const [showReceiptPreview, setShowReceiptPreview] = useState(false)
   const [showItemModal, setShowItemModal] = useState(false)
   const [showCreateConfirm, setShowCreateConfirm] = useState(false)
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -366,7 +371,7 @@ export default function SalesInvoiceDetailPage() {
       const res = await fetch(`/api/sales/${id}`)
       if (res.ok) {
         const data = await res.json()
-        setSale(data)
+        setSale({ ...data, branchTimeZone: res.headers?.get('X-PosPay-Branch-Timezone') })
         // Station 1.9c.ii (review round 2): the answer of the detail carries
         // the figures of a scoped person, so the screen takes them from here
         // as well: the answer of `/payments` may be slow or fail, and a
@@ -503,12 +508,13 @@ export default function SalesInvoiceDetailPage() {
       const data: SearchableItem[] = Array.isArray(result) ? result : (result.data || [])
       return data.map((item) => buildItemSearchOption(item, businessType, {
         showStock: true,
+        formatStock: formatting.formatQuantity,
         stockLabel: () => t('itemSearch.available'),
       }))
     } catch {
       return []
     }
-  }, [businessType, createFormData.warehouseId, sale?.warehouseId, t])
+  }, [businessType, createFormData.warehouseId, sale?.warehouseId, t, formatting])
 
   // Create invoice
   async function handleCreate() {
@@ -868,7 +874,7 @@ export default function SalesInvoiceDetailPage() {
           {/* Items */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border flex items-center gap-2">
-              <Package size={16} /> {t('salesInvoice.itemsTitle', { countText: String(editingItems.length) })}
+              <Package size={16} /> {t('salesInvoice.itemsTitle', { countText: formatting.formatCount(editingItems.length) })}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-[12px] md:text-sm">
@@ -960,7 +966,7 @@ export default function SalesInvoiceDetailPage() {
                   <div className="w-64 space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-pp-fg-muted">{t('salesInvoice.totalQty')}</span>
-                      <span className="font-medium">{totalQty}</span>
+                      <span className="font-medium">{formatting.formatQuantity(totalQty)}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-pp-fg-muted">{t('salesInvoice.subtotal')}</span>
@@ -1238,7 +1244,18 @@ export default function SalesInvoiceDetailPage() {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-2 mt-4">
+          {sale.isReturn && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowReceiptPreview(true)}
+              className="min-h-[44px] xl:min-h-0"
+            >
+              <Printer size={14} aria-hidden="true" />
+              {t('salesInvoice.previewReceipt')}
+            </Button>
+          )}
           {canPay && sale.customerId && (
             <button
               onClick={() => router.push(getPaymentEntryUrl())}
@@ -1308,7 +1325,7 @@ export default function SalesInvoiceDetailPage() {
               onClick={() => toggleSection('items')}
               className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
-              <span className="flex items-center gap-2"><Package size={16} /> {t('salesInvoice.itemsTitle', { countText: String(sale.items.length) })}</span>
+              <span className="flex items-center gap-2"><Package size={16} /> {t('salesInvoice.itemsTitle', { countText: formatting.formatCount(sale.items.length) })}</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
             {sectionsOpen.items && (
@@ -1343,16 +1360,16 @@ export default function SalesInvoiceDetailPage() {
                                 {labelWithValue(t('salesInvoice.servedBy'), performers.map((performer) => {
                                   const name = performer.user?.fullName ?? ''
                                   const share = performers.length > 1
-                                    ? ` (${(performer.shareBps / 100).toFixed(2)}%)`
+                                    ? ` (${formatting.formatPercent(performer.shareBps / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
                                     : ''
                                   return `${name}${share}`
                                 }).join(', '))}
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-2 text-end">{parseFloat(item.quantity)}</td>
-                          <td className="px-4 py-2 text-end">{displayMoney(parseFloat(item.unitPrice), currency)}</td>
-                          <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(item.total), currency)}</td>
+                          <td className="px-4 py-2 text-end">{formatting.formatQuantity(item.quantity)}</td>
+                          <td className="px-4 py-2 text-end">{formatting.formatMoney(item.unitPrice)}</td>
+                          <td className="px-4 py-2 text-end font-medium">{formatting.formatMoney(item.total)}</td>
                         </tr>
                       )
                     })}
@@ -1365,7 +1382,7 @@ export default function SalesInvoiceDetailPage() {
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
                         <span className="text-pp-fg-muted">{t('salesInvoice.subtotal')}</span>
-                        <span>{displayMoney(parseFloat(sale.subtotal), currency)}</span>
+                        <span>{formatting.formatMoney(sale.subtotal)}</span>
                       </div>
                       {parseFloat(sale.discountAmount) > 0 && (
                         <div className="flex justify-between text-sm text-pp-danger">
@@ -1381,7 +1398,7 @@ export default function SalesInvoiceDetailPage() {
                       )}
                       <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
                         <span>{t('salesInvoice.summaryTotal')}</span>
-                        <span>{displayMoney(parseFloat(sale.total), currency)}</span>
+                        <span>{formatting.formatMoney(sale.total)}</span>
                       </div>
                       <div className="flex justify-between text-sm text-pp-success">
                         <span>{scopePartial ? t('salesInvoice.paidInYourBranches') : t('salesInvoice.paid')}</span>
@@ -1615,7 +1632,7 @@ export default function SalesInvoiceDetailPage() {
             <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
               <span className="text-pp-fg">{t('salesInvoice.summaryTotal')}</span>
-              <span className="text-pp-fg">{displayMoney(parseFloat(sale.total), currency)}</span>
+              <span className="text-pp-fg">{formatting.formatMoney(sale.total)}</span>
             </div>
             {hasBalanceDue && (
               <div className="flex justify-between text-sm font-semibold text-pp-warning">
@@ -1633,6 +1650,41 @@ export default function SalesInvoiceDetailPage() {
         documentId={id}
         entityType="sale"
       />
+
+      {sale.isReturn && (
+        <PrintPreview
+          isOpen={showReceiptPreview}
+          onClose={() => setShowReceiptPreview(false)}
+          documentType="receipt"
+          title={sale.invoiceNo}
+          currencyCode={currency}
+          branchTimeZone={sale.branchTimeZone}
+        >
+          {(settings) => (
+            <ReceiptTemplate
+              businessName={tenantName}
+              settings={settings}
+              sale={{
+                ...sale,
+                ...returnReceiptSummary(sale, currency),
+                saleNo: sale.invoiceNo,
+                cashier: sale.user ? { name: sale.user.fullName } : null,
+                customer: sale.customer ? {
+                  name: sale.customer.name,
+                  phone: sale.customer.phone ?? null,
+                  email: sale.customer.email ?? null,
+                } : null,
+                items: sale.items.map((item) => ({
+                  ...item,
+                  quantity: item.quantity,
+                  totalPrice: item.total,
+                  item: { name: item.itemName, sku: item.item?.sku ?? null },
+                })),
+              }}
+            />
+          )}
+        </PrintPreview>
+      )}
 
       {/* Void Modal */}
       <CancellationReasonModal

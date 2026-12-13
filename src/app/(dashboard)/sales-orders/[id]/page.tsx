@@ -365,13 +365,14 @@ export default function SalesOrderDetailPage() {
       const data: Item[] = Array.isArray(result) ? result : (result.data || [])
       return data.map((item) => buildItemSearchOption(item, businessType, {
         showStock: true,
+        formatStock: formatting.formatQuantity,
         stockLabel: () => t('itemSearch.available'),
       }))
     } catch (err) {
       console.error('searchItems error:', err)
       return []
     }
-  }, [businessType, createFormData.warehouseId, headerForm.warehouseId, t])
+  }, [businessType, createFormData.warehouseId, headerForm.warehouseId, t, formatting])
 
   // Create order
   async function handleCreate() {

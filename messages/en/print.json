@@ -258,7 +258,7 @@
     "showFooter": "Show Footer",
     "setDefaultForType": "Set as default for this document type",
     "fieldCustomCss": "Custom CSS (Advanced)",
-    "customCssPlaceholder": ".print-content { font-size: 10px; }",
+    "customCssPlaceholder": ".print-content '{' font-size: 10px; '}'",
     "create": "Create",
     "update": "Update",
     "errorNameRequired": "Name is required",

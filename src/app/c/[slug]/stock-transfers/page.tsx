@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
@@ -52,6 +53,7 @@ const statusColors: Record<string, string> = {
 
 export default function StockTransfersPage() {
   const t = useTranslations('inventory')
+  const formatting = useFormatting()
   const tUi = useTranslations('ui')
   const { tenantSlug, businessType } = useCompany()
   const stockModuleTerm = t(`business.${resolveBusinessType(businessType)}.stockModule`)
@@ -91,15 +93,6 @@ export default function StockTransfersPage() {
     storageKey: 'stock-transfers-page-size',
     additionalParams: statusFilter ? { status: statusFilter } : undefined,
   })
-
-  function formatDate(dateString: string | null) {
-    if (!dateString) return '-'
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    })
-  }
 
   if (loading && transfers.length === 0) {
     return <PageLoading text={t('stockTransfers.list.loading')} />
@@ -200,7 +193,7 @@ export default function StockTransfersPage() {
                     {transfer.requestedBy?.fullName || '-'}
                   </td>
                   <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
-                    {formatDate(transfer.createdAt)}
+                    {formatting.formatCivilDate(transfer.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                     <Link

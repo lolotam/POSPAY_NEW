@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -22,6 +23,7 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 export default function PaymentCollectionPage() {
+  const formatting = useFormatting()
   const t = useTranslations('reports.paymentCollection')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -140,7 +142,7 @@ export default function PaymentCollectionPage() {
                     <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{METHOD_LABELS[row.method] || row.method}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalAmount, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.transactionCount}</td>
-                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{(Number(row.percentage) || 0).toFixed(1)}%</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{formatting.formatPercent(row.percentage ?? 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
                   </tr>
                 ))}
               </tbody>

@@ -3,7 +3,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useMemo } from 'react'
 import Link from 'next/link'
-import { useLocale, useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import { Home, ChevronRight, Shield, CheckCircle2, AlertTriangle, XCircle, RefreshCw, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
@@ -12,7 +12,7 @@ import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
-import { DEFAULT_LOCALE, intlLocaleOf, toAppLocale } from '@/i18n/config'
+import { useFormatting } from '@/hooks/useFormatting'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import {
   auditCheckIdOfLegacyName,
@@ -358,10 +358,7 @@ const STATUS_STYLES = {
 function AccountingAuditPageInner() {
   const t = useTranslations('accounting')
   const tAudit = useTranslations('auditChecks')
-  const activeLocale = useLocale()
-  // The language of the screen decides the format of every number and of
-  // every moment it shows.
-  const appLocale = toAppLocale(activeLocale) ?? DEFAULT_LOCALE
+  const formatting = useFormatting()
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const { tenantSlug, currency } = useCompany()
   const [result, setResult] = useState<AuditResult | null>(null)
@@ -651,7 +648,7 @@ function AccountingAuditPageInner() {
               </div>
               <p className="text-xs text-pp-fg-muted">
                 {t('audit.auditedAt', {
-                  date: new Date(result.auditedAt).toLocaleString(intlLocaleOf(appLocale)),
+                  date: formatting.formatInstant(result.auditedAt),
                 })}
               </p>
             </div>
