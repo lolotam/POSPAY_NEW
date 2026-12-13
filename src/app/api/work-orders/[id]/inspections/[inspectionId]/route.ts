@@ -10,14 +10,14 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { z } from 'zod'
-import { assertRowFoundInScope, assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, requireCompanyScreen, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import {
   assertReferencesAvailable,
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
-import { hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
+import { hasForeignFileDependencies, hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import { serializeInspectionAnswer } from '@/lib/files/attachment-serialize'
@@ -338,9 +338,6 @@ export async function DELETE(
       }
       await assertReferencesAvailable(db, session, consumed)
 
-      // Delete will cascade to responses, damage marks, and photos
-      await db.delete(vehicleInspections).where(and(eq(vehicleInspections.id, inspectionId), eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)))
-
       // Spec 007, review round 1, finding R1-02: the rows of the files table
       // of the photos of this inspection belong to this inspection. Their
       // ownership is verified before they are removed, so the object of a
@@ -371,9 +368,24 @@ export async function DELETE(
           const fileScope = await resolveAttachmentBranch(db, row, session.user.tenantId)
           if (fileScope.kind === 'branch') {
             assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+          } else if (fileScope.kind === 'company-only') {
+            requireCompanyScreen(scopeOf(session))
           }
         }
+        // Spec 007, verify pass (R4V-01): the delete of a file row crosses the
+        // row level security of the tables that point at it, so a reference of
+        // another company refuses the whole removal before the first write.
+        for (const row of [...ownedFiles].sort((a, b) => a.id.localeCompare(b.id))) {
+          if (await hasForeignFileDependencies(db, row.id)) {
+            return { response: NextResponse.json({ error: 'This inspection cannot be deleted because a record of another company points at one of its files.' }, { status: 409 }), photos: [] as Array<{ photoUrl: string }> }
+          }
+        }
+      }
 
+      // Delete will cascade to responses, damage marks, and photos
+      await db.delete(vehicleInspections).where(and(eq(vehicleInspections.id, inspectionId), eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)))
+
+      if (ownedFiles.length > 0) {
         await db.delete(files).where(and(
           eq(files.tenantId, session.user.tenantId),
           inArray(files.id, ownedFiles.map((row) => row.id)),

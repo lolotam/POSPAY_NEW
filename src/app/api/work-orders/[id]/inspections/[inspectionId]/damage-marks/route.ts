@@ -325,10 +325,12 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
     return await withTenant(session, async (db) => {
-      // Verify work order exists (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
-      })
+      // Spec 007, verify pass (R4V-03): the work order is locked FOR UPDATE at
+      // its first read, the lock the guard of the mark takes on it, so two
+      // removals on one work order never upgrade a shared lock in turns.
+      const [workOrder] = await db.select().from(workOrders)
+        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+        .for('update')
 
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })

@@ -11,7 +11,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { validateParams } from '@/lib/validation/helpers'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { z } from 'zod'
-import { assertRowFoundInScope, assertRowInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, scopeOf, visibleRow, requireCompanyScreen } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import {
   assertReferencesAvailable,
@@ -440,12 +440,10 @@ export async function DELETE(
         return { response: NextResponse.json({ error: 'Photo not found' }, { status: 404 }), urls: [] as string[] }
       }
 
-      // Delete from inspectionPhotos junction table
-      await db.delete(inspectionPhotos).where(and(eq(inspectionPhotos.id, photoId), eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)))
-
       // The objects the photo released. They are removed after the commit
       // and only when nothing names them any more (R1-02).
       const releasedUrls = new Set<string>()
+      let fileToRemove: { id: string; fileUrl: string; privateFileUrl: string | null } | null = null
 
       // Delete from files table if linked
       if (photo.fileId) {
@@ -472,6 +470,8 @@ export async function DELETE(
           const fileScope = await resolveAttachmentBranch(db, fileRecord, session.user.tenantId)
           if (fileScope.kind === 'branch') {
             assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+          } else if (fileScope.kind === 'company-only') {
+            requireCompanyScreen(scopeOf(session))
           }
 
           // Spec 007, review round 3 (CX-R3-01): the delete of a file row
@@ -486,14 +486,20 @@ export async function DELETE(
             return { response: NextResponse.json({ error: 'This file cannot be deleted because a record of another company points at it.' }, { status: 409 }), urls: [] as string[] }
           }
 
-          await db.delete(files).where(and(eq(files.id, photo.fileId), eq(files.tenantId, session.user.tenantId)))
-          releasedUrls.add(fileRecord.fileUrl)
-          // Spec 007, review round 3, finding CB-R3-07: the private copy
-          // of the object is an object of its own in the bucket, and the
-          // copy script of station 1.9c.iv writes it. A removal that
-          // ignores it leaves the private copy behind for ever.
-          if (fileRecord.privateFileUrl) releasedUrls.add(fileRecord.privateFileUrl)
+          fileToRemove = fileRecord
         }
+      }
+
+      // Spec 007, verify pass (R4V-02): every check above runs before the
+      // first write, so a refusal leaves the transaction without a change.
+      // Delete from inspectionPhotos junction table
+      await db.delete(inspectionPhotos).where(and(eq(inspectionPhotos.id, photoId), eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)))
+
+      if (fileToRemove) {
+        await db.delete(files).where(and(eq(files.id, fileToRemove.id), eq(files.tenantId, session.user.tenantId)))
+        releasedUrls.add(fileToRemove.fileUrl)
+        // CB-R3-07: the private copy is an object of its own in the bucket.
+        if (fileToRemove.privateFileUrl) releasedUrls.add(fileToRemove.privateFileUrl)
       }
 
       // The url of the photo itself: a photo written before the unified

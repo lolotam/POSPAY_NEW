@@ -27,6 +27,7 @@ import { eq, and, inArray } from 'drizzle-orm'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { hasForeignFileDependencies } from '@/lib/validation/ownership-checks'
 
 interface AttachmentInfo {
   filePath: string
@@ -80,19 +81,26 @@ const ATTACHED_TO_TYPE_VARIANTS: Record<string, string[]> = {
  * @param attachedToId - The identifier of the document
  */
 export async function releaseDocumentFiles(
-  db: Pick<TenantDb, 'select' | 'delete'>,
+  db: Pick<TenantDb, 'select' | 'delete' | 'execute'>,
   tenantId: string,
   attachedToType: string,
   attachedToId: string,
+  authorize: (row: ReleasableFileRow) => Promise<void>,
 ): Promise<string[]> {
   const types = ATTACHED_TO_TYPE_VARIANTS[attachedToType] ?? [attachedToType]
 
+  // Locked in id order, so two removals never wait on each other in turns.
   const fileRecords = await db
     .select({
       id: files.id,
+      tenantId: files.tenantId,
       fileUrl: files.fileUrl,
       privateFileUrl: files.privateFileUrl,
       isFolder: files.isFolder,
+      attachedToType: files.attachedToType,
+      attachedToId: files.attachedToId,
+      branchId: files.branchId,
+      linkSourceBranchId: files.linkSourceBranchId,
     })
     .from(files)
     .where(and(
@@ -100,6 +108,17 @@ export async function releaseDocumentFiles(
       inArray(files.attachedToType, types),
       eq(files.attachedToId, attachedToId),
     ))
+    .orderBy(files.id)
+    .for('update')
+
+  // Spec 007, verify pass (R4V-01): every row is authorized and guarded
+  // against a reference of another company before the first row is removed.
+  for (const fileRecord of fileRecords) {
+    await authorize(fileRecord)
+    if (await hasForeignFileDependencies(db, fileRecord.id)) {
+      throw new Error('FOREIGN_FILE_DEPENDENCIES')
+    }
+  }
 
   const released: string[] = []
   for (const fileRecord of fileRecords) {
@@ -113,6 +132,19 @@ export async function releaseDocumentFiles(
     if (fileRecord.privateFileUrl) released.push(fileRecord.privateFileUrl)
   }
   return released
+}
+
+/** A row of the files table as releaseDocumentFiles hands it to its authorizer. */
+export interface ReleasableFileRow {
+  id: string
+  tenantId: string
+  fileUrl: string
+  privateFileUrl: string | null
+  isFolder: boolean | null
+  attachedToType: string | null
+  attachedToId: string | null
+  branchId: string | null
+  linkSourceBranchId: string | null
 }
 
 /**

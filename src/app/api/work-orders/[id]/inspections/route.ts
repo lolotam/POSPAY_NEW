@@ -117,25 +117,16 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Verify work order exists (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
-      })
+      // Spec 007, R1-08 and verify pass R4V-04: the work order is read once,
+      // locked FOR SHARE, so the vehicle, the branch and the odometer of the
+      // new inspection all come from the row after any concurrent change.
+      const [workOrder] = await db.select().from(workOrders)
+        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+        .for('share')
 
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
-
-      // Spec 007, review round 3, finding R1-08: the work order is locked
-      // FOR SHARE at its first read. The vehicle of the inspection is the
-      // vehicle of the work order, and a concurrent change of that vehicle
-      // used to leave the new inspection on the old vehicle, with the
-      // checklist of the type of that vehicle.
-      await db
-        .select({ id: workOrders.id })
-        .from(workOrders)
-        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
-        .for('share')
 
       // Station 1.9, K9: the inspection is a child of the work order, so the
       // branch of that work order has to be inside the scope of the person

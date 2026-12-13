@@ -1362,7 +1362,15 @@ export async function DELETE(
         // table that are attached to the work order itself are removed in
         // this transaction as well, with the tenant in the predicate of the
         // delete.
-        for (const url of await releaseDocumentFiles(tx, session.user.tenantId, 'work_order', id)) {
+        const documentUrls = await releaseDocumentFiles(tx, session.user.tenantId, 'work_order', id, async (row) => {
+          const fileScope = await resolveAttachmentBranch(tx, row, session.user.tenantId)
+          if (fileScope.kind === 'branch') {
+            assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+          } else if (fileScope.kind === 'company-only') {
+            requireCompanyScreen(scopeOf(session))
+          }
+        })
+        for (const url of documentUrls) {
           releasedUrls.add(url)
         }
 

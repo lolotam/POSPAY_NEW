@@ -516,6 +516,108 @@ describe('spec 007 slice 1: the lifecycle of a stored object', () => {
       expect(objectRemovals[0]?.committed).toBe(true)
     })
 
+    describe('R4V-01/02: a file row another company depends on is never removed', () => {
+      const VERSION_OF_B = '0b000000-0000-4000-8000-0000000004b1'
+
+      async function seedVersionOfBOn(fileId: string): Promise<void> {
+        await withoutTenant(async (tx) => {
+          await tx.execute(sql`
+            INSERT INTO file_versions (id, tenant_id, file_id, version_number, file_url)
+            VALUES (${VERSION_OF_B}::uuid, ${IDS.tenantB}::uuid, ${fileId}::uuid, 1, 'https://example.test/beta-version.png')
+          `)
+        })
+      }
+
+      async function versionOfBExists(): Promise<boolean> {
+        const result = await withoutTenant(async (tx) =>
+          tx.execute(sql`SELECT 1 FROM file_versions WHERE id = ${VERSION_OF_B}::uuid`),
+        )
+        return result.rows.length === 1
+      }
+
+      it('refuses the removal of a photo and changes nothing (R4V-02)', async () => {
+        await seedPhotoWithFile()
+        await seedVersionOfBOn(FILE_A)
+        actAs(companyActorA())
+
+        const response = await deletePhoto(
+          queryRequest(
+            `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}/photos?photoId=${PHOTO_A}`,
+            'DELETE',
+          ),
+          pairParams(IDS.workOrderA1, IDS.inspectionA),
+        )
+
+        expect(response.status).toBe(409)
+        expect((await photoRows()).some((row) => row.id === PHOTO_A)).toBe(true)
+        expect((await fileRows()).some((row) => row.id === FILE_A)).toBe(true)
+        expect(await versionOfBExists()).toBe(true)
+        expect(objectRemovals).toHaveLength(0)
+      })
+
+      it('refuses the removal of an inspection and changes nothing (R4V-01)', async () => {
+        await seedPhotoWithFile()
+        await seedVersionOfBOn(FILE_A)
+        actAs(companyActorA())
+
+        const response = await deleteInspection(
+          queryRequest(
+            `http://localhost/api/work-orders/${IDS.workOrderA1}/inspections/${IDS.inspectionA}`,
+            'DELETE',
+          ),
+          pairParams(IDS.workOrderA1, IDS.inspectionA),
+        )
+
+        expect(response.status).toBe(409)
+        expect((await photoRows()).some((row) => row.id === PHOTO_A)).toBe(true)
+        expect((await fileRows()).some((row) => row.id === FILE_A)).toBe(true)
+        expect(await versionOfBExists()).toBe(true)
+        expect(objectRemovals).toHaveLength(0)
+      })
+
+      it('refuses the removal of a work order whose own file another company depends on (R4V-01)', async () => {
+        await withoutTenant(async (tx) => {
+          await tx.insert(schema.workOrders).values({
+            id: WORK_ORDER_CLEAN,
+            tenantId: IDS.tenantA,
+            orderNo: 'WO-CLEAN',
+            customerId: IDS.customerA,
+            vehicleId: IDS.vehicleA,
+            warehouseId: IDS.warehouseA1,
+            branchId: IDS.branchA1,
+            status: 'draft',
+            createdBy: IDS.ownerA,
+          })
+          await tx.insert(schema.files).values({
+            id: FILE_A,
+            tenantId: IDS.tenantA,
+            fileName: 'document.png',
+            fileUrl: SHARED_URL,
+            fileSize: 68,
+            fileType: 'image/png',
+            contentHash: 'a'.repeat(64),
+            isPrivate: false,
+            attachedToType: 'work-order',
+            attachedToId: WORK_ORDER_CLEAN,
+            branchId: IDS.branchA1,
+          })
+        })
+        await seedVersionOfBOn(FILE_A)
+        actAs(companyActorA())
+
+        const response = await deleteWorkOrder(
+          queryRequest(`http://localhost/api/work-orders/${WORK_ORDER_CLEAN}`, 'DELETE'),
+          idParams(WORK_ORDER_CLEAN),
+        )
+        await settle()
+
+        expect(response.status).toBe(409)
+        expect((await fileRows()).some((row) => row.id === FILE_A)).toBe(true)
+        expect(await versionOfBExists()).toBe(true)
+        expect(objectRemovals).toHaveLength(0)
+      })
+    })
+
     it('keeps the object of a deleted work order when another row names its key', async () => {
       // A work order without an inspection: the inspection of a work order
       // holds the work order with a foreign key, so the order itself is

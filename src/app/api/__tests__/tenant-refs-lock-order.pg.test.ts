@@ -1,0 +1,930 @@
+/** @jest-environment node */
+
+/**
+ * Spec 007, slice 1, review round 3: the four lock-order findings, as real
+ * races on PostgreSQL.
+ *
+ *   CX-R3-02  the upload of an attachment of an estimate against the removal
+ *             of an attachment of the same estimate       estimate -> file
+ *   CX-R3-03  the removal of an inspection against the upload of a photo of
+ *             that inspection                             work order -> inspection
+ *   CX-R3-04  the conversion of an estimate against the removal and against
+ *             the cancellation of a work order it names   estimate -> work order
+ *   CB-R3-03  the invoice of a work order against an update of that work
+ *             order                                       work order -> customer
+ *
+ * Why this file is a `*.pg.test.ts` (constitution III, rule K2):
+ *
+ * PGlite hands the same session to every checkout, so two transactions of a
+ * suite run one after the other on one connection. A lock order is only
+ * visible when two transactions really interleave: each of the two requests
+ * of a case has to hold its first lock while the other one asks for it. The
+ * suite runs against a local throwaway PostgreSQL (the connection string is
+ * read from the environment variable `TICKETA_PG_URL`, and the suite is
+ * skipped when it is not set). It creates its own database, applies the
+ * journaled migrations into it and drops it again.
+ *
+ * The two requests of every case are independent: each one runs on its own
+ * connection of the pool, and a barrier tells them when to meet:
+ *
+ *   - the first request stops right after the statement that took its first
+ *     row lock returned (the hook of the pool below), and waits there;
+ *   - the second request starts and has to wait for that lock;
+ *   - the suite proves that the second request really waits (its backend is
+ *     blocked by the first one in `pg_stat_activity`), and only then releases
+ *     the first one.
+ *
+ * With the lock orders of round 3 the second request waits for the FIRST lock
+ * of the first request, and both requests end with an answer. With the lock
+ * orders of `cea66218` the second request took the other row first, and the
+ * release of the first one closed a cycle: PostgreSQL answered one of the
+ * two requests with `40P01`, and its route answered `500`.
+ *
+ * Every case asserts the same three things:
+ *
+ *   1. the second request really waited for the lock of the first one;
+ *   2. no deadlock: the counter of `pg_stat_database` did not move, and no
+ *      error the routes logged carries the SQLSTATE `40P01`;
+ *   3. both requests ended with a defined answer.
+ */
+
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { readMigrationFiles } from 'drizzle-orm/migrator'
+import { NextRequest } from 'next/server'
+import { Pool, type QueryConfig } from 'pg'
+import { eq } from 'drizzle-orm'
+import { IDS, companyActorA } from '@/lib/db/test-support/tenant-reference-fixtures'
+import { readRaw, type RawResponse } from '@/lib/db/test-support/tenant-reference-equivalence'
+import { pngBytes } from '@/test-utils/file-fixtures'
+
+let mockPool: Pool
+
+/**
+ * The barrier of the suite.
+ *
+ * The first request of a case stops right after the first statement that
+ * matches one of the patterns returned: that statement is the one that took
+ * the first row lock of the request. The pid of that backend is the blocker
+ * of the second request.
+ */
+let lockBarrier: { patterns: RegExp[]; reached: (pid: number) => Promise<void> } | undefined
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => mockPool,
+  getTenantPool: () => ({
+    async connect() {
+      const client = await mockPool.connect()
+      return {
+        release: () => client.release(),
+        async query(query: string | QueryConfig, values?: unknown[]) {
+          const result = await client.query(query, values)
+          const text = typeof query === 'string' ? query : (query.text ?? '')
+          const waiting = lockBarrier
+          if (waiting && waiting.patterns.some((pattern) => pattern.test(text))) {
+            lockBarrier = undefined
+            const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+            await waiting.reached(rows[0].pid)
+          }
+          return result
+        },
+      }
+    },
+  }),
+  closeSharedPool: jest.fn(),
+}))
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(),
+  resolveUserIdRequired: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  invalidateStorageCache: jest.fn(),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/notifications/auto-trigger', () => ({
+  triggerNotification: jest.fn(async () => undefined),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditWorkOrderInvoiceIntegrity: jest.fn(),
+}))
+
+// The objects of the bucket of the test.
+const mockObjectStore = new Map<string, Buffer>()
+
+jest.mock('@/lib/files/r2', () => ({
+  uploadToR2: jest.fn(async (key: string, buffer: Buffer) => {
+    mockObjectStore.set(key, buffer)
+    return 'https://r2.test/' + key
+  }),
+  deleteFromR2: jest.fn(async (key: string) => {
+    mockObjectStore.delete(key)
+    return true
+  }),
+  getFromR2: jest.fn(async () => null),
+  existsInR2: jest.fn(async (key: string) => mockObjectStore.has(key)),
+  listByPrefix: jest.fn(async () => []),
+  deleteManyFromR2: jest.fn(async () => 0),
+  cdnUrl: jest.fn((key: string) => 'https://r2.test/' + key),
+  keyFromUrl: jest.fn((url: string) =>
+    url.startsWith('https://r2.test/') ? url.slice('https://r2.test/'.length) : null,
+  ),
+  isR2PublicUrlConfigured: jest.fn(() => true),
+}))
+
+// The thumbnail is optional for the cases, and its native module (`sharp`) is
+// not built for the container that runs the suite: the module is stubbed so
+// the import of the barrel of the files does not need the binary.
+jest.mock('@/lib/files/thumbnail', () => ({
+  generateThumbnail: jest.fn(async () => null),
+}))
+
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { logError } from '@/lib/ai/error-logger'
+import { withoutTenant } from '@/lib/db'
+import * as schema from '@/lib/db/schema'
+import { computeFileHash } from '@/lib/files'
+import {
+  POST as uploadAttachment,
+  DELETE as deleteAttachment,
+} from '@/app/api/insurance-estimates/[id]/attachments/route'
+import { POST as convertEstimate } from '@/app/api/insurance-estimates/[id]/convert/route'
+import { DELETE as deleteInspection } from '@/app/api/work-orders/[id]/inspections/[inspectionId]/route'
+import { POST as uploadPhoto } from '@/app/api/work-orders/[id]/inspections/[inspectionId]/photos/route'
+import { PUT as updateWorkOrder, DELETE as deleteWorkOrder } from '@/app/api/work-orders/[id]/route'
+import { POST as createInvoice } from '@/app/api/work-orders/[id]/invoice/route'
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+const mockLogError = logError as jest.Mock
+
+const testPgUrl = process.env.TICKETA_PG_URL
+const describeIf = testPgUrl ? describe : describe.skip
+
+/** The bytes every upload of the suite carries, and their hash. */
+const UPLOAD_BYTES = Buffer.from(pngBytes())
+const UPLOAD_HASH = computeFileHash(UPLOAD_BYTES)
+
+/** The estimate and the attachment of the case of the attachments. */
+const ESTIMATE_ATTACHMENT = '0c000000-0000-4000-8000-0000000000a1'
+const ATTACHMENT = '0c000000-0000-4000-8000-0000000000a2'
+const ATTACHMENT_KEY = 'alpha-garage/lock-order/attachment.png'
+const ATTACHMENT_URL = 'https://r2.test/' + ATTACHMENT_KEY
+
+/** The work order and the inspection of the case of the inspection. */
+const WORK_ORDER_INSPECTION = '0c000000-0000-4000-8000-0000000000b1'
+const INSPECTION = '0c000000-0000-4000-8000-0000000000b2'
+
+/** The estimate, its lines and the work order of the case of the conversion. */
+const ESTIMATE_CONVERT = '0c000000-0000-4000-8000-0000000000c1'
+const WORK_ORDER_LINKED = '0c000000-0000-4000-8000-0000000000c2'
+const LINE_CONVERTED = '0c000000-0000-4000-8000-0000000000c3'
+const LINE_ELIGIBLE = '0c000000-0000-4000-8000-0000000000c4'
+const LINE_REJECTED = '0c000000-0000-4000-8000-0000000000c5'
+
+/** The work order and its lines of the case of the invoice. */
+const WORK_ORDER_INVOICE = '0c000000-0000-4000-8000-0000000000d1'
+const SERVICE_LINE = '0c000000-0000-4000-8000-0000000000d2'
+const PART_LINE = '0c000000-0000-4000-8000-0000000000d3'
+
+const originalAppRole = process.env.DATABASE_APP_ROLE
+
+async function applyMigrations(pool: Pool) {
+  const migrations = readMigrationFiles({ migrationsFolder: path.join(process.cwd(), 'drizzle') })
+  for (const migration of migrations) {
+    for (const statement of migration.sql) {
+      if (!statement.trim()) continue
+      try {
+        await pool.query(statement)
+      } catch (error) {
+        throw new Error('Migration replay failed at ' + migration.folderMillis + ': ' + String(error), {
+          cause: error,
+        })
+      }
+    }
+  }
+}
+
+/**
+ * The company of the suite: one tenant with two branches, the master data
+ * every case consumes, and the stock of the item of branch A1.
+ */
+async function seedCompany(pool: Pool): Promise<void> {
+  await pool.query(
+    `INSERT INTO tenants (id, name, slug, email, business_type, currency) VALUES
+      ('${IDS.tenantA}', 'Alpha Garage', 'alpha-garage', 'owner@alpha.test', 'auto_service', 'KWD')`,
+  )
+  await pool.query(
+    `INSERT INTO activities (id, tenant_id, name, business_type, is_default, is_active) VALUES
+      ('${IDS.activityA}', '${IDS.tenantA}', 'Auto Service', 'auto_service', true, true)`,
+  )
+  await pool.query(
+    `INSERT INTO branches (id, tenant_id, activity_id, name, code, is_default, is_active) VALUES
+      ('${IDS.branchA1}', '${IDS.tenantA}', '${IDS.activityA}', 'Alpha One', 'A1', true, true),
+      ('${IDS.branchA2}', '${IDS.tenantA}', '${IDS.activityA}', 'Alpha Two', 'A2', false, true)`,
+  )
+  await pool.query(
+    `INSERT INTO warehouses (id, tenant_id, branch_id, name, code, is_default, is_active) VALUES
+      ('${IDS.warehouseA1}', '${IDS.tenantA}', '${IDS.branchA1}', 'Alpha Bay One', 'A1-WH', true, true),
+      ('${IDS.warehouseA2}', '${IDS.tenantA}', '${IDS.branchA2}', 'Alpha Bay Two', 'A2-WH', false, true)`,
+  )
+  await pool.query(
+    `INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, is_active, access_mode) VALUES
+      ('${IDS.ownerA}', '${IDS.tenantA}', 'owner@alpha.test', 'hash', 'Alpha Owner', 'owner', true, 'company'),
+      ('${IDS.branchUserA}', '${IDS.tenantA}', 'branch@alpha.test', 'hash', 'Alpha Advisor', 'manager', true, 'scoped')`,
+  )
+  await pool.query(
+    `INSERT INTO user_scopes (id, tenant_id, user_id, activity_id, branch_id) VALUES
+      ('0c000000-0000-4000-8000-0000000002a1', '${IDS.tenantA}', '${IDS.branchUserA}', NULL, '${IDS.branchA1}')`,
+  )
+  await pool.query(
+    `INSERT INTO customers (id, tenant_id, name) VALUES
+      ('${IDS.customerA}', '${IDS.tenantA}', 'Alpha Driver')`,
+  )
+  await pool.query(
+    `INSERT INTO vehicle_types (id, tenant_id, name, body_type, is_system_default, is_active) VALUES
+      ('${IDS.vehicleTypeA}', '${IDS.tenantA}', 'Alpha SUV', 'suv', false, true)`,
+  )
+  await pool.query(
+    `INSERT INTO vehicles (id, tenant_id, customer_id, vehicle_type_id, make, model, year, license_plate, vin) VALUES
+      ('${IDS.vehicleA}', '${IDS.tenantA}', '${IDS.customerA}', '${IDS.vehicleTypeA}', 'Toyota', 'Land Cruiser', 2022, 'ALPHA-1', 'VIN-ALPHA-0001')`,
+  )
+  await pool.query(
+    `INSERT INTO cost_centers (id, tenant_id, name, is_active) VALUES
+      ('${IDS.costCenterA}', '${IDS.tenantA}', 'Alpha Service', true)`,
+  )
+  await pool.query(
+    `INSERT INTO service_types (id, tenant_id, name, is_active) VALUES
+      ('${IDS.serviceTypeA}', '${IDS.tenantA}', 'Alpha Alignment', true)`,
+  )
+  await pool.query(
+    `INSERT INTO items (id, tenant_id, name, track_stock, cost_price, selling_price) VALUES
+      ('${IDS.itemA}', '${IDS.tenantA}', 'Alpha Shock Absorber', true, '30.000', '45.000')`,
+  )
+  await pool.query(
+    `INSERT INTO warehouse_stock (id, tenant_id, warehouse_id, item_id, current_stock, min_stock) VALUES
+      ('0c000000-0000-4000-8000-0000000003a1', '${IDS.tenantA}', '${IDS.warehouseA1}', '${IDS.itemA}', '100.000', '0.000')`,
+  )
+  await pool.query(
+    `INSERT INTO insurance_companies (id, tenant_id, name, is_active) VALUES
+      ('${IDS.insuranceCompanyA}', '${IDS.tenantA}', 'Alpha Insurance', true)`,
+  )
+}
+
+describeIf('the lock order of two requests that share a row (PostgreSQL)', () => {
+  let adminPool: Pool
+  let databaseName: string | undefined
+
+  beforeAll(async () => {
+    const url = new URL(testPgUrl!)
+    adminPool = new Pool({ connectionString: url.toString() })
+    const name = 'qa_ticket_a_lock_order_' + randomUUID().replaceAll('-', '')
+    await adminPool.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
+    databaseName = name
+
+    url.pathname = '/' + name
+    mockPool = new Pool({ connectionString: url.toString(), max: 6, statement_timeout: 30_000 })
+    await applyMigrations(mockPool)
+    await seedCompany(mockPool)
+
+    // The tenant login of the suite is the owner of the database: the RLS
+    // policies are not the subject of this suite, the locks are.
+    delete process.env.DATABASE_APP_ROLE
+
+    mockAuthWithCompany.mockResolvedValue(companyActorA())
+    mockResolveUserIdRequired.mockResolvedValue(IDS.ownerA)
+  }, 240_000)
+
+  afterAll(async () => {
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    try {
+      await mockPool?.end()
+      if (databaseName) await adminPool.query('DROP DATABASE "' + databaseName + '"')
+    } finally {
+      await adminPool?.end()
+    }
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    mockObjectStore.clear()
+    mockAuthWithCompany.mockResolvedValue(companyActorA())
+    mockResolveUserIdRequired.mockResolvedValue(IDS.ownerA)
+    lockBarrier = undefined
+    await resetDocuments()
+  })
+
+  /**
+   * Empties every document of the company and restores the values the cases
+   * consume, so every case starts from the same rows.
+   */
+  async function resetDocuments(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.update(schema.workOrders).set({ saleId: null })
+      await tx.delete(schema.saleItems)
+      await tx.delete(schema.payments)
+      await tx.delete(schema.customerCreditTransactions)
+      await tx.delete(schema.sales)
+      await tx.delete(schema.stockMovements)
+      await tx.delete(schema.workOrderAssignmentHistory)
+      await tx.delete(schema.workOrderServices)
+      await tx.delete(schema.workOrderParts)
+      await tx.delete(schema.inspectionPhotos)
+      await tx.delete(schema.inspectionDamageMarks)
+      await tx.delete(schema.inspectionResponses)
+      await tx.delete(schema.vehicleInspections)
+      await tx.delete(schema.files)
+      await tx.delete(schema.insuranceEstimateItems)
+      await tx.delete(schema.insuranceEstimates)
+      await tx.delete(schema.appointments)
+      await tx.delete(schema.workOrders)
+      await tx.delete(schema.documentCounters)
+      await tx
+        .update(schema.warehouseStock)
+        .set({ currentStock: '100.000' })
+        .where(eq(schema.warehouseStock.warehouseId, IDS.warehouseA1))
+      await tx
+        .update(schema.customers)
+        .set({ balance: '100.000' })
+        .where(eq(schema.customers.id, IDS.customerA))
+    })
+  }
+
+  /** The estimate of the attachment case, with one attachment of the bytes of the upload. */
+  async function seedAttachmentCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.insuranceEstimates).values({
+        id: ESTIMATE_ATTACHMENT,
+        tenantId: IDS.tenantA,
+        estimateNo: 'EST-LOCK-ATTACH',
+        estimateType: 'insurance',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        insuranceCompanyId: IDS.insuranceCompanyA,
+        policyNumber: 'POL-LOCK-ATTACH',
+        claimNumber: 'CLM-LOCK-ATTACH',
+        status: 'draft',
+        createdBy: IDS.ownerA,
+        workOrderId: null,
+        workOrderIds: [],
+        holdStock: false,
+      })
+      await tx.insert(schema.files).values({
+        id: ATTACHMENT,
+        tenantId: IDS.tenantA,
+        fileName: 'photo.png',
+        fileUrl: ATTACHMENT_URL,
+        fileSize: UPLOAD_BYTES.length,
+        fileType: 'image/png',
+        contentHash: UPLOAD_HASH,
+        isPrivate: false,
+        isFolder: false,
+        attachedToType: 'estimate',
+        attachedToId: ESTIMATE_ATTACHMENT,
+        branchId: IDS.branchA1,
+        uploadedBy: IDS.ownerA,
+      })
+    })
+    mockObjectStore.set(ATTACHMENT_KEY, UPLOAD_BYTES)
+  }
+
+  /** A draft work order with a draft inspection. */
+  async function seedInspectionCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.workOrders).values({
+        id: WORK_ORDER_INSPECTION,
+        tenantId: IDS.tenantA,
+        orderNo: 'WO-LOCK-INSPECTION',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        branchId: IDS.branchA1,
+        status: 'draft',
+        createdBy: IDS.ownerA,
+      })
+      await tx.insert(schema.vehicleInspections).values({
+        id: INSPECTION,
+        tenantId: IDS.tenantA,
+        workOrderId: WORK_ORDER_INSPECTION,
+        vehicleId: IDS.vehicleA,
+        inspectionType: 'check_in',
+        status: 'draft',
+      })
+    })
+  }
+
+  /**
+   * An estimate that was converted once: one line is converted to the linked
+   * work order, one approved line is still to convert, and one line was
+   * rejected.
+   */
+  async function seedConversionCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.workOrders).values({
+        id: WORK_ORDER_LINKED,
+        tenantId: IDS.tenantA,
+        orderNo: 'WO-LOCK-LINKED',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        branchId: IDS.branchA1,
+        status: 'draft',
+        createdBy: IDS.ownerA,
+      })
+      await tx.insert(schema.insuranceEstimates).values({
+        id: ESTIMATE_CONVERT,
+        tenantId: IDS.tenantA,
+        estimateNo: 'EST-LOCK-CONVERT',
+        estimateType: 'insurance',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        insuranceCompanyId: IDS.insuranceCompanyA,
+        policyNumber: 'POL-LOCK-CONVERT',
+        claimNumber: 'CLM-LOCK-CONVERT',
+        status: 'work_order_created',
+        revisionNumber: 1,
+        originalSubtotal: '180.000',
+        originalTaxAmount: '0.000',
+        originalTotal: '180.000',
+        approvedSubtotal: '135.000',
+        approvedTaxAmount: '0.000',
+        approvedTotal: '135.000',
+        createdBy: IDS.ownerA,
+        workOrderId: WORK_ORDER_LINKED,
+        workOrderIds: [WORK_ORDER_LINKED],
+        holdStock: false,
+      })
+      await tx.insert(schema.insuranceEstimateItems).values([
+        {
+          id: LINE_CONVERTED,
+          tenantId: IDS.tenantA,
+          estimateId: ESTIMATE_CONVERT,
+          itemType: 'part',
+          itemId: IDS.itemA,
+          partName: 'Alpha Shock Absorber',
+          quantity: '1.000',
+          unitPrice: '45.000',
+          originalAmount: '45.000',
+          approvedAmount: '45.000',
+          status: 'approved',
+          convertedToWorkOrderId: WORK_ORDER_LINKED,
+          sortOrder: 0,
+        },
+        {
+          id: LINE_ELIGIBLE,
+          tenantId: IDS.tenantA,
+          estimateId: ESTIMATE_CONVERT,
+          itemType: 'part',
+          itemId: IDS.itemA,
+          partName: 'Alpha Shock Absorber',
+          quantity: '2.000',
+          unitPrice: '45.000',
+          originalAmount: '90.000',
+          approvedAmount: '90.000',
+          status: 'approved',
+          convertedToWorkOrderId: null,
+          sortOrder: 1,
+        },
+        {
+          id: LINE_REJECTED,
+          tenantId: IDS.tenantA,
+          estimateId: ESTIMATE_CONVERT,
+          itemType: 'part',
+          itemId: IDS.itemA,
+          partName: 'Alpha Shock Absorber',
+          quantity: '1.000',
+          unitPrice: '45.000',
+          originalAmount: '45.000',
+          approvedAmount: null,
+          status: 'rejected',
+          convertedToWorkOrderId: null,
+          sortOrder: 2,
+        },
+      ])
+    })
+  }
+
+  /** A draft work order with one service and one part, and a customer with credit. */
+  async function seedInvoiceCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.workOrders).values({
+        id: WORK_ORDER_INVOICE,
+        tenantId: IDS.tenantA,
+        orderNo: 'WO-LOCK-INVOICE',
+        customerId: IDS.customerA,
+        vehicleId: IDS.vehicleA,
+        warehouseId: IDS.warehouseA1,
+        branchId: IDS.branchA1,
+        status: 'draft',
+        createdBy: IDS.ownerA,
+        subtotal: '100.000',
+        taxAmount: '0.000',
+        total: '100.000',
+      })
+      await tx.insert(schema.workOrderServices).values({
+        id: SERVICE_LINE,
+        tenantId: IDS.tenantA,
+        workOrderId: WORK_ORDER_INVOICE,
+        serviceTypeId: IDS.serviceTypeA,
+        description: 'Alpha Alignment',
+        hours: '1.00',
+        rate: '10.000',
+        amount: '10.000',
+      })
+      await tx.insert(schema.workOrderParts).values({
+        id: PART_LINE,
+        tenantId: IDS.tenantA,
+        workOrderId: WORK_ORDER_INVOICE,
+        itemId: IDS.itemA,
+        quantity: '2.000',
+        unitPrice: '45.000',
+        total: '90.000',
+      })
+    })
+  }
+
+  function idParams(id: string): { params: Promise<{ id: string }> } {
+    return { params: Promise.resolve({ id }) }
+  }
+
+  function pairParams(workOrderId: string, inspectionId: string): { params: Promise<{ id: string; inspectionId: string }> } {
+    return { params: Promise.resolve({ id: workOrderId, inspectionId }) }
+  }
+
+  function jsonRequest(url: string, method: string, body: Record<string, unknown>): NextRequest {
+    return new NextRequest(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  function uploadRequest(url: string): NextRequest {
+    const form = new FormData()
+    form.append('file', new File([UPLOAD_BYTES], 'photo.png', { type: 'image/png' }))
+    return new NextRequest(url, { method: 'POST', body: form })
+  }
+
+  function estimateUrl(id: string): string {
+    return 'http://localhost/api/insurance-estimates/' + id
+  }
+
+  function workOrderUrl(id: string): string {
+    return 'http://localhost/api/work-orders/' + id
+  }
+
+  /** The number of deadlocks PostgreSQL detected in the database of the suite. */
+  async function deadlockCount(): Promise<number> {
+    const { rows } = await adminPool.query<{ deadlocks: string }>(
+      'SELECT deadlocks FROM pg_stat_database WHERE datname = $1',
+      [databaseName],
+    )
+    return Number(rows[0]?.deadlocks ?? 0)
+  }
+
+  /**
+   * True when a backend of this database waits for the lock of the backend
+   * with the given pid.
+   */
+  async function waitForBlockedBackend(blocker: number): Promise<void> {
+    const deadline = Date.now() + 10_000
+    while (Date.now() < deadline) {
+      const { rows } = await adminPool.query<{ waiting: boolean }>(
+        'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND $2 = ANY(pg_blocking_pids(pid))) AS waiting',
+        [databaseName, blocker],
+      )
+      if (rows[0].waiting) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw new Error('The second request never waited for the lock of the first one')
+  }
+
+  /**
+   * Runs two requests against each other.
+   *
+   * The first request stops right after the first statement that matches one
+   * of `afterLock` returned, and waits there. The second request starts, has
+   * to wait for the lock of the first one, and the first one is released as
+   * soon as that wait is proved.
+   */
+  async function runRace(options: {
+    afterLock: RegExp[]
+    first: () => Promise<Response | undefined>
+    second: () => Promise<Response | undefined>
+  }): Promise<{ first: RawResponse; second: RawResponse }> {
+    const locked = Promise.withResolvers<number>()
+    const resume = Promise.withResolvers<void>()
+    lockBarrier = {
+      patterns: options.afterLock,
+      reached: async (pid) => {
+        locked.resolve(pid)
+        await resume.promise
+      },
+    }
+
+    const first = options.first()
+    let second: Promise<Response | undefined> | undefined
+    try {
+      const blocker = await Promise.race([
+        locked.promise,
+        first.then((response) => {
+          throw new Error('The first request answered before it took the lock of the barrier: ' + response?.status)
+        }),
+      ])
+      second = options.second()
+      await waitForBlockedBackend(blocker)
+    } finally {
+      lockBarrier = undefined
+      resume.resolve()
+      await Promise.allSettled(second ? [first, second] : [first])
+    }
+
+    return { first: await readRaw(await first), second: await readRaw(await second!) }
+  }
+
+  /** The SQLSTATEs of an error and of the errors that caused it. */
+  function sqlStatesOf(error: unknown): string[] {
+    const states: string[] = []
+    let current: unknown = error
+    for (let depth = 0; depth < 5 && current !== null && typeof current === 'object'; depth++) {
+      const record = current as { code?: unknown; cause?: unknown }
+      if (typeof record.code === 'string') states.push(record.code)
+      current = record.cause
+    }
+    return states
+  }
+
+  /**
+   * The proof that PostgreSQL detected no deadlock: the counter of the
+   * database did not move, and no error a route logged carries 40P01.
+   */
+  async function expectNoDeadlock(before: number): Promise<void> {
+    const states = mockLogError.mock.calls.flatMap((call: unknown[]) => sqlStatesOf(call[1]))
+    expect(states).not.toContain('40P01')
+    expect(await deadlockCount()).toBe(before)
+  }
+
+  /** The work orders, the estimate and its lines after a conversion. */
+  async function conversionState(): Promise<{
+    orders: Array<{ id: string; status: string | null }>
+    estimate: { status: string | null; workOrderId: string | null; workOrderIds: string[] | null } | undefined
+    lines: Array<{ id: string; convertedToWorkOrderId: string | null }>
+  }> {
+    return withoutTenant(async (tx) => {
+      const orders = await tx
+        .select({ id: schema.workOrders.id, status: schema.workOrders.status })
+        .from(schema.workOrders)
+      const estimate = await tx.query.insuranceEstimates.findFirst({
+        where: (table, { eq: equals }) => equals(table.id, ESTIMATE_CONVERT),
+        columns: { status: true, workOrderId: true, workOrderIds: true },
+      })
+      const lines = await tx
+        .select({
+          id: schema.insuranceEstimateItems.id,
+          convertedToWorkOrderId: schema.insuranceEstimateItems.convertedToWorkOrderId,
+        })
+        .from(schema.insuranceEstimateItems)
+        .where(eq(schema.insuranceEstimateItems.estimateId, ESTIMATE_CONVERT))
+      return { orders, estimate, lines: [...lines].sort((a, b) => a.id.localeCompare(b.id)) }
+    })
+  }
+
+  function convertedTo(state: Awaited<ReturnType<typeof conversionState>>, lineId: string): string | null {
+    return state.lines.find((line) => line.id === lineId)?.convertedToWorkOrderId ?? null
+  }
+
+  describe('CX-R3-02: the estimate is locked before the row of the file', () => {
+    it('an attachment upload against the removal of an attachment of the same estimate', async () => {
+      await seedAttachmentCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: uploaded, second: removed } = await runRace({
+        // The upload locks the estimate at its first read.
+        afterLock: [/from "insurance_estimates"[\s\S]*for update/i],
+        first: () =>
+          uploadAttachment(
+            uploadRequest(estimateUrl(ESTIMATE_ATTACHMENT) + '/attachments'),
+            idParams(ESTIMATE_ATTACHMENT),
+          ),
+        second: () =>
+          deleteAttachment(
+            new NextRequest(estimateUrl(ESTIMATE_ATTACHMENT) + '/attachments?attachmentId=' + ATTACHMENT, {
+              method: 'DELETE',
+            }),
+            idParams(ESTIMATE_ATTACHMENT),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The upload held the estimate, found the attachment that is already
+      // there, and refused the duplicate.
+      expect(uploaded.status).toBe(409)
+      expect(JSON.parse(uploaded.body)).toMatchObject({ duplicate: true })
+
+      // The removal waited for the estimate the upload held, and removed the
+      // row and its object after the upload committed.
+      expect(removed.status).toBe(200)
+      expect(JSON.parse(removed.body)).toEqual({ success: true })
+
+      const rows = await withoutTenant((tx) => tx.select({ id: schema.files.id }).from(schema.files))
+      expect(rows).toHaveLength(0)
+      expect(mockObjectStore.has(ATTACHMENT_KEY)).toBe(false)
+    }, 60_000)
+  })
+
+  describe('CX-R3-03: the work order is locked before the inspection', () => {
+    it('the removal of an inspection against the upload of a photo of that inspection', async () => {
+      await seedInspectionCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: removed, second: uploaded } = await runRace({
+        // The removal of an inspection locks the work order at its first read.
+        afterLock: [/from "work_orders"[\s\S]*for update/i],
+        first: () =>
+          deleteInspection(
+            new NextRequest(workOrderUrl(WORK_ORDER_INSPECTION) + '/inspections/' + INSPECTION, { method: 'DELETE' }),
+            pairParams(WORK_ORDER_INSPECTION, INSPECTION),
+          ),
+        second: () =>
+          uploadPhoto(
+            uploadRequest(workOrderUrl(WORK_ORDER_INSPECTION) + '/inspections/' + INSPECTION + '/photos'),
+            pairParams(WORK_ORDER_INSPECTION, INSPECTION),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The removal held the work order and removed the inspection.
+      expect(removed.status).toBe(200)
+      expect(JSON.parse(removed.body)).toEqual({ success: true })
+
+      // The upload waited for the work order, and found the inspection gone:
+      // the reference is refused, and nothing is stored.
+      expect(uploaded.status).toBe(400)
+      expect(JSON.parse(uploaded.body)).toEqual({ error: 'Validation failed' })
+
+      const inspections = await withoutTenant((tx) =>
+        tx.select({ id: schema.vehicleInspections.id }).from(schema.vehicleInspections),
+      )
+      expect(inspections).toHaveLength(0)
+      const photos = await withoutTenant((tx) =>
+        tx.select({ id: schema.inspectionPhotos.id }).from(schema.inspectionPhotos),
+      )
+      expect(photos).toHaveLength(0)
+      expect(mockObjectStore.size).toBe(0)
+    }, 60_000)
+  })
+
+  describe('CX-R3-04: the estimate is locked before the work order', () => {
+    it('the conversion of an estimate against the removal of a work order it names', async () => {
+      await seedConversionCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: converted, second: removed } = await runRace({
+        // The conversion locks the estimate at its first read.
+        afterLock: [/from "insurance_estimates"[\s\S]*for update/i],
+        first: () =>
+          convertEstimate(jsonRequest(estimateUrl(ESTIMATE_CONVERT) + '/convert', 'POST', {}), idParams(ESTIMATE_CONVERT)),
+        second: () =>
+          deleteWorkOrder(new NextRequest(workOrderUrl(WORK_ORDER_LINKED), { method: 'DELETE' }), idParams(WORK_ORDER_LINKED)),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The conversion held the estimate and converted the line that was left.
+      expect(converted.status).toBe(200)
+      const created = JSON.parse(converted.body) as { success: boolean; workOrder: { id: string } }
+      expect(created.success).toBe(true)
+
+      // The removal waited for the estimate the conversion held.
+      expect(removed.status).toBe(200)
+      expect(JSON.parse(removed.body)).toEqual({ success: true })
+
+      const state = await conversionState()
+      expect(state.orders.map((order) => order.id)).toEqual([created.workOrder.id])
+      expect(state.estimate?.status).toBe('work_order_created')
+      expect(state.estimate?.workOrderId).toBeNull()
+      expect(state.estimate?.workOrderIds).toEqual([created.workOrder.id])
+      expect(convertedTo(state, LINE_CONVERTED)).toBeNull()
+      expect(convertedTo(state, LINE_ELIGIBLE)).toBe(created.workOrder.id)
+      expect(convertedTo(state, LINE_REJECTED)).toBeNull()
+    }, 60_000)
+
+    it('the conversion of an estimate against the cancellation of a work order it names', async () => {
+      await seedConversionCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: converted, second: cancelled } = await runRace({
+        // The conversion locks the estimate at its first read.
+        afterLock: [/from "insurance_estimates"[\s\S]*for update/i],
+        first: () =>
+          convertEstimate(jsonRequest(estimateUrl(ESTIMATE_CONVERT) + '/convert', 'POST', {}), idParams(ESTIMATE_CONVERT)),
+        second: () =>
+          updateWorkOrder(
+            jsonRequest(workOrderUrl(WORK_ORDER_LINKED), 'PUT', {
+              status: 'cancelled',
+              cancellationReason: 'The customer left',
+            }),
+            idParams(WORK_ORDER_LINKED),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The conversion held the estimate and converted the line that was left.
+      expect(converted.status).toBe(200)
+      const created = JSON.parse(converted.body) as { success: boolean; workOrder: { id: string } }
+      expect(created.success).toBe(true)
+
+      // The cancellation waited for the estimate the conversion held.
+      expect(cancelled.status).toBe(200)
+      expect(JSON.parse(cancelled.body)).toMatchObject({ id: WORK_ORDER_LINKED, status: 'cancelled' })
+
+      const state = await conversionState()
+      const linked = state.orders.find((order) => order.id === WORK_ORDER_LINKED)
+      expect(linked?.status).toBe('cancelled')
+      expect(state.orders.map((order) => order.id).sort()).toEqual([WORK_ORDER_LINKED, created.workOrder.id].sort())
+      expect(convertedTo(state, LINE_CONVERTED)).toBeNull()
+      expect(convertedTo(state, LINE_ELIGIBLE)).toBe(created.workOrder.id)
+    }, 60_000)
+  })
+
+  describe('CB-R3-03: the work order is locked before the customer', () => {
+    it('the invoice of a work order against an update of that work order', async () => {
+      await seedInvoiceCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: invoiced, second: updated } = await runRace({
+        // The first lock of the invoice: the work order since round 3, the
+        // customer before it (the invoice uses the credit of the customer).
+        afterLock: [
+          /from "work_orders"[\s\S]*for update/i,
+          /from "customers"[\s\S]*for (?:update|share)/i,
+        ],
+        first: () =>
+          createInvoice(
+            jsonRequest(workOrderUrl(WORK_ORDER_INVOICE) + '/invoice', 'POST', {
+              paymentMethod: 'card',
+              paidAmount: 0,
+              creditAmount: 5,
+            }),
+            idParams(WORK_ORDER_INVOICE),
+          ),
+        second: () =>
+          updateWorkOrder(
+            jsonRequest(workOrderUrl(WORK_ORDER_INVOICE), 'PUT', {
+              customerId: IDS.customerA,
+              customerComplaint: 'Updated while the invoice waited',
+            }),
+            idParams(WORK_ORDER_INVOICE),
+          ),
+      })
+
+      await expectNoDeadlock(deadlocksBefore)
+
+      // The invoice held the work order and was created.
+      expect(invoiced.status).toBe(200)
+
+      // The update waited for the work order the invoice held.
+      expect(updated.status).toBe(200)
+
+      const state = await withoutTenant(async (tx) => {
+        const sales = await tx.select({ id: schema.sales.id }).from(schema.sales)
+        const [order] = await tx
+          .select({ status: schema.workOrders.status, saleId: schema.workOrders.saleId })
+          .from(schema.workOrders)
+          .where(eq(schema.workOrders.id, WORK_ORDER_INVOICE))
+        const [customer] = await tx
+          .select({ balance: schema.customers.balance })
+          .from(schema.customers)
+          .where(eq(schema.customers.id, IDS.customerA))
+        const [stock] = await tx
+          .select({ currentStock: schema.warehouseStock.currentStock })
+          .from(schema.warehouseStock)
+          .where(eq(schema.warehouseStock.warehouseId, IDS.warehouseA1))
+        return { sales: sales.length, order, balance: customer?.balance, stock: stock?.currentStock }
+      })
+      expect(state.sales).toBe(1)
+      expect(state.order?.status).toBe('invoiced')
+      expect(state.order?.saleId).toBeTruthy()
+      expect(Number(state.balance)).toBe(95)
+      expect(Number(state.stock)).toBe(98)
+    }, 60_000)
+  })
+})
