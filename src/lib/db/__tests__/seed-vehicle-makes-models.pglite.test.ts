@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * Migration 0162 seeds the shared vehicle makes and models.
+ * Migration 0163 seeds the shared vehicle makes and models.
  *
  * It must only INSERT: rows a super admin already added or edited stay exactly
  * as they are, and running the file again changes nothing.
@@ -19,7 +19,7 @@ const { PGlite } = (
   }
 )._load(require.resolve('@electric-sql/pglite'), null, false)
 
-const SEED_TAG = '0162_seed_vehicle_makes_models'
+const SEED_TAG = '0163_seed_vehicle_makes_models'
 const drizzleDir = path.join(process.cwd(), 'drizzle')
 
 function statementsOf(tag: string): string[] {
@@ -44,7 +44,7 @@ async function count(table: string): Promise<number> {
   return res.rows[0].n
 }
 
-describe('vehicle makes and models seed (migration 0162)', () => {
+describe('vehicle makes and models seed (migration 0163)', () => {
   beforeAll(async () => {
     pglite = new PGlite()
     const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {

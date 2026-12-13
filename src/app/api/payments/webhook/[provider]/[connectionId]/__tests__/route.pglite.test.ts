@@ -16,7 +16,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -195,6 +195,11 @@ import {
   myfatoorahCanonicalString,
   myfatoorahSignature,
 } from '@/lib/payments/gateways/myfatoorah'
+import {
+  UPAYMENTS_SIGNATURE_HEADER,
+  UPAYMENTS_TIMESTAMP_HEADER,
+  upaymentsSignature,
+} from '@/lib/payments/gateways/upayments'
 import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import type { GatewayFetch } from '@/lib/payments/gateways/types'
 import { POST as tenantWebhook } from '@/app/api/payments/webhook/[provider]/[connectionId]/route'
@@ -224,10 +229,27 @@ const API_KEY = 'myfatoorah_fake_api_key_1234'
 const WEBHOOK_SECRET = 'myfatoorah_fake_webhook_secret'
 const ORDER_REF = 'S-11111111-aaaaaaaaaaaa'
 
+const CONN_UPAY = '4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4a'
+const SALE_U1 = '8a8a8a8a-8a8a-4a8a-8a8a-8a8a8a8a8a8a'
+const SALE_U2 = '9b9b9b9b-9b9b-4b9b-8b9b-9b9b9b9b9b9b'
+const UPAY_API_KEY = 'upayments_fake_api_key'
+const UPAY_SECRET = 'upayments_fake_secret'
+
+/** The order references of the two links of UPayments. */
+const ORDER_REF_U1 = 'S-11111111-upayorder001'
+const ORDER_REF_U2 = 'S-11111111-upayorder002'
+
+/** The address the provider signs its notification of UPayments with. */
+const UPAY_WEBHOOK_URL =
+  'https://app.example.com/api/payments/webhook/upayments/' + CONN_UPAY
+
 const FAKE_SECRETS_KEY = crypto.randomBytes(32).toString('base64')
 
 /** The amount the provider names on the invoice it answers about. */
 let invoiceValue = '100.000'
+
+// What UPayments answers about an attempt, per track id.
+let upaymentsStatusAnswers: Record<string, { trackId: string; orderRef: string; result: string; amount: string; terminal?: boolean }> = {}
 
 /**
  * The answer of the provider about the status of the invoice.
@@ -236,7 +258,38 @@ let invoiceValue = '100.000'
  * the row that carries that reference: the reference of the order and the
  * amount of the invoice come from the row of the link.
  */
-const fakeStatusFetch: GatewayFetch = (async (_url: string, options?: unknown) => {
+const fakeStatusFetch: GatewayFetch = (async (url: string, options?: unknown) => {
+  if (url.includes('/get-payment-status')) {
+    // UPayments knows a transaction by the track id of the attempt only, and
+    // the answer carries the reference of our own order as the provider
+    // confirmed it.
+    const trackId = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1))
+    const answer = upaymentsStatusAnswers[trackId]
+    if (!answer) {
+      throw new Error('UPayments was asked about an attempt the test does not know')
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: true,
+        message: 'Data received successfully',
+        data: {
+          transaction: {
+            track_id: answer.trackId,
+            merchant_requested_order_id: answer.orderRef,
+            result: answer.result,
+            total_price: answer.amount,
+            currency_type: 'KWD',
+            transaction_date: '2026-12-12 10:00:00',
+            ...(answer.terminal ? { isTerminalStatus: true } : {}),
+          },
+        },
+      }),
+      text: async () => '{}',
+    } as never
+  }
+
   const body = JSON.parse(String((options as { body?: string }).body ?? '{}')) as { Key?: string }
   const [row] = await testDb
     .select()
@@ -416,6 +469,25 @@ beforeAll(async () => {
       mode: 'sandbox',
       baseCurrency: 'KWD',
     },
+    {
+      // A second provider of the same company: UPayments names every attempt
+      // of a payment with a reference of its own.
+      id: CONN_UPAY,
+      tenantId: TENANT_A,
+      provider: 'upayments',
+      mode: 'sandbox',
+      baseCurrency: 'KWD',
+      sandboxSecretEnc: encryptSecret(
+        JSON.stringify({ apiKey: UPAY_API_KEY, webhookSecret: UPAY_SECRET }),
+        paymentConnectionAad({
+          tenantId: TENANT_A,
+          connectionId: CONN_UPAY,
+          provider: 'upayments',
+          mode: 'sandbox',
+        }),
+      ),
+      sandboxSecretLast4: '5678',
+    },
   ])
 
   await testDb.insert(schema.fiscalYears).values({
@@ -481,16 +553,38 @@ beforeAll(async () => {
     autoPostSales: true,
   })
 
-  await testDb.insert(schema.sales).values({
-    id: SALE_A,
-    tenantId: TENANT_A,
-    branchId: BRANCH_A,
-    invoiceNo: 'INV-A-1',
-    subtotal: '100.000',
-    total: '100.000',
-    paidAmount: '0.000',
-    status: 'pending',
-  })
+  await testDb.insert(schema.sales).values([
+    {
+      id: SALE_A,
+      tenantId: TENANT_A,
+      branchId: BRANCH_A,
+      invoiceNo: 'INV-A-1',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    },
+    {
+      id: SALE_U1,
+      tenantId: TENANT_A,
+      branchId: BRANCH_A,
+      invoiceNo: 'INV-A-2',
+      subtotal: '50.000',
+      total: '50.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    },
+    {
+      id: SALE_U2,
+      tenantId: TENANT_A,
+      branchId: BRANCH_A,
+      invoiceNo: 'INV-A-3',
+      subtotal: '100.000',
+      total: '100.000',
+      paidAmount: '0.000',
+      status: 'pending',
+    },
+  ])
 }, 240_000)
 
 afterAll(async () => {
@@ -503,6 +597,7 @@ beforeEach(async () => {
   // gateways is a seam, and the test replaces it.
   setGatewayFetchImpl(fakeStatusFetch)
   invoiceValue = '100.000'
+  upaymentsStatusAnswers = {}
 
   await testDb.delete(schema.glEntries)
   await testDb.delete(schema.payments)
@@ -842,3 +937,388 @@ describe('the webhook of the provider of a company (PGlite)', () => {
     expect(after.paymentId).toBe(payments[0].id)
   })
 })
+
+/**
+ * The webhook of UPayments when the provider answers about another order.
+ *
+ * UPayments names every attempt of a payment with a reference of its own, and
+ * the pipeline asks the provider about the attempt the notification carries.
+ * The answer of the provider may then be about another order: the reference of
+ * our own order is read out of the answer, and it is the answer that decides
+ * which row the status belongs to.
+ *
+ * Nothing of such an answer belongs to the row of the webhook, so nothing is
+ * written on it: the reference of another order written there would take the
+ * place of the reference of this order, and the unique index on
+ * (connectionId, providerRef) would then refuse the settlement of the other
+ * order, with its payment and its entries of the ledger.
+ */
+describe('the webhook of UPayments when the provider answers about another order (QA-058)', () => {
+  // The track id of the attempt the notification of A carries.
+  const TRACK_A = 'TRACK-OF-THE-ATTEMPT-A'
+  // The track id of the attempt the notification of B carries.
+  const TRACK_B = 'TRACK-OF-THE-ATTEMPT-B'
+  // The track id the provider answers with: the answer of the attempt of A names
+  // the transaction of B, and the answer of the attempt of B names the very same
+  // transaction.
+  const TRACK_T = 'TRACK-OF-THE-TRANSACTION-OF-B'
+
+  // A link of UPayments of a company: a row of the sale, waiting for the money.
+  async function insertUpaymentsLink(
+    saleId: string,
+    orderRef: string,
+    amount: string,
+  ) {
+    const [row] = await testDb
+      .insert(schema.gatewayTransactions)
+      .values({
+        provider: 'upayments',
+        ownerScope: 'tenant',
+        tenantId: TENANT_A,
+        connectionId: 'tenant:' + CONN_UPAY + ':sandbox',
+        saleId,
+        createdBy: USER_A,
+        orderRef,
+        providerRef: null,
+        amount,
+        currency: 'KWD',
+        status: 'pending',
+      })
+      .returning()
+    return row
+  }
+
+  // The notification of UPayments about an attempt of the customer.
+  function upaymentsNotification(trackId: string, orderRef: string, result: string) {
+    return JSON.stringify({
+      track_id: trackId,
+      requested_order_id: orderRef,
+      result,
+      total_price: '100.000',
+      currency_type: 'KWD',
+      transaction_date: '2026-12-12 10:00:00',
+    })
+  }
+
+  // A request of the webhook of UPayments, with the signature of the body.
+  function upaymentsWebhookRequest(body: string) {
+    const timestamp = String(Math.floor(Date.now() / 1000))
+    const signature = upaymentsSignature(timestamp, 'POST', UPAY_WEBHOOK_URL, body, UPAY_SECRET)
+    return new NextRequest(
+      'http://localhost/api/payments/webhook/upayments/' + CONN_UPAY,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [UPAYMENTS_SIGNATURE_HEADER]: signature,
+          [UPAYMENTS_TIMESTAMP_HEADER]: timestamp,
+        },
+        body,
+      },
+    )
+  }
+
+  // The row of a link, read again.
+  async function rowOf(id: string) {
+    const [row] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, id))
+    return row
+  }
+
+  // The money of the order of B is settled, and the unique index on
+  // (connectionId, providerRef) does not refuse it.
+  async function settleB(linkBId: string) {
+    upaymentsStatusAnswers[TRACK_B] = {
+      trackId: TRACK_T,
+      orderRef: ORDER_REF_U2,
+      result: 'CAPTURED',
+      amount: '100.000',
+    }
+    const response = await tenantWebhook(
+      upaymentsWebhookRequest(upaymentsNotification(TRACK_B, ORDER_REF_U2, 'CAPTURED')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('applied')
+
+    const afterB = await rowOf(linkBId)
+    expect(afterB.status).toBe('success')
+    expect(afterB.paymentId).not.toBeNull()
+
+    const payments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, SALE_U2))
+    expect(payments).toHaveLength(1)
+    expect(payments[0].amount).toBe('100.000')
+
+    const entries = await testDb
+      .select()
+      .from(schema.glEntries)
+      .where(
+        and(
+          eq(schema.glEntries.voucherType, 'payment'),
+          eq(schema.glEntries.voucherId, payments[0].id),
+        ),
+      )
+    expect(entries.length).toBeGreaterThan(0)
+  }
+
+  it('writes nothing on the order of A when the provider answers that the attempt of B is pending', async () => {
+    const linkA = await insertUpaymentsLink(SALE_U1, ORDER_REF_U1, '50.000')
+    const linkB = await insertUpaymentsLink(SALE_U2, ORDER_REF_U2, '100.000')
+
+    // The provider answers about the attempt of A with the transaction of B:
+    // the reference of our own order in the answer is the one of B.
+    upaymentsStatusAnswers[TRACK_A] = {
+      trackId: TRACK_T,
+      orderRef: ORDER_REF_U2,
+      result: 'PENDING',
+      amount: '100.000',
+    }
+
+    const response = await tenantWebhook(
+      upaymentsWebhookRequest(upaymentsNotification(TRACK_A, ORDER_REF_U1, 'PENDING')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('mismatch')
+
+    // Nothing is written on the order of A: no reference of the provider, no
+    // state, no trail, and no money.
+    const afterA = await rowOf(linkA.id)
+    expect(afterA.status).toBe('pending')
+    expect(afterA.providerRef).toBeNull()
+    expect(afterA.paymentId).toBeNull()
+    expect(afterA.reviewRequired).toBe(false)
+    expect(afterA.lastEvent).toBeNull()
+    expect(afterA.lastCheckedStatus).toBeNull()
+    expect(afterA.events).toEqual([])
+    expect(await testDb.select().from(schema.payments)).toHaveLength(0)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+
+    await settleB(linkB.id)
+  })
+
+  it('writes nothing on the order of A when the provider answers that the attempt of B failed', async () => {
+    const linkA = await insertUpaymentsLink(SALE_U1, ORDER_REF_U1, '50.000')
+    const linkB = await insertUpaymentsLink(SALE_U2, ORDER_REF_U2, '100.000')
+
+    upaymentsStatusAnswers[TRACK_A] = {
+      trackId: TRACK_T,
+      orderRef: ORDER_REF_U2,
+      result: 'NOT CAPTURED',
+      amount: '100.000',
+    }
+
+    const response = await tenantWebhook(
+      upaymentsWebhookRequest(upaymentsNotification(TRACK_A, ORDER_REF_U1, 'NOT CAPTURED')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('mismatch')
+
+    // The link of A stays open, and the trail of A says nothing about the
+    // attempt of B.
+    const afterA = await rowOf(linkA.id)
+    expect(afterA.status).toBe('pending')
+    expect(afterA.providerRef).toBeNull()
+    expect(afterA.paymentId).toBeNull()
+    expect(afterA.reviewRequired).toBe(false)
+    expect(afterA.lastCheckedStatus).toBeNull()
+    expect(afterA.events).toEqual([])
+    expect(await testDb.select().from(schema.payments)).toHaveLength(0)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+
+    await settleB(linkB.id)
+  })
+
+  it('does not close the link of A when the provider answers about the order of B and says nothing will change any more', async () => {
+    const linkA = await insertUpaymentsLink(SALE_U1, ORDER_REF_U1, '50.000')
+    const linkB = await insertUpaymentsLink(SALE_U2, ORDER_REF_U2, '100.000')
+
+    upaymentsStatusAnswers[TRACK_A] = {
+      trackId: TRACK_T,
+      orderRef: ORDER_REF_U2,
+      result: 'NOT CAPTURED',
+      amount: '100.000',
+      terminal: true,
+    }
+
+    const response = await tenantWebhook(
+      upaymentsWebhookRequest(upaymentsNotification(TRACK_A, ORDER_REF_U1, 'NOT CAPTURED')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).status).toBe('mismatch')
+
+    // The link of A is not closed: the answer was about another order, and the
+    // customer may still pay it.
+    const afterA = await rowOf(linkA.id)
+    expect(afterA.status).toBe('pending')
+    expect(afterA.providerRef).toBeNull()
+    expect(afterA.lastCheckedStatus).toBeNull()
+    expect(afterA.events).toEqual([])
+
+    await settleB(linkB.id)
+  })
+})
+describe('a link of a company that waits for a person, and a refund (review round 4)', () => {
+  const TRACK_WAITING = 'TRACK-OF-THE-WAITING-LINK'
+  const ORDER_REF_WAITING = 'S-11111111-upaywaiting1'
+  const TRACK_REFUNDED = 'TRACK-OF-THE-REFUNDED-LINK'
+  const ORDER_REF_REFUNDED = 'S-11111111-upayrefund3'
+  const ORDER_REF_OPEN = 'S-11111111-upayopen0003'
+
+  /** A link of UPayments of a company. */
+  async function insertLink(
+    orderRef: string,
+    providerRef: string | null,
+    status: typeof schema.gatewayTransactions.$inferInsert['status'],
+    reviewRequired = false,
+  ) {
+    const [row] = await testDb
+      .insert(schema.gatewayTransactions)
+      .values({
+        provider: 'upayments',
+        ownerScope: 'tenant',
+        tenantId: TENANT_A,
+        connectionId: 'tenant:' + CONN_UPAY + ':sandbox',
+        saleId: SALE_U1,
+        createdBy: USER_A,
+        orderRef,
+        providerRef,
+        amount: '50.000',
+        currency: 'KWD',
+        status,
+        reviewRequired,
+        ...(reviewRequired
+          ? { reviewReason: 'The customer paid a link that was closed' }
+          : {}),
+      })
+      .returning()
+    return row
+  }
+
+  /** The notification of UPayments about an attempt of the customer. */
+  function notification(trackId: string, orderRef: string, result: string) {
+    return JSON.stringify({
+      track_id: trackId,
+      requested_order_id: orderRef,
+      result,
+      total_price: '50.000',
+      currency_type: 'KWD',
+      transaction_date: '2026-12-12 10:00:00',
+    })
+  }
+
+  /** A request of the webhook of UPayments, with the signature of the body. */
+  function webhookRequest(body: string) {
+    const timestamp = String(Math.floor(Date.now() / 1000))
+    const signature = upaymentsSignature(timestamp, 'POST', UPAY_WEBHOOK_URL, body, UPAY_SECRET)
+    return new NextRequest('http://localhost/api/payments/webhook/upayments/' + CONN_UPAY, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [UPAYMENTS_SIGNATURE_HEADER]: signature,
+        [UPAYMENTS_TIMESTAMP_HEADER]: timestamp,
+      },
+      body,
+    })
+  }
+
+  /** The row of a link, read again. */
+  async function rowOf(id: string) {
+    const [row] = await testDb
+      .select()
+      .from(schema.gatewayTransactions)
+      .where(eq(schema.gatewayTransactions.id, id))
+    return row
+  }
+
+  it('never closes a link that waits for a person', async () => {
+    // The money of the customer was taken and a person has not settled it
+    // yet: the link is not a link that nobody paid, and it is never closed.
+    const link = await insertLink(ORDER_REF_WAITING, TRACK_WAITING, 'needs_review', true)
+
+    // The provider says that nothing will change any more.
+    upaymentsStatusAnswers[TRACK_WAITING] = {
+      trackId: TRACK_WAITING,
+      orderRef: ORDER_REF_WAITING,
+      result: 'NOT CAPTURED',
+      amount: '50.000',
+      terminal: true,
+    }
+
+    const response = await tenantWebhook(
+      webhookRequest(notification(TRACK_WAITING, ORDER_REF_WAITING, 'NOT CAPTURED')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+
+    expect(response.status).toBe(200)
+
+    const after = await rowOf(link.id)
+    expect(after.status).toBe('needs_review')
+    expect(after.reviewRequired).toBe(true)
+  })
+
+  it('never closes a link that carries the flag of a review', async () => {
+    // The row is still open, but the money of the customer is waiting for a
+    // person: the flag is the authority, and the link is not closed.
+    const link = await insertLink(ORDER_REF_WAITING, TRACK_WAITING, 'pending', true)
+
+    upaymentsStatusAnswers[TRACK_WAITING] = {
+      trackId: TRACK_WAITING,
+      orderRef: ORDER_REF_WAITING,
+      result: 'NOT CAPTURED',
+      amount: '50.000',
+      terminal: true,
+    }
+
+    const response = await tenantWebhook(
+      webhookRequest(notification(TRACK_WAITING, ORDER_REF_WAITING, 'NOT CAPTURED')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+
+    expect(response.status).toBe(200)
+
+    const after = await rowOf(link.id)
+    expect(after.status).toBe('pending')
+    expect(after.reviewRequired).toBe(true)
+  })
+
+  it('closes the other open links of the sale when the money came back', async () => {
+    // The customer paid one link of the sale, and the money came back: the
+    // sale may not be charged a second time, so the link that is still open
+    // is closed in the very same transaction.
+    const refunded = await insertLink(ORDER_REF_REFUNDED, TRACK_REFUNDED, 'success')
+    const open = await insertLink(ORDER_REF_OPEN, null, 'pending')
+
+    // The provider confirms that the money of the charge came back.
+    upaymentsStatusAnswers[TRACK_REFUNDED] = {
+      trackId: TRACK_REFUNDED,
+      orderRef: ORDER_REF_REFUNDED,
+      result: 'REFUND',
+      amount: '50.000',
+    }
+
+    const response = await tenantWebhook(
+      webhookRequest(notification(TRACK_REFUNDED, ORDER_REF_REFUNDED, 'REFUND')),
+      { params: Promise.resolve({ provider: 'upayments', connectionId: CONN_UPAY }) },
+    )
+
+    expect(response.status).toBe(200)
+
+    // The row that was refunded waits for a person.
+    expect((await rowOf(refunded.id)).reviewRequired).toBe(true)
+    // And the link that was still open is closed: a link that stayed open
+    // would take the money of the customer a second time.
+    expect((await rowOf(open.id)).status).toBe('cancelled')
+  })
+})
+

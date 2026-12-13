@@ -7,6 +7,7 @@ import { connectionSettlesCurrency, envConnectionSource } from '@/lib/payments/g
 import { createGateway } from '@/lib/payments/gateways/index'
 import { getGatewayFetchImpl } from '@/lib/payments/gateways/config'
 import { reserveProviderCheck } from '@/lib/payments/gateways/provider-check'
+import { parseReturnParams, type ReturnParams } from '@/lib/payments/return-params'
 import {
   applyGatewayStatus,
   type GatewayTransactionRow,
@@ -61,7 +62,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(neutralBillingUrl(baseUrl))
   }
 
-  const orderRef = request.nextUrl.searchParams.get('orderRef')
+  // The url of a return names the order and, for a provider that names every
+  // attempt, the attempt the customer paid with. It decides nothing else: the
+  // status of the payment is always the status the provider answers with,
+  // server to server, and never a status written in the url.
+  const params = parseReturnParams(request.nextUrl.searchParams)
+  const orderRef = params.orderRef
   if (!orderRef) {
     return NextResponse.redirect(new URL('/account?error=missing_order', baseUrl).toString())
   }
@@ -93,14 +99,27 @@ export async function GET(request: NextRequest) {
     // UPayments names every attempt with a reference of its own, so the
     // attempt of the return url is the one the provider is asked about: the
     // row may still carry the attempt that failed.
+    //
+    // The session of the payment is the reference of the payment as a whole,
+    // and it knows the attempts that came after the one the row names. It is
+    // therefore asked about before the reference of the row: a customer who
+    // paid again after a failed attempt is settled by the answer about the
+    // session, and not by the answer about the attempt that failed.
     const trackId =
+      transaction.provider === 'upayments' ? readTrackId(params) : null
+    const sessionId =
       transaction.provider === 'upayments'
-        ? readTrackId(request) ?? transaction.providerRef
-        : transaction.providerRef
+        ? (transaction.providerSessionId ?? null)
+        : null
+    const providerRef = transaction.providerRef
 
-    // UPayments knows a transaction by its track id only: without one
-    // there is nothing to ask the provider about.
-    const canAsk = transaction.provider !== 'upayments' || trackId !== null
+    // UPayments knows a transaction by its track id or by its session id:
+    // without one of the two there is nothing to ask the provider about.
+    const canAsk =
+      transaction.provider !== 'upayments' ||
+      trackId !== null ||
+      sessionId !== null ||
+      providerRef !== null
 
     // The throttle is reserved only when the provider is really asked: a
     // visit that asks nothing must not spend the reservation of the next one.
@@ -121,8 +140,18 @@ export async function GET(request: NextRequest) {
         // chose a payment method, so the row of the payment may carry none.
         // The track id of the return url is then read, and the answer of the
         // provider is only accepted when it is about our own order.
-        const reference = trackId ?? transaction.orderRef
-        const keyType = trackId ? 'providerRef' : 'orderRef'
+        //
+        // The session of the payment is asked about before the attempt the row
+        // names: the row may still carry the attempt that failed, and the
+        // session knows the attempt that paid.
+        const reference = trackId ?? sessionId ?? providerRef ?? transaction.orderRef
+        const keyType = trackId
+          ? 'providerRef'
+          : sessionId
+            ? 'sessionRef'
+            : providerRef
+              ? 'providerRef'
+              : 'orderRef'
         const status = await gateway.fetchStatus(reference, keyType)
 
         if (
@@ -178,16 +207,21 @@ export async function GET(request: NextRequest) {
 /**
  * The track id of a payment of UPayments, as the customer comes back with it.
  *
- * UPayments puts the track id of the transaction in the query of the return
- * url. It is only a hint: the answer of the provider is checked against the
- * order of the row before anything is written.
+ * UPayments puts the track id of the transaction in the return url, under
+ * `track_id` or `trackId`, and it may glue it to the reference of the order
+ * with a question mark instead of joining it to the query. It is only a hint:
+ * the answer of the provider is checked against the order of the row before
+ * anything is written.
+ *
+ * The `payment_id` of the return url is never read as a track id: the status
+ * endpoint of the provider takes a track id, a session id or an encrypted
+ * invoice id, and the payment id of the notification is a number of the
+ * provider that names no attempt
+ * (https://developers.upayments.com/reference/checkpaymentstatus). Asking
+ * the provider about it answers "no such payment" for a payment that exists.
  */
-function readTrackId(request: NextRequest): string | null {
-  const value =
-    request.nextUrl.searchParams.get('track_id') ??
-    request.nextUrl.searchParams.get('trackId')
-  const text = (value ?? '').trim()
-  return text === '' ? null : text
+function readTrackId(params: ReturnParams): string | null {
+  return params.get('track_id') ?? params.get('trackId')
 }
 
 /**

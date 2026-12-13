@@ -6,7 +6,13 @@ import { OfferCard } from '@/components/landing/page/OfferCard'
 /**
  * The band that shows the three steps to the first sale and the offer.
  */
-export function Start({ locale }: { locale: LandingLocale }) {
+export function Start({
+  locale,
+  annualAmount,
+}: {
+  locale: LandingLocale
+  annualAmount: string | null
+}) {
   const dictionary = getDictionary(locale)
 
   return (
@@ -31,7 +37,7 @@ export function Start({ locale }: { locale: LandingLocale }) {
         </RevealGroup>
 
         <Reveal>
-          <OfferCard locale={locale} />
+          <OfferCard locale={locale} annualAmount={annualAmount} />
         </Reveal>
       </div>
     </section>

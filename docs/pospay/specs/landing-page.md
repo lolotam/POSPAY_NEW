@@ -6,6 +6,74 @@ Owner request (2026-12-03): take the colour palette, the "soul" and the scroll-a
 https://bajri.app/, look at competitor pages for section ideas, build the PosPay landing page around
 "multi tenants, multi business", and generate the assets with Higgsfield.
 
+## Phase 3 home revision (2026-12-12)
+
+This revision supersedes the original home composition in sections 6 and 7. The owner requested a
+responsive ScrollCraft treatment that shows how a multi-company POS serves different businesses
+and departments. The English and Arabic home pages share one implementation. Existing marketing
+routes, app authentication, tenant data and subscription terms remain outside the change.
+
+- Lead with the 45-second Arabic PosPay film, the product name and both existing actions.
+  Use a still poster before playback. Let visitors start with a specific business, switch on
+  captions, adjust sound and watch the seven moving scenes together at the end. The original
+  music and effects belong to the film. No automatic sound or external embeds.
+  ScrollCraft moves the framing independently of playback. A visitor can watch without scrolling.
+  The salon scene shows a shared service. Keep reservations and waiting-room screens out of
+  current product claims.
+- Connect one login to four example companies and show the address, currency and business type of
+  each. Keep the established story order of salon, restaurant, laundry, retail, supermarket,
+  auto service and dealership. The salon links to a dedicated page. Laundry stays on the home page.
+  Laundry illustrates a retail counter. Let visitors switch between each photo and a sample
+  screen. Use different checkout catalogs for salons, laundries and retail stores. Match the
+  other four activities to a kitchen display, inventory, work orders and a sales pipeline.
+  The available company types live in
+  `src/lib/constants/business-types.ts`.
+- Follow the trades with selectable department previews. Match payroll runs and slips to
+  `hr/payroll-runs`, IT to `settings/module-access` and `activity-log`, and marketing to
+  `settings/loyalty`, `settings/gift-cards` and `customers` under `src/app/c/[slug]/`. Use static
+  examples and never fetch company data for a public preview. With scripting disabled, show
+  all seven department examples in reading order.
+- Keep the currency example, language comparison, setup steps, FAQ and registration links.
+  Use the existing motion components and CSS timeline support. Touch and reduced-motion visitors
+  can reach each trade without pinning.
+
+Verify playback, captions, sound and chapter seeking as well as all seven trade previews,
+the detail destinations and each department tab. Check desktop and phone in both languages
+and include reduced motion and script-disabled passes.
+
+### ScrollCraft delivery revision
+
+The café counter frames a native video player. A static poster, a volume control and chapter
+shortcuts let visitors choose when and where to begin. Preload no video on the home page.
+The player uses a single on-demand 16:9 master on phones and desktops. The four-company
+ledger pairs each workspace with its own trade photograph.
+
+Use the supplied MIT-licensed ScrollCraft runtime for the home story. Keep it local to this
+route and clean up its listeners and animation frame work on navigation. The page must still
+read in order with scripting disabled or reduced motion enabled. Reserve the sticky treatment
+for taller desktops with precise pointing devices. Mobile gets its own image crop and a normal
+reading flow. The home page retains all seven trade toggles and seven department panels.
+
+## Phase 3 salon page (2026-12-13)
+
+The salon gets the first dedicated industry story in this revision. Use the same public shell and
+language switch as the rest of the site. Link the page from the solutions navigation and salon
+preview, and offer a way into it from the film. Both /salon and /en/salon need a localized title,
+canonical link and sitemap entry. Keep existing business type pages and the laundry preview intact.
+
+A short silent shot from the existing film introduces a two-stylist service. The shared-service
+calculator uses fictional data and integer fils. A 30.000 KWD service split 60/40 earns 3.600 KWD
+at 20% for the first stylist and 1.200 KWD at 10% for the second. A 6.000 KWD retail line is outside
+both service-only plans. Returning the service leaves 6.000 KWD in sales and zero commission.
+Make the share, personal rates, price, product and return controls available on desktop and mobile.
+Show enough detail to distinguish the sale share from the commission rate.
+
+This is an illustrative fixed-rate scenario. It does not read customer data, post a sale, update
+stock or prepare a payroll transfer. Keep the public copy within the documented scope of salon
+stages 4.1 to 4.5 and the existing loyalty, customer and staff features. Use the existing registration
+and contact destinations. Do not present the waiting room experiment, future bookings, direct bank
+exports or automated commission-to-payroll posting as current features.
+
 ## 1. Scope
 
 - `src/app/(landing)/**` and `src/components/landing/**`: home (main deliverable), features, pricing,
@@ -189,8 +257,9 @@ message (one yearly subscription sold by phone; remove the subscription page).
 
 What this PR builds, in one place (`offer` in the dictionaries) so it can be swapped:
 
-- No price numbers anywhere on the landing site. LKR prices cannot ship under the Gulf-only rule, and
-  no KWD price list exists.
+- Owner update, 2026-12-13. The first month is free, followed by one annual plan at
+  50.000 KWD. The home offer and pricing page show this price in Arabic and English.
+  This replaces the earlier instruction to omit the price. Display KWD amounts to three decimals.
 - Offer card and `/pricing`: "Your first month is free. No card." then, as policy and not as a system
   behaviour: continued use needs an active yearly subscription that our team activates; a company
   without one may be paused; we aim to notify the account before the data of a paused company is

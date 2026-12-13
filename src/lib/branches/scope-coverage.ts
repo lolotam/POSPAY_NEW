@@ -102,6 +102,10 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The storage-key re-scan before an object removal reads every branch of the tenant;
   // tenant pinned by RLS and explicit tenant_id filters; read-only, returns a count only.
   'src/lib/files/storage-lifecycle.ts',
+  // The webhook of a payment provider has no person of a company behind it:
+  // it settles or flags the money of a tenant row it already matched by
+  // orderRef (QA-058).
+  'src/lib/payments/gateways/webhook.ts',
   // The company is found by its slug, so there is no session of a person yet.
   'src/app/api/c/[slug]/info/route.ts',
   'src/app/api/c/[slug]/setup-status/route.ts',

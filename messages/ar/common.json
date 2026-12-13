@@ -37,6 +37,10 @@
     "linkReady": "رابط الدفع جاهز",
     "createFailed": "تعذّر إنشاء رابط الدفع",
     "providerUnreachable": "تعذّر سؤال المزوّد",
+    "customerEmailLabel": "البريد الإلكتروني للعميل",
+    "customerEmailDescription": "يحتاج {provider} إلى البريد الإلكتروني للعميل لإنشاء رابط الدفع.",
+    "customerEmailPlaceholder": "name@example.com",
+    "saveEmailToCustomer": "حفظ هذا البريد الإلكتروني في ملف العميل",
     "errors": {
       "amountOverOutstanding": "الحد الأقصى لمبلغ الدفع هو {amount}.",
       "saleNotPayable": "لا يمكن تحصيل دفعة إلكترونية لهذه الفاتورة.",
@@ -44,7 +48,11 @@
       "paymentInProgress": "يوجد رابط دفع مفتوح لهذه الفاتورة بالفعل.",
       "connectorNotReady": "مزوّد الدفع هذا غير متصل بهذه الشركة.",
       "currencyMismatch": "عملة المزوّد ليست عملة الشركة.",
-      "linkClosed": "أُغلق رابط الدفع هذا أثناء إنشائه."
+      "linkClosed": "أُغلق رابط الدفع هذا أثناء إنشائه.",
+      "customerEmailRequired": "أضف البريد الإلكتروني للعميل لإرسال رابط دفع {provider}",
+      "customerNameRequired": "أضف اسم العميل لإرسال رابط دفع {provider}",
+      "invalidCustomerEmail": "أدخل بريدًا إلكترونيًا صحيحًا للعميل.",
+      "providerRejected": "رفض مزوّد الدفع الطلب."
     },
     "reviewTitle": "مدفوعات تنتظر شخصًا",
     "status": {

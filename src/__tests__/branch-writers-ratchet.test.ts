@@ -422,7 +422,11 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrderServices', count: 2 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'itemSerialNumbers', count: 2 },
-  { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 3 },
+  // The other open links of the sale are suspended when the money of one of
+  // its links was taken and is not settled: a sale is paid once, and the
+  // links are children of the sale, so the branch of the sale is read in the
+  // same transaction and checked (station 1.9b, backlog 8).
+  { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 4 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]

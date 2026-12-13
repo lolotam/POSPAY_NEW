@@ -1,18 +1,20 @@
 import { Button } from '@ui-sdk/react/button'
+import { ArrowRight, Check } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { formatAmount } from '@/components/landing/format'
 import { getDictionary } from '@/components/landing/i18n'
 import { localizedHref } from '@/components/landing/i18n/locale'
 import type { LandingLocale } from '@/components/landing/i18n/types'
 import { Marquee } from '@/components/landing/motion/Marquee'
 import { Reveal } from '@/components/landing/motion/Reveal'
-import { LandingImage } from '@/components/landing/page/LandingImage'
 import { appHref } from '@/components/landing/shell/app'
-import { ReceiptCard } from './ReceiptCard'
+import { HomeFilm } from './HomeFilm'
+import './counter.css'
+import './film.css'
 
 /** The headline is written as two sentences, one under the other. */
 function headlineLines(headline: string): string[] {
   const breakAt = headline.indexOf('. ')
+
   if (breakAt === -1) return [headline]
 
   return [headline.slice(0, breakAt + 1), headline.slice(breakAt + 2)]
@@ -21,101 +23,131 @@ function headlineLines(headline: string): string[] {
 /**
  * The first band of the landing site.
  *
- * The promise, the two doors into the product and the picture that shows the
- * counter it all starts at.
+ * The promise on one side, the film of the product on the other: one short
+ * master that shows the seven kinds of business the program serves, played
+ * by the browser itself above the counter of a coffee shop in the evening.
+ *
+ * The photograph is a layer of its own under the copy, and the chapter is
+ * the one of ScrollCraft: the engine writes --sc-p on the section, and the
+ * stage of the film eases with it while the counter stays in place. The
+ * ticker of the facts is not part of the picture: it follows the section in
+ * its own cream band.
  */
 export function Hero({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
   const lines = headlineLines(dictionary.hero.headline)
 
   return (
-    <section className="lp-band lp-band--paper">
-      <div className="lp-inner">
-        <div className="lp-hero">
-          <div>
-            <Reveal>
-              <p className="lp-eyebrow lp-hero__eyebrow">{dictionary.hero.eyebrow}</p>
-            </Reveal>
+    <>
+      <section className="lp-band lp-band--paper lp-hero--home" data-sc-act="flow">
+        <div className="lp-counter-track">
+          <div className="lp-counter-stage" data-sc-spotlight="">
+            <div className="lp-counter-photo" aria-hidden="true" />
+            <div className="lp-counter-scrim" aria-hidden="true" />
 
-            <h1 className="lp-display lp-hero__headline">
-              {lines.map((line, index) => (
-                <span
-                  key={line}
-                  className="lp-hero__line"
-                  style={{ '--lp-i': index } as CSSProperties}
-                >
-                  {line}
-                </span>
-              ))}
-            </h1>
+            <div className="lp-inner">
+              <div className="lp-hero">
+                <div className="lp-hero__copy">
+                  <Reveal>
+                    <p className="lp-eyebrow lp-hero__eyebrow">
+                      <span className="lp-hero__eyebrow-mark" aria-hidden="true">
+                        <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+                          <path
+                            d="M8 0.5 9.4 6.6 15.5 8 9.4 9.4 8 15.5 6.6 9.4 0.5 8 6.6 6.6Z"
+                            fill="currentColor"
+                          />
+                        </svg>
+                      </span>
+                      <span className="lp-hero__eyebrow-rule" aria-hidden="true" />
+                      <span>{dictionary.hero.eyebrow}</span>
+                    </p>
+                  </Reveal>
 
-            <Reveal>
-              <p className="lp-lead lp-hero__lead">{dictionary.hero.lead}</p>
-            </Reveal>
+                  <h1 className="lp-display lp-hero__headline">
+                    {lines.map((line, index) => (
+                      <span
+                        key={line}
+                        className={
+                          index === 0
+                            ? 'lp-hero__line lp-hero__line--ink'
+                            : 'lp-hero__line lp-hero__line--accent'
+                        }
+                        style={{ '--lp-i': index } as CSSProperties}
+                      >
+                        {line}
+                      </span>
+                    ))}
+                  </h1>
 
-            <Reveal>
-              <div className="lp-hero__actions">
-                <Button data-variant="accent" data-size="lg" render={<a href={appHref('/register')} />}>
-                  {dictionary.hero.primaryCta}
-                </Button>
-                <Button
-                  data-variant="secondary"
-                  data-size="lg"
-                  render={<a href={localizedHref('/features', locale)} />}
-                >
-                  {dictionary.hero.secondaryCta}
-                </Button>
+                  <Reveal>
+                    <p className="lp-lead lp-hero__lead">{dictionary.hero.lead}</p>
+                  </Reveal>
+
+                  <Reveal>
+                    <div className="lp-hero__actions">
+                      <Button
+                        data-variant="accent"
+                        data-size="lg"
+                        render={<a href={appHref('/register')} />}
+                      >
+                        <span>{dictionary.hero.primaryCta}</span>
+                        <ArrowRight
+                          size={18}
+                          aria-hidden="true"
+                          className="lp-hero__cta-arrow"
+                        />
+                      </Button>
+                      <Button
+                        data-variant="secondary"
+                        data-size="lg"
+                        render={<a href={localizedHref('/features', locale)} />}
+                      >
+                        <span>{dictionary.hero.secondaryCta}</span>
+                        <ArrowRight
+                          size={18}
+                          aria-hidden="true"
+                          className="lp-hero__cta-arrow lp-hero__cta-arrow--secondary"
+                        />
+                      </Button>
+                    </div>
+                  </Reveal>
+
+                  <Reveal>
+                    <p className="lp-hero__trust">
+                      <Check
+                        size={16}
+                        aria-hidden="true"
+                        className="lp-hero__trust-mark"
+                      />
+                      <span>{dictionary.hero.trustLine}</span>
+                    </p>
+                  </Reveal>
+                </div>
+
+                <div className="lp-hero__visual">
+                  <HomeFilm locale={locale} labels={dictionary.film} />
+                </div>
               </div>
-            </Reveal>
-
-            <Reveal>
-              <p className="lp-hero__trust">{dictionary.hero.trustLine}</p>
-            </Reveal>
-          </div>
-
-          <div className="lp-hero__visual">
-            <Reveal>
-              <div className="lp-hero__frame">
-                <LandingImage
-                  name="hero-counter"
-                  alt={dictionary.images.hero}
-                  width={1600}
-                  height={1067}
-                  sizes="(min-width: 1024px) 46vw, 100vw"
-                  priority
-                />
-              </div>
-            </Reveal>
-
-            <ReceiptCard
-              className="lp-hero__receipt"
-              title={dictionary.hero.receiptTitle}
-              totalLabel={dictionary.hero.receiptTotalLabel}
-              total={formatAmount(
-                dictionary.money.exampleFils,
-                dictionary.money.currencyLabel,
-              )}
-            />
-
-            <p className="lp-hero__switch">
-              <span>{dictionary.hero.companySwitchLabel}</span>
-              <span>{dictionary.companies.companies[0].name}</span>
-            </p>
+            </div>
           </div>
         </div>
+      </section>
 
-        <Marquee
-          className="lp-hero__marquee"
-          pauseLabel={dictionary.hero.marqueePause}
-          playLabel={dictionary.hero.marqueePlay}
-          items={dictionary.hero.marquee.map((fact) => (
-            <span key={fact} className="lp-chip">
-              {fact}
-            </span>
-          ))}
-        />
+      <div className="lp-hero__marquee-band">
+        <div className="lp-inner">
+          <Marquee
+            className="lp-hero__marquee"
+            pauseLabel={dictionary.hero.marqueePause}
+            playLabel={dictionary.hero.marqueePlay}
+            items={dictionary.hero.marquee.map((fact) => (
+              <span key={fact} className="lp-fact">
+                {fact}
+              </span>
+            ))}
+          />
+        </div>
       </div>
-    </section>
+    </>
   )
 }
 

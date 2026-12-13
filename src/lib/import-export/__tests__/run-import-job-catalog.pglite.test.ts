@@ -70,7 +70,7 @@ import { runImportJob } from '@/lib/import-export/run-import-job'
 
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
 const USER_ID = '33333333-3333-4333-8333-333333333331'
-// Toyota and Corolla come from the shared catalog seed (migration 0162); the ids are read in beforeAll.
+// Toyota and Corolla come from the shared catalog seed (migration 0163); the ids are read in beforeAll.
 // The "unknown" names are guaranteed not to be in any seed.
 const UNKNOWN_MAKE = 'ZZ-UnknownMake'
 const UNKNOWN_MODEL = 'ZZ-UnknownModel'
