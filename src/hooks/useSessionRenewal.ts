@@ -20,9 +20,11 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import { useSession } from 'next-auth/react'
+import type { Session } from 'next-auth'
 import {
-  refreshSession,
+  refreshSessionWithBody,
   SESSION_RENEWAL_INTERVAL_SECONDS,
+  sessionClaims,
   type SessionIdentity,
   type SessionState,
 } from '@/lib/auth/session-refresh'
@@ -62,29 +64,38 @@ export function useSessionRenewal(options: SessionRenewalOptions): SessionRenewa
   // session that is not there is the end of the session for every page that
   // reads it. So a renewal that finds the session alive tells the provider
   // about it.
-  const { status, update } = useSession()
+  //
+  // The provider holds the claims of the user as well: the role, the company,
+  // and the modules of the tab. They can change while the tab is open, and a
+  // tab that keeps the claims of an hour ago shows pages that the user may
+  // not have any access to any more. So a renewal that sees other claims
+  // tells the provider about them.
+  const { data: providerSession, update } = useSession()
 
   // The identity and the answer are read when the check answers, not when the
   // hook was made, so a new render does not change the meaning of a check
   // that is already running.
   const captureRef = useRef(options.capture)
   const onStateRef = useRef(options.onState)
-  const statusRef = useRef(status)
   const updateRef = useRef(update)
+  const sessionRef = useRef(providerSession)
 
   useEffect(() => {
     captureRef.current = options.capture
     onStateRef.current = options.onState
-    statusRef.current = status
     updateRef.current = update
+    sessionRef.current = providerSession
   })
 
-  // The provider of the tab is told about a session that is alive, when the
-  // provider does not have it. One message, and no loop: the provider is
-  // asked again only when it has no session.
-  const tellProvider = useCallback((state: SessionState) => {
-    if (state !== 'authenticated') return
-    if (statusRef.current === 'authenticated') return
+  // The provider of the tab is told about a session that is alive, and about
+  // claims that changed. One message, and no loop: a renewal that says the
+  // same thing says nothing, and the provider is asked again only when the
+  // claims are not the ones it holds.
+  const tellProvider = useCallback((state: SessionState, session: Session | null) => {
+    if (state !== 'authenticated' || !session) return
+
+    const known = sessionRef.current
+    if (known && sessionClaims(known) === sessionClaims(session)) return
 
     const tell = updateRef.current
     if (!tell) return
@@ -108,9 +119,9 @@ export function useSessionRenewal(options: SessionRenewalOptions): SessionRenewa
 
     const checked = captureRef.current?.() ?? NO_IDENTITY
 
-    const answer = refreshSession(sessionUrl).then((state) => {
+    const answer = refreshSessionWithBody(sessionUrl).then(({ state, session }) => {
       onStateRef.current?.(state, checked)
-      tellProvider(state)
+      tellProvider(state, session)
       return state
     })
 

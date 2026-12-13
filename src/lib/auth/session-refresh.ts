@@ -12,6 +12,8 @@
  * decided from them.
  */
 
+import type { Session } from 'next-auth'
+
 /**
  * The state of a session, as the session endpoint answers it.
  *
@@ -24,6 +26,19 @@
  *   a body that cannot be read. Nothing is known about the session.
  */
 export type SessionState = 'authenticated' | 'unauthenticated' | 'unknown'
+
+/**
+ * The answer of the session endpoint: the state of the session, and the
+ * session that the answer carries.
+ *
+ * The session is there only when the answer says that the user is signed in:
+ * a body without a user, or with a user that has no id, says that the
+ * session is over, and it is not a session to hand to the provider.
+ */
+export interface SessionAnswer {
+  state: SessionState
+  session: Session | null
+}
 
 /**
  * How often a tab asks the server to sign the cookie of its session again.
@@ -111,6 +126,39 @@ export function isSameIdentity(a: SessionIdentity, b: SessionIdentity): boolean 
 }
 
 /**
+ * The claims of a session, as one text.
+ *
+ * Two sessions with the same claims are the same session for the tab, even
+ * when the moment of their end is not: the cookie is signed again at every
+ * renewal, so the moment of the end is a new one every time. The claims are
+ * what the pages of the tab read, so they are what is compared.
+ */
+export function sessionClaims(session: unknown): string {
+  return JSON.stringify(sortedClaims(session))
+}
+
+/**
+ * The value of a claim, with its keys in one order, and without the moment
+ * of the end of the session.
+ */
+function sortedClaims(value: unknown): unknown {
+  if (value === undefined) return null
+
+  if (Array.isArray(value)) return value.map(sortedClaims)
+
+  if (typeof value === 'object' && value !== null) {
+    const claims: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      if (key === 'expires') continue
+      claims[key] = sortedClaims((value as Record<string, unknown>)[key])
+    }
+    return claims
+  }
+
+  return value
+}
+
+/**
  * Asks the session endpoint about the session, and renews the cookie with the
  * answer.
  *
@@ -118,6 +166,19 @@ export function isSameIdentity(a: SessionIdentity, b: SessionIdentity): boolean 
  * both the check of the session and its renewal.
  */
 export async function refreshSession(sessionUrl: string): Promise<SessionState> {
+  const answer = await refreshSessionWithBody(sessionUrl)
+  return answer.state
+}
+
+/**
+ * Asks the session endpoint about the session, renews the cookie with the
+ * answer, and gives the session of the answer back.
+ *
+ * The session of the answer is what the provider of the tab has to hold: the
+ * role of the user, the company, and the modules of the tab can change while
+ * the tab is open, and a renewal that sees it says so.
+ */
+export async function refreshSessionWithBody(sessionUrl: string): Promise<SessionAnswer> {
   // The request is given up on when it is not answered in time: a request
   // that never answers would keep the tab from asking again, and the cookie
   // of the session would end while the server is back.
@@ -136,16 +197,16 @@ export async function refreshSession(sessionUrl: string): Promise<SessionState> 
     } catch {
       // The request never reached the server, or it was given up on:
       // nothing is known about the session.
-      return 'unknown'
+      return { state: 'unknown', session: null }
     }
 
     if (response.status === 401) {
-      return 'unauthenticated'
+      return { state: 'unauthenticated', session: null }
     }
 
     if (!response.ok) {
       // A 5xx is the answer of the server, not the answer about the session.
-      return 'unknown'
+      return { state: 'unknown', session: null }
     }
 
     let body: unknown
@@ -153,10 +214,11 @@ export async function refreshSession(sessionUrl: string): Promise<SessionState> 
       body = await response.json()
     } catch {
       // An empty body, or a body that cannot be read: nothing is known.
-      return 'unknown'
+      return { state: 'unknown', session: null }
     }
 
-    return classifySessionBody(body)
+    const state = classifySessionBody(body)
+    return { state, session: state === 'authenticated' ? (body as Session) : null }
   } finally {
     clearTimeout(timer)
   }

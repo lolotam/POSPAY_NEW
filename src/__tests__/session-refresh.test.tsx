@@ -119,14 +119,14 @@ function queue(...answers: Answer[]): Answer {
 }
 
 /** The session of the provider: a signed-in user of the company. */
-function sessionOf(id: string, tenantId = 'tenant-1'): Session {
+function sessionOf(id: string, tenantId = 'tenant-1', role = 'owner'): Session {
   return {
     user: {
       id,
       accountId: null,
       email: 'seller@example.com',
       name: 'The Seller',
-      role: 'owner',
+      role,
       tenantId,
       tenantSlug: 'acme',
       tenantName: 'Acme',
@@ -234,7 +234,7 @@ function SessionSwitcher() {
  * The tab of the shop: the provider of the layout, and the guard of the
  * session. The provider does not poll, the same as the layouts.
  */
-function renderShop(options: { session?: Session | null } = {}) {
+function renderShop(options: { session?: Session | null; reader?: boolean } = {}) {
   updateSession = null
 
   return render(
@@ -244,6 +244,7 @@ function renderShop(options: { session?: Session | null } = {}) {
       refetchOnWindowFocus={false}
     >
       <SessionSwitcher />
+      {options.reader ? <SessionReader /> : null}
       <SessionValidator scope="company" tenantSlug="acme">
         <p>the screen of the till</p>
       </SessionValidator>
@@ -251,10 +252,14 @@ function renderShop(options: { session?: Session | null } = {}) {
   )
 }
 
-/** What the provider of the tab holds. */
+/** What the provider of the tab holds: the state, and the claims of the user. */
 function SessionReader() {
   const { data, status } = useSession()
-  return <p data-testid="provider">{status + ':' + (data?.user?.email ?? 'none')}</p>
+  return (
+    <p data-testid="provider">
+      {status + ':' + (data?.user?.email ?? 'none') + ':' + (data?.user?.role ?? 'none')}
+    </p>
+  )
 }
 
 /**
@@ -643,5 +648,104 @@ describe('The renewal that is not answered', () => {
     expect(sessionCalls(fetchMock).length).toBe(2)
     expect(mockSignOut).not.toHaveBeenCalled()
     expect(screen.getByText('the screen of the till')).toBeInTheDocument()
+  })
+})
+
+/**
+ * The claims of the user in the provider of the tab (POSPAY #6).
+ *
+ * The role of the user, the company, and the modules of the tab can change
+ * while the tab is open. The provider of the tab holds the claims, so a
+ * renewal that says that they changed has to tell it: a tab that keeps the
+ * claims of an hour ago shows pages that the user may not have any access to
+ * any more.
+ *
+ * A renewal that says the same thing tells the provider nothing: no call,
+ * and no message to the other tabs.
+ */
+describe('The claims of the user in the provider of the tab', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+    mockSignOut.mockClear()
+    localStorage.clear()
+    TestBroadcastChannel.posted = 0
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it('shows the new role of the user after the renewal', async () => {
+    // The user was a cashier, and the owner of the company made them a
+    // manager: the tab has to show the new role.
+    const fetchMock = installFetch({
+      session: () => answer(200, sessionOf('u-1', 'tenant-1', 'manager')),
+    })
+
+    renderShop({ session: sessionOf('u-1', 'tenant-1', 'cashier'), reader: true })
+    await settle()
+
+    expect(screen.getByTestId('provider')).toHaveTextContent(
+      'authenticated:seller@example.com:cashier',
+    )
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(SESSION_RENEWAL_INTERVAL_SECONDS * 1000)
+    })
+    await settle()
+
+    await waitFor(() => {
+      expect(screen.getByTestId('provider')).toHaveTextContent(
+        'authenticated:seller@example.com:manager',
+      )
+    })
+
+    // The provider was told about the new claims: one message for the other
+    // tabs.
+    expect(TestBroadcastChannel.posted).toBe(1)
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(SESSION_RENEWAL_INTERVAL_SECONDS * 1000)
+    })
+    await settle()
+
+    // The next tick says the same thing: the provider is not told again, and
+    // the tab asks the server once every tick.
+    expect(sessionCalls(fetchMock).length).toBe(3)
+    expect(TestBroadcastChannel.posted).toBe(1)
+    expect(screen.getByTestId('provider')).toHaveTextContent(
+      'authenticated:seller@example.com:manager',
+    )
+  })
+
+  it('does not tell the provider again when the renewal says the same thing', async () => {
+    // The claims of the user did not change. The cookie was signed again, so
+    // the moment of the end of the session is a new one, and that is not a
+    // change of the claims.
+    const fetchMock = installFetch({
+      session: () => answer(200, { ...sessionOf('u-1'), expires: '2099-06-01T00:00:00.000Z' }),
+    })
+
+    renderShop({ reader: true })
+    await settle()
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(SESSION_RENEWAL_INTERVAL_SECONDS * 1000)
+    })
+    await settle()
+
+    // One renewal, and nothing else: the provider was not asked, and no
+    // message went to the other tabs.
+    expect(sessionCalls(fetchMock).length).toBe(1)
+    expect(TestBroadcastChannel.posted).toBe(0)
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(SESSION_RENEWAL_INTERVAL_SECONDS * 1000)
+    })
+    await settle()
+
+    // One renewal every tick, and no storm.
+    expect(sessionCalls(fetchMock).length).toBe(2)
+    expect(TestBroadcastChannel.posted).toBe(0)
   })
 })
