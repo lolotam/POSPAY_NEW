@@ -9,9 +9,20 @@ import { Hero } from '../Hero'
 import { Modules } from '../Modules'
 
 describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
-  const { hero, types, modules, companies } = getDictionary(locale)
+  const { hero, types, modules, companies, film: filmLabels } = getDictionary(locale)
+  const media = window.matchMedia
 
-  it('keeps registration and features beside the on-demand film', () => {
+  /** The film plays by itself unless the visitor asked for less motion. */
+  function setReducedMotion(reduced: boolean) {
+    window.matchMedia = (query) => ({ ...media(query), matches: reduced && query.includes('reduced-motion') })
+  }
+
+  afterEach(() => {
+    window.matchMedia = media
+  })
+
+  it('keeps registration and features beside the film', () => {
+    setReducedMotion(true)
     render(<Hero locale={locale} />)
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName(hero.headline)
@@ -24,10 +35,12 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
     const film = document.querySelector('video')
     expect(film).toHaveAttribute('poster', '/landing/pospay-tour.webp')
     expect(film).toHaveAttribute('preload', 'none')
-    expect(film).toHaveAttribute('controls')
+    // The corner buttons replace the controls of the browser, so the burned-in text stays clear.
+    expect(film).not.toHaveAttribute('controls')
     expect(film).toHaveAttribute('playsinline')
     expect(film).not.toHaveAttribute('autoplay')
-    expect(film?.muted).toBe(false)
+    expect(film?.muted).toBe(true)
+    expect(film).toHaveProperty('loop', true)
     for (const lang of ['ar', 'en']) {
       expect(film?.querySelector(`track[srclang="${lang}"]`)).toHaveAttribute(
         'src', `/landing/tour-${lang}.vtt`,
@@ -37,6 +50,7 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
 
   it('plays the correct scene with a keyboard, even after a blocked play request', async () => {
     const user = userEvent.setup()
+    setReducedMotion(true)
     const play = jest.spyOn(HTMLMediaElement.prototype, 'play')
       .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
       .mockResolvedValue(undefined)
@@ -44,7 +58,7 @@ describe.each(['ar', 'en'] as const)('Landing home (%s)', (locale) => {
       render(<Hero locale={locale} />)
       const film = document.querySelector('video')
       if (!film) throw new Error('Missing film')
-      const scenes = within(film.closest('section')!).getAllByRole('button')
+      const scenes = within(screen.getByRole('group', { name: filmLabels.chaptersLabel })).getAllByRole('button')
       expect(scenes).toHaveLength(7)
       const times = [0, 6.8, 12, 17, 22, 27, 32]
       for (const [index, button] of scenes.entries()) {
