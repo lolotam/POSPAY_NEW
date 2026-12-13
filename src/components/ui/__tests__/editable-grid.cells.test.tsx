@@ -5,6 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { EditableGrid, type ColumnDef } from '@/components/ui/editable-grid'
 import type { LinkFieldOption } from '@/components/ui/link-field'
 
+jest.mock('@/components/i18n/FormattingClockProvider', () => ({
+  useFormattingClock: () => new Date('2024-01-15T12:00:00Z'),
+}))
+
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
   Element.prototype.scrollIntoView = jest.fn()
@@ -354,7 +358,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
   })
 
   describe('readonly, calculated and custom cells', () => {
-    it('does not open editor for readonly or calculated cells, formats numeric readonly, and takes string branch for calculated currency without render', async () => {
+    it('does not open editors for readonly or calculated cells and formats calculated currency', async () => {
       const user = userEvent.setup({ delay: null })
       const calcSpy = jest.fn((row: TestRow) => Number(row.qty) * Number(row.price))
       const renderSpy = jest.fn((val: unknown) => `Rendered:${String(val)}`)
@@ -377,15 +381,15 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
 
       expect(screen.getByText('1,234.500')).toBeInTheDocument()
       expect(screen.getByText('Locked')).toBeInTheDocument()
-      // Calculated currency without render uses String(displayValue ?? ''), not toLocaleString
-      expect(screen.getByText('3086.25')).toBeInTheDocument()
+      // The amount is grouped and keeps its own column precision.
+      expect(screen.getByText('3,086.25')).toBeInTheDocument()
       expect(screen.getByText('Rendered:50')).toBeInTheDocument()
       expect(calcSpy).toHaveBeenCalledWith(row)
       expect(renderSpy).toHaveBeenCalledWith(50, row, 0)
 
       await user.click(screen.getByText('1,234.500'))
       await user.click(screen.getByText('Locked'))
-      await user.click(screen.getByText('3086.25'))
+      await user.click(screen.getByText('3,086.25'))
       await user.click(screen.getByText('Rendered:50'))
 
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
@@ -618,6 +622,23 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
 })
 
 describe('EditableGrid — the formatting of station 2.7', () => {
+  it('keeps decimal text exact in the currency cell and footer', () => {
+    const columns: ColumnDef<TestRow>[] = [{ key: 'price', label: 'Price', type: 'currency', precision: 3 }]
+    renderWithIntl(
+      <EditableGrid
+        columns={columns}
+        data={[{ id: '1', price: '9999999999999.999' }, { id: '2', price: '-9999999999999.998' }]}
+        onChange={jest.fn()}
+        footerTotals={[{ key: 'price' }]}
+      />,
+      { locale: 'ar' },
+    )
+    const [, first, second, footer] = screen.getAllByRole('row')
+    expect(within(footer).getByText('0.001')).toBeInTheDocument()
+    expect(within(first).getByText('9,999,999,999,999.999')).toBeInTheDocument()
+    expect(within(second).getByText('-9,999,999,999,999.998')).toBeInTheDocument()
+  })
+
   it('shows the exact decimal of a cell and of its footer total, and not the decimal of a float', () => {
     const columns: ColumnDef<TestRow>[] = [
       { key: 'price', label: 'Price', type: 'currency', precision: 2 },

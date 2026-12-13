@@ -310,7 +310,7 @@ export interface Formatting {
    */
   formatMonth(
     value: string | Date | null | undefined,
-    options?: { style?: 'short' | 'long' },
+    options?: { style?: 'short' | 'long'; includeYear?: boolean },
   ): string
   /**
    * The calendar day of a value, as the number of days since the epoch.
@@ -1024,7 +1024,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
   const formatMonth = (
     value: string | Date | null | undefined,
-    options?: { style?: 'short' | 'long' },
+    options?: { style?: 'short' | 'long'; includeYear?: boolean },
   ): string => {
     if (value === null || value === undefined || value === '') return placeholder
 
@@ -1035,6 +1035,7 @@ export function createFormatting(context: FormattingContext): Formatting {
       calendar: 'gregory',
       timeZone: 'UTC',
       month: options?.style === 'long' ? 'long' : 'short',
+      year: options?.includeYear ? 'numeric' : undefined,
     }).format(dayMoment(parts))
   }
 

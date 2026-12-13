@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useTranslations, useLocale } from 'next-intl'
 import type { ChartBlock as ChartBlockType, ChartData } from '@/lib/workspace/types'
@@ -14,6 +14,13 @@ interface ChartBlockProps {
   refreshKey?: number
 }
 
+const MONEY_CHART_KEYS = new Set([
+  'sales_last_7_days',
+  'sales_by_payment_method',
+  'monthly_revenue',
+  'stock_value_by_warehouse',
+])
+
 export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
   const t = useTranslations('workspace')
   // The language of the screen: the labels of the chart are built by the
@@ -23,31 +30,37 @@ export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
   const [data, setData] = useState<ChartData | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/workspace/chart-data?key=${chartKey}&locale=${locale}`)
-      if (res.ok) {
-        const result = await res.json()
-        setData(result)
-      } else {
-        console.error(`Failed to fetch chart data '${chartKey}' (${res.status})`)
-      }
-    } catch (error) {
-      console.error('Failed to fetch chart data:', error)
-    } finally {
-      setLoading(false)
-    }
-  }, [chartKey, locale])
-
   useEffect(() => {
-    fetchData()
-  }, [fetchData, refreshKey])
+    const controller = new AbortController()
+    const { signal } = controller
+
+    async function fetchData() {
+      try {
+        const res = await fetch(`/api/workspace/chart-data?key=${chartKey}&locale=${locale}`, { signal })
+        if (signal.aborted) return
+        if (res.ok) {
+          const result = await res.json()
+          if (!signal.aborted) setData(result)
+        } else {
+          console.error(`Failed to fetch chart data '${chartKey}' (${res.status})`)
+        }
+      } catch (error) {
+        if (!signal.aborted) console.error('Failed to fetch chart data:', error)
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
+
+    void fetchData()
+    return () => controller.abort()
+  }, [chartKey, locale, refreshKey])
 
   const chartProps = data ? {
     labels: data.labels,
     datasets: data.datasets,
     height: height || 300,
     color: color,
+    money: MONEY_CHART_KEYS.has(chartKey),
   } : null
 
   const ChartComponent = {

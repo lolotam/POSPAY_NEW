@@ -26,9 +26,10 @@ interface ChartProps {
   }>
   height?: number
   color?: string
+  money?: boolean
 }
 
-export default function BarChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+export default function BarChart({ labels, datasets, height = 300, color = 'blue', money }: ChartProps) {
   const t = useTranslations('workspace')
   // The formatting of the screen: one set of formatters for the whole chart.
   const formatting = useFormatting()
@@ -107,7 +108,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
   const shouldRotateLabels = groupCount > 6
 
   /**
-   * The value of a bar, a point or a tick.
+   * The label of an axis tick.
    *
    * The chart abbreviates its values, so the abbreviation is the compact
    * form of the language: "1.5 مليون" in Arabic and "1.5M" in English. The
@@ -184,6 +185,10 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
               || (datasetCount > 1 ? DEFAULT_COLORS[di % DEFAULT_COLORS.length] : themeColor)
             const isHovered = hoveredBar?.datasetIndex === di && hoveredBar?.barIndex === bi
             const opacity = hoveredBar === null ? 1 : isHovered ? 1 : 0.5
+            const tooltip = isHovered && (money
+              ? formatting.formatMoney(value, { symbol: false })
+              : formatting.formatQuantity(value))
+            const tooltipWidth = Math.max(60, (tooltip || '').length * 7 + 16)
 
             return (
               <g
@@ -205,12 +210,12 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                     transition: 'height 0.4s ease, y 0.4s ease, opacity 0.2s ease',
                   }}
                 />
-                {isHovered && (
+                {tooltip && (
                   <g>
                     <rect
-                      x={x + barWidth / 2 - 30}
+                      x={x + (barWidth - tooltipWidth) / 2}
                       y={value >= 0 ? y - 28 : y + barHeight + 6}
-                      width={60}
+                      width={tooltipWidth}
                       height={22}
                       rx={4}
                       fill="#1f2937"
@@ -223,7 +228,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                       fontSize={11}
                       fontWeight={500}
                     >
-                      {formatValue(value)}
+                      {tooltip}
                     </text>
                   </g>
                 )}

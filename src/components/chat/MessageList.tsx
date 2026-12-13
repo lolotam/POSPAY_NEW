@@ -11,13 +11,6 @@ function getInitials(name: string) {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
-function shouldShowDateLabel(messages: ChatMessage[], index: number) {
-  if (index === 0) return true
-  const current = new Date(messages[index].createdAt).toDateString()
-  const previous = new Date(messages[index - 1].createdAt).toDateString()
-  return current !== previous
-}
-
 interface MessageListProps {
   messages: ChatMessage[]
   currentUserId: string
@@ -50,9 +43,9 @@ export function MessageList({
    * The day of a message is the day it falls on in the effective zone, so
    * the separator of the list and the moment of the message never disagree.
    */
-  const formatDateLabel = (date: string) => {
-    const day = formatting.formatDayNumber(date)
-    const today = formatting.formatDayNumber(formatting.context.referenceTime)
+  const today = formatting.formatDayNumber(formatting.context.referenceTime)
+  const messageDays = messages.map(({ createdAt }) => formatting.formatDayNumber(createdAt))
+  const formatDateLabel = (date: string, day: number | null) => {
     if (day === null || today === null) return ''
     if (day === today) return t('chat.today')
     if (day === today - 1) return t('chat.yesterday')
@@ -110,14 +103,15 @@ export function MessageList({
       {messages.map((msg, index) => {
         const isOwn = msg.senderId === currentUserId
         const isSystem = msg.messageType === 'system'
-        const showDate = shouldShowDateLabel(messages, index)
+        const day = messageDays[index]
+        const showDate = index === 0 || day !== messageDays[index - 1]
 
         // Show sender name if different from previous message sender
         const showSender = !isOwn && !isSystem && (
           index === 0 ||
           messages[index - 1].senderId !== msg.senderId ||
           messages[index - 1].messageType === 'system' ||
-          shouldShowDateLabel(messages, index)
+          showDate
         )
 
         return (
@@ -126,7 +120,7 @@ export function MessageList({
             {showDate && (
               <div className="flex items-center justify-center py-2">
                 <span className="px-3 py-0.5 bg-pp-surface-3 text-pp-fg-muted text-[11px] font-medium rounded-full">
-                  {formatDateLabel(msg.createdAt)}
+                  {formatDateLabel(msg.createdAt, day)}
                 </span>
               </div>
             )}

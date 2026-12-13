@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
@@ -438,6 +438,36 @@ afterEach(() => {
 })
 
 describe('WorkOrderDetailPage background refresh', () => {
+  it('shows exact KWD part lines and a footer summed after rounding each line', async () => {
+    jest.useFakeTimers({
+      now: new Date(T1),
+      doNotFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    })
+    const [part] = currentWorkOrder.parts
+    currentWorkOrder = makeWorkOrder({
+      parts: [
+        { ...part, quantity: '3', unitPrice: '0.100', total: '0.300' },
+        { ...part, id: 'part-2', quantity: '0.5', unitPrice: '0.001', total: '0.001' },
+        { ...part, id: 'part-3', quantity: '0.5', unitPrice: '0.001', total: '0.001' },
+      ],
+    })
+    await renderLoadedWorkOrder()
+
+    const section = screen.getByRole('heading', { name: 'Parts' }).closest('div')?.parentElement
+    const rows = within(section as HTMLElement).getAllByRole('row')
+    expect(within(rows[1]).getByText('0.300')).toBeInTheDocument()
+    expect(within(rows[2]).getAllByText('0.001')).toHaveLength(2)
+    expect(within(rows[3]).getAllByText('0.001')).toHaveLength(2)
+    expect(within(rows[4]).getByText('0.302')).toBeInTheDocument()
+
+    fireEvent.click(within(rows[1]).getByText('0.100'))
+    const price = within(rows[1]).getByRole('spinbutton')
+    fireEvent.change(price, { target: { value: '0.101' } })
+    fireEvent.blur(price)
+    expect(within(rows[1]).getByText('0.303')).toBeInTheDocument()
+    expect(within(rows[4]).getByText('0.305')).toBeInTheDocument()
+  })
+
   it('preserves unsaved header edits when a background refresh arrives', async () => {
     const user = userEvent.setup({ delay: null })
     await renderLoadedWorkOrder()
@@ -470,7 +500,7 @@ describe('WorkOrderDetailPage background refresh', () => {
     await user.type(hoursInput, '5{Enter}')
 
     await waitFor(() => {
-      expect(servicesScope.getByText('200.00')).toBeInTheDocument()
+      expect(servicesScope.getAllByText('200.000')).toHaveLength(2)
     })
 
     currentWorkOrder = makeWorkOrder({
@@ -492,7 +522,7 @@ describe('WorkOrderDetailPage background refresh', () => {
     await triggerBackgroundRefresh()
 
     expect(servicesScope.getByText('Oil Change')).toBeInTheDocument()
-    expect(servicesScope.getByText('200.00')).toBeInTheDocument()
+    expect(servicesScope.getAllByText('200.000')).toHaveLength(2)
     expect(servicesScope.queryByText('Brake Replacement')).not.toBeInTheDocument()
   })
 
@@ -633,7 +663,7 @@ describe('WorkOrderDetailPage background refresh', () => {
     await user.keyboard('{Enter}')
 
     await waitFor(() => {
-      expect(servicesScope.getByText('160.00')).toBeInTheDocument()
+      expect(servicesScope.getAllByText('160.000')).toHaveLength(2)
     })
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -688,7 +718,7 @@ describe('WorkOrderDetailPage background refresh', () => {
 
       await waitFor(() => {
         expect(servicesScope.getByText('4.5')).toBeInTheDocument()
-        expect(servicesScope.getByText('180.00')).toBeInTheDocument()
+        expect(servicesScope.getAllByText('180.000')).toHaveLength(2)
       })
       expect(workOrderGetCalls).toBe(callsAfterLoad + 1)
     } finally {

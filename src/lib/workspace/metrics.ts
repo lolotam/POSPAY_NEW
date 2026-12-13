@@ -276,7 +276,7 @@ type ChartFn = (
 ) => Promise<ChartResult>
 
 const CHARTS: Record<string, ChartFn> = {
-  sales_last_7_days: async (scope, db, _tenantId, presentation) => {
+  sales_last_7_days: async (scope, db, tenantId, presentation) => {
     const labels: string[] = []
     const data: number[] = []
 
@@ -296,6 +296,7 @@ const CHARTS: Record<string, ChartFn> = {
         .select({ total: sql<number>`COALESCE(SUM(CAST(${sales.total} AS DECIMAL)), 0)` })
         .from(sales)
         .where(and(
+          eq(sales.tenantId, tenantId),
           sql`DATE(${sales.createdAt}) = ${dateStr}`,
           eq(sales.status, 'completed'),
           branchFilter(scope, sales.branchId),
@@ -313,7 +314,7 @@ const CHARTS: Record<string, ChartFn> = {
     // Station 3.4: the currency of the tenant decides the decimals of every
     // amount of the chart. The default currency is only the fallback of a
     // tenant row that has none.
-    const currency = await getTenantCurrency(db, tenantId)
+    const currency = presentation?.formatting?.context.currency ?? await getTenantCurrency(db, tenantId)
 
     const rows = await db
       .select({
@@ -321,8 +322,9 @@ const CHARTS: Record<string, ChartFn> = {
         total: sql<number>`COALESCE(SUM(CAST(${payments.amount} AS DECIMAL)), 0)`,
       })
       .from(payments)
-      .innerJoin(sales, eq(payments.saleId, sales.id))
+      .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
       .where(and(
+        eq(payments.tenantId, tenantId),
         sql`${payments.voidedAt} IS NULL`,
         branchFilter(scope, payments.branchId),
         branchFilter(scope, sales.branchId),
@@ -366,14 +368,14 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  work_orders_by_status: async (scope, db, _tenantId, presentation) => {
+  work_orders_by_status: async (scope, db, tenantId, presentation) => {
     const rows = await db
       .select({
         status: workOrders.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(workOrders)
-      .where(branchFilter(scope, workOrders.branchId))
+      .where(and(eq(workOrders.tenantId, tenantId), branchFilter(scope, workOrders.branchId)))
       .groupBy(workOrders.status)
 
     const statusLabels: Record<string, string> = {
@@ -407,7 +409,7 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  top_selling_items: async (scope, db, _tenantId, presentation) => {
+  top_selling_items: async (scope, db, tenantId, presentation) => {
     const now = new Date()
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
 
@@ -420,8 +422,9 @@ const CHARTS: Record<string, ChartFn> = {
       // P2 (1.9b regression): the join on the item dropped every sale line
       // without an item (the labour and service lines of a work order). The
       // join is not used by the query: the branch scope comes from the sale.
-      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
       .where(and(
+        eq(saleItems.tenantId, tenantId),
         sql`DATE(${sales.createdAt}) >= ${startOfMonth}`,
         eq(sales.status, 'completed'),
         branchFilter(scope, sales.branchId),
@@ -439,7 +442,7 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  monthly_revenue: async (scope, db, _tenantId, presentation) => {
+  monthly_revenue: async (scope, db, tenantId, presentation) => {
     const labels: string[] = []
     const data: number[] = []
 
@@ -462,6 +465,7 @@ const CHARTS: Record<string, ChartFn> = {
         .select({ total: sql<number>`COALESCE(SUM(CAST(${sales.total} AS DECIMAL)), 0)` })
         .from(sales)
         .where(and(
+          eq(sales.tenantId, tenantId),
           sql`DATE(${sales.createdAt}) >= ${startDate}`,
           sql`DATE(${sales.createdAt}) <= ${endDate}`,
           eq(sales.status, 'completed'),
@@ -476,14 +480,14 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  purchase_orders_by_status: async (scope, db, _tenantId, presentation) => {
+  purchase_orders_by_status: async (scope, db, tenantId, presentation) => {
     const rows = await db
       .select({
         status: purchaseOrders.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(purchaseOrders)
-      .where(branchFilter(scope, purchaseOrders.branchId))
+      .where(and(eq(purchaseOrders.tenantId, tenantId), branchFilter(scope, purchaseOrders.branchId)))
       .groupBy(purchaseOrders.status)
 
     const statusLabels: Record<string, string> = {
@@ -511,16 +515,20 @@ const CHARTS: Record<string, ChartFn> = {
     }
   },
 
-  stock_value_by_warehouse: async (scope, db, _tenantId, presentation) => {
+  stock_value_by_warehouse: async (scope, db, tenantId, presentation) => {
     const rows = await db
       .select({
         warehouseName: warehouses.name,
         value: sql<number>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL) * CAST(${items.costPrice} AS DECIMAL)), 0)`,
       })
       .from(warehouseStock)
-      .innerJoin(warehouses, eq(warehouses.id, warehouseStock.warehouseId))
-      .innerJoin(items, eq(items.id, warehouseStock.itemId))
+      .innerJoin(warehouses, and(
+        eq(warehouses.id, warehouseStock.warehouseId),
+        eq(warehouses.tenantId, tenantId),
+      ))
+      .innerJoin(items, and(eq(items.id, warehouseStock.itemId), eq(items.tenantId, tenantId)))
       .where(and(
+        eq(warehouseStock.tenantId, tenantId),
         eq(items.isActive, true),
         eq(warehouses.isActive, true),
         warehouseBranchFilter(scope, warehouses.branchId),

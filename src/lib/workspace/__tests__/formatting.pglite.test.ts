@@ -15,6 +15,9 @@
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { NextRequest } from 'next/server'
+import { GET } from '@/app/api/workspace/chart-data/route'
+import { authWithCompany } from '@/lib/auth'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
@@ -25,6 +28,12 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 
 let pglite: PGliteType
 let db: TenantDb
+let testPool: ReturnType<typeof pgliteAsPool>
+
+jest.mock('@/lib/db/pool', () => ({
+  getTenantPool: () => testPool,
+}))
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 
 /** The queries the chart read, and the ones of them that read a setting. */
 const queries: string[] = []
@@ -35,6 +44,21 @@ const ACT_ID = '22222222-2222-4222-8222-222222222221'
 const BRANCH_A = '33333333-3333-4333-8333-333333333331'
 const ITEM_ID = '55555555-5555-4555-8555-555555555551'
 const SALE_A = '66666666-6666-4666-8666-666666666661'
+const OWNER_A = '77777777-7777-4777-8777-777777777771'
+const OWNER_B = '77777777-7777-4777-8777-777777777772'
+const NOW = new Date('2024-01-15T12:00:00Z')
+
+async function requestChart(key: string, tenantId = TENANT_KUWAIT, locale?: 'ar' | 'en') {
+  jest.mocked(authWithCompany).mockResolvedValue({
+    user: { id: tenantId === TENANT_KUWAIT ? OWNER_A : OWNER_B, tenantId },
+  } as Awaited<ReturnType<typeof authWithCompany>>)
+  const url = new URL('http://localhost/api/workspace/chart-data')
+  url.searchParams.set('key', key)
+  if (locale) url.searchParams.set('locale', locale)
+  const response = await GET(new NextRequest(url))
+  expect(response.status).toBe(200)
+  return await response.json() as ChartResult
+}
 
 /** The result of a chart, as the route reads it. */
 interface ChartResult {
@@ -87,7 +111,7 @@ function arabicFormatting(timeZone: string) {
     timeFormat: null,
     timeZone,
     currency: 'KWD',
-    referenceTime: new Date('2024-01-15T12:00:00Z'),
+    referenceTime: NOW,
   })
 }
 
@@ -95,18 +119,26 @@ describe('the labels of the workspace charts (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     const basePool = pgliteAsPool(pglite)
-    const pool = {
-      ...basePool,
-      async query(
-        queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
-        values?: unknown[]
-      ) {
-        const text =
-          typeof queryOrText === 'string' ? queryOrText : queryOrText.text
-        queries.push(text)
+    // The superuser harness deliberately leaves RLS out of the results so
+    // a missing explicit predicate cannot be hidden by the policy.
+    testPool = {
+      async connect() {
         const client = await basePool.connect()
+        return {
+          release: client.release,
+          async query(queryOrText, values) {
+            queries.push(typeof queryOrText === 'string' ? queryOrText : queryOrText.text)
+            return client.query(queryOrText, values)
+          },
+        }
+      },
+    }
+    const pool = {
+      ...testPool,
+      async query(...args: Parameters<Awaited<ReturnType<typeof testPool.connect>>['query']>) {
+        const client = await testPool.connect()
         try {
-          return await client.query(queryOrText, values)
+          return await client.query(...args)
         } finally {
           client.release()
         }
@@ -181,6 +213,50 @@ describe('the labels of the workspace charts (PGlite)', () => {
       unitPrice: '10.000',
       total: '10.000',
     })
+    const [activityB] = await db.insert(schema.activities).values({
+      tenantId: TENANT_DUBAI, name: 'Dubai activity', businessType: 'retail',
+    }).returning({ id: schema.activities.id })
+    const [branchB] = await db.insert(schema.branches).values({
+      tenantId: TENANT_DUBAI, activityId: activityB.id, name: 'Dubai branch', code: 'BR-B',
+    }).returning({ id: schema.branches.id })
+    const [saleB] = await db.insert(schema.sales).values({
+      tenantId: TENANT_DUBAI, branchId: branchB.id, invoiceNo: 'INV-B1',
+      subtotal: '81.000', total: '81.000', status: 'completed',
+      createdAt: new Date('2024-01-15T08:00:00Z'),
+    }).returning({ id: schema.sales.id })
+    await db.insert(schema.saleItems).values([
+      { tenantId: TENANT_KUWAIT, saleId: SALE_A, itemName: 'Wipers',
+        quantity: '2.000', unitPrice: '5.000', total: '10.000' },
+      { tenantId: TENANT_DUBAI, saleId: saleB.id, itemName: 'Brake Pads',
+        quantity: '9.000', unitPrice: '9.000', total: '81.000' },
+    ])
+
+    for (const fixture of [
+      { tenantId: TENANT_KUWAIT, branchId: BRANCH_A, saleId: SALE_A, ownerId: OWNER_A, name: 'Kuwait', amount: '0.040',
+        workStatus: 'draft', purchaseStatus: 'submitted', stock: '2.000' },
+      { tenantId: TENANT_DUBAI, branchId: branchB.id, saleId: saleB.id, ownerId: OWNER_B, name: 'Dubai', amount: '83.000',
+        workStatus: 'confirmed', purchaseStatus: 'confirmed', stock: '9.000' },
+    ] as const) {
+      const { tenantId, branchId, saleId, ownerId, name, amount, workStatus, purchaseStatus, stock } = fixture
+      await db.insert(schema.users).values({
+        id: ownerId, tenantId, email: `owner@${name}.test`, fullName: name, role: 'owner', passwordHash: 'fixture',
+      })
+      await db.insert(schema.payments).values({ tenantId, branchId, saleId, amount, method: 'cash', createdAt: NOW })
+      await db.insert(schema.workOrders).values({ tenantId, branchId, orderNo: 'WO-1', status: workStatus })
+      const [warehouse] = await db.insert(schema.warehouses).values({
+        tenantId, branchId, name, code: 'MAIN',
+      }).returning({ id: schema.warehouses.id })
+      const [supplier] = await db.insert(schema.suppliers).values({ tenantId, name }).returning({ id: schema.suppliers.id })
+      await db.insert(schema.purchaseOrders).values({
+        tenantId, branchId, orderNo: 'PO-1', status: purchaseStatus, supplierId: supplier.id, warehouseId: warehouse.id,
+      })
+      const [item] = await db.insert(schema.items).values({
+        tenantId, name: 'Stock item', costPrice: '2.000',
+      }).returning({ id: schema.items.id })
+      await db.insert(schema.warehouseStock).values({
+        tenantId, warehouseId: warehouse.id, itemId: item.id, currentStock: stock,
+      })
+    }
   }, 240_000)
 
   afterAll(async () => {
@@ -189,6 +265,13 @@ describe('the labels of the workspace charts (PGlite)', () => {
 
   beforeEach(() => {
     queries.length = 0
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    jest.replaceProperty(process, 'env', { ...process.env, DATABASE_APP_ROLE: undefined })
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
   })
 
   it('names the days of the week in the language of the screen', async () => {
@@ -222,35 +305,64 @@ describe('the labels of the workspace charts (PGlite)', () => {
   })
 
   it('keeps the values of the chart and the order of its rows', async () => {
-    const withoutPresentation = await fetchChart(
-      COMPANY_SCOPE,
-      db,
-      'top_selling_items',
-      TENANT_KUWAIT,
-    )
-    const withPresentation = await fetchChart(COMPANY_SCOPE, db, 'top_selling_items', TENANT_KUWAIT, {
-      formatting: arabicFormatting('Asia/Kuwait'),
-      t: arabic,
-    })
+    const english = await requestChart('top_selling_items')
+    const arabic = await requestChart('top_selling_items', TENANT_KUWAIT, 'ar')
 
-    expect(withPresentation).not.toBeNull()
-    // The values and the order of the rows are the ones of the chart.
-    expect(withPresentation!.datasets[0].data).toEqual(withoutPresentation!.datasets[0].data)
-    expect(withPresentation!.labels).toEqual(withoutPresentation!.labels)
-    // The name of the dataset is the word of the first party.
-    expect(withPresentation!.datasets[0].label).toBe('الكمية المباعة')
+    expect(english).toEqual({
+      labels: ['Wipers', 'Oil Filter'],
+      datasets: [{ label: 'Qty Sold', data: [2, 1] }],
+    })
+    expect(arabic).toEqual({
+      labels: english.labels,
+      datasets: [{ label: 'الكمية المباعة', data: english.datasets[0].data }],
+    })
   })
 
-  it('answers the shape the route has always answered', async () => {
-    const result = await fetchChart(COMPANY_SCOPE, db, 'sales_last_7_days', TENANT_KUWAIT, {
-      formatting: arabicFormatting('Asia/Kuwait'),
-      t: arabic,
+  it('returns only the requested tenant’s rows for all seven charts through GET', async () => {
+    const expected = {
+      sales_last_7_days: [[0, 0, 0, 0, 0, 0, 30], [0, 0, 0, 0, 0, 0, 81]],
+      sales_by_payment_method: [[0.04], [81]],
+      work_orders_by_status: [[1], [1]],
+      top_selling_items: [[2, 1], [9]],
+      monthly_revenue: [[0, 0, 0, 0, 0, 30], [0, 0, 0, 0, 0, 81]],
+      purchase_orders_by_status: [[1], [1]],
+      stock_value_by_warehouse: [[4], [18]],
+    }
+    const actual: Record<string, number[][]> = {}
+    const labels: Record<string, string[][]> = {}
+    for (const key of Object.keys(expected)) {
+      const kuwait = await requestChart(key)
+      const dubai = await requestChart(key, TENANT_DUBAI)
+      actual[key] = [kuwait.datasets[0].data, dubai.datasets[0].data]
+      labels[key] = [kuwait.labels, dubai.labels]
+    }
+
+    expect(actual).toEqual(expected)
+    expect(labels).toMatchObject({
+      work_orders_by_status: [['Draft'], ['Confirmed']],
+      top_selling_items: [['Wipers', 'Oil Filter'], ['Brake Pads']],
+      purchase_orders_by_status: [['Submitted'], ['Confirmed']],
+      stock_value_by_warehouse: [['Kuwait'], ['Dubai']],
     })
 
-    expect(Object.keys(result!).sort()).toEqual(['datasets', 'labels'])
-    expect(Array.isArray(result!.labels)).toBe(true)
-    expect(Object.keys(result!.datasets[0]).sort()).toEqual(['data', 'label'])
-    expect(typeof result!.datasets[0].data[0]).toBe('number')
+    // The returned rows exercise isolation on the primary tables. Inspect
+    // the actual queries as well so foreign joins also need a tenant filter.
+    const chartQueries = queries.filter((query) => query.startsWith('select '))
+    const joinQueries = chartQueries.filter((query) => query.includes(' inner join '))
+    expect(joinQueries).toHaveLength(8)
+    for (const query of joinQueries) {
+      const tables = [...query.matchAll(/(?:from|inner join) "([^"]+)"/g)]
+      for (const [, table] of tables) {
+        expect(query).toMatch(new RegExp(`"${table}"\\."tenant_id" = \\$\\d+`))
+      }
+    }
+  }, 20_000)
+
+  it('answers the shape the route has always answered', async () => {
+    expect(await requestChart('sales_last_7_days')).toEqual({
+      labels: ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon'],
+      datasets: [{ label: 'Sales', data: [0, 0, 0, 0, 0, 0, 30] }],
+    })
   })
 
   it('reads the settings of each tenant in its own zone', async () => {
@@ -268,38 +380,39 @@ describe('the labels of the workspace charts (PGlite)', () => {
     const settingsReads = () =>
       queries.filter((text) => text.includes('from "tenants"')).length
 
-    const presentation = {
-      formatting: arabicFormatting('Asia/Kuwait'),
-      t: arabic,
-    }
-
-    queries.length = 0
-    await fetchChart(COMPANY_SCOPE, db, 'sales_by_payment_method', TENANT_KUWAIT, presentation)
+    const oneRow = await requestChart('sales_by_payment_method')
     const oneRowSettings = settingsReads()
     const oneRowQueries = queries.length
 
-    // A hundred rows of the chart.
-    await db.insert(schema.saleItems).values(
-      Array.from({ length: 99 }, (_, index) => ({
+    expect(oneRowSettings).toBe(1)
+    expect(oneRow).toEqual({
+      labels: ['Cash'],
+      datasets: [{ label: 'Payment Methods', data: [0.04],
+        colors: ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444'] }],
+    })
+
+    // A hundred payment rows for this tenant, read by the same chart.
+    await db.insert(schema.payments).values(
+      Array.from({ length: 99 }, () => ({
         tenantId: TENANT_KUWAIT,
+        branchId: BRANCH_A,
         saleId: SALE_A,
-        itemId: null,
-        itemName: `Line ${index}`,
-        quantity: '1.000',
-        unitPrice: '1.000',
-        total: '1.000',
+        method: 'cash' as const,
+        amount: '0.040',
+        createdAt: NOW,
       })),
     )
 
     queries.length = 0
-    await fetchChart(COMPANY_SCOPE, db, 'sales_by_payment_method', TENANT_KUWAIT, presentation)
+    const manyRows = await requestChart('sales_by_payment_method', TENANT_KUWAIT, 'ar')
     const manyRowSettings = settingsReads()
     const manyRowQueries = queries.length
 
     // The chart reads the settings of the tenant once, before its rows: a
     // hundred rows do not read them a hundred times.
-    expect(oneRowSettings).toBe(1)
-    expect(manyRowSettings).toBeLessThanOrEqual(oneRowSettings)
-    expect(manyRowQueries).toBeLessThanOrEqual(oneRowQueries)
+    expect(manyRowSettings).toBe(oneRowSettings)
+    expect(manyRowQueries).toBe(oneRowQueries)
+    expect(manyRows.labels).toEqual(['نقداً'])
+    expect(manyRows.datasets[0].data).toEqual([4])
   })
 })

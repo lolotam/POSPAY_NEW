@@ -36,6 +36,8 @@ export interface ColumnDef<T> {
   onCreateNew?: (name: string) => void
   createLabel?: string
   // For number/currency
+  /** Keep committed numeric edits as decimal text for callers that store exact amounts. */
+  decimalText?: boolean
   min?: number
   max?: number
   step?: number | 'any'
@@ -116,6 +118,15 @@ interface EditableCellProps<T> {
   formatting: Formatting
 }
 
+// Keep the numeric prefix accepted by older grid callers without rounding
+// their decimal text through a JavaScript number.
+const DECIMAL_PREFIX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)/
+
+function gridDecimal(value: unknown): string | number {
+  if (typeof value === 'number') return Number.isFinite(value) ? displayAmount(value) : '0'
+  return typeof value === 'string' ? DECIMAL_PREFIX.exec(value.trim())?.[0] ?? '0' : '0'
+}
+
 function EditableCell<T extends Record<string, unknown>>({
   column,
   value,
@@ -149,7 +160,9 @@ function EditableCell<T extends Record<string, unknown>>({
 
   const handleBlur = () => {
     if (localValue !== value) {
-      onChange(localValue)
+      onChange(column.decimalText && typeof localValue === 'string' && localValue !== ''
+        ? sumDecimals([localValue])
+        : localValue)
     }
     onEndEdit()
   }
@@ -173,7 +186,9 @@ function EditableCell<T extends Record<string, unknown>>({
         'text-pp-fg-soft'
       )}>
         {column.render ? column.render(displayValue, row, rowIndex) : (
-          column.type === 'readonly' && typeof displayValue === 'number'
+          column.type === 'currency'
+            ? formatting.formatMoney(gridDecimal(displayValue), { symbol: false, decimals: column.precision || 2 })
+            : column.type === 'readonly' && typeof displayValue === 'number'
             ? formatting.formatQuantity(displayValue, {
                 minimumFractionDigits: column.precision || 2,
                 maximumFractionDigits: column.precision || 2,
@@ -275,7 +290,6 @@ function EditableCell<T extends Record<string, unknown>>({
   // Number or currency input
   if (column.type === 'number' || column.type === 'currency') {
     if (!isEditing) {
-      const numValue = typeof value === 'number' ? value : parseFloat(String(value)) || 0
       return (
         <div
           className={cn(
@@ -286,11 +300,11 @@ function EditableCell<T extends Record<string, unknown>>({
           onClick={!disabled && column.editable !== false ? onStartEdit : undefined}
         >
           {column.type === 'currency'
-            ? formatting.formatQuantity(numValue, {
-                minimumFractionDigits: column.precision || 2,
-                maximumFractionDigits: column.precision || 2,
+            ? formatting.formatMoney(gridDecimal(value), {
+                symbol: false,
+                decimals: column.precision || 2,
               })
-            : formatting.formatQuantity(numValue, {
+            : formatting.formatQuantity(typeof value === 'number' ? value : Number.parseFloat(String(value)) || 0, {
                 minimumFractionDigits: 0,
                 maximumFractionDigits: column.precision || 3,
               })
@@ -304,7 +318,14 @@ function EditableCell<T extends Record<string, unknown>>({
         ref={inputRef as React.RefObject<HTMLInputElement>}
         type="number"
         value={localValue !== undefined && localValue !== null ? String(localValue) : ''}
-        onChange={(e) => setLocalValue(e.target.value === '' ? '' : parseFloat(e.target.value))}
+        onChange={(e) => {
+          const entered = e.target.value
+          if (column.decimalText) {
+            if (entered === '' || DECIMAL_PREFIX.exec(entered)?.[0] === entered) setLocalValue(entered)
+          } else {
+            setLocalValue(entered === '' ? '' : Number(entered))
+          }
+        }}
         onBlur={handleBlur}
         onKeyDown={handleKeyDownLocal}
         min={column.min}
@@ -665,8 +686,9 @@ export function EditableGrid<T extends Record<string, unknown>>({
     const column = columns.find(c => c.key === key)
     const values = data.map((row) => {
       const value = column?.calculate ? column.calculate(row) : row[key as keyof T]
-      const numValue = typeof value === 'number' ? value : parseFloat(String(value)) || 0
-      return displayAmount(numValue)
+      if (column?.type === 'currency') return gridDecimal(value)
+      const numeric = typeof value === 'number' ? value : Number.parseFloat(String(value)) || 0
+      return displayAmount(numeric)
     })
     acc[key] = sumDecimals(values)
     return acc
@@ -893,12 +915,17 @@ export function EditableGrid<T extends Record<string, unknown>>({
                     >
                       {totalConfig ? (
                         totalValue !== undefined ? (
-                          col.type === 'currency' || col.type === 'number'
+                          col.type === 'currency'
                             ? formatting.formatMoney(totalValue, {
                                 symbol: false,
                                 decimals: col.precision || 2,
                               })
-                            : totalValue
+                            : col.type === 'number'
+                              ? formatting.formatQuantity(totalValue, {
+                                  minimumFractionDigits: col.precision || 2,
+                                  maximumFractionDigits: col.precision || 2,
+                                })
+                              : totalValue
                         ) : (totalConfig.label || '')
                       ) : ''}
                     </td>

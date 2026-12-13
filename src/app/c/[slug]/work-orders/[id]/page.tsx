@@ -3,13 +3,13 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { displayMoney } from '@/lib/utils/money-values'
+import { addMoney, currencyDecimals, moneyInputStep, mulMoney, sumMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
   Home, ChevronRight, Plus, FileText, Wrench, Package, Car,
   CheckCircle, CreditCard, Calendar, Clock, AlertCircle,
-  Printer, ClipboardCheck, History, Save, RotateCcw
+  Printer, ClipboardCheck, Save, RotateCcw
 } from 'lucide-react'
 import { ServiceTypeModal, ItemModal, CancellationReasonModal, CustomerFormModal, VehicleModal } from '@/components/modals'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
@@ -213,8 +213,7 @@ interface ServiceGridRow {
   serviceName: string
   technicianId: string
   hours: number
-  rate: number
-  amount: number
+  rate: string
   isNew?: boolean
   isDeleted?: boolean
   isDirty?: boolean
@@ -226,8 +225,7 @@ interface PartGridRow {
   itemId: string
   itemName: string
   quantity: number
-  unitPrice: number
-  total: number
+  unitPrice: string
   availableStock: number
   isNew?: boolean
   isDeleted?: boolean
@@ -450,13 +448,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   }, [hasDirtyChanges, saving, assigningToAll])
 
   // Totals calculation
+  const serviceAmount = useCallback((row: ServiceGridRow) =>
+    mulMoney(row.rate || '0', row.hours, currency), [currency])
+  const partAmount = useCallback((row: PartGridRow) =>
+    mulMoney(row.unitPrice || '0', row.quantity, currency), [currency])
+
   const totals = useMemo(() => {
     const activeServices = services.filter(s => !s.isDeleted)
     const activeParts = parts.filter(p => !p.isDeleted)
-    const servicesTotal = activeServices.reduce((sum, s) => sum + (s.hours * s.rate), 0)
-    const partsTotal = activeParts.reduce((sum, p) => sum + (p.quantity * p.unitPrice), 0)
-    return { servicesTotal, partsTotal, total: servicesTotal + partsTotal }
-  }, [services, parts])
+    const servicesTotal = sumMoney(activeServices.map(serviceAmount), currency)
+    const partsTotal = sumMoney(activeParts.map(partAmount), currency)
+    return { servicesTotal, partsTotal, total: addMoney(servicesTotal, partsTotal, currency) }
+  }, [services, parts, serviceAmount, partAmount, currency])
 
   // Filter vehicles by selected customer
   const filteredVehicles = useMemo(() => {
@@ -536,7 +539,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         return {
           serviceTypeId: value as string,
           serviceName: option?.label || '',
-          rate: parseFloat(option?.data?.defaultRate as string || '0'),
+          rate: String(option?.data?.defaultRate ?? '0'),
           hours: parseFloat(option?.data?.defaultHours as string || '1'),
         }
       },
@@ -566,18 +569,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       width: '15%',
       align: 'right',
       min: 0,
-      step: 0.01,
-      precision: 2,
+      step: Number(moneyInputStep(currency)),
+      precision: currencyDecimals(currency),
+      decimalText: true,
     },
     {
       key: 'amount',
       label: 'Amount',
-      type: 'readonly',
+      type: 'currency',
       width: '15%',
       align: 'right',
-      calculate: (row) => row.hours * row.rate,
+      precision: currencyDecimals(currency),
+      calculate: serviceAmount,
     },
-  ], [searchServiceTypes, technicianOptions])
+  ], [searchServiceTypes, technicianOptions, currency, serviceAmount])
 
   const partColumns = useMemo((): ColumnDef<PartGridRow>[] => [
     {
@@ -600,7 +605,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         return {
           itemId: value as string,
           itemName: formatItemLabel({ name, barcode, sku, oemPartNumber }, businessType),
-          unitPrice: parseFloat(option?.data?.sellingPrice as string || '0'),
+          unitPrice: String(option?.data?.sellingPrice ?? '0'),
           availableStock: parseFloat(option?.data?.availableStock as string || '0'),
         }
       },
@@ -622,16 +627,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       width: '15%',
       align: 'right',
       min: 0,
-      step: 0.01,
-      precision: 2,
+      step: Number(moneyInputStep(currency)),
+      precision: currencyDecimals(currency),
+      decimalText: true,
     },
     {
       key: 'total',
       label: 'Total',
-      type: 'readonly',
+      type: 'currency',
       width: '15%',
       align: 'right',
-      calculate: (row) => row.quantity * row.unitPrice,
+      precision: currencyDecimals(currency),
+      calculate: partAmount,
     },
     {
       key: 'availableStock',
@@ -649,7 +656,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         )
       },
     },
-  ], [searchItems])
+  ], [searchItems, businessType, currency, partAmount])
 
   // ============================================
   // DATA FETCHING
@@ -786,8 +793,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           serviceName: s.serviceType?.name || s.description || 'Custom Service',
           technicianId: s.technician?.id || '',
           hours: parseFloat(s.hours) || 0,
-          rate: parseFloat(s.rate) || 0,
-          amount: parseFloat(s.amount) || 0,
+          rate: s.rate ?? '0',
         })))
 
         // Convert parts to grid rows
@@ -796,8 +802,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           itemId: p.itemId,
           itemName: p.item ? formatItemLabel(p.item, businessType) : 'Unknown Item',
           quantity: parseFloat(p.quantity) || 0,
-          unitPrice: parseFloat(p.unitPrice) || 0,
-          total: parseFloat(p.total) || 0,
+          unitPrice: p.unitPrice ?? '0',
           availableStock: parseFloat(p.item?.availableStock || '0') || 0,
         })))
 
@@ -1121,8 +1126,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       serviceName: '',
       technicianId: '',
       hours: 1,
-      rate: 0,
-      amount: 0,
+      rate: '0',
       isNew: true,
     }
   }
@@ -1133,8 +1137,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       itemId: '',
       itemName: '',
       quantity: 1,
-      unitPrice: 0,
-      total: 0,
+      unitPrice: '0',
       availableStock: 0,
       isNew: true,
     }
@@ -1161,18 +1164,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   function handleServiceRowChange(row: ServiceGridRow, _rowIndex: number, _field: string, _value: unknown) {
     setServices(prev => prev.map(s => {
       if (s.id !== row.id) return s
-      const updated = { ...s, ...row, isDirty: !s.isNew }
-      updated.amount = updated.hours * updated.rate
-      return updated
+      return { ...s, ...row, isDirty: !s.isNew }
     }))
   }
 
   function handlePartRowChange(row: PartGridRow, _rowIndex: number, _field: string, _value: unknown) {
     setParts(prev => prev.map(p => {
       if (p.id !== row.id) return p
-      const updated = { ...p, ...row, isDirty: !p.isNew }
-      updated.total = updated.quantity * updated.unitPrice
-      return updated
+      return { ...p, ...row, isDirty: !p.isNew }
     }))
   }
 
@@ -1249,7 +1248,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         const partsPayload = activeParts.map(p => ({
           itemId: p.itemId,
           quantity: p.quantity,
-          unitPrice: p.unitPrice,
+          unitPrice: p.unitPrice || '0',
         }))
 
         const res = await fetch('/api/work-orders', {
@@ -1485,16 +1484,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       serviceName: s.serviceType?.name || s.description || 'Custom Service',
       technicianId: s.technician?.id || '',
       hours: parseFloat(s.hours) || 0,
-      rate: parseFloat(s.rate) || 0,
-      amount: parseFloat(s.amount) || 0,
+      rate: s.rate ?? '0',
     })))
     setParts(workOrder.parts.map(p => ({
       id: p.id,
       itemId: p.itemId,
       itemName: p.item ? formatItemLabel(p.item, businessType) : 'Unknown Item',
       quantity: parseFloat(p.quantity) || 0,
-      unitPrice: parseFloat(p.unitPrice) || 0,
-      total: parseFloat(p.total) || 0,
+      unitPrice: p.unitPrice ?? '0',
       availableStock: parseFloat(p.item?.availableStock || '0') || 0,
     })))
     setDeletedPartNames([])
@@ -1654,7 +1651,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           body: JSON.stringify({
             serviceId: service.id,
             hours: parseFloat(service.hours),
-            rate: parseFloat(service.rate),
+            rate: service.rate,
             technicianId: bulkTechnicianId,
           }),
         })
@@ -2162,16 +2159,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">Services</span>
-                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.servicesTotal, currency)}</bdi></span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.servicesTotal, { symbol: false })}</bdi></span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">Parts</span>
-                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.partsTotal, currency)}</bdi></span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.partsTotal, { symbol: false })}</bdi></span>
                 </div>
                 <div className="border-t border-pp-border pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">
                     <span className="text-pp-fg">Total</span>
-                    <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.total, currency)}</bdi></span>
+                    <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.total, { symbol: false })}</bdi></span>
                   </div>
                 </div>
               </div>
