@@ -3,8 +3,8 @@
  * Batch-fetches tax templates for items and provides fallback to default template
  */
 
-import { eq, inArray } from 'drizzle-orm'
-import { items, taxTemplates, accountingSettings } from '@/lib/db/schema'
+import { and, eq, inArray } from 'drizzle-orm'
+import { items, taxTemplates, taxTemplateItems, accountingSettings } from '@/lib/db/schema'
 import type { ResolvedTaxTemplate } from './tax-template'
 
 // Accept any drizzle DB or transaction instance
@@ -44,6 +44,7 @@ function toResolved(raw: {
 export async function resolveTaxTemplatesForItems(
   db: DbLike,
   itemIds: string[],
+  tenantId?: string,
 ): Promise<Map<string, ResolvedTaxTemplate | null>> {
   const result = new Map<string, ResolvedTaxTemplate | null>()
   if (itemIds.length === 0) return result
@@ -52,7 +53,7 @@ export async function resolveTaxTemplatesForItems(
   const itemRows = await db
     .select({ id: items.id, taxTemplateId: items.taxTemplateId })
     .from(items)
-    .where(inArray(items.id, itemIds))
+    .where(and(inArray(items.id, itemIds), tenantId ? eq(items.tenantId, tenantId) : undefined))
 
   // Collect unique template IDs
   const templateIds = new Set<string>()
@@ -64,8 +65,8 @@ export async function resolveTaxTemplatesForItems(
   const templateMap = new Map<string, ResolvedTaxTemplate>()
   if (templateIds.size > 0) {
     const templates = await db.query.taxTemplates.findMany({
-      where: inArray(taxTemplates.id, Array.from(templateIds)),
-      with: { items: true },
+      where: and(inArray(taxTemplates.id, Array.from(templateIds)), tenantId ? eq(taxTemplates.tenantId, tenantId) : undefined),
+      with: { items: { where: tenantId ? eq(taxTemplateItems.tenantId, tenantId) : undefined } },
     })
 
     for (const t of templates) {
@@ -101,8 +102,8 @@ export async function getDefaultTaxTemplate(
   if (!settings?.defaultTaxTemplateId) return null
 
   const template = await db.query.taxTemplates.findFirst({
-    where: eq(taxTemplates.id, settings.defaultTaxTemplateId),
-    with: { items: true },
+    where: and(eq(taxTemplates.id, settings.defaultTaxTemplateId), eq(taxTemplates.tenantId, tenantId)),
+    with: { items: { where: eq(taxTemplateItems.tenantId, tenantId) } },
   })
 
   if (!template || !template.isActive) return null

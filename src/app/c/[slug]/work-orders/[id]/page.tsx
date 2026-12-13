@@ -9,7 +9,7 @@ import Link from 'next/link'
 import {
   Home, ChevronRight, Plus, FileText, Wrench, Package, Car,
   CheckCircle, CreditCard, Calendar, Clock, AlertCircle,
-  Printer, ClipboardCheck, History, Save, RotateCcw
+  Printer, ClipboardCheck, Save, RotateCcw
 } from 'lucide-react'
 import { ServiceTypeModal, ItemModal, CancellationReasonModal, CustomerFormModal, VehicleModal } from '@/components/modals'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
@@ -19,7 +19,7 @@ import { LinkFieldOption } from '@/components/ui/link-field'
 import { EditableGrid, ColumnDef } from '@/components/ui/editable-grid'
 import { FormInput, FormSelect, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { useRealtimeDataMultiple } from '@/hooks/useRealtimeData'
-import { useDateFormat } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { AlertModal } from '@/components/ui/alert-modal'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -31,6 +31,8 @@ import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { buildItemSearchOption, formatItemLabel } from '@/lib/utils/item-display'
+import { workOrderScreenTotals, workOrderPartTotal } from '@/lib/work-orders/screen-totals'
+import { type ResolvedTaxTemplate } from '@/lib/utils/tax-template'
 
 // ============================================
 // TYPES
@@ -104,6 +106,8 @@ interface WorkOrderService {
 interface Item {
   id: string
   name: string
+  /** The tax template of the item, when it carries one (review round 2, P2-7). */
+  taxTemplateId?: string | null
   barcode?: string
   sku?: string
   oemPartNumber?: string
@@ -123,6 +127,7 @@ interface WorkOrderPart {
   unitPrice: string
   total: string
   coreCharge: string | null
+  discount?: string | null
   item: Item | null
 }
 
@@ -229,6 +234,8 @@ interface PartGridRow {
   unitPrice: number
   total: number
   availableStock: number
+  discount?: string | null
+  taxTemplateId?: string | null
   isNew?: boolean
   isDeleted?: boolean
   isDirty?: boolean
@@ -275,7 +282,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const { slug, id } = use(params)
   const router = useRouter()
   const { businessType, tenantSlug, currency } = useCompany()
-  const { fDate } = useDateFormat()
+  // Station 2.7d: the dates of the order are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const locale = useLocale()
   const tPrint = useTranslations('print')
   const isCreateMode = id === 'new'
@@ -299,6 +308,53 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const [categories, setCategories] = useState<Category[]>([])
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [costCenters, setCostCenters] = useState<CostCenter[]>([])
+  // The tax context of the company (review round 2, P2-7): the templates that
+  // price the lines of the work order, the way the route of the work order
+  // prices them.
+  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
+  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+
+  // The tax context of the company (review round 2, P2-7): the templates
+  // that price the lines of the work order, the way the route of the work
+  // order prices them.
+  useEffect(() => {
+    let cancelled = false
+    async function loadTaxContext() {
+      try {
+        const res = await fetch('/api/sales/tax-context')
+        if (!res.ok) return
+        const data = await res.json()
+        const map = new Map<string, ResolvedTaxTemplate>()
+        const list: Array<{ id: string; name: string; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
+          data?.templates ?? []
+        for (const template of list) {
+          map.set(template.id, {
+            id: template.id,
+            name: template.name,
+            items: template.items.map((component) => ({
+              taxComponentId: component.id ?? null,
+              taxName: component.taxName,
+              rate: Number(component.rate),
+              accountId: component.accountId,
+              includedInPrice: component.includedInPrice,
+            })),
+          })
+        }
+        if (cancelled) return
+        setTaxTemplatesMap(map)
+        if (data?.defaultTemplateId && map.has(data.defaultTemplateId)) {
+          setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
+        }
+      } catch {
+        // A tax context that cannot be read leaves the map empty: the route
+        // prices the work order anyway.
+      }
+    }
+    void loadTaxContext()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Form state for header fields (used in both create and edit)
   const [formData, setFormData] = useState({
@@ -451,10 +507,19 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const totals = useMemo(() => {
     const activeServices = services.filter(s => !s.isDeleted)
     const activeParts = parts.filter(p => !p.isDeleted)
-    const servicesTotal = activeServices.reduce((sum, s) => sum + (s.hours * s.rate), 0)
-    const partsTotal = activeParts.reduce((sum, p) => sum + (p.quantity * p.unitPrice), 0)
-    return { servicesTotal, partsTotal, total: servicesTotal + partsTotal }
-  }, [services, parts])
+    // The routes of the services and of the parts round the amount of every line at
+    // the decimals of the currency and add the rounded lines, so the screen adds the
+    // lines the same way: a total of floats is a total the work order never carries.
+    // The route of the work order adds the tax that is not in the price to the
+    // subtotal, so the screen adds it too (review round 2, P2-7).
+    return workOrderScreenTotals({
+      services: activeServices,
+      parts: activeParts,
+      currency,
+      templates: taxTemplatesMap,
+      defaultTemplate: defaultTaxTemplate,
+    })
+  }, [services, parts, currency, taxTemplatesMap, defaultTaxTemplate])
 
   // Filter vehicles by selected customer
   const filteredVehicles = useMemo(() => {
@@ -513,7 +578,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     const res = await fetch(`/api/items?${params}`)
     const result = await res.json()
     const data: Item[] = result.data || result
-    return data.map((i) => buildItemSearchOption(i, businessType, { showStock: true }))
+    return data.map((item) => {
+      const option = buildItemSearchOption(item, businessType, { showStock: true })
+      return { ...option, data: { ...option.data, taxTemplateId: item.taxTemplateId ?? null } }
+    })
   }, [businessType, formData.warehouseId])
 
   const serviceColumns = useMemo((): ColumnDef<ServiceGridRow>[] => [
@@ -599,6 +667,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           itemId: value as string,
           itemName: formatItemLabel({ name, barcode, sku, oemPartNumber }, businessType),
           unitPrice: parseFloat(option?.data?.sellingPrice as string || '0'),
+          taxTemplateId: (option?.data?.taxTemplateId as string | null) ?? null,
           availableStock: parseFloat(option?.data?.availableStock as string || '0'),
         }
       },
@@ -629,7 +698,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       type: 'readonly',
       width: '15%',
       align: 'right',
-      calculate: (row) => row.quantity * row.unitPrice,
+      render: (_value, row) => displayMoney(workOrderPartTotal(row, currency), currency),
     },
     {
       key: 'availableStock',
@@ -647,7 +716,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         )
       },
     },
-  ], [searchItems])
+  ], [searchItems, businessType, currency])
 
   // ============================================
   // DATA FETCHING
@@ -796,6 +865,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           quantity: parseFloat(p.quantity) || 0,
           unitPrice: parseFloat(p.unitPrice) || 0,
           total: parseFloat(p.total) || 0,
+          discount: p.discount,
+          taxTemplateId: p.item?.taxTemplateId ?? null,
           availableStock: parseFloat(p.item?.availableStock || '0') || 0,
         })))
 
@@ -1169,7 +1240,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     setParts(prev => prev.map(p => {
       if (p.id !== row.id) return p
       const updated = { ...p, ...row, isDirty: !p.isNew }
-      updated.total = updated.quantity * updated.unitPrice
+      updated.total = Number(workOrderPartTotal(updated, currency))
       return updated
     }))
   }
@@ -1493,6 +1564,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       quantity: parseFloat(p.quantity) || 0,
       unitPrice: parseFloat(p.unitPrice) || 0,
       total: parseFloat(p.total) || 0,
+      discount: p.discount,
+      taxTemplateId: p.item?.taxTemplateId ?? null,
       availableStock: parseFloat(p.item?.availableStock || '0') || 0,
     })))
     setDeletedPartNames([])
@@ -1796,7 +1869,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     <div className="flex flex-wrap items-center gap-3">
                       <div className="flex items-center gap-1 text-pp-warning">
                         <Calendar size={13} />
-                        <span className="text-xs font-medium">{fDate(apt.scheduledDate)}</span>
+                        <span className="text-xs font-medium">{formatting.formatCivilDate(apt.scheduledDate)}</span>
                       </div>
                       <div className="flex items-center gap-1 text-pp-warning">
                         <Clock size={13} />
@@ -1895,7 +1968,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       placeholder="Enter odometer reading"
                     />
                   ) : (
-                    <p className="text-sm font-medium text-pp-fg mt-1 tabular-nums">{workOrder?.odometerIn?.toLocaleString() || '-'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1 tabular-nums">{workOrder?.odometerIn !== undefined && workOrder?.odometerIn !== null ? formatting.formatCount(workOrder.odometerIn) : '-'}</p>
                   )}
                 </div>
 
@@ -2113,16 +2186,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       <tbody className="divide-y divide-pp-border">
                         {salePayments.map((payment) => (
                           <tr key={payment.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs sm:text-sm">{fDate(payment.createdAt)}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(payment.createdAt)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm capitalize">{payment.method}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.reference ? <bdi dir="ltr">{payment.reference}</bdi> : '-'}</td>
-                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(parseFloat(payment.amount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(payment.amount, currency)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.receivedBy || '-'}</td>
                           </tr>
                         ))}
                         {paymentEntriesData.map((pe) => (
                           <tr key={pe.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-xs sm:text-sm">{fDate(pe.postingDate)}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(pe.postingDate)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-info">
                                 Payment Entry
@@ -2136,7 +2209,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                                 <bdi dir="ltr">{pe.entryNumber}</bdi>
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(parseFloat(pe.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(pe.allocatedAmount, currency)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">-</td>
                           </tr>
                         ))}
@@ -2165,6 +2238,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">Parts</span>
                   <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.partsTotal, currency)}</bdi></span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-pp-fg-soft">{tPrint('documents.workOrder.tax')}</span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.exclusiveTax, currency)}</bdi></span>
                 </div>
                 <div className="border-t border-pp-border pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">
@@ -2212,14 +2289,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     <div className="flex justify-between text-xs">
                       <span className="text-pp-fg-muted">Created</span>
                       <span className="text-pp-fg-muted">
-                        {fDate(workOrder.createdAt)}
+                        {formatting.formatCivilDate(workOrder.createdAt)}
                         {workOrder.createdByUser && ` by ${workOrder.createdByUser.fullName}`}
                       </span>
                     </div>
                     {workOrder.updatedAt && (
                       <div className="flex justify-between text-xs">
                         <span className="text-pp-fg-muted">Modified</span>
-                        <span className="text-pp-fg-muted">{fDate(workOrder.updatedAt)}</span>
+                        <span className="text-pp-fg-muted">{formatting.formatCivilDate(workOrder.updatedAt)}</span>
                       </div>
                     )}
                   </div>
@@ -2310,10 +2387,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                               }`}>{entry.status}</span>
                             </div>
                             <div className="text-xs text-pp-fg-muted">
-                              {fDate(entry.createdAt)}
-                              {entry.odometerIn && ` - ${entry.odometerIn.toLocaleString()} km`}
+                              {formatting.formatCivilDate(entry.createdAt)}
+                              {entry.odometerIn && ` - ${formatting.formatCount(entry.odometerIn)} km`}
                               {' - '}
-                              <bdi>{formatCurrencyWithSymbol(parseFloat(entry.total), currency)}</bdi>
+                              <bdi>{formatCurrencyWithSymbol(entry.total, currency)}</bdi>
                             </div>
                           </Link>
                         ))}

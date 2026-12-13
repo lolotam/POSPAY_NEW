@@ -75,6 +75,11 @@ jest.mock('@/lib/db', () => {
       setRequestScope(session, COMPANY_SCOPE)
       return getTestDb().transaction((tx) => cb(tx) as never)
     }),
+    withAuthTenantTransaction: jest.fn(async (cb: (session: object, tx: unknown) => Promise<unknown>) => {
+      const session = await mockAuthWithCompany()
+      setRequestScope(session, COMPANY_SCOPE)
+      return getTestDb().transaction((tx) => cb(session, tx) as never)
+    }),
   }
 })
 
@@ -114,11 +119,14 @@ jest.mock('@/lib/ai/calculation-auditor', () => ({
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { postWorkOrderPartsToGL } from '@/lib/accounting/auto-post'
 import { sumMoney } from '@/lib/money'
+import { workOrderScreenTotals } from '@/lib/work-orders/screen-totals'
 import { POST as createSale } from '@/app/api/sales/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createWorkOrder } from '@/app/api/work-orders/route'
 import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
+import { PUT as updateWorkOrderPart } from '@/app/api/work-orders/[id]/parts/route'
+import { PUT as updateWorkOrderService } from '@/app/api/work-orders/[id]/services/route'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_KWD = 'b0000000-0000-4000-8000-000000000001'
@@ -499,6 +507,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
     await testDb.delete(schema.documentCounters)
     await testDb.delete(schema.glEntries)
     await testDb.delete(schema.accountingSettings)
+    await testDb.delete(schema.taxTemplates)
     await testDb.delete(schema.chartOfAccounts)
     await testDb.delete(schema.fiscalYears)
     await testDb.delete(schema.saleItems)
@@ -875,6 +884,87 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const posted = await invoiceState()
     expect(posted.gl).toContainEqual(expect.objectContaining({ accountId: advanceId, credit: '0.236' }))
     expect(posted.customers.find(row => row.id === KWD.customerId)?.balance).toBe('0.472')
+  })
+
+  it.each([
+    { mode: 'exclusive', includedInPrice: false, tax: '7.000', total: '127.000' },
+    { mode: 'inclusive', includedInPrice: true, tax: '6.580', total: '120.000' },
+  ])('stores the screen total on create and edit with $mode tax templates', async ({ includedInPrice, tax, total }) => {
+    const [companyTemplate, itemTemplate] = await testDb.insert(schema.taxTemplates).values([
+      { tenantId: KWD.tenantId, name: 'Workshop VAT' },
+      { tenantId: KWD.tenantId, name: 'Parts VAT' },
+    ]).returning()
+    const [companyComponent, itemComponent] = await testDb.insert(schema.taxTemplateItems).values([
+      { tenantId: KWD.tenantId, taxTemplateId: companyTemplate.id, taxName: 'VAT', rate: '5', includedInPrice },
+      { tenantId: KWD.tenantId, taxTemplateId: itemTemplate.id, taxName: 'VAT', rate: '10', includedInPrice },
+      // The test connection bypasses RLS. Even here, a foreign component must not affect totals.
+      { tenantId: SAR.tenantId, taxTemplateId: itemTemplate.id, taxName: 'Foreign VAT', rate: '25', includedInPrice },
+    ]).returning()
+    await testDb.insert(schema.accountingSettings).values({
+      tenantId: KWD.tenantId,
+      defaultTaxTemplateId: companyTemplate.id,
+    })
+    await testDb.update(schema.items).set({ taxTemplateId: itemTemplate.id }).where(eq(schema.items.id, KWD.itemId))
+
+    const services = [{ serviceTypeId: KWD.serviceTypeId, hours: 1, rate: 100 }]
+    const parts = [{ itemId: KWD.itemId, quantity: 1, unitPrice: '22', discount: '2', taxTemplateId: itemTemplate.id }]
+    const screenTemplate = (template: typeof companyTemplate, component: typeof companyComponent) => ({
+      id: template.id,
+      name: template.name,
+      items: [{ ...component, taxComponentId: component.id, rate: Number(component.rate) }],
+    })
+    const screenInput = {
+      services,
+      parts,
+      currency: KWD.currency,
+      defaultTemplate: screenTemplate(companyTemplate, companyComponent),
+      templates: new Map([[itemTemplate.id, screenTemplate(itemTemplate, itemComponent)]]),
+    }
+    const screen = workOrderScreenTotals(screenInput)
+    expect(screen.total).toBe(total)
+    expect(screen.tax).toBe(tax)
+
+    const response = await createWorkOrder(workOrderRequest(KWD, { services, parts }))
+    expect(response.status).toBe(200)
+    const stored = await readWorkOrder(KWD)
+    expect(stored).toMatchObject({
+      subtotal: screen.subtotal,
+      total: screen.total,
+      taxAmount: screen.tax,
+      taxBreakdown: [{ amount: String(Number(tax)), includedInPrice }],
+    })
+
+    const [service] = await readServiceLines(KWD)
+    const [part] = await readPartLines(KWD)
+    const params = { params: Promise.resolve({ id: stored.id }) }
+    const editRequest = (kind: 'services' | 'parts', body: Record<string, unknown>) =>
+      new NextRequest(`http://localhost/api/work-orders/${stored.id}/${kind}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+
+    const editedServices = [{ ...services[0], rate: 105 }]
+    const serviceEdit = await updateWorkOrderService(editRequest('services', {
+      serviceId: service.id, hours: 1, rate: 105,
+    }), params)
+    expect(serviceEdit?.status).toBe(200)
+    expect((await readWorkOrder(KWD)).total).toBe(workOrderScreenTotals({
+      ...screenInput, services: editedServices,
+    }).total)
+
+    const partEdit = await updateWorkOrderPart(editRequest('parts', {
+      partId: part.id, quantity: 1, unitPrice: 24,
+    }), params)
+    expect(partEdit?.status).toBe(200)
+    const editedScreen = workOrderScreenTotals({
+      ...screenInput, services: editedServices, parts: [{ ...parts[0], unitPrice: '24' }],
+    })
+    expect(await readWorkOrder(KWD)).toMatchObject({
+      subtotal: editedScreen.subtotal,
+      total: editedScreen.total,
+      taxAmount: editedScreen.tax,
+    })
   })
 
   it('subtracts the discount from the rounded product and sums the stored lines', async () => {

@@ -92,6 +92,29 @@ const LAYAWAY = {
   createdAt: '2026-12-05T09:00:00.000Z',
 }
 
+
+/**
+ * A layaway of a wide amount: the list keeps every digit of it and groups
+ * the whole part the way the language writes it.
+ */
+const WIDE_LAYAWAY = {
+  id: 'layaway-2',
+  layawayNo: 'LW-2026-0008',
+  customerId: 'customer-2',
+  customerName: 'Ahmed Al-Sabah',
+  subtotal: '1234567.890',
+  taxAmount: '0.000',
+  total: '1234567.890',
+  depositAmount: '1234567.890',
+  paidAmount: '1234567.890',
+  balanceDue: '0.000',
+  status: 'active',
+  dueDate: '2026-12-25T00:00:00.000Z',
+  notes: null,
+  cancellationReason: null,
+  createdByName: 'Owner',
+  createdAt: '2026-12-06T09:00:00.000Z',
+}
 const mockFetch = jest.fn()
 
 beforeEach(() => {
@@ -99,7 +122,7 @@ beforeEach(() => {
   mockFetch.mockResolvedValue({
     ok: true,
     json: async () => ({
-      data: [LAYAWAY],
+      data: [LAYAWAY, WIDE_LAYAWAY],
       pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
     }),
   })
@@ -134,6 +157,27 @@ describe('layaway list — English contract', () => {
     expect(screen.getAllByText('Active').length).toBeGreaterThan(0)
   })
 
+
+  it('writes the dates of the layaway in the pattern and the clock of the tenant', async () => {
+    renderLayaways('en')
+
+    // The due date is a day of the business, and the created date carries the
+    // clock of the tenant: 09:00 UTC is 12:00 of Kuwait.
+    expect(await screen.findByText('20/12/2026')).toBeInTheDocument()
+    expect(screen.getByText('05/12/2026 12:00 PM')).toBeInTheDocument()
+    // The stored instant is never written as it is stored.
+    expect(screen.queryByText(/2026-12-05T09:00/)).toBeNull()
+  })
+
+  it('keeps the identifiers and the exact money of the layaway', async () => {
+    renderLayaways('en')
+
+    expect(await screen.findByText('LW-2026-0007')).toBeInTheDocument()
+    expect(screen.getByText('LW-2026-0008')).toBeInTheDocument()
+    expect(screen.getByText('Ahmed Al-Sabah')).toBeInTheDocument()
+    // The wide amount keeps every digit and is grouped by the language.
+    expect(screen.getAllByText('KWD 1,234,567.890').length).toBeGreaterThan(0)
+  })
   it('keeps every column on phones instead of hiding the due date and created columns', async () => {
     renderLayaways('en')
 
@@ -167,6 +211,15 @@ describe('layaway list — Arabic render', () => {
     expect(screen.getAllByText('نشط').length).toBeGreaterThan(0)
   })
 
+
+  it('writes the dates of the layaway in Arabic with the digits of the product', async () => {
+    renderLayaways('ar')
+
+    expect(await screen.findByText('20/12/2026')).toBeInTheDocument()
+    expect(screen.getByText('05/12/2026 12:00 م')).toBeInTheDocument()
+    // The digits of the product are the Latin ones (decision D1).
+    expect(screen.queryByText(/٠٥/)).toBeNull()
+  })
   it('keeps the customer name, the layaway number and the monetary text untouched', async () => {
     renderLayaways('ar')
 

@@ -2,8 +2,16 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
+import { moneyInputStep, mulMoney, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
+import {
+  aggregateTaxBreakdownForCurrency,
+  calculateItemTaxForCurrency,
+  type ResolvedTaxTemplate,
+  type TaxBreakdownItem,
+} from '@/lib/utils/tax-template'
+import { computePosTotal } from '@/lib/pos/cart-money'
 import { Search, Plus, Minus, Trash2, CreditCard, Banknote, X, CheckCircle, ShoppingBag, Pause, Play, Clock, Package, RotateCcw, Loader2, Warehouse } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -62,6 +70,8 @@ interface Item {
   supplierPartNumber: string | null
   alternatePartNumbers: string[] | null
   categoryId: string | null
+  /** The template of the item, the way the route of the sale reads it. */
+  taxTemplateId: string | null
 }
 
 interface Category {
@@ -76,11 +86,14 @@ interface CartItem {
   quantity: number
   unitPrice: number
   total: number
+  /** The template of the item, the way the route of the sale reads it. */
+  taxTemplateId: string | null
 }
 
 interface Customer {
   id: string
   name: string
+  taxExempt?: boolean
   phone: string | null
 }
 
@@ -134,6 +147,16 @@ interface SaleForReturn {
 
 // Maximum items to load for POS (prevents performance issues with large inventories)
 const POS_ITEMS_LIMIT = 200
+
+/**
+ * The total of a line of the cart, the way the route of the sale computes it: the
+ * price times the quantity, rounded once at the decimals of the currency
+ * (`src/app/api/sales/route.ts`). A product of floats is a total the route never
+ * carries: two lines of 2.300 at 0.255 are 0.587 each and 1.174 together.
+ */
+function lineTotalOf(quantity: number, unitPrice: number, currency: string): number {
+  return moneyNumber(mulMoney(amountTextOf(unitPrice), amountTextOf(quantity), currency), currency)
+}
 
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
@@ -190,6 +213,9 @@ export default function POSPage() {
   // The words of the refusals of the shift are the words of the product: the register
   // is read in Arabic and in English, like the other POS client.
   const t = useTranslations('posCheckout')
+  // Station 2.7d: the values of the register are read through the shared
+  // formatting layer.
+  const formatting = useFormatting({ channel: 'receipt' })
 
   // Modal states
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -242,8 +268,12 @@ export default function POSPage() {
   const [warningBypassed, setWarningBypassed] = useState(false)
 
   // Issue #1: Tenant tax settings
-  const [tenantTaxRate, setTenantTaxRate] = useState(0)
-  const [tenantTaxInclusive, setTenantTaxInclusive] = useState(false)
+  // The tax context of the company (review round 2, P2-6): the templates that
+  // price the lines of the cart, the way the route of the sale prices them.
+  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
+  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+  // Checkout waits until the register can read the company's tax context.
+  const [taxContextStatus, setTaxContextStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
 
   // Warn user if they try to leave with items in cart
   useUnsavedChangesWarning(cart.length > 0, 'You have items in your cart. Are you sure you want to leave?')
@@ -361,27 +391,52 @@ export default function POSPage() {
     }
   }, [])
 
-  // Issue #1: Fetch tenant tax settings
-  const fetchTenantSettings = useCallback(async () => {
+  /**
+   * The tax context of the company (review round 2, P2-6).
+   *
+   * The route of the sale prices a line with the template of its item, else
+   * with the default template of the company. The old setting of the tenant
+   * (a rate, a flag of inclusiveness) is not what the route reads, so a
+   * screen that priced the cart with it sent a total the route refused.
+   */
+  const fetchTaxContext = useCallback(async () => {
+    setTaxContextStatus('loading')
     try {
-      const res = await fetch('/api/tenant')
-      if (res.ok) {
-        const data = await res.json()
-        setTenantTaxRate(parseFloat(data.taxRate || '0') / 100)
-        setTenantTaxInclusive(data.taxInclusive || false)
+      const res = await fetch('/api/sales/tax-context')
+      if (!res.ok) throw new Error('Tax context unavailable')
+      const data = await res.json()
+      const map = new Map<string, ResolvedTaxTemplate>()
+      const list: Array<{ id: string; name: string; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> =
+        data.templates
+      if (!Array.isArray(list)) throw new Error('Invalid tax context')
+      for (const template of list) {
+        map.set(template.id, {
+          id: template.id,
+          name: template.name,
+          items: template.items.map((component) => ({
+            taxComponentId: component.id ?? null,
+            taxName: component.taxName,
+            rate: Number(component.rate),
+            accountId: component.accountId,
+            includedInPrice: component.includedInPrice,
+          })),
+        })
       }
-    } catch (error) {
-      console.error('Error fetching tenant settings:', error)
+      setTaxTemplatesMap(map)
+      setDefaultTaxTemplate(map.get(data.defaultTemplateId) ?? null)
+      setTaxContextStatus('ready')
+    } catch {
+      setTaxContextStatus('failed')
     }
   }, [])
 
   useEffect(() => {
     // Only fetch when warehouse profile is ready
     if (warehouseLoading || needsSetup) return
-    Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTenantSettings()])
+    Promise.all([fetchItems(), fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchTaxContext()])
       .finally(() => setLoading(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTenantSettings, warehouseLoading, needsSetup, posWarehouse])
+  }, [fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchTaxContext, warehouseLoading, needsSetup, posWarehouse?.id])
 
   // Station 1.8: the open shift of the cashier is read from the server. A
   // request that names no shift while a shift of the cashier is open is
@@ -569,7 +624,8 @@ export default function POSPage() {
             name: cartItem.name,
             quantity: adjustedQty,
             unitPrice: cartItem.unitPrice,
-            total: adjustedQty * cartItem.unitPrice,
+            total: lineTotalOf(adjustedQty, cartItem.unitPrice, currencyCode),
+            taxTemplateId: cartItem.taxTemplateId ?? null,
           })
           if (item.trackStock && adjustedQty < cartItem.quantity) {
             toast.warning(`${cartItem.name}: quantity adjusted to ${adjustedQty} (stock limited)`)
@@ -902,7 +958,7 @@ export default function POSPage() {
         // Decrease quantity (more negative)
         setCart(cart.map(c =>
           c.cartLineId === existing.cartLineId
-            ? { ...c, quantity: c.quantity - 1, total: (c.quantity - 1) * c.unitPrice }
+            ? { ...c, quantity: c.quantity - 1, total: lineTotalOf(c.quantity - 1, c.unitPrice, currencyCode) }
             : c
         ))
       } else {
@@ -913,7 +969,8 @@ export default function POSPage() {
           name: formatItemLabel(item),
           quantity: -1, // Negative for return
           unitPrice: price,
-          total: -price, // Negative total
+          total: lineTotalOf(-1, price, currencyCode), // Negative total
+          taxTemplateId: item.taxTemplateId ?? null,
         }])
         toast.success(`${item.name} added for return`)
       }
@@ -946,7 +1003,7 @@ export default function POSPage() {
     if (existing) {
       setCart(cart.map(c =>
         c.cartLineId === existing.cartLineId
-          ? { ...c, quantity: c.quantity + 1, total: (c.quantity + 1) * c.unitPrice }
+          ? { ...c, quantity: c.quantity + 1, total: lineTotalOf(c.quantity + 1, c.unitPrice, currencyCode) }
           : c
       ))
     } else {
@@ -956,7 +1013,8 @@ export default function POSPage() {
         name: formatItemLabel(item),
         quantity: 1,
         unitPrice: price,
-        total: price,
+        total: lineTotalOf(1, price, currencyCode),
+        taxTemplateId: item.taxTemplateId ?? null,
       }])
       toast.success(`${item.name} added to cart`)
     }
@@ -1004,7 +1062,7 @@ export default function POSPage() {
 
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, quantity: newQty, total: newQty * c.unitPrice }
+        ? { ...c, quantity: newQty, total: lineTotalOf(newQty, c.unitPrice, currencyCode) }
         : c
     ))
   }
@@ -1024,7 +1082,7 @@ export default function POSPage() {
     }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, unitPrice: newPrice, total: c.quantity * newPrice }
+        ? { ...c, unitPrice: newPrice, total: lineTotalOf(c.quantity, newPrice, currencyCode) }
         : c
     ))
   }
@@ -1102,6 +1160,9 @@ export default function POSPage() {
       quantity: -Math.abs(parseFloat(item.quantity)), // Negative for return
       unitPrice: parseFloat(item.unitPrice),
       total: -Math.abs(parseFloat(item.total)), // Negative total
+      // A return keeps the tax of the line of the original sale; the screen
+      // does not price a return.
+      taxTemplateId: null,
     }))
 
     setCart(returnItems)
@@ -1147,23 +1208,72 @@ export default function POSPage() {
     }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, quantity: newQty, total: newQty * c.unitPrice }
+        ? { ...c, quantity: newQty, total: lineTotalOf(newQty, c.unitPrice, currencyCode) }
         : c
     ))
   }
 
-  const subtotal = cart.reduce((sum, item) => sum + item.total, 0)
-  // Issue #1: Calculate tax from tenant settings
-  let tax = 0
-  if (tenantTaxRate > 0 && !isReturnMode) {
-    if (tenantTaxInclusive) {
-      tax = subtotal - (subtotal / (1 + tenantTaxRate))
-    } else {
-      tax = subtotal * tenantTaxRate
-    }
-    tax = Math.round(tax * 100) / 100
-  }
-  const total = tenantTaxInclusive ? subtotal : subtotal + tax
+  // The route of the sale rounds the total of every line at the decimals of the
+  // currency and adds the rounded lines, then refuses a subtotal or a total that
+  // is not the one it computed: the register adds the lines the same way.
+  const subtotalText = sumMoney(cart.map(item => amountTextOf(item.total)), currencyCode)
+  const subtotal = moneyNumber(subtotalText, currencyCode)
+  // The tax of the cart, read the way the route of the sale reads it
+  // (review round 2, P2-6): the templates of the company decide the tax of
+  // every line, and the route applies the template of the company when the
+  // screen sends no breakdown. A screen that priced the cart with the old
+  // setting of the tenant (a rate of zero) sent 1.000 for a line the route
+  // priced at 1.050, and the route refused the sale.
+  const salePaymentBlocked = !isReturnMode && taxContextStatus !== 'ready'
+  const pricedWithTemplates = taxContextStatus === 'ready' && !isReturnMode
+  const lineTaxes: Array<{
+    taxAmount: number
+    taxRate: number
+    taxTemplateId: string | null
+    taxBreakdown: TaxBreakdownItem[] | null
+  }> = pricedWithTemplates
+    ? cart.map((item) => {
+        // The route of the sale prices a line with the template of its item,
+        // and with the template of the company when the item has none. The
+        // register prices the line the same way, so the total it sends is the
+        // total the route computes (review round 2, P2-6).
+        // The template of the line is the template of its item: the line
+        // carries it, or the catalogue of the register carries it.
+        const templateId =
+          item.taxTemplateId ??
+          items.find((catalogueItem) => catalogueItem.id === item.itemId)?.taxTemplateId ??
+          null
+        const template =
+          (templateId ? taxTemplatesMap.get(templateId) : undefined) ?? defaultTaxTemplate
+        const result = calculateItemTaxForCurrency(
+          amountTextOf(item.total),
+          currencyCode,
+          template,
+          selectedCustomer?.taxExempt === true,
+        )
+        return {
+          taxAmount: result.totalTax,
+          taxRate: result.effectiveRate,
+          taxTemplateId: template?.id ?? null,
+          taxBreakdown: result.breakdown.length > 0 ? result.breakdown : null,
+        }
+      })
+    : []
+  const saleTaxBreakdown: TaxBreakdownItem[] = pricedWithTemplates
+    ? aggregateTaxBreakdownForCurrency(
+        lineTaxes.map((line) => line.taxBreakdown ?? []),
+        currencyCode,
+      )
+    : []
+  const taxText = sumMoney(
+    saleTaxBreakdown.map((component) => amountTextOf(component.amount)),
+    currencyCode,
+  )
+  const tax = moneyNumber(taxText, currencyCode)
+  const totalText = pricedWithTemplates
+    ? computePosTotal(subtotalText, saleTaxBreakdown, currencyCode)
+    : subtotalText
+  const total = moneyNumber(totalText, currencyCode)
 
   /**
    * The request the current cart would send to POST /api/sales.
@@ -1187,11 +1297,22 @@ export default function POSPage() {
       customerName: selectedCustomer?.name,
       vehiclePlate: selectedVehicle?.licensePlate,
       vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
-      cartItems: cart,
+      cartItems: cart.map((item, index) => ({
+        ...item,
+        // The tax of the line with its breakdown (review round 2, P1-2): the
+        // route stores the tax of every line, so a partial return of a line
+        // carries the tax of that line.
+        taxAmount: lineTaxes[index]?.taxAmount,
+        taxRate: lineTaxes[index]?.taxRate,
+        taxTemplateId: lineTaxes[index]?.taxTemplateId ?? undefined,
+        taxBreakdown: lineTaxes[index]?.taxBreakdown ?? undefined,
+      })),
       paymentMethod,
       subtotal,
       discount: 0,
       tax,
+      // The breakdown the route prices the total with.
+      taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
       total,
       amountPaid: effectiveCashCardPaid,
       creditAmount: creditUsed,
@@ -1283,6 +1404,7 @@ export default function POSPage() {
   }
 
   async function openPaymentModal() {
+    if (salePaymentBlocked) return
     // Fetch customer credit if customer is selected
     let credit = 0
     if (selectedCustomer?.id) {
@@ -1303,7 +1425,7 @@ export default function POSPage() {
   }
 
   async function completeSale() {
-    if (cart.length === 0) return
+    if (cart.length === 0 || salePaymentBlocked) return
 
     // Prevent double-submission
     if (processing) return
@@ -1708,10 +1830,10 @@ export default function POSPage() {
                 <div className="text-sm text-gray-500">{item.sku || '-'}</div>
                 <div className="mt-2 flex justify-between items-center">
                   <span className="font-bold text-blue-600">
-                    {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
+                    {currencyCode} {displayMoney(item.sellingPrice, currencyCode)}
                   </span>
                   <span className="text-xs text-gray-400">
-                    {item.trackStock ? `Available: ${parseFloat(item.availableStock).toFixed(0)}` : 'In Stock'}
+                    {item.trackStock ? `Available: ${formatting.formatCount(parseFloat(item.availableStock))}` : 'In Stock'}
                   </span>
                 </div>
               </button>
@@ -1964,6 +2086,15 @@ export default function POSPage() {
             </button>
           )}
 
+          {!isReturnMode && taxContextStatus === 'failed' && (
+            <div role="alert" className="pb-3 text-sm text-pp-danger">
+              {t('taxLookup.unavailable')}{' '}
+              <button type="button" className="min-h-[44px] xl:min-h-0 underline" onClick={fetchTaxContext}>
+                {t('taxLookup.retry')}
+              </button>
+            </div>
+          )}
+
           <div className={`grid ${isReturnMode ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
             <button
               onClick={clearCart}
@@ -1987,7 +2118,7 @@ export default function POSPage() {
               className={`py-3 text-white rounded disabled:opacity-50 ${
                 isReturnMode ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
               }`}
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || salePaymentBlocked}
             >
               {isReturnMode ? 'Process Return' : 'Pay'}
             </button>
@@ -2381,7 +2512,7 @@ export default function POSPage() {
               </button>
               <button
                 onClick={completeSale}
-                disabled={processing || (isReturnMode && refundMethod === 'credit' && !selectedCustomer)}
+                disabled={processing || salePaymentBlocked || (isReturnMode && refundMethod === 'credit' && !selectedCustomer)}
                 className={`flex-1 px-4 py-3 text-white rounded font-medium disabled:opacity-50 ${
                   isReturnMode
                     ? 'bg-red-600 hover:bg-red-700'
@@ -2468,11 +2599,11 @@ export default function POSPage() {
                     <div>
                       <div className="font-medium text-amber-700 dark:text-amber-500">{held.holdNumber}</div>
                       <div className="text-sm text-gray-500 dark:text-gray-400">
-                        {new Date(held.createdAt).toLocaleString()}
+                        {formatting.formatDateTime(held.createdAt)}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(parseFloat(held.subtotal), currencyCode)}</div>
+                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(held.subtotal, currencyCode)}</div>
                       <div className="text-xs text-gray-500 dark:text-gray-400">
                         {held.cartItems.length} item{held.cartItems.length !== 1 ? 's' : ''}
                       </div>
@@ -2775,14 +2906,14 @@ export default function POSPage() {
                     <div>
                       <div className="font-medium dark:text-white">{sale.invoiceNo}</div>
                       <div className="text-sm text-gray-500 dark:text-gray-400">
-                        {sale.customer?.name || 'Walk-in'} • {new Date(sale.createdAt).toLocaleDateString()}
+                        {sale.customer?.name || 'Walk-in'} • {formatting.formatCivilDate(sale.createdAt)}
                       </div>
                       <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                         {sale.items?.length || 0} item{(sale.items?.length || 0) !== 1 ? 's' : ''}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}</div>
+                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(sale.total, currencyCode)}</div>
                     </div>
                   </div>
                 </button>

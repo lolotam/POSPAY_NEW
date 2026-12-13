@@ -22,9 +22,13 @@ import {
   MessageSquare,
   Settings,
   ArrowRight,
+  Activity,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatDistanceToNow } from 'date-fns'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
+import { parseInstant } from '@/i18n/formatting'
+import { Button } from './button'
 
 // ============================================
 // TYPES
@@ -94,18 +98,36 @@ const typeColors: Record<TimelineItemType, string> = {
 
 interface TimelineItemProps {
   item: TimelineItemData
+  /**
+   * The distance of the item to the moment of the list (station 2.7).
+   *
+   * The list reads it once and hands it to every row, so the rows of one
+   * list never show two different distances.
+   */
+  timeAgo: string
   isLast?: boolean
   showLine?: boolean
 }
 
-function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemProps) {
+function TimelineItem({ item, timeAgo, isLast = false, showLine = true }: TimelineItemProps) {
   const t = useTranslations('ui')
   const Icon = typeIcons[item.type] || Circle
   const colorClass = typeColors[item.type] || typeColors.default
 
-  const timestamp = typeof item.timestamp === 'string' ? new Date(item.timestamp) : item.timestamp
-  const timeAgo = formatDistanceToNow(timestamp, { addSuffix: true })
-  const dateTimeAttr = Number.isNaN(timestamp.getTime()) ? undefined : timestamp.toISOString()
+  // The instant of the row, read by the one parser of the instants (station
+  // 2.7): the attribute of `<time>` has to name the same moment the text of
+  // the row shows, whatever the zone of the machine that renders it. A text
+  // without a zone is not an instant, so it is read the way the shared layer
+  // reads it: the attribute is left out instead of naming a moment of the
+  // zone of the machine, which differs between the server and the browser
+  // (review round 2, P3-11).
+  const instant =
+    typeof item.timestamp === 'string'
+      ? parseInstant(item.timestamp)
+      : Number.isNaN(item.timestamp.getTime())
+        ? null
+        : item.timestamp
+  const dateTimeAttr = instant ? instant.toISOString() : undefined
 
   return (
     <SdkTimelineItem
@@ -193,6 +215,7 @@ function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemPro
 
 export interface TimelineProps {
   items: TimelineItemData[]
+  referenceTime?: Date
   className?: string
   showLine?: boolean
   maxItems?: number
@@ -201,12 +224,17 @@ export interface TimelineProps {
 
 export function Timeline({
   items,
+  referenceTime,
   className,
   showLine = true,
   maxItems,
   emptyMessage,
 }: TimelineProps) {
   const t = useTranslations('ui')
+  // One context and one moment for the whole list (station 2.7): every row
+  // is measured from the same instant, in the language of the screen.
+  const listReferenceTime = useListReferenceTime(items)
+  const formatting = useFormatting({ referenceTime: referenceTime ?? listReferenceTime })
   const resolvedEmptyMessage = emptyMessage ?? t('timeline.empty')
   const displayItems = maxItems ? items.slice(0, maxItems) : items
   const hasMore = maxItems && items.length > maxItems
@@ -227,6 +255,7 @@ export function Timeline({
           <TimelineItem
             key={item.id}
             item={item}
+            timeAgo={formatting.formatRelativeTime(item.timestamp)}
             isLast={index === displayItems.length - 1}
             showLine={showLine}
           />
@@ -337,6 +366,9 @@ export interface ActivityListProps {
 
 export function ActivityList({ items, className, maxItems = 10 }: ActivityListProps) {
   const t = useTranslations('ui')
+  // One context and one moment for the whole list (station 2.7).
+  const referenceTime = useListReferenceTime(items)
+  const formatting = useFormatting({ referenceTime })
   const displayItems = items.slice(0, maxItems)
 
   if (items.length === 0) {
@@ -348,38 +380,45 @@ export function ActivityList({ items, className, maxItems = 10 }: ActivityListPr
   }
 
   return (
-    <ul className={cn('space-y-2', className)}>
-      {displayItems.map((item) => {
-        const timestamp = typeof item.timestamp === 'string' ? new Date(item.timestamp) : item.timestamp
-        const timeAgo = formatDistanceToNow(timestamp, { addSuffix: true })
+    <div className={cn('space-y-2', className)}>
+      <SdkTimeline aria-label={t('timeline.label')} className="flex flex-col">
+        {displayItems.map((item) => {
+          const timeAgo = formatting.formatRelativeTime(item.timestamp)
 
-        return (
-          <li key={item.id} className="flex items-start gap-3 text-pp-sm">
-            {item.icon && (
-              <span className="flex-shrink-0 w-5 h-5 rounded-full bg-pp-surface-2 flex items-center justify-center text-pp-fg-muted">
-                {item.icon}
-              </span>
-            )}
-            <div className="flex-1 min-w-0">
-              <p className="text-pp-fg-soft">
-                <span className="font-medium text-pp-fg">{item.user}</span>{' '}
-                {item.action}
-              </p>
-              <p className="text-pp-xs text-pp-fg-muted">{timeAgo}</p>
-            </div>
-          </li>
-        )
-      })}
+          return (
+            <SdkTimelineItem
+              key={item.id}
+              value={item.id}
+              className="grid grid-cols-[1.25rem_1fr] gap-x-3 items-start"
+            >
+              <div className="col-start-1 row-start-1">
+                <SdkTimelineMarker className="flex h-5 w-5 items-center justify-center rounded-full bg-pp-surface-2 text-pp-fg-muted">
+                  {item.icon ?? <Activity size={12} aria-hidden="true" />}
+                </SdkTimelineMarker>
+              </div>
+              <div className="col-start-2 row-start-1 min-w-0">
+                <SdkTimelineTitle className="text-pp-sm text-pp-fg-soft">
+                  <span className="font-medium text-pp-fg">{item.user}</span>{' '}
+                  {item.action}
+                </SdkTimelineTitle>
+                <SdkTimelineTime className="text-pp-xs text-pp-fg-muted">{timeAgo}</SdkTimelineTime>
+              </div>
+            </SdkTimelineItem>
+          )
+        })}
+      </SdkTimeline>
       {items.length > maxItems && (
-        <li className="text-center">
-          <button
+        <div className="text-center">
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             className="text-pp-sm text-pp-accent hover:text-pp-accent-hover min-h-[44px] xl:min-h-0 px-2"
           >
             {t('timeline.viewAll')}
-          </button>
-        </li>
+          </Button>
+        </div>
       )}
-    </ul>
+    </div>
   )
 }

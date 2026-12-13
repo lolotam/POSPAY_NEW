@@ -728,27 +728,35 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
   })
 
   it.each([
-    { scenario: 'document discount and exclusive tax', inclusiveTax: 0, tax: 0.55, revenue: '11.000' },
-    { scenario: 'mixed inclusive and exclusive taxes', inclusiveTax: 0.2, tax: 0.75, revenue: '10.800' },
-  ])('computes the total with $scenario (F1)', async ({ inclusiveTax, tax, revenue }) => {
-    const taxBreakdown = [
-      { taxName: 'Exclusive', rate: 5, amount: 0.55, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
-      ...(inclusiveTax ? [{ taxName: 'Inclusive', rate: 2, amount: inclusiveTax, includedInPrice: true, accountId: KWD_LEDGER.accounts.payable }] : []),
-    ]
-    const response = await postFilSale({ discount: 1.239, tax, taxBreakdown, total: 11.55, amountPaid: 11.55 })
+    { scenario: 'document discount and exclusive tax', mixed: false, tax: '0.550', total: '11.550', revenue: '11.000' },
+    { scenario: 'mixed inclusive and exclusive taxes', mixed: true, tax: '0.755', total: '11.539', revenue: '10.784' },
+  ])('computes the total with $scenario (F1)', async ({ mixed, tax, total, revenue }) => {
+    const [template] = await testDb.insert(schema.taxTemplates).values({ tenantId: KWD_TENANT_ID, name: 'Default VAT' }).returning()
+    const component = { tenantId: KWD_TENANT_ID, taxTemplateId: template.id, accountId: KWD_LEDGER.accounts.payable }
+    await testDb.insert(schema.taxTemplateItems).values([
+      { ...component, taxName: 'Exclusive', rate: '5', includedInPrice: false },
+      ...(mixed ? [{ ...component, taxName: 'Inclusive', rate: '2', includedInPrice: true }] : []),
+    ])
+    await testDb.update(schema.accountingSettings).set({ defaultTaxTemplateId: template.id })
+      .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId))
+
+    const response = await postFilSale({ discount: 1.239, tax, total, amountPaid: total })
     expect(response.status).toBe(200)
     const [sale] = await testDb.select().from(schema.sales)
     expect(sale.subtotal).toBe('12.239')
     expect(sale.discountAmount).toBe('1.239')
-    expect(sale.taxAmount).toBe(tax === 0.55 ? '0.550' : '0.750')
-    expect(sale.total).toBe('11.550')
-    expect(sale.taxBreakdown).toEqual(taxBreakdown.map(row => ({ ...row, amount: String(row.amount) })))
+    expect(sale.taxAmount).toBe(tax)
+    expect(sale.total).toBe(total)
+    expect(sale.taxBreakdown).toEqual([
+      ...(mixed ? [{ taxName: 'Inclusive', rate: 2, amount: '0.216', includedInPrice: true, accountId: KWD_LEDGER.accounts.payable }] : []),
+      { taxName: 'Exclusive', rate: 5, amount: mixed ? '0.539' : '0.55', includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
+    ])
     expect(await ledgerRowsOf(KWD_LEDGER, 'sale', sale.id)).toEqual([
-      'cash 11.550/0.000',
+      `cash ${total}/0.000`,
       `income 0.000/${revenue}`,
-      `payable 0.000/${sale.taxAmount}`,
-      'receivable 0.000/11.550',
-      'receivable 11.550/0.000',
+      `payable 0.000/${tax}`,
+      `receivable 0.000/${total}`,
+      `receivable ${total}/0.000`,
     ])
   })
 
@@ -986,7 +994,14 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(lines.map((line) => line.total)).toEqual(['0.005', '2.470'])
   })
 
-  it('stores per-line client taxes by index for duplicate itemId lines and refunds the second line tax on return (F1)', async () => {
+  it('ignores forged line taxes for duplicate items and refunds the authoritative tax of the second line (F1)', async () => {
+    const [template] = await testDb.insert(schema.taxTemplates).values({ tenantId: KWD_TENANT_ID, name: 'Default 10%' }).returning()
+    await testDb.insert(schema.taxTemplateItems).values({
+      tenantId: KWD_TENANT_ID, taxTemplateId: template.id, taxName: 'VAT', rate: '10',
+      includedInPrice: false, accountId: KWD_LEDGER.accounts.payable,
+    })
+    await testDb.update(schema.accountingSettings).set({ defaultTaxTemplateId: template.id })
+      .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId))
     const firstTax = [{ taxName: 'VAT 5%', rate: 5, amount: 0.05, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable }]
     const secondTax = [{ taxName: 'VAT 10%', rate: 10, amount: 0.2, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable }]
     const saleResponse = await postFilSale({
@@ -998,8 +1013,8 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       subtotal: 3,
       tax: 0.25,
       taxBreakdown: [...firstTax, ...secondTax],
-      total: 3.25,
-      amountPaid: 3.25,
+      total: 3.3,
+      amountPaid: 3.3,
     })
     expect(saleResponse.status).toBe(200)
     const sale = (await saleResponse.json()) as { id: string }
@@ -1009,8 +1024,8 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .from(schema.saleItems)
       .where(eq(schema.saleItems.saleId, sale.id))
       .orderBy(schema.saleItems.unitPrice)
-    expect(storedLines.map((line) => line.taxAmount)).toEqual(['0.050', '0.200'])
-    expect(storedLines.map((line) => line.taxRate)).toEqual(['5.00', '10.00'])
+    expect(storedLines.map((line) => line.taxAmount)).toEqual(['0.100', '0.200'])
+    expect(storedLines.map((line) => line.taxRate)).toEqual(['10.00', '10.00'])
 
     const returnResponse = await postFilSale({
       customerId: CUSTOMER_ID,

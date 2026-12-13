@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, Download, Upload } from 'lucide-react'
-import { usePaginatedData, useDateFormat } from '@/hooks'
+import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { CustomerFormModal } from '@/components/modals'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -144,7 +145,9 @@ export default function CustomersPage() {
             : t('business.retail.sellingModule')
   // The English contract lowercases the plural term; Arabic has no case.
   const customersLabel = locale === 'ar' ? customersTerm : customersTerm.toLowerCase()
-  const { fDate } = useDateFormat()
+  // Station 2.7d: the dates of the customer are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const [showModal, setShowModal] = useState(false)
@@ -425,7 +428,7 @@ export default function CustomersPage() {
                     <Field label={t('customers.mobileLabel')} value={selectedCustomer.mobilePhone} valueDir="ltr" />
                     <Field label={t('customers.cityLabel')} value={selectedCustomer.city} />
                     <Field label={t('customers.taxIdLabel')} value={selectedCustomer.taxId} valueDir="ltr" />
-                    <Field label={t('customers.creditLimitLabel')} value={selectedCustomer.creditLimit ? displayMoney(parseFloat(selectedCustomer.creditLimit), currency, { symbol: true }) : null} />
+                    <Field label={t('customers.creditLimitLabel')} value={selectedCustomer.creditLimit ? displayMoney(selectedCustomer.creditLimit, currency, { symbol: true }) : null} />
                   </FieldGrid>
                 </SectionCard>
 
@@ -488,9 +491,9 @@ export default function CustomersPage() {
                             <StatusBadge status={sale.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-pp-fg">{displayMoney(parseFloat(sale.total), currency, { symbol: true })}</span>
+                            <span className="font-medium text-pp-fg">{displayMoney(sale.total, currency, { symbol: true })}</span>
                             <span className="text-xs text-pp-fg-muted">
-                              {fDate(sale.createdAt)}
+                              {formatting.formatCivilDate(sale.createdAt)}
                             </span>
                             <ExternalLink size={14} className="text-pp-fg-muted opacity-0 group-hover:opacity-100 transition-opacity" />
                           </div>
@@ -531,9 +534,9 @@ export default function CustomersPage() {
                             <StatusBadge status={wo.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-pp-fg">{displayMoney(parseFloat(wo.grandTotal || '0'), currency, { symbol: true })}</span>
+                            <span className="font-medium text-pp-fg">{displayMoney(wo.grandTotal || '0', currency, { symbol: true })}</span>
                             <span className="text-xs text-pp-fg-muted">
-                              {fDate(wo.createdAt)}
+                              {formatting.formatCivilDate(wo.createdAt)}
                             </span>
                             <ExternalLink size={14} className="text-pp-fg-muted opacity-0 group-hover:opacity-100 transition-opacity" />
                           </div>
@@ -571,9 +574,9 @@ export default function CustomersPage() {
                             <StatusBadge status={est.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-pp-fg">{displayMoney(parseFloat(est.grandTotal || '0'), currency, { symbol: true })}</span>
+                            <span className="font-medium text-pp-fg">{displayMoney(est.grandTotal || '0', currency, { symbol: true })}</span>
                             <span className="text-xs text-pp-fg-muted">
-                              {fDate(est.createdAt)}
+                              {formatting.formatCivilDate(est.createdAt)}
                             </span>
                             <ExternalLink size={14} className="text-pp-fg-muted opacity-0 group-hover:opacity-100 transition-opacity" />
                           </div>

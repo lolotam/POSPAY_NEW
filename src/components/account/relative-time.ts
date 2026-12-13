@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback } from 'react'
-import { useLocale, useTranslations } from 'next-intl'
-import { intlLocaleOf } from '@/i18n/config'
+import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { parseInstant } from '@/i18n/formatting'
 
 /**
  * The relative time of a moment, in the language of the screen.
@@ -11,17 +12,25 @@ import { intlLocaleOf } from '@/i18n/config'
  * minute reads "now", under an hour reads the minutes, under a day the
  * hours, under a week the days, and anything older reads an absolute date.
  * The words live in the account namespace, next to the other account words.
+ *
  * The moment the distance is measured from is passed in, so a test can pin
- * the clock instead of reading the wall clock.
+ * the clock instead of reading the wall clock; a list that states none reads
+ * the clock of the screen, so every row of the list is measured from the
+ * same instant (station 2.7).
+ *
+ * The absolute date is read through the shared layer, in the language and in
+ * the effective zone of the presentation.
  */
 export function useRelativeTime() {
   const t = useTranslations('account')
-  const locale = useLocale()
+  const formatting = useFormatting()
 
   return useCallback(
-    (date: string, now: Date): string => {
-      const moment = new Date(date)
-      const diff = now.getTime() - moment.getTime()
+    (date: string, now?: Date): string => {
+      const reference = now ?? formatting.context.referenceTime
+      const moment = parseInstant(date)
+      if (!moment) return '-'
+      const diff = reference.getTime() - moment.getTime()
 
       if (diff < 60000) return t('common.time.justNow')
       if (diff < 3600000) {
@@ -36,8 +45,8 @@ export function useRelativeTime() {
         const count = Math.floor(diff / 86400000)
         return t('common.time.daysAgo', { count, countText: String(count) })
       }
-      return moment.toLocaleDateString(intlLocaleOf(locale))
+      return formatting.formatCivilDate(moment)
     },
-    [t, locale],
+    [t, formatting],
   )
 }

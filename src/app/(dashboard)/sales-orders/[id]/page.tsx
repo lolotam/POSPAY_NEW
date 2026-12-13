@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
+import { addMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { amountTextOf, displayMoney, moneyNumber } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -16,7 +17,7 @@ import { CancellationReasonModal, ItemModal, CreateSalesInvoiceModal, CustomerFo
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatDate } from '@/lib/utils/date-format'
+
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { formatItemLabel, buildItemSearchOption } from '@/lib/utils/item-display'
@@ -83,6 +84,21 @@ interface SalesOrder {
   linkedInvoices: LinkedInvoice[]
 }
 
+/**
+ * The total of a line, the way the route of the order computes it: the subtotal
+ * of the line is rounded at the decimals of the currency, the discount is taken
+ * off and the tax is added (`src/app/api/sales-orders/[id]/route.ts`).
+ */
+function lineTotalOf(
+  item: { quantity: number; unitPrice: number; discount: number; taxAmount: number },
+  currency: string,
+): number {
+  const subtotal = mulMoney(amountTextOf(item.unitPrice), amountTextOf(item.quantity), currency)
+  const discount = roundMoney(amountTextOf(Math.max(0, item.discount || 0)), currency)
+  const tax = roundMoney(amountTextOf(Math.max(0, item.taxAmount || 0)), currency)
+  return moneyNumber(addMoney(subMoney(subtotal, discount, currency), tax, currency), currency)
+}
+
 interface Item {
   id: string
   name: string
@@ -142,6 +158,9 @@ interface EditableItem {
 
 export default function SalesOrderDetailPage() {
   const t = useTranslations('sales')
+  // Station 2.7d: the dates of the order are read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const locale = useLocale()
   const params = useParams()
   const id = params.id as string
@@ -599,17 +618,20 @@ export default function SalesOrderDetailPage() {
         itemBarcode: option.data?.barcode as string || null,
         itemPartNumber: (option.data?.oemPartNumber || option.data?.sku || option.data?.pluCode) as string || null,
         unitPrice: sellingPrice,
-        total: newItems[index].quantity * sellingPrice - newItems[index].discount + newItems[index].taxAmount,
       }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     } else if (field === 'quantity') {
       const qty = parseFloat(String(value)) || 0
-      newItems[index] = { ...newItems[index], quantity: qty, total: qty * newItems[index].unitPrice - newItems[index].discount + newItems[index].taxAmount }
+      newItems[index] = { ...newItems[index], quantity: qty }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     } else if (field === 'unitPrice') {
       const price = parseFloat(String(value)) || 0
-      newItems[index] = { ...newItems[index], unitPrice: price, total: newItems[index].quantity * price - newItems[index].discount + newItems[index].taxAmount }
+      newItems[index] = { ...newItems[index], unitPrice: price }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     } else if (field === 'discount') {
       const disc = parseFloat(String(value)) || 0
-      newItems[index] = { ...newItems[index], discount: disc, total: newItems[index].quantity * newItems[index].unitPrice - disc + newItems[index].taxAmount }
+      newItems[index] = { ...newItems[index], discount: disc }
+      newItems[index].total = lineTotalOf(newItems[index], currency)
     }
     setEditingItems(newItems)
     setHasUnsavedChanges(true)
@@ -636,8 +658,8 @@ export default function SalesOrderDetailPage() {
         itemBarcode: item.barcode || null,
         itemPartNumber: item.oemPartNumber || item.pluCode || null,
         unitPrice: sellingPrice,
-        total: newItems[pendingItemRowIndex].quantity * sellingPrice,
       }
+      newItems[pendingItemRowIndex].total = lineTotalOf(newItems[pendingItemRowIndex], currency)
       setEditingItems(newItems)
       setHasUnsavedChanges(true)
     }
@@ -652,7 +674,9 @@ export default function SalesOrderDetailPage() {
 
   // Computed
   const totalQty = editingItems.reduce((sum, item) => sum + item.quantity, 0)
-  const totalAmount = editingItems.reduce((sum, item) => sum + item.total, 0)
+  // The route adds the rounded lines, so the screen adds them the same way: a
+  // total of floats is a total the order never carries.
+  const totalAmount = sumMoney(editingItems.map(item => amountTextOf(item.total)), currency)
 
   if (loading) {
     return <PageLoading text={t('salesOrderDetail.loading')} />
@@ -1028,7 +1052,7 @@ export default function SalesOrderDetailPage() {
                   ) : (
                     <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded flex items-center gap-2">
                       <Calendar size={14} className="text-pp-fg-muted" />
-                      {order.expectedDeliveryDate ? formatDate(order.expectedDeliveryDate) : t('salesOrderDetail.notSet')}
+                      {order.expectedDeliveryDate ? formatting.formatDateTime(order.expectedDeliveryDate) : t('salesOrderDetail.notSet')}
                     </div>
                   )}
                 </div>
@@ -1221,7 +1245,7 @@ export default function SalesOrderDetailPage() {
                           className="flex-1"
                         >
                           <span className="text-sm font-medium text-pp-primary">{invoice.invoiceNo}</span>
-                          <span className="text-xs text-pp-fg-muted ms-2">{formatDate(invoice.createdAt)}</span>
+                          <span className="text-xs text-pp-fg-muted ms-2">{formatting.formatDateTime(invoice.createdAt)}</span>
                         </Link>
                         <div className="flex items-center gap-3">
                           <span className={`text-xs px-2 py-0.5 rounded ${
@@ -1278,7 +1302,7 @@ export default function SalesOrderDetailPage() {
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
               <p className="text-sm font-medium text-pp-danger">{t('salesOrderDetail.cancellationReason')}</p>
               <p className="text-sm text-pp-danger mt-1">{order.cancellationReason}</p>
-              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">{t('salesOrderDetail.cancelledOn', { date: formatDate(order.cancelledAt) })}</p>}
+              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">{t('salesOrderDetail.cancelledOn', { date: formatting.formatDateTime(order.cancelledAt) })}</p>}
             </div>
           )}
         </div>
@@ -1293,12 +1317,12 @@ export default function SalesOrderDetailPage() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryCreatedOn')}</span>
-              <span className="text-pp-fg">{formatDate(order.createdAt)}</span>
+              <span className="text-pp-fg">{formatting.formatDateTime(order.createdAt)}</span>
             </div>
             {order.confirmedAt && (
               <div className="flex justify-between text-sm">
                 <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryConfirmedOn')}</span>
-                <span className="text-pp-fg">{formatDate(order.confirmedAt)}</span>
+                <span className="text-pp-fg">{formatting.formatDateTime(order.confirmedAt)}</span>
               </div>
             )}
             <div className="flex justify-between text-sm">
@@ -1308,13 +1332,13 @@ export default function SalesOrderDetailPage() {
             {order.expectedDeliveryDate && (
               <div className="flex justify-between text-sm">
                 <span className="text-pp-fg-muted">{t('salesOrderDetail.summaryExpectedDelivery')}</span>
-                <span className="text-pp-fg">{formatDate(order.expectedDeliveryDate)}</span>
+                <span className="text-pp-fg">{formatting.formatDateTime(order.expectedDeliveryDate)}</span>
               </div>
             )}
             <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
               <span className="text-pp-fg">{t('salesOrderDetail.summaryTotal')}</span>
-              <span className="text-pp-fg">{displayMoney(parseFloat(order.total), currency)}</span>
+              <span className="text-pp-fg">{displayMoney(order.total, currency)}</span>
             </div>
           </div>
         </div>

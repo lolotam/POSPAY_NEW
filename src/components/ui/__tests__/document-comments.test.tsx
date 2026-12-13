@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
-import { renderWithIntl } from '@/test-utils/intl'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
+import { FormattingClockProvider } from '@/components/i18n/FormattingClockProvider'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next-auth/react', () => ({ useSession: jest.fn() }))
@@ -307,5 +308,110 @@ describe('DocumentCommentsAndActivity', () => {
     expect(commentsTab).toHaveFocus()
     await user.keyboard(' ')
     expect(await screen.findByText('First note')).toBeInTheDocument()
+  })
+})
+
+/**
+ * Station 2.7 (2.7c, T029) — the relative time of the comments.
+ *
+ * The wording of the language of the screen and one reference for the whole
+ * list: a list never shows two different "three minutes ago".
+ */
+describe('the relative time of the comments', () => {
+  const CLOCK = new Date('2026-01-02T09:00:00Z')
+
+  const recentComments = [
+    {
+      id: 'c1',
+      content: 'First note',
+      createdAt: '2026-01-02T08:57:00.000Z',
+      userId: 'u1',
+      user: { fullName: 'Ada Owner' },
+    },
+  ]
+
+  function renderCommentsWithClock(locale: 'ar' | 'en' = 'en') {
+    return render(
+      <IntlTestProvider locale={locale}>
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <DocumentCommentsAndActivity
+            documentType="work_order"
+            documentId="wo-1"
+            entityType="work-order"
+          />
+        </FormattingClockProvider>
+      </IntlTestProvider>,
+    )
+  }
+
+  it('writes the relative time in the language of the screen', async () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      routes.comments = () => ok(recentComments)
+      renderCommentsWithClock('ar')
+
+      expect(await screen.findByText('قبل 3 دقائق')).toBeInTheDocument()
+      expect(screen.queryByText('3 minutes ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('refreshes the reference for all comments after posting an hour later', async () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      routes.comments = () => ok(recentComments)
+      renderCommentsWithClock()
+
+      expect(await screen.findByText('3 minutes ago')).toBeInTheDocument()
+
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      routes.post = () => {
+        routes.comments = () => ok([...recentComments, {
+          ...recentComments[0],
+          id: 'c2',
+          content: 'New note',
+          createdAt: new Date().toISOString(),
+        }])
+        return ok({ id: 'c2' })
+      }
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await user.type(screen.getByRole('textbox'), 'New note{Enter}')
+
+      expect(await screen.findByText('New note')).toBeInTheDocument()
+      expect(screen.getByText('now')).toBeInTheDocument()
+      expect(screen.getByText('1 hour ago')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps the activity refresh time when its tab opens after the refresh', async () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      routes.comments = () => ok(recentComments)
+      renderCommentsWithClock()
+      await screen.findByText('First note')
+
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      routes.activity = () => ok([{
+        ...activityRows[0],
+        description: 'Just updated',
+        createdAt: new Date().toISOString(),
+      }])
+      const refresh = mockedRealtime.mock.lastCall?.[0]
+      await act(async () => { await refresh() })
+
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await user.click(screen.getByRole('button', { name: /Activity/ }))
+
+      expect(screen.getByText('Just updated')).toBeInTheDocument()
+      expect(screen.getByText('now')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

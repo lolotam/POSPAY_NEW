@@ -7,6 +7,7 @@ import { FormInput } from '@/components/ui/form-elements'
 import { ShiftStatus } from './ShiftStatus'
 import { Badge } from '@/components/ui/badge'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import type { Item, Category, ActiveShift, POSBusinessConfig } from './types'
 import { POS_ITEMS_LIMIT } from './types'
 import { getItemPartNumber } from '@/lib/utils/item-display'
@@ -141,6 +142,9 @@ export function ProductGrid({
 }: ProductGridProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  // Station 2.7d: the count of the stock is written with the grouping of the
+  // language of the screen.
+  const formatting = useFormatting()
   const company = useCompanyOptional()
   const companyBusinessType = company?.businessType
   // The business-type terms keep the English contract of `src/lib/terminology.ts`.
@@ -295,13 +299,13 @@ export function ProductGrid({
                 )}
                 {(config.enableCoreChargeDisplay && item.coreCharge && parseFloat(item.coreCharge) > 0) && (
                   <div className="text-xs text-pp-accent font-medium mb-1">
-                    {t('productGrid.coreCharge', { currency: currencyCode, amount: displayMoney(parseFloat(item.coreCharge), currencyCode) })}
+                    {t('productGrid.coreCharge', { currency: currencyCode, amount: displayMoney(item.coreCharge, currencyCode) })}
                   </div>
                 )}
 
                 <div className="flex items-end justify-between">
                   <span className="text-lg font-bold text-pp-primary">
-                    {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
+                    {currencyCode} {displayMoney(item.sellingPrice, currencyCode)}
                     {config.enableWeighableItems && item.isWeighable && (
                       <span className="text-xs font-normal text-pp-fg-muted">{t('productGrid.perKg')}</span>
                     )}
@@ -311,7 +315,7 @@ export function ProductGrid({
                       variant={isOutOfStock ? 'danger' : isLowStock ? 'warning' : 'success'}
                       size="sm"
                     >
-                      {isOutOfStock ? t('productGrid.outOfStock') : stock.toFixed(0)}
+                      {isOutOfStock ? t('productGrid.outOfStock') : formatting.formatCount(stock)}
                     </Badge>
                   )}
                 </div>

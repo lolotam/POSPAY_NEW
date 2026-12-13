@@ -1,5 +1,136 @@
 // X3: Consistent date/time formatting utilities
 
+import {
+  createFormatting,
+  resolveDateFormat,
+  resolveTimeFormat,
+  resolveTimeZone,
+  type FormattingContext,
+  type TimeZoneCandidates,
+} from '@/i18n/formatting'
+import { DEFAULT_LOCALE, type AppLocale } from '@/i18n/config'
+
+/**
+ * The presentation inputs of the date helpers.
+ *
+ * The helpers of the module present through the shared layer of station 2.7:
+ * the language of the presentation, the settings of the tenant and the
+ * effective zone decide the text. A caller that states nothing gets the
+ * language convention and the deterministic zone of Kuwait.
+ *
+ * Every helper builds the context of its call. A caller that presents many
+ * values builds the context once and reuses its formatters — the hook of the
+ * screen does exactly that.
+ */
+export interface DatePresentationOptions {
+  /** The language of the presentation. */
+  locale?: AppLocale
+  /** The pattern of the tenant, as it is stored. */
+  dateFormat?: string | null
+  /** The clock of the tenant, as it is stored. */
+  timeFormat?: string | null
+  /** The zone of the tenant, as it is stored. */
+  timeZone?: string | null
+  /** The zones of the levels of PM5, when the presentation has them. */
+  timeZoneCandidates?: TimeZoneCandidates
+  /** The instant every relative time of the rendering is measured from. */
+  referenceTime?: Date
+}
+
+/**
+ * The effective zone of a presentation (PM5).
+ *
+ * The first valid candidate wins: the zone of the document or of the event,
+ * then the zone of the authorized branch, then the zone of the tenant, then
+ * Kuwait. A report that spans more than one branch takes the zone of the
+ * tenant for the whole report.
+ */
+export function resolveEffectiveTimeZone(candidates: TimeZoneCandidates): string {
+  return resolveTimeZone(candidates)
+}
+
+/** The context of the shared layer for these helpers. */
+function presentationContext(options: DatePresentationOptions = {}): FormattingContext {
+  const locale = options.locale ?? DEFAULT_LOCALE
+
+  return {
+    locale,
+    channel: 'screen',
+    // An empty or an unknown setting is not a choice: the language decides
+    // (decision D4).
+    dateFormat: resolveDateFormat(options.dateFormat, locale),
+    timeFormat: resolveTimeFormat(options.timeFormat),
+    timeZone: options.timeZoneCandidates
+      ? resolveTimeZone(options.timeZoneCandidates)
+      : resolveTimeZone({ tenantTimeZone: options.timeZone ?? null }),
+    currency: null,
+    referenceTime: options.referenceTime ?? new Date(),
+  }
+}
+
+/**
+ * Format a date using a tenant date format string like 'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'
+ * @param date - Date string, Date object, or null/undefined
+ * @param dateFormatStr - Format string from tenant settings (default: 'DD/MM/YYYY')
+ * @param options - The presentation of the value (station 2.7)
+ * @returns Formatted date string or '-' if invalid
+ */
+export function formatTenantDate(
+  date: string | Date | null | undefined,
+  dateFormatStr: string = 'DD/MM/YYYY',
+  options: DatePresentationOptions = {},
+): string {
+  const context = presentationContext({ ...options, dateFormat: dateFormatStr })
+  return createFormatting(context).formatCivilDate(date)
+}
+
+/**
+ * Format a date and time using tenant settings
+ * @param date - Date string, Date object, or null/undefined
+ * @param dateFormatStr - Format string from tenant settings
+ * @param timeFormatStr - '12h' or '24h' (default: '12h')
+ * @param options - The presentation of the value (station 2.7)
+ * @returns Formatted date-time string or '-' if invalid
+ */
+export function formatTenantDateTime(
+  date: string | Date | null | undefined,
+  dateFormatStr: string = 'DD/MM/YYYY',
+  timeFormatStr: string = '12h',
+  options: DatePresentationOptions = {},
+): string {
+  const context = presentationContext({
+    ...options,
+    dateFormat: dateFormatStr,
+    timeFormat: timeFormatStr,
+  })
+  return createFormatting(context).formatDateTime(date)
+}
+
+/**
+ * Format an instant in the effective zone (station 2.7).
+ *
+ * The civil day and the wall time of the value are read in the effective
+ * zone of the presentation, so a reader in another zone reads the same
+ * moment.
+ *
+ * The helper reads through the instant formatter of the layer, so the value
+ * has to carry Z or an offset: a date and a time without a zone is the wall
+ * time of an unknown place and is not an instant (review round 1, P3). A
+ * stored business date and time is read by `formatTenantDateTime`, which
+ * keeps its own day and its own hour.
+ *
+ * @param date - Date string, Date object, or null/undefined
+ * @param options - The presentation of the value
+ * @returns Formatted date-time string or '-' if invalid
+ */
+export function formatTenantInstant(
+  date: string | Date | null | undefined,
+  options: DatePresentationOptions = {},
+): string {
+  const context = presentationContext(options)
+  return createFormatting(context).formatInstant(date)
+}
+
 /**
  * Format options for different use cases
  */
@@ -30,6 +161,19 @@ export const TIME_FORMATS = {
   // 24-hour: "14:30"
   military: { hour: '2-digit', minute: '2-digit', hour12: false } as const,
 }
+
+/**
+ * The legacy exports of the module (station 2.7, part 2.7c).
+ *
+ * `formatDate`, `formatTime`, `formatDateTime` and `formatRelativeTime` read
+ * the value in the zone of the machine and write it in English. Their
+ * callers are the remaining screens of the station (part 2.7g, US6), which
+ * migrate them to the shared layer when it reaches them. The exports stay
+ * here with the same contract until then.
+ *
+ * The presentation of the tenant — `formatTenantDate`, `formatTenantDateTime`
+ * and `formatTenantInstant` — already reads through the shared layer.
+ */
 
 /**
  * Format a date string or Date object to a readable date
@@ -194,74 +338,6 @@ export function endOfDay(date: string | Date): Date {
   const d = typeof date === 'string' ? new Date(date) : new Date(date)
   d.setHours(23, 59, 59, 999)
   return d
-}
-
-/**
- * Format a date using a tenant date format string like 'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'
- * @param date - Date string, Date object, or null/undefined
- * @param dateFormatStr - Format string from tenant settings (default: 'DD/MM/YYYY')
- * @returns Formatted date string or '-' if invalid
- */
-export function formatTenantDate(
-  date: string | Date | null | undefined,
-  dateFormatStr: string = 'DD/MM/YYYY'
-): string {
-  if (!date) return '-'
-
-  try {
-    const d = typeof date === 'string' ? new Date(date) : date
-    if (isNaN(d.getTime())) return '-'
-
-    const day = String(d.getDate()).padStart(2, '0')
-    const month = String(d.getMonth() + 1).padStart(2, '0')
-    const year = String(d.getFullYear())
-
-    switch (dateFormatStr) {
-      case 'MM/DD/YYYY':
-        return `${month}/${day}/${year}`
-      case 'YYYY-MM-DD':
-        return `${year}-${month}-${day}`
-      case 'DD.MM.YYYY':
-        return `${day}.${month}.${year}`
-      case 'YYYY/MM/DD':
-        return `${year}/${month}/${day}`
-      case 'DD/MM/YYYY':
-      default:
-        return `${day}/${month}/${year}`
-    }
-  } catch {
-    return '-'
-  }
-}
-
-/**
- * Format a date and time using tenant settings
- * @param date - Date string, Date object, or null/undefined
- * @param dateFormatStr - Format string from tenant settings
- * @param timeFormatStr - '12h' or '24h' (default: '12h')
- * @returns Formatted date-time string or '-' if invalid
- */
-export function formatTenantDateTime(
-  date: string | Date | null | undefined,
-  dateFormatStr: string = 'DD/MM/YYYY',
-  timeFormatStr: string = '12h'
-): string {
-  if (!date) return '-'
-
-  const datePart = formatTenantDate(date, dateFormatStr)
-  if (datePart === '-') return '-'
-
-  try {
-    const d = typeof date === 'string' ? new Date(date) : date
-    const timePart = d.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: timeFormatStr === '12h',
-    })
-    return `${datePart} ${timePart}`
-  } catch {
-    return datePart
-  }
 }
 
 /**

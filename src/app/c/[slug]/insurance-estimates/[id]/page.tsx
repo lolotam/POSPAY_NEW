@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, use } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { moneyInputStep } from '@/lib/money'
+import { compareMoney, moneyInputStep, mulDivMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { amountTextOf, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -25,7 +25,7 @@ import { CreatableSelect } from '@/components/ui/creatable-select'
 import { LinkField } from '@/components/ui/link-field'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
 import { useRealtimeDataMultiple } from '@/hooks/useRealtimeData'
-import { useDateFormat } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { isValidPositiveNumber, isValidStrictlyPositiveNumber, isValidQuantity } from '@/lib/utils/validation'
@@ -193,7 +193,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const { slug, id: estimateId } = use(params)
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
-  const { fDate, fDateTime } = useDateFormat()
+  // Station 2.7d: the dates of the estimate are read through the shared
+  // formatting layer, and the money of the estimate is computed by the money
+  // module.
+  const formatting = useFormatting()
   const locale = useLocale()
   const tPrint = useTranslations('print')
   const isCreateMode = estimateId === 'new'
@@ -252,6 +255,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const [editingAssessor, setEditingAssessor] = useState(false)
   const [editingDescription, setEditingDescription] = useState(false)
   const [descriptionValue, setDescriptionValue] = useState('')
+  const editedApprovalInputs = useRef(new WeakSet<HTMLInputElement>())
   const assessorNameInputRef = useRef<HTMLInputElement>(null)
   const [assessorForm, setAssessorForm] = useState({
     assessorId: '',
@@ -1354,11 +1358,16 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     const item = estimate?.items.find(i => i.id === itemId)
     if (!item) return
 
-    // Don't save if only approvedAmount changed but equals original
+    // The approval is saved only when it is another amount than the approval
+    // that is saved now (review round 2, P2-8). The guard used to compare
+    // with the original amount, so a markdown of 0% after a saved markdown
+    // was dropped: the amount of the original is another amount than the
+    // approval that is saved, and the approval of the original is what the
+    // assessor asked for.
     if (updates.approvedAmount && !updates.status && !updates.assessorNotes) {
       const newAmount = parseFloat(updates.approvedAmount)
-      const originalAmount = parseFloat(item.originalAmount)
-      if (newAmount === originalAmount) return
+      const currentAmount = parseFloat(item.approvedAmount || item.originalAmount)
+      if (newAmount === currentAmount) return
     }
 
     setUpdating(true)
@@ -1904,9 +1913,29 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const isCompletedEstimate = isInsuranceEstimate && ['approved', 'partially_approved', 'rejected', 'work_order_created'].includes(estimate.status) && !hasUnreviewedItems
   const showApprovedColumn = canReviewItems || canReviewUnreviewedOnly || isCompletedEstimate
 
-  const originalTotal = parseFloat(estimate.originalTotal)
-  const approvedTotal = parseFloat(estimate.approvedTotal)
-  const variance = approvedTotal > 0 ? ((approvedTotal - originalTotal) / originalTotal * 100).toFixed(1) : null
+  // Station 2.7d: the totals and the variance of the estimate are computed
+  // by the money module, never as floats.
+  /**
+   * The share of the original amount that the markdown takes, in percent.
+   *
+   * The share is computed by the money module, so it never carries the noise
+   * of a float division.
+   */
+  const markdownPercent = (
+    approved: string | null | undefined,
+    original: string | null | undefined,
+  ): string => {
+    if (compareMoney(original ?? '0', '0', currency) === 0) return '0'
+    if (!approved) return '100'
+    return subMoney('100', mulDivMoney(approved, '100', original as string, currency), currency)
+  }
+
+  const originalTotal = estimate.originalTotal
+  const approvedTotal = estimate.approvedTotal
+  const variance = compareMoney(approvedTotal, '0', currency) > 0
+    && compareMoney(originalTotal, '0', currency) > 0
+    ? mulDivMoney(subMoney(approvedTotal, originalTotal, currency), '100', originalTotal, currency)
+    : null
 
   return (
     <div>
@@ -1932,7 +1961,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               )}
             </div>
             <p className="text-pp-fg-muted text-sm mt-1">
-              Created {fDateTime(estimate.createdAt)}
+              Created {formatting.formatDateTime(estimate.createdAt)}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -2020,7 +2049,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     {/* X5: Show customer credit balance */}
                     {parseFloat(estimate.customer.balance || '0') !== 0 && (
                       <p className={`text-sm font-medium ${parseFloat(estimate.customer.balance || '0') > 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
-                        Credit: <bdi>{formatCurrencyWithSymbol(parseFloat(estimate.customer.balance || '0'), currency)}</bdi>
+                        Credit: <bdi>{formatCurrencyWithSymbol(estimate.customer.balance || '0', currency)}</bdi>
                       </p>
                     )}
                   </div>
@@ -2041,7 +2070,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       {estimate.vehicle.make} {estimate.vehicle.model}
                     </p>
                     {estimate.odometerIn && (
-                      <p className="text-sm text-pp-fg-soft">Odometer: <bdi>{estimate.odometerIn.toLocaleString()}</bdi> km</p>
+                      <p className="text-sm text-pp-fg-soft">Odometer: <bdi>{formatting.formatQuantity(estimate.odometerIn)}</bdi> km</p>
                     )}
                   </div>
                 ) : (
@@ -2296,7 +2325,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                             className="w-20 px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-end text-sm"
                           />
                         ) : (
-                          <bdi>{parseFloat(item.hours || '0').toFixed(2)}</bdi>
+                          <bdi>{formatting.formatQuantity(item.hours || '0', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</bdi>
                         )}
                       </td>
                       <td className="px-4 py-2 text-end">
@@ -2324,7 +2353,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         )}
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
-                        <bdi>{parseFloat(item.originalAmount).toLocaleString()}</bdi>
+                        <bdi>{displayMoney(item.originalAmount, currency)}</bdi>
                       </td>
                       <td className="px-4 py-2 text-center">
                         {canReviewThisItem ? (
@@ -2376,16 +2405,24 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   placeholder="0"
                                   autoFocus={!item.approvedAmount}
                                   defaultValue={item.approvedAmount
-                                    ? Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)
+                                    ? Number(formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), { maximumFractionDigits: 0 }))
                                     : ''
                                   }
+                                  onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                   onBlur={(e) => {
-                                    const markdown = parseFloat(e.target.value) || 0
-                                    if (markdown >= 0 && markdown <= 100) {
-                                      const newTotal = String(Math.round(parseFloat(item.originalAmount) * (1 - markdown / 100) * 100) / 100)
-                                      if (newTotal !== item.originalAmount) {
-                                        handleSaveItemReview(item.id, { approvedAmount: newTotal })
-                                      }
+                                    if (!editedApprovalInputs.current.delete(e.currentTarget)) return
+                                    const markdown = e.currentTarget.valueAsNumber
+                                    if (!(markdown >= 0 && markdown <= 100)) return
+                                    // The routes of the labour and of the parts store the amount at
+                                    // the decimals of the currency, so the screen computes it the
+                                    // same way: a markdown of 0 leaves 1.234 as 1.234.
+                                    const newTotal = mulDivMoney(item.originalAmount, subMoney('100', amountTextOf(markdown), currency), '100', currency)
+                                    // The guard compares with the approval that is
+                                    // saved, not with the original: a markdown of
+                                    // 0% after a saved markdown clears the
+                                    // approval.
+                                    if (moneyText(newTotal, currency) !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
+                                      handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                     }
                                   }}
                                   className={`w-12 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
@@ -2402,7 +2439,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   defaultValue={item.approvedAmount || ''}
                                   onBlur={(e) => {
                                     const newTotal = parseFloat(e.target.value) || 0
-                                    if (newTotal > 0 && moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
+                                    // The guard compares with the approval that is
+                                    // saved (review round 2, P2-8): leaving the
+                                    // field without touching it never changes the
+                                    // approval.
+                                    if (newTotal > 0 && moneyText(newTotal, currency) !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
                                       handleSaveItemReview(item.id, { approvedAmount: moneyText(newTotal, currency) })
                                     }
                                   }}
@@ -2416,10 +2457,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                             <div className="text-end">
                               {item.status === 'price_adjusted' && item.approvedAmount && (
                                 <span className="text-xs text-pp-warning block">
-                                  {Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)}% off
+                                  {formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), { maximumFractionDigits: 0 })}% off
                                 </span>
                               )}
-                              <span className="text-pp-success text-sm"><bdi>{parseFloat(item.approvedAmount || item.originalAmount).toLocaleString()}</bdi></span>
+                              <span className="text-pp-success text-sm"><bdi>{displayMoney(item.approvedAmount || item.originalAmount, currency)}</bdi></span>
                             </div>
                           ) : null}
                         </td>
@@ -2671,7 +2712,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                           )}
                         </td>
                         <td className="px-4 py-2 text-end font-medium">
-                          <bdi>{parseFloat(item.originalAmount).toLocaleString()}</bdi>
+                          <bdi>{displayMoney(item.originalAmount, currency)}</bdi>
                         </td>
                         <td className="px-4 py-2 text-center">
                           {canReviewThisItem ? (
@@ -2725,13 +2766,21 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                       ? Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)
                                       : ''
                                     }
+                                    onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                     onBlur={(e) => {
-                                      const markdown = parseFloat(e.target.value) || 0
-                                      if (markdown >= 0 && markdown <= 100) {
-                                        const newTotal = String(Math.round(parseFloat(item.originalAmount) * (1 - markdown / 100) * 100) / 100)
-                                        if (newTotal !== item.originalAmount) {
-                                          handleSaveItemReview(item.id, { approvedAmount: newTotal })
-                                        }
+                                      if (!editedApprovalInputs.current.delete(e.currentTarget)) return
+                                      const markdown = e.currentTarget.valueAsNumber
+                                      if (!(markdown >= 0 && markdown <= 100)) return
+                                      // The route of the parts stores the amount at the decimals of
+                                      // the currency, so the screen computes it the same way: a
+                                      // markdown of 0 leaves 1.234 as 1.234.
+                                      const newTotal = mulDivMoney(item.originalAmount, subMoney('100', amountTextOf(markdown), currency), '100', currency)
+                                      // The guard compares with the approval that is
+                                      // saved, not with the original: a markdown of
+                                      // 0% after a saved markdown clears the
+                                      // approval.
+                                      if (moneyText(newTotal, currency) !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
+                                        handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }}
                                     className={`w-12 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
@@ -2746,14 +2795,25 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     min="0"
                                     placeholder="0"
                                     defaultValue={item.approvedAmount
-                                      ? moneyText(parseFloat(item.approvedAmount) / parseFloat(item.quantity || '1'), currency)
+                                      ? moneyText(mulDivMoney(item.approvedAmount, '1', item.quantity || '1', currency), currency)
                                       : ''
                                     }
+                                    onChange={(e) => { editedApprovalInputs.current.add(e.currentTarget) }}
                                     onBlur={(e) => {
-                                      const newPrice = parseFloat(e.target.value)
+                                      if (!editedApprovalInputs.current.delete(e.currentTarget)) return
+                                      const newPrice = e.currentTarget.valueAsNumber
+                                      if (!Number.isFinite(newPrice) || newPrice <= 0) return
                                       const qty = parseFloat(item.quantity || '1')
-                                      const newTotal = moneyText(newPrice * qty, currency)
-                                      if (newTotal !== moneyText(item.originalAmount, currency)) {
+                                      const newTotal = moneyText(
+                                        mulMoney(amountTextOf(newPrice), amountTextOf(qty), currency),
+                                        currency,
+                                      )
+                                      // The guard compares with the approval that is
+                                      // saved (review round 2, P2-8): leaving the
+                                      // field without touching it never changes the
+                                      // approval.
+                                      if (compareMoney(newTotal, '0', currency) > 0 &&
+                                          newTotal !== moneyText(item.approvedAmount || item.originalAmount, currency)) {
                                         handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }}
@@ -2770,7 +2830,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     {Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)}% off
                                   </span>
                                 )}
-                                <span className="text-pp-success text-sm"><bdi>{parseFloat(item.approvedAmount || item.originalAmount).toLocaleString()}</bdi></span>
+                                <span className="text-pp-success text-sm"><bdi>{displayMoney(item.approvedAmount || item.originalAmount, currency)}</bdi></span>
                               </div>
                             ) : null}
                           </td>
@@ -2940,13 +3000,13 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 <div>
                   <label className="text-pp-fg-muted">Incident Date</label>
                   <p className="font-medium text-pp-fg">
-                    {estimate.incidentDate ? fDate(estimate.incidentDate) : '-'}
+                    {estimate.incidentDate ? formatting.formatCivilDate(estimate.incidentDate) : '-'}
                   </p>
                 </div>
                 <div>
                   <label className="text-pp-fg-muted">Odometer In</label>
                   <p className="font-medium text-pp-fg">
-                    {estimate.odometerIn ? <><bdi>{estimate.odometerIn.toLocaleString()}</bdi> km</> : '-'}
+                    {estimate.odometerIn ? <><bdi>{formatting.formatCount(estimate.odometerIn)}</bdi> km</> : '-'}
                   </p>
                 </div>
               </div>
@@ -2960,11 +3020,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">Services ({estimate.items.filter(i => i.itemType === 'service').length})</span>
-                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(estimate.items.filter(i => i.itemType === 'service').reduce((sum, i) => sum + parseFloat(i.originalAmount), 0), currency)}</bdi></span>
+                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'service').map(i => i.originalAmount), currency), currency)}</bdi></span>
               </div>
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">Parts ({estimate.items.filter(i => i.itemType === 'part').length})</span>
-                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(estimate.items.filter(i => i.itemType === 'part').reduce((sum, i) => sum + parseFloat(i.originalAmount), 0), currency)}</bdi></span>
+                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'part').map(i => i.originalAmount), currency), currency)}</bdi></span>
               </div>
               <div className="border-t border-pp-border pt-2 mt-2">
                 <div className="flex justify-between font-medium text-pp-fg">
@@ -2973,7 +3033,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 </div>
               </div>
 
-              {approvedTotal > 0 && (
+              {compareMoney(approvedTotal, '0', currency) > 0 && (
                 <>
                   <div className="border-t border-pp-border pt-2 mt-2">
                     <div className="flex justify-between text-pp-success font-medium">
@@ -2983,8 +3043,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     {variance && (
                       <div className="flex justify-between text-xs mt-1">
                         <span className="text-pp-fg-muted">Variance</span>
-                        <span className={parseFloat(variance) < 0 ? 'text-pp-danger' : 'text-pp-success'}>
-                          {parseFloat(variance) > 0 ? '+' : ''}{variance}%
+                        <span className={compareMoney(variance ?? '0', '0', currency) < 0 ? 'text-pp-danger' : 'text-pp-success'}>
+                          {compareMoney(variance ?? '0', '0', currency) > 0 ? '+' : ''}{formatting.formatQuantity(variance ?? '0', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                         </span>
                       </div>
                     )}
@@ -3151,7 +3211,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                               </span>
                               <span className="text-pp-fg-muted">•</span>
                               <span className="text-pp-fg-muted">
-                                {fDateTime(rev.createdAt)}
+                                {formatting.formatDateTime(rev.createdAt)}
                               </span>
                               {rev.changedByUser && (
                                 <>

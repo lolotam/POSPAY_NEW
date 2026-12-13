@@ -3,11 +3,12 @@
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { compareMoney, moneyInputStep } from '@/lib/money'
-import { displayMoney } from '@/lib/utils/money-values'
+import { absMoney, addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
+import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
-import { usePaginatedData, useDateFormat } from '@/hooks'
+import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
@@ -171,7 +172,10 @@ export default function SalesPage() {
     online: t('paymentMethods.online'),
     knet: t('paymentMethods.knet'),
   }
-  const { fDateTime } = useDateFormat()
+  // Station 2.7d: the dates of the list are read through the shared
+  // formatting layer, so the pattern and the clock of the tenant and the
+  // language of the screen decide the text.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [paymentModal, setPaymentModal] = useState<{
@@ -473,7 +477,7 @@ export default function SalesPage() {
                         {sale.customer?.name || walkInCustomerTerm} | {sale.user.fullName}
                       </div>
                       <div className="text-xs text-pp-fg-muted mt-1">
-                        {fDateTime(sale.createdAt)}
+                        {formatting.formatDateTime(sale.createdAt)}
                       </div>
                       {/* Show linked original sale for returns */}
                       {sale.isReturn && sale.originalSale && (
@@ -496,7 +500,7 @@ export default function SalesPage() {
                     <div className="text-end flex items-center gap-3">
                       <div>
                         <div className={`font-bold text-lg ${sale.isReturn ? 'text-pp-danger' : ''}`}>
-                          {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(Math.abs(parseFloat(sale.total)), currencyCode)}
+                          {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(absMoney(sale.total, currencyCode), currencyCode)}
                         </div>
                         {!sale.isReturn && hasBalanceDue(sale, currencyCode) && (
                           <div className="text-sm text-pp-warning font-medium">
@@ -600,32 +604,32 @@ export default function SalesPage() {
                         {sale.items.map((item) => (
                           <tr key={item.id}>
                             <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || t('salesList.unknownItem'))}</td>
-                            <td className="text-end">{parseFloat(item.quantity).toFixed(0)}</td>
-                            <td className="text-end">{displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
-                            <td className="text-end">{displayMoney(parseFloat(item.total), currencyCode)}</td>
+                            <td className="text-end">{formatting.formatQuantity(item.quantity, { maximumFractionDigits: 0 })}</td>
+                            <td className="text-end">{displayMoney(item.unitPrice, currencyCode)}</td>
+                            <td className="text-end">{displayMoney(item.total, currencyCode)}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot className="border-t">
                         <tr>
                           <td colSpan={3} className="py-2 text-end font-medium">{t('salesList.subtotalLabel')}</td>
-                          <td className="text-end">{displayMoney(parseFloat(sale.subtotal), currencyCode)}</td>
+                          <td className="text-end">{displayMoney(sale.subtotal, currencyCode)}</td>
                         </tr>
-                        {parseFloat(sale.discountAmount) > 0 && (
+                        {compareMoney(sale.discountAmount, '0', currencyCode) > 0 && (
                           <tr>
                             <td colSpan={3} className="text-end text-pp-danger">{t('salesList.discountLabel')}</td>
-                            <td className="text-end text-pp-danger">-{displayMoney(parseFloat(sale.discountAmount), currencyCode)}</td>
+                            <td className="text-end text-pp-danger">-{displayMoney(sale.discountAmount, currencyCode)}</td>
                           </tr>
                         )}
-                        {parseFloat(sale.taxAmount) > 0 && (
+                        {compareMoney(sale.taxAmount, '0', currencyCode) > 0 && (
                           <tr>
                             <td colSpan={3} className="text-end">{t('salesList.taxLabel')}</td>
-                            <td className="text-end">{displayMoney(parseFloat(sale.taxAmount), currencyCode)}</td>
+                            <td className="text-end">{displayMoney(sale.taxAmount, currencyCode)}</td>
                           </tr>
                         )}
                         <tr className="font-bold">
                           <td colSpan={3} className="py-2 text-end">{t('salesList.totalLabel')}</td>
-                          <td className="text-end">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
+                          <td className="text-end">{displayMoney(sale.total, currencyCode)}</td>
                         </tr>
                         <tr className="text-pp-success">
                           <td colSpan={3} className="text-end">{isScopedSale(sale) ? t('salesList.paidInYourBranches') : t('salesList.paidLabel')}</td>
@@ -659,17 +663,42 @@ export default function SalesPage() {
 
     {/* Payment Modal */}
     {paymentModal.open && paymentModal.sale && (() => {
-        const creditUsed = parseFloat(paymentData.creditAmount) || 0
-        const balanceDue = parseFloat(paymentModal.balanceDue)
-        const remainingAfterCredit = Math.max(0, balanceDue - creditUsed)
+        // Station 2.7d: the money of the payment is computed by the money
+        // module, at the decimals of the currency. The screen never adds or
+        // subtracts amounts as floats, and it never shows a float product.
+        const creditUsedText = moneyText(paymentData.creditAmount || 0, currencyCode)
+        const balanceDueText = moneyText(paymentModal.balanceDue || 0, currencyCode)
+        const afterCreditText = subMoney(balanceDueText, creditUsedText, currencyCode)
+        const remainingAfterCreditText = compareMoney(afterCreditText, '0', currencyCode) > 0
+          ? afterCreditText
+          : roundMoney('0', currencyCode)
         // For card/transfer, cap at remaining amount (no overpayment allowed)
-        const maxCardAmount = remainingAfterCredit
-        const cashAmount = parseFloat(paymentData.amount) || 0
+        const maxCardAmount = remainingAfterCreditText
+        const cashAmountText = moneyText(paymentData.amount || 0, currencyCode)
         // For card/transfer, use capped amount
-        const effectiveCashAmount = paymentData.method === 'cash' ? cashAmount : Math.min(cashAmount, maxCardAmount)
-        const totalPayment = effectiveCashAmount + creditUsed
-        const overpayment = paymentData.method === 'cash' ? Math.max(0, totalPayment - balanceDue) : 0
-        const remainingAfterPayment = Math.max(0, balanceDue - totalPayment)
+        const effectiveCashAmountText = paymentData.method === 'cash'
+          ? cashAmountText
+          : compareMoney(cashAmountText, maxCardAmount, currencyCode) > 0
+            ? maxCardAmount
+            : cashAmountText
+        const totalPaymentText = addMoney(effectiveCashAmountText, creditUsedText, currencyCode)
+        const overpaymentText = paymentData.method === 'cash'
+          && compareMoney(subMoney(totalPaymentText, balanceDueText, currencyCode), '0', currencyCode) > 0
+          ? subMoney(totalPaymentText, balanceDueText, currencyCode)
+          : roundMoney('0', currencyCode)
+        const remainingAfterPaymentText = compareMoney(subMoney(balanceDueText, totalPaymentText, currencyCode), '0', currencyCode) > 0
+          ? subMoney(balanceDueText, totalPaymentText, currencyCode)
+          : roundMoney('0', currencyCode)
+
+        // The limits of the inputs are numbers, and they are the numbers of
+        // the exact amounts above.
+        const creditUsed = moneyNumber(creditUsedText, currencyCode)
+        const balanceDue = moneyNumber(balanceDueText, currencyCode)
+        const remainingAfterCredit = moneyNumber(remainingAfterCreditText, currencyCode)
+        const effectiveCashAmount = moneyNumber(effectiveCashAmountText, currencyCode)
+        const totalPayment = moneyNumber(totalPaymentText, currencyCode)
+        const overpayment = moneyNumber(overpaymentText, currencyCode)
+        const remainingAfterPayment = moneyNumber(remainingAfterPaymentText, currencyCode)
 
         return (
           <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
@@ -697,15 +726,15 @@ export default function SalesPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span>{t('salesList.totalPaidLabel')}</span>
-                    <span className="font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
+                    <span className="font-medium">{currencyCode} {displayMoney(paymentModal.sale.total, currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span>{paymentModal.scopePartial ? t('salesList.paidInYourBranches') : t('salesList.paidLabel')}</span>
-                    <span className="text-pp-success font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
+                    <span className="text-pp-success font-medium">{currencyCode} {displayMoney(paymentModal.totalPaid, currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t">
                     <span>{t('salesList.balanceDueLabel')}</span>
-                    <span className="text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
+                    <span className="text-pp-warning">{currencyCode} {displayMoney(balanceDueText, currencyCode)}</span>
                   </div>
                 </div>
 
@@ -725,7 +754,7 @@ export default function SalesPage() {
                               {paymentMethodLabels[payment.method] || payment.method}
                             </span>
                             <span className="text-xs text-pp-fg-muted ms-2">
-                              {fDateTime(payment.createdAt)}
+                              {formatting.formatDateTime(payment.createdAt)}
                             </span>
                           </div>
                           <span className="font-medium">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
@@ -843,7 +872,7 @@ export default function SalesPage() {
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     {t('salesList.amountLabel', { method: paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer') })}
-                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> {t('salesList.maxAmount', { currency: currencyCode, amount: displayMoney(remainingAfterCredit, currencyCode) })}</span>}
+                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> {t('salesList.maxAmount', { currency: currencyCode, amount: displayMoney(remainingAfterCreditText, currencyCode) })}</span>}
                   </label>
                   <Input
                     type="number"
@@ -924,12 +953,12 @@ export default function SalesPage() {
                   {effectiveCashAmount > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>{paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer')}:</span>
-                      <span>{currencyCode} {displayMoney(effectiveCashAmount, currencyCode)}</span>
+                      <span>{currencyCode} {displayMoney(effectiveCashAmountText, currencyCode)}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-medium border-t pt-1 mt-1">
                     <span>{t('salesList.totalPayment')}</span>
-                    <span>{currencyCode} {displayMoney(totalPayment, currencyCode)}</span>
+                    <span>{currencyCode} {displayMoney(totalPaymentText, currencyCode)}</span>
                   </div>
                 </div>
 
@@ -937,7 +966,7 @@ export default function SalesPage() {
                 {overpayment > 0 && paymentData.method === 'cash' && (
                   <div className="bg-pp-info-soft border border-pp-primary rounded p-3">
                     <div className="text-sm text-pp-info mb-2">
-                      {t('salesList.overpayment')} <strong>{currencyCode} {displayMoney(overpayment, currencyCode)}</strong>
+                      {t('salesList.overpayment')} <strong>{currencyCode} {displayMoney(overpaymentText, currencyCode)}</strong>
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -972,7 +1001,7 @@ export default function SalesPage() {
                 {remainingAfterPayment > 0 && totalPayment > 0 && (
                   <div className="bg-pp-warning-soft border border-pp-warning rounded p-3 text-sm">
                     <span className="text-pp-warning">
-                      {t('salesList.remainingBalance')} <strong>{currencyCode} {displayMoney(remainingAfterPayment, currencyCode)}</strong>
+                      {t('salesList.remainingBalance')} <strong>{currencyCode} {displayMoney(remainingAfterPaymentText, currencyCode)}</strong>
                     </span>
                   </div>
                 )}
@@ -992,7 +1021,7 @@ export default function SalesPage() {
                     remainingAfterPayment > 0 ? 'bg-pp-warning hover:bg-pp-warning' : 'bg-pp-success hover:bg-pp-success'
                   }`}
                 >
-                  {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: currencyCode, amount: displayMoney(totalPayment, currencyCode) })}
+                  {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: currencyCode, amount: displayMoney(totalPaymentText, currencyCode) })}
                 </button>
               </div>
             </div>

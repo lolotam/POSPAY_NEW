@@ -36,6 +36,8 @@ export interface LineItemInput {
 
 export interface PerItemTaxResult {
   itemId: string | null
+  /** The template the server priced the line with (review round 2, P1-1). */
+  taxTemplateId: string | null
   taxRate: number       // effective combined rate as percentage
   taxAmount: number     // total tax for this line
   taxBreakdown: TaxBreakdownItem[] | null
@@ -116,7 +118,7 @@ export async function recalculateDocumentTax(
     ? [] // Transaction template overrides everything, skip item lookup
     : lineItems.map((li) => li.itemId).filter((id): id is string => !!id)
   const itemTemplateMap = itemIds.length > 0
-    ? await resolveTaxTemplatesForItems(db, itemIds)
+    ? await resolveTaxTemplatesForItems(db, itemIds, tenantId)
     : new Map<string, null>()
 
   // 4. Calculate per-item tax
@@ -131,6 +133,7 @@ export async function recalculateDocumentTax(
     if (Number(lineTotal) <= 0) {
       perItemTax.push({
         itemId: lineItem.itemId,
+        taxTemplateId: null,
         taxRate: 0,
         taxAmount: Number(roundMoney('0', currency)),
         taxBreakdown: null,
@@ -152,6 +155,7 @@ export async function recalculateDocumentTax(
 
     perItemTax.push({
       itemId: lineItem.itemId,
+      taxTemplateId: template?.id ?? null,
       taxRate: taxResult.effectiveRate,
       taxAmount: taxResult.totalTax,
       taxBreakdown: taxResult.breakdown.length > 0 ? taxResult.breakdown : null,

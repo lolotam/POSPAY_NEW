@@ -1,4 +1,12 @@
 {
+  "recipeWasteOutOfRange": "Waste must be between 0% and 100%.",
+  "recipeIngredient": {
+    "unknownItem": "Unknown item",
+    "fallbackName": "ingredient",
+    "removeLabel": "Remove {name}",
+    "removeConfirmation": "Are you sure you want to remove \"{name}\" from this recipe?",
+    "costHint": "The line cost is calculated from the item's cost price."
+  },
   "orderStatus": {
     "open": "Open",
     "closed": "Closed",

@@ -1,0 +1,146 @@
+/**
+ * Station 2.7d (PM money rule): the money of the lines of the order drawer.
+ *
+ * The route of the items of an order
+ * (`src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts`) reads the
+ * price of a line as the price of the item times the quantity, rounded once at
+ * the decimals of the currency. The drawer must read the same line the same
+ * way: the order of the rounding decides the amount (a unit price of 0.005 in
+ * SAR is 0.01 before it is multiplied, so two of them are 0.02).
+ */
+
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
+import {
+  CompanyContextProvider,
+  type CompanyContext,
+} from '@/components/providers/CompanyContextProvider'
+import { mulMoney } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({ data: null, status: 'unauthenticated' }),
+}))
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
+}))
+
+jest.mock('@/components/modals', () => ({
+  CancellationReasonModal: () => null,
+}))
+
+import { OrderDetailDrawer } from '../OrderDetailDrawer'
+
+const SAR_COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'test-shop',
+  tenantName: 'Test Shop',
+  businessType: 'restaurant',
+  role: 'owner',
+  isOwner: true,
+  currency: 'SAR',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+/** The line of the order: a unit price with a third decimal in SAR. */
+const ORDER = {
+  id: 'order-1',
+  orderNo: 'ORD-1',
+  tableId: null,
+  customerId: null,
+  orderType: 'dine_in',
+  status: 'open',
+  customerCount: 2,
+  subtotal: '0.02',
+  taxAmount: '0.00',
+  tipAmount: '0.00',
+  total: '0.02',
+  cancellationReason: null,
+  createdAt: '2026-12-05T08:00:00.000Z',
+  updatedAt: '2026-12-05T08:00:00.000Z',
+  table: null,
+  customer: null,
+  items: [
+    {
+      id: 'item-1',
+      itemId: 'menu-1',
+      itemName: 'Mint tea',
+      quantity: 2,
+      unitPrice: '0.005',
+      modifiers: [],
+      notes: null,
+      status: 'pending',
+    },
+  ],
+}
+
+const fetchMock = jest.fn()
+
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  HTMLElement.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+})
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  global.fetch = fetchMock as unknown as typeof fetch
+  fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/restaurant-orders/order-1')) {
+      return { ok: true, status: 200, json: async () => ORDER } as Response
+    }
+    return { ok: true, status: 200, json: async () => [] } as Response
+  })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('The money of the lines of the order drawer (station 2.7d)', () => {
+  it('reads the line the way the route of the order items reads it', async () => {
+    renderWithIntl(
+      <CompanyContextProvider value={SAR_COMPANY}>
+        <OrderDetailDrawer orderId="order-1" isOpen onClose={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    expect(await screen.findByText('Mint tea')).toBeInTheDocument()
+
+    // The route of the order items: the price of the item is read at the
+    // decimals of the currency first, then it is multiplied by the quantity.
+    const expected = mulMoney(
+      moneyText(ORDER.items[0].unitPrice, 'SAR'),
+      ORDER.items[0].quantity,
+      'SAR',
+    )
+    expect(expected).toBe('0.02')
+
+    await waitFor(() => {
+      expect(screen.getAllByText(expected).length).toBeGreaterThan(0)
+    })
+  })
+})

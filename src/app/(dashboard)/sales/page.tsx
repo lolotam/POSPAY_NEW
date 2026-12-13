@@ -16,6 +16,7 @@ import { Modal } from '@/components/ui/modal'
 import { FormInput } from '@/components/ui/form-elements'
 import { CancellationReasonModal } from '@/components/modals'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 
 const paymentMethodLabels: Record<string, string> = {
@@ -124,6 +125,10 @@ function hasBalanceDue(sale: Sale, currency: string): boolean {
 }
 
 export default function SalesPage() {
+  // Station 2.7d: the dates of the list are read through the shared
+  // formatting layer, so the pattern and the clock of the tenant and the
+  // language of the screen decide the text.
+  const formatting = useFormatting()
   const t = useTerminology()
   const { currency: currencyCode } = useCurrency()
   const { tenantSlug, businessType } = useCompany()
@@ -307,16 +312,6 @@ export default function SalesPage() {
   }
 
 
-  function formatDate(dateString: string) {
-    return new Date(dateString).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
   if (loading && sales.length === 0) {
     return <PageLoading text="Loading sales..." />
   }
@@ -445,7 +440,7 @@ export default function SalesPage() {
                         {sale.customer?.name || 'Walk-in Customer'} | {sale.user.fullName}
                       </div>
                       <div className="text-xs text-gray-400 mt-1 flex items-center gap-2">
-                        <span>{formatDate(sale.createdAt)}</span>
+                        <span>{formatting.formatDateTime(sale.createdAt)}</span>
                         {sale.salesOrderNo ? (
                           <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-medium">
                             {sale.salesOrderNo}
@@ -550,32 +545,32 @@ export default function SalesPage() {
                         {sale.items.map((item) => (
                           <tr key={item.id}>
                             <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || 'Unknown Item')}</td>
-                            <td className="text-right">{parseFloat(item.quantity).toFixed(0)}</td>
-                            <td className="text-right">{displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
-                            <td className="text-right">{displayMoney(parseFloat(item.total), currencyCode)}</td>
+                            <td className="text-right">{formatting.formatQuantity(item.quantity, { maximumFractionDigits: 0 })}</td>
+                            <td className="text-right">{displayMoney(item.unitPrice, currencyCode)}</td>
+                            <td className="text-right">{displayMoney(item.total, currencyCode)}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot className="border-t">
                         <tr>
                           <td colSpan={3} className="py-2 text-right font-medium">Subtotal:</td>
-                          <td className="text-right">{displayMoney(parseFloat(sale.subtotal), currencyCode)}</td>
+                          <td className="text-right">{displayMoney(sale.subtotal, currencyCode)}</td>
                         </tr>
-                        {parseFloat(sale.discountAmount) > 0 && (
+                        {compareMoney(sale.discountAmount, '0', currencyCode) > 0 && (
                           <tr>
                             <td colSpan={3} className="text-right text-red-600">Discount:</td>
-                            <td className="text-right text-red-600">-{displayMoney(parseFloat(sale.discountAmount), currencyCode)}</td>
+                            <td className="text-right text-red-600">-{displayMoney(sale.discountAmount, currencyCode)}</td>
                           </tr>
                         )}
-                        {parseFloat(sale.taxAmount) > 0 && (
+                        {compareMoney(sale.taxAmount, '0', currencyCode) > 0 && (
                           <tr>
                             <td colSpan={3} className="text-right">Tax:</td>
-                            <td className="text-right">{displayMoney(parseFloat(sale.taxAmount), currencyCode)}</td>
+                            <td className="text-right">{displayMoney(sale.taxAmount, currencyCode)}</td>
                           </tr>
                         )}
                         <tr className="font-bold">
                           <td colSpan={3} className="py-2 text-right">Total:</td>
-                          <td className="text-right">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
+                          <td className="text-right">{displayMoney(sale.total, currencyCode)}</td>
                         </tr>
                         <tr className="text-green-600">
                           <td colSpan={3} className="text-right">{isScopedSale(sale) ? 'Paid in your branches:' : 'Paid:'}</td>
@@ -668,7 +663,7 @@ export default function SalesPage() {
                               {paymentMethodLabels[payment.method] || payment.method}
                             </span>
                             <span className="text-xs text-gray-500 ml-2">
-                              {formatDate(payment.createdAt)}
+                              {formatting.formatDateTime(payment.createdAt)}
                             </span>
                           </div>
                           <span className="font-medium">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>

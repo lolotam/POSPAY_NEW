@@ -1,107 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction, TenantDb } from '@/lib/db'
-import { workOrderServices, workOrders, workOrderParts, serviceTypes } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { withAuthTenantTransaction } from '@/lib/db'
+import { workOrderServices, workOrders, serviceTypes } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { moneyText, toAmountText } from '@/lib/utils/money-values'
-import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
-import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
+import { toAmountText } from '@/lib/utils/money-values'
 import { checkWorkOrderAnomalies } from '@/lib/ai/anomaly-detector'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addWorkOrderServiceSchema, updateWorkOrderServiceSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { assertRowFoundInScope, COMPANY_SCOPE, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, COMPANY_SCOPE, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-// Helper function to recalculate work order totals with per-item tax templates
-async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, tenantId: string, scope: BranchScope) {
-  // The currency of the tenant decides the number of decimals of every amount below.
-  const currency = await getTenantCurrency(db, tenantId)
-
-  // Get line-level data for per-item tax calculation
-  const parts = await db.query.workOrderParts.findMany({
-    where: eq(workOrderParts.workOrderId, workOrderId),
-    columns: { itemId: true, total: true },
-  })
-
-  const [servicesResult] = await db
-    .select({
-      servicesTotal: sql<string>`COALESCE(SUM(CAST(amount AS DECIMAL)), 0)`,
-    })
-    .from(sql`work_order_services`)
-    .where(sql`work_order_id = ${workOrderId} AND tenant_id = ${tenantId}`)
-
-  // The subtotal is money: the lines are summed exactly at the currency's decimals.
-  const servicesTotal = moneyText(servicesResult?.servicesTotal || '0', currency)
-  const partsTotal = sumMoney(parts.map(p => moneyText(p.total, currency)), currency)
-  const subtotal = addMoney(servicesTotal, partsTotal, currency)
-
-  // Per-item tax calculation using tax templates
-  const defaultTemplate = await getDefaultTaxTemplate(db, tenantId)
-  const partItemIds = parts.map(p => p.itemId).filter(Boolean)
-  const itemTemplateMap = partItemIds.length > 0
-    ? await resolveTaxTemplatesForItems(db, partItemIds)
-    : new Map()
-
-  const allBreakdowns: TaxBreakdownItem[][] = []
-  const taxAmounts: string[] = []
-
-  // Tax on parts (per-item template)
-  for (const part of parts) {
-    const lineTotal = moneyText(part.total, currency)
-    if (Number(lineTotal) <= 0) continue
-    const template = getEffectiveTaxTemplate(itemTemplateMap, part.itemId, defaultTemplate)
-    const taxResult = calculateItemTaxForCurrency(lineTotal, currency, template)
-    taxAmounts.push(moneyText(taxResult.totalTax, currency))
-    if (taxResult.breakdown.length > 0) allBreakdowns.push(taxResult.breakdown)
-  }
-
-  // Tax on services (default template only — services have no itemId)
-  if (Number(servicesTotal) > 0) {
-    const taxResult = calculateItemTaxForCurrency(servicesTotal, currency, defaultTemplate)
-    taxAmounts.push(moneyText(taxResult.totalTax, currency))
-    if (taxResult.breakdown.length > 0) allBreakdowns.push(taxResult.breakdown)
-  }
-
-  const totalTax = sumMoney(taxAmounts, currency)
-  const taxBreakdown = allBreakdowns.length > 0 ? aggregateTaxBreakdownForCurrency(allBreakdowns, currency) : null
-
-  // Determine total: inclusive tax is already in subtotal, only add exclusive
-  const exclusiveTax = sumMoney(
-    (taxBreakdown || []).filter(b => !b.includedInPrice).map(b => moneyText(b.amount, currency)),
-    currency,
-  )
-  const total = addMoney(subtotal, exclusiveTax, currency)
-
-  // Station 1.9, K6: the work order is a row of a branch, so the branch it
-  // carries has to be inside the scope of the person before it is written.
-  const [workOrder] = await db
-    .select({ id: workOrders.id, branchId: workOrders.branchId })
-    .from(workOrders)
-    .where(and(
-      eq(workOrders.id, workOrderId),
-      eq(workOrders.tenantId, tenantId),
-    ))
-    .limit(1)
-
-  assertRowFoundInScope(scope, workOrder ?? null)
-
-  await db.update(workOrders)
-    .set({
-      subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
-      taxAmount: toDbAmount(totalTax, currency, { integerDigits: 11 }),
-      // The tax breakdown is stored as decimal text, so a reader gets the same amount
-      // back whatever wrote it.
-      taxBreakdown: toTaxBreakdownJson(taxBreakdown),
-      total: toDbAmount(total, currency, { integerDigits: 11 }),
-      updatedAt: new Date(),
-    })
-    .where(eq(workOrders.id, workOrderId))
-}
+import { recalculateWorkOrderTotals } from '@/lib/work-orders/server-totals'
 
 // POST add service to work order
 export async function POST(
@@ -194,7 +107,7 @@ export async function POST(
     }).returning()
 
     // Recalculate work order totals (inside transaction with work order locked)
-    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, scopeOf(session))
+    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, currency, scopeOf(session))
 
     // Get the updated work order's updatedAt to prevent client conflicts
     const [updatedWorkOrder] = await db
@@ -345,7 +258,7 @@ export async function PUT(
     }
 
     // Recalculate work order totals (inside transaction with work order locked)
-    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, scopeOf(session))
+    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, currency, scopeOf(session))
 
     // Get the updated work order's updatedAt to prevent client conflicts
     const [updatedWorkOrder] = await db
@@ -427,7 +340,8 @@ export async function DELETE(
     }
 
     // Recalculate work order totals (inside transaction with work order locked)
-    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, scopeOf(session))
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+    await recalculateWorkOrderTotals(db, workOrderId, session.user.tenantId, currency, scopeOf(session))
 
     // Get the updated work order's updatedAt to prevent client conflicts
     const [updatedWorkOrder] = await db

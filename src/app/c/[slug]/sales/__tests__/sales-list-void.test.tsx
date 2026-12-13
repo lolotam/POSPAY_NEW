@@ -82,6 +82,11 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
     businessType: 'retail',
     currency: 'KWD',
   }),
+  useCompanyOptional: () => ({
+    tenantSlug: 'test-shop',
+    businessType: 'retail',
+    currency: 'KWD',
+  }),
 }))
 
 jest.mock('@/components/modals', () => ({

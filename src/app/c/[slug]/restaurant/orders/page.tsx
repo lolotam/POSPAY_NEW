@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -78,6 +79,9 @@ const orderTypeColors: Record<string, string> = {
 
 export default function RestaurantOrdersPage() {
   const t = useTranslations('restaurant')
+  // Station 2.7d: the day and the time of the order are read through the
+  // shared formatting layer.
+  const formatting = useFormatting()
   const tNav = useTranslations('nav')
   const tPos = useTranslations('pos')
   const tSales = useTranslations('sales')
@@ -382,7 +386,7 @@ export default function RestaurantOrdersPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
-                      <bdi dir="ltr">{displayMoney(parseFloat(order.total), currency)}</bdi>
+                      <bdi dir="ltr">{displayMoney(order.total, currency)}</bdi>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
@@ -401,8 +405,8 @@ export default function RestaurantOrdersPage() {
                       })()}
                     </td>
                     <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm">
-                      {new Date(order.createdAt).toLocaleDateString()}{' '}
-                      {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {formatting.formatCivilDate(order.createdAt)}{' '}
+                      {formatting.formatWallTime(order.createdAt)}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" />

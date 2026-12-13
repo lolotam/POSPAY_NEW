@@ -7,7 +7,7 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -20,6 +20,8 @@ import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import { workOrderTotalsForWrite } from '@/lib/work-orders/server-totals'
+import { workOrderPartTotal, workOrderServiceTotal } from '@/lib/work-orders/screen-totals'
 
 // Helper function to get available stock (current - reserved from draft work orders)
 // Requires RLS-aware db connection to be passed in
@@ -229,32 +231,6 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// Helper function to calculate work order totals
-function calculateTotals(
-  services: { hours: number; rate: number }[],
-  parts: { quantity: number; unitPrice: string; discount?: string }[],
-  currency: string
-): { subtotal: string; taxAmount: string; total: string } {
-  const servicesTotal = sumMoney(
-    services.map((s) => mulMoney(s.hours, s.rate, currency)),
-    currency
-  )
-  const partsTotal = sumMoney(
-    parts.map((p) =>
-      subMoney(
-        mulMoney(p.quantity, p.unitPrice, currency),
-        p.discount || '0',
-        currency
-      )
-    ),
-    currency
-  )
-  const subtotal = addMoney(servicesTotal, partsTotal, currency)
-  const taxAmount = '0' // Can be configured based on tenant settings
-  const total = addMoney(subtotal, taxAmount, currency)
-  return { subtotal, taxAmount, total }
-}
-
 // POST create new work order
 export async function POST(request: NextRequest) {
   try {
@@ -398,7 +374,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const { subtotal, taxAmount, total } = calculateTotals(services, parts, currency)
+      const totals = await workOrderTotalsForWrite(db, session.user.tenantId, currency, services, parts)
 
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextCounterNumber(db, session.user.tenantId, 'WO')
@@ -421,9 +397,7 @@ export async function POST(request: NextRequest) {
         assignedTo: assignedTo || null,
         costCenterId: costCenterId || null,
         createdBy: userId,
-        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
-        taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
-        total: toDbAmount(total, currency, { integerDigits: 11 }),
+        ...totals,
       })).returning()
 
       // Insert services if provided
@@ -436,7 +410,7 @@ export async function POST(request: NextRequest) {
             description: s.description || null,
             hours: String(s.hours),
             rate: toDbAmount(s.rate, currency, { integerDigits: 11 }),
-            amount: toDbAmount(mulMoney(s.hours, s.rate, currency), currency, { integerDigits: 11 }),
+            amount: toDbAmount(workOrderServiceTotal(s, currency), currency, { integerDigits: 11 }),
           }))
         )
       }
@@ -451,15 +425,7 @@ export async function POST(request: NextRequest) {
             quantity: String(p.quantity),
             unitPrice: toDbAmount(p.unitPrice, currency, { integerDigits: 11 }),
             discount: toDbAmount(p.discount || '0', currency, { integerDigits: 11 }),
-            total: toDbAmount(
-              subMoney(
-                mulMoney(p.quantity, p.unitPrice, currency),
-                p.discount || '0',
-                currency
-              ),
-              currency,
-              { integerDigits: 11 }
-            ),
+            total: toDbAmount(workOrderPartTotal(p, currency), currency, { integerDigits: 11 }),
           }))
         )
       }

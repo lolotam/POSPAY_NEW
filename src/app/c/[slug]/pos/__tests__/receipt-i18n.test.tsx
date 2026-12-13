@@ -5,6 +5,8 @@ import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { quickPrint } from '@/hooks/usePrint'
 import { toast } from '@/components/ui/toast'
+import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import POSPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -154,10 +156,28 @@ jest.mock('@/components/pos', () => {
         add-item
       </button>
     ),
-    CartPanel: ({ onOpenPayment }: { onOpenPayment: () => void }) => (
-      <button type="button" onClick={onOpenPayment}>
-        open-payment
-      </button>
+    CartPanel: ({
+      onOpenPayment,
+      subtotal,
+      discountAmount,
+      tax,
+      total,
+    }: {
+      onOpenPayment: () => void
+      subtotal: number
+      discountAmount: number
+      tax: number
+      total: number
+    }) => (
+      <div>
+        <span data-testid="cart-subtotal">{displayMoney(subtotal, 'KWD')}</span>
+        <span data-testid="cart-discount">{displayMoney(discountAmount, 'KWD')}</span>
+        <span data-testid="cart-tax">{displayMoney(tax, 'KWD')}</span>
+        <span data-testid="cart-total">{displayMoney(total, 'KWD')}</span>
+        <button type="button" onClick={onOpenPayment}>
+          open-payment
+        </button>
+      </div>
     ),
     POSPaymentModal,
     SaleSuccessModal,
@@ -264,6 +284,8 @@ interface ReceiptSale {
   id: string
   invoiceNo: string
   createdAt: string
+  /** The branch the sale happened at (review round 2, P2-10). */
+  branchId?: string | null
   customerName?: string | null
   isReturn?: boolean
   subtotal: string
@@ -275,10 +297,23 @@ interface ReceiptSale {
   changeAmount?: string
 }
 
+/**
+ * The branches of the company the register may sell in, with the zone of every
+ * branch (station 2.7d, review round 1, P2-8).
+ */
+const BRANCH_OPTIONS = [
+  { id: 'branch-1', name: 'Main', nameAr: null, code: 'MAIN', timezone: 'Asia/Kuwait', isDefault: true },
+  // A branch that was closed: the register reads it with the open ones, so
+  // the receipt of an old sale prints the day of that branch (review round 2,
+  // P2-10).
+  { id: 'branch-closed', name: 'Closed', nameAr: null, code: 'CLOSED', timezone: 'Asia/Kuwait', isDefault: false },
+]
+
 const SALE = {
   id: 'sale-1',
   invoiceNo: 'INV-001',
   createdAt: '2026-12-05T10:00:00.000Z',
+  branchId: 'branch-1',
   customerName: 'Ahmed & <b>Bold</b>',
   subtotal: '10.000',
   discountAmount: '1.000',
@@ -392,6 +427,17 @@ describe('POS receipt i18n', () => {
         return ok(serialsPayload)
       }
       if (url.startsWith('/api/print-settings')) return ok({})
+      // The zones of the branches of the company (station 2.7d, P2-8).
+      if (url.startsWith('/api/branches/options')) {
+        // The route of the switcher lists the branches that are open; the
+        // register asks for the closed ones as well (review round 2, P2-10).
+        const includeInactive = url.includes('includeInactive=true')
+        return ok(
+          includeInactive
+            ? BRANCH_OPTIONS
+            : BRANCH_OPTIONS.filter((branch) => branch.id !== 'branch-closed'),
+        )
+      }
       if (url === '/api/sales' && method === 'POST') {
         return ok({ id: salePayload.id, invoiceNo: salePayload.invoiceNo, total: salePayload.total })
       }
@@ -436,6 +482,40 @@ describe('POS receipt i18n', () => {
     const call = mock.mock.calls[mock.mock.calls.length - 1]
     return { documentType: call[0], title: call[1], html: call[2], options: call[3] }
   }
+
+  // Station 2.7d (PM money rule): the cart of the register adds up to the
+  // total the route of the sale accepts: the rounded total of every line,
+  // the discount of the invoice taken off it and the tax added to it.
+  it('adds the cart up to the total the route of the sale accepts', async () => {
+    mockApi(makeShift())
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+
+    // The route of the sale: the rounded total of every line of the cart.
+    const routeSubtotal = sumMoney([mulMoney('10.000', '1', 'KWD')], 'KWD')
+    const routeTotal = addMoney(
+      subMoney(routeSubtotal, '0.000', 'KWD'),
+      '0.000',
+      'KWD',
+    )
+    expect(routeSubtotal).toBe('10.000')
+    expect(routeTotal).toBe('10.000')
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-subtotal')).toHaveTextContent(routeSubtotal)
+    })
+    expect(screen.getByTestId('cart-discount')).toHaveTextContent('0.000')
+    expect(screen.getByTestId('cart-tax')).toHaveTextContent('0.000')
+    expect(screen.getByTestId('cart-total')).toHaveTextContent(routeTotal)
+  })
 
   it('prints an English receipt with the translated labels, the raw values and the paper size', async () => {
     const user = await completeSale('en', makeShift())
@@ -511,23 +591,18 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('KWD 9.500')
   })
 
-  it('prints the sale date with the formatter of the app in both languages', async () => {
-    // The date of the receipt is read through next-intl, so the language of
-    // the screen decides it and the locale of the browser never does.
-    const dateOf = (locale: string) =>
-      new Intl.DateTimeFormat(locale, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'Asia/Kuwait',
-      }).format(new Date(SALE.createdAt))
-
+  it('prints the sale date in the pattern, the clock and the zone of the tenant', async () => {
+    // The tenant reads DD/MM/YYYY and the 12-hour clock, and its zone is
+    // Kuwait: 10:00 UTC of the 5th of December is 13:00 of Kuwait.
     const english = await completeSale('en', makeShift())
     await english.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
     const englishHtml = lastPrintCall().html
-    expect(englishHtml).toContain(dateOf('en'))
+    expect(englishHtml).toContain('05/12/2026 1:00 PM')
     // The browser-default rendering of the old code carried the seconds; it is gone.
     expect(englishHtml).not.toContain(new Date(SALE.createdAt).toLocaleString())
+    // The date of the browser is never the date of the receipt.
+    expect(englishHtml).not.toContain('Dec 5, 2026')
 
     cleanup()
     ;(quickPrint as jest.Mock).mockClear()
@@ -535,9 +610,207 @@ describe('POS receipt i18n', () => {
     const arabic = await completeSale('ar', makeShift())
     await arabic.click(await screen.findByRole('button', { name: LABELS.ar.printReceipt }))
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
-    expect(lastPrintCall().html).toContain(dateOf('ar'))
+    const arabicHtml = lastPrintCall().html
+    expect(arabicHtml).toContain('05/12/2026 1:00 م')
+    // The digits of the product are the Latin ones (decision D1).
+    expect(arabicHtml).not.toContain('٠٥')
   })
 
+  it('prints the date of the sale in the zone of the branch of the sale', async () => {
+    // The tenant reads in UTC and the sale happened in a branch of Kuwait: at
+    // 21:05 UTC the branch is already at 00:05 of the next day, so the receipt
+    // prints the day of the branch and never the day of the tenant
+    // (station 2.7d, review round 1, P2-8).
+    const sale: ReceiptSale = {
+      ...SALE,
+      createdAt: '2026-12-05T21:05:00.000Z',
+    }
+
+    mockApi(makeShift(), { sale })
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...KWD_COMPANY, timezone: 'UTC' }}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // The day and the hour of the branch the sale happened at.
+    expect(html).toContain('06/12/2026 12:05 AM')
+    // The day and the hour of the tenant are never printed.
+    expect(html).not.toContain('05/12/2026 9:05 PM')
+  })
+
+  /**
+   * Review round 2, P2-10: the receipt of a sale of a branch that was closed
+   * prints the day and the hour of that branch.
+   *
+   * The switcher of the header lists the branches that are open, so the
+   * register used to lose the zone of a closed branch, and the receipt of an
+   * old sale printed the day of the tenant.
+   */
+  it('prints the day of a branch that was closed, in the zone of that branch', async () => {
+    const closedSale: ReceiptSale = {
+      ...SALE,
+      branchId: 'branch-closed',
+      createdAt: '2026-12-05T21:05:00.000Z',
+    }
+
+    mockApi(makeShift(), { sale: closedSale })
+    const user = userEvent.setup({ delay: null })
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...KWD_COMPANY, timezone: 'UTC' }}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'open-payment' }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.completeSale }))
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // The day and the hour of the branch the sale happened at.
+    expect(html).toContain('06/12/2026 12:05 AM')
+    // The day and the hour of the tenant are never printed.
+    expect(html).not.toContain('05/12/2026 9:05 PM')
+    // The register reads the closed branches with the open ones.
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/api/branches/options?includeInactive=true'),
+      ),
+    ).toBe(true)
+  })
+
+  /**
+   * Review round 2, P2-10: the signed discounts of the lines and of the
+   * invoice are isolated as Latin runs, like the total of a return.
+   */
+  it('isolates the signed discounts of the line and of the invoice', async () => {
+    const user = await completeSale('en', makeShift())
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+    const html = lastPrintCall().html
+
+    // The discount of the line and the discount of the invoice.
+    const isolated = html.match(/<bdi dir="ltr">-1\.000<\/bdi>/g) ?? []
+    expect(isolated).toHaveLength(2)
+  })
+
+  it('groups the money of the receipt at 58 mm and at 80 mm', async () => {
+    const wideSale: ReceiptSale = {
+      ...SALE,
+      invoiceNo: 'INV-WIDE-001',
+      subtotal: '1234567.890',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '1234567.890',
+      items: [
+        {
+          id: 'line-1',
+          itemName: 'Espresso Beans',
+          quantity: '1',
+          unitPrice: '1234567.890',
+          discount: '0.000',
+          total: '1234567.890',
+          serialNumberIds: [],
+        },
+      ],
+      payments: [{ id: 'pay-1', method: 'cash', amount: '1234567.890' }],
+    }
+
+    for (const width of ['58mm', '80mm'] as const) {
+      cleanup()
+      ;(quickPrint as jest.Mock).mockClear()
+
+      const user = await completeSale('en', makeShift({ receiptPrintFormat: width }), { sale: wideSale })
+      await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+      await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+      const print = lastPrintCall()
+      // The amount keeps every digit and is grouped by the language.
+      expect(print.html).toContain('1,234,567.890')
+      expect(print.html).not.toContain('1234567.890')
+    }
+  })
+
+  it('prints the largest sale of the storage without losing a digit', async () => {
+    // sales.total is numeric(14,3): eleven whole digits and three decimals.
+    const maxSale: ReceiptSale = {
+      ...SALE,
+      invoiceNo: 'INV-MAX-001',
+      subtotal: '99999999999.999',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '99999999999.999',
+      items: [
+        {
+          id: 'line-1',
+          itemName: 'Espresso Beans',
+          quantity: '1',
+          unitPrice: '99999999999.999',
+          discount: '0.000',
+          total: '99999999999.999',
+          serialNumberIds: [],
+        },
+      ],
+      payments: [{ id: 'pay-1', method: 'cash', amount: '99999999999.999' }],
+    }
+
+    const user = await completeSale('en', makeShift(), { sale: maxSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    const html = lastPrintCall().html
+    expect(html).toContain('99,999,999,999.999')
+    // A float would have written the amount as 100,000,000,000.000.
+    expect(html).not.toContain('100,000,000,000.000')
+  })
+
+  it('prints a sale of a hundred lines without losing a line', async () => {
+    const items = Array.from({ length: 100 }, (_, index) => ({
+      id: `line-${index + 1}`,
+      itemName: `Item ${index + 1}`,
+      quantity: '1',
+      unitPrice: '10.000',
+      discount: '0.000',
+      total: '10.000',
+      serialNumberIds: [],
+    }))
+    const stressSale: ReceiptSale = {
+      ...SALE,
+      invoiceNo: 'INV-STRESS-001',
+      subtotal: '1000.000',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      total: '1000.000',
+      items,
+      payments: [{ id: 'pay-1', method: 'cash', amount: '1000.000' }],
+    }
+
+    const user = await completeSale('en', makeShift(), { sale: stressSale })
+    await user.click(await screen.findByRole('button', { name: LABELS.en.printReceipt }))
+    await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
+
+    const html = lastPrintCall().html
+    expect(html).toContain('Item 1<')
+    expect(html).toContain('Item 100')
+    expect(html).toContain('1,000.000')
+  })
   it('prints the receipt in the language the cashier had when the sale was loaded', async () => {
     const user = userEvent.setup({ delay: null })
 
@@ -574,6 +847,8 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('lang="en"')
     expect(print.html).toContain('dir="ltr"')
     expect(print.title).toBe('Receipt-INV-001')
+    // The language of the sale decides the date of the receipt as well.
+    expect(print.html).toContain('05/12/2026 1:00 PM')
   })
 
   it('keeps the tenant receipt footer', async () => {
@@ -829,7 +1104,7 @@ describe('POS receipt i18n', () => {
 
     const html = lastPrintCall().html
     // The label says the line is a refund, and the amount is the negative one.
-    expect(html).toContain('<span>REFUND:</span><span>KWD -10.000</span>')
+    expect(html).toContain('<span>REFUND:</span><span><bdi dir="ltr">KWD -10.000</bdi></span>')
     expect(html).not.toContain('<span>TOTAL:</span>')
   })
 
@@ -839,7 +1114,7 @@ describe('POS receipt i18n', () => {
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
 
     const html = lastPrintCall().html
-    expect(html).toContain('<span>المسترد:</span><span>KWD -10.000</span>')
+    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">KWD -10.000</bdi></span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 

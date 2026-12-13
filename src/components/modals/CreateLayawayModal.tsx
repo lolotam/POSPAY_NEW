@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep, mulMoney, percentOf, subMoney, sumMoney } from '@/lib/money'
+import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { AlertModal } from '@/components/ui/alert-modal'
@@ -13,6 +13,14 @@ import { useDebouncedValue } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel } from '@/lib/utils/item-display'
+
+/**
+ * The smallest deposit of a layaway, as a share of its total.
+ *
+ * It is the same share the route of the layaways (`src/app/api/layaways`
+ * /route.ts`) takes, so the screen and the route ask for the same money.
+ */
+const MIN_DEPOSIT_PERCENTAGE = 0.1
 
 interface Customer {
   id: string
@@ -93,10 +101,21 @@ export function CreateLayawayModal({
   const [dueDate, setDueDate] = useState('')
   const [notes, setNotes] = useState('')
 
-  // Calculate totals
-  const subtotal = cart.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0)
+  // Calculate totals.
+  //
+  // Station 2.7d: the lines of the cart and the deposit are money of the
+  // shared money module, the same functions the route of the layaways uses:
+  // the price of the line times its quantity, rounded once at the decimals of
+  // the currency, and a tenth of the total as the smallest deposit.
+  const lineTotals = cart.map((item) =>
+    mulMoney(toAmountText(item.unitPrice), String(item.quantity), currencyCode),
+  )
+  const subtotal = moneyNumber(sumMoney(lineTotals, currencyCode), currencyCode)
   const total = subtotal
-  const minDeposit = total * 0.1
+  const minDeposit = moneyNumber(
+    mulMoney(toAmountText(total), MIN_DEPOSIT_PERCENTAGE, currencyCode),
+    currencyCode,
+  )
 
   // Search customers
   const searchCustomers = useCallback(async (search: string) => {
@@ -521,7 +540,7 @@ export function CreateLayawayModal({
                         />
                       </div>
                       <div className="w-24 text-end font-medium text-pp-fg">
-                        {currencyCode} {displayMoney((item.quantity * item.unitPrice), currencyCode)}
+                        {currencyCode} {displayMoney(mulMoney(toAmountText(item.unitPrice), String(item.quantity), currencyCode), currencyCode)}
                       </div>
                       <button
                         onClick={() => removeFromCart(index)}
@@ -601,14 +620,14 @@ export function CreateLayawayModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDepositAmount(moneyText((total * 0.25), currencyCode))}
+                  onClick={() => setDepositAmount(moneyText(percentOf(toAmountText(total), '25', currencyCode), currencyCode))}
                   className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3"
                 >
                   25%
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDepositAmount(moneyText((total * 0.5), currencyCode))}
+                  onClick={() => setDepositAmount(moneyText(percentOf(toAmountText(total), '50', currencyCode), currencyCode))}
                   className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3"
                 >
                   50%
@@ -648,7 +667,7 @@ export function CreateLayawayModal({
                 <div className="flex justify-between text-sm">
                   <span className="text-pp-fg-soft">{t('layawayModal.remainingBalanceLabel')}</span>
                   <span className="font-medium text-pp-warning">
-                    {currencyCode} {displayMoney((total - parseFloat(depositAmount)), currencyCode)}
+                    {currencyCode} {displayMoney(subMoney(toAmountText(total), toAmountText(depositAmount), currencyCode), currencyCode)}
                   </span>
                 </div>
               </div>

@@ -420,6 +420,33 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
     __setOperationClockSourceForTests(null)
   })
 
+  it('rejects forged header tax for an exempt salon customer with 400 before checking line evidence', async () => {
+    await withoutTenant((tx) =>
+      tx.update(schema.customers).set({ taxExempt: true }).where(eq(schema.customers.id, CUSTOMER_ID)),
+    )
+    try {
+      const payload = salePayload()
+      const response = await createSale(makeRequest('http://localhost/api/sales', salePayload({
+        cartItems: [{ ...payload.cartItems[0], taxAmount: '0.500' }],
+        taxExempt: false,
+        tax: '0.500',
+        total: '10.500',
+        amountPaid: '10.500',
+      }), { 'Idempotency-Key': '11111111-1111-4111-8111-111111114819' }))
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'Tax calculation mismatch. Please refresh and try again.' })
+      await withoutTenant(async (tx) => {
+        expect(await tx.select().from(schema.sales)).toHaveLength(0)
+        expect(await tx.select().from(schema.salonCommissionEntries)).toHaveLength(0)
+      })
+    } finally {
+      await withoutTenant((tx) =>
+        tx.update(schema.customers).set({ taxExempt: false }).where(eq(schema.customers.id, CUSTOMER_ID)),
+      )
+    }
+  })
+
   it('posts repeated return lines against the exact source after the original stylist leaves', async () => {
     const sold = await createSale(makeRequest('http://localhost/api/sales', salePayload({
       cartItems: [

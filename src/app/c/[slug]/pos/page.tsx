@@ -7,7 +7,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -16,6 +16,8 @@ import {
 } from '@/lib/pos/cart-money'
 import { addCartQuantity, normalizeCartQuantity, sumCartQuantities } from '@/lib/pos/cart-quantity'
 import { useRouter, useParams } from 'next/navigation'
+import { createFormatting } from '@/i18n/formatting'
+import { isValidTimeZone } from '@/lib/branches/timezone'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -99,7 +101,8 @@ import { PERFORMER_SHARE_TOTAL_BPS, performersSignature, sortPerformersForDispla
 import { describePerformerError } from '@/lib/sales/performer-error'
 import { labelWithValue } from '@/lib/utils/label'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
-import { useFormatter, useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -228,13 +231,122 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
   }
 }
 
+type PosTaxTemplate = {
+  id: string
+  name: string
+  isActive?: boolean
+  items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }>
+}
+
+const emptyTaxTemplates = new Map<string, ResolvedTaxTemplate>()
+
+async function readPaymentData(url: string) {
+  try {
+    const response = await fetch(url)
+    return response.ok ? await response.json() : null
+  } catch {
+    return null
+  }
+}
+
+async function readPosTaxContext(isCompanyScope: boolean) {
+  let templates: PosTaxTemplate[] | null = null
+  let defaultTemplateId: string | null = null
+
+  if (isCompanyScope) {
+    // Wait for both accounting reads, even if one is refused.
+    const [result, settings] = await Promise.all([
+      readPaymentData('/api/accounting/tax-templates?all=true'),
+      readPaymentData('/api/accounting/settings'),
+    ])
+    const list = Array.isArray(result) ? result : result?.data
+    // Accounting caps the all-mode list at 1,000 templates.
+    if (Array.isArray(list) && list.length < 1000 && settings && !Array.isArray(settings)) {
+      templates = (list as PosTaxTemplate[]).filter((template) => template.isActive)
+      defaultTemplateId = settings.defaultTaxTemplateId ?? null
+    }
+  }
+
+  // Cashiers can read the tax context with sales permissions when the
+  // company-only accounting reads are unavailable.
+  if (!templates) {
+    const context = await readPaymentData('/api/sales/tax-context')
+    if (Array.isArray(context?.templates)) {
+      templates = context.templates
+      defaultTemplateId = context.defaultTemplateId ?? null
+    }
+  }
+
+  if (!templates) return null
+
+  try {
+    const map = new Map<string, ResolvedTaxTemplate>()
+    for (const template of templates) {
+      map.set(template.id, {
+        id: template.id,
+        name: template.name,
+        items: template.items.map((item) => ({
+          // The server keys the breakdown amounts by the stable component id.
+          taxComponentId: item.id ?? null,
+          taxName: item.taxName,
+          rate: Number(item.rate),
+          accountId: item.accountId,
+          includedInPrice: item.includedInPrice,
+        })),
+      })
+    }
+    return { map, defaultTemplate: map.get(defaultTemplateId ?? '') ?? null }
+  } catch {
+    // Checkout stays blocked until a retry supplies valid tax context.
+    return null
+  }
+}
+
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
   const t = useTranslations('posCheckout')
   const locale = useLocale()
   // The receipt prints the date of the sale with the app formatter, in the language
   // of the screen: an Arabic screen does not print an English date.
-  const format = useFormatter()
+  // Station 2.7d: the formatters of the register and of the receipt. The
+  // receipt reads its values through the same layer, so the language, the
+  // pattern and the clock of the tenant and the zone of the screen decide the
+  // text of the printed document.
+  const formatting = useFormatting({ channel: 'receipt' })
+
+  // The zone of every branch the register may sell in (station 2.7d, review
+  // round 1, P2-8): the receipt of a sale prints the day and the hour of the
+  // branch the sale happened at, not the day and the hour of the tenant. The
+  // zones are read once and kept in a ref, so the receipt of a sale that is
+  // printed long after the read still finds the zone of its branch.
+  const branchZonesRef = useRef<Record<string, string>>({})
+
+  /** Reads the zone of every branch of the company the register may sell in. */
+  const fetchBranchZones = useCallback(async () => {
+    try {
+      // The closed branches travel with the active ones (review round 2,
+      // P2-10): the receipt of a sale of a branch that was closed prints the
+      // day and the hour of that branch.
+      const res = await fetch('/api/branches/options?includeInactive=true')
+      if (!res.ok) return
+      const data = await res.json()
+      if (!Array.isArray(data)) return
+      const zones: Record<string, string> = {}
+      for (const branch of data as Array<{ id?: unknown; timezone?: unknown }>) {
+        if (!branch || typeof branch.id !== 'string') continue
+        // A zone the runtime does not know is no zone: the receipt falls back
+        // to the zone of the tenant.
+        if (typeof branch.timezone !== 'string' || !branch.timezone) continue
+        if (!isValidTimeZone(branch.timezone)) continue
+        zones[branch.id] = branch.timezone
+      }
+      branchZonesRef.current = zones
+    } catch (error) {
+      // The receipt of a sale whose branch is unknown keeps the zone of the
+      // tenant: a receipt of the day of the company is better than no receipt.
+      console.error('Error fetching branch timezones:', error)
+    }
+  }, [])
 
   // An unknown tender keeps its raw code as its caption.
   const receiptTenderLabel = (method: string) =>
@@ -386,24 +498,17 @@ export default function POSPage() {
   const [lastSale, setLastSale] = useState<{ invoiceNo: string; total: number; isReturn: boolean } | null>(null)
   const [lastSaleId, setLastSaleId] = useState<string | null>(null)
 
-  // Tax template state
-  // Station 1.9c, part C: true once the three accounting reads (the tax
-  // templates, the accounting settings and the cost centers) have resolved,
-  // answered or refused. A sale started before the tax templates are known
-  // would be priced with zero tax, and the server refuses it with a tax
-  // mismatch; a sale started before the cost centers are known would skip the
-  // cost center the POS profile requires.
-  const [accountingReadsSettled, setAccountingReadsSettled] = useState(false)
-  const [taxTemplatesMap, setTaxTemplatesMap] = useState<Map<string, ResolvedTaxTemplate>>(new Map())
-  const [defaultTaxTemplate, setDefaultTaxTemplate] = useState<ResolvedTaxTemplate | null>(null)
+  const [taxRetry, setTaxRetry] = useState(0)
+  const [paymentData, setPaymentData] = useState<{
+    key: string
+    taxContext: Awaited<ReturnType<typeof readPosTaxContext>>
+    hasCostCenters: boolean
+  } | null>(null)
 
   // Loyalty state
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram | null>(null)
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState('')
   const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(false)
-
-  // Cost center check
-  const [hasCostCenters, setHasCostCenters] = useState(false)
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the staff the new lines of the cart start with.
@@ -737,57 +842,6 @@ export default function POSPage() {
     }
   }, [])
 
-  const fetchTaxTemplates = useCallback(async () => {
-    // The two reads are awaited side by side, each with its own failure: a
-    // read that fails must not end the wait for the other one, because the
-    // payment opens only when the tax templates, the accounting settings and
-    // the cost centers are all over.
-    const [ttRes, settingsRes] = await Promise.all([
-      fetch('/api/accounting/tax-templates?all=true').catch(() => null),
-      fetch('/api/accounting/settings').catch(() => null),
-    ])
-
-    const map = new Map<string, ResolvedTaxTemplate>()
-    if (ttRes?.ok) {
-      try {
-        const data = await ttRes.json()
-        const list: Array<{ id: string; name: string; isActive: boolean; items: Array<{ id: string; taxName: string; rate: string; accountId: string | null; includedInPrice: boolean }> }> = Array.isArray(data) ? data : data.data || []
-        for (const t of list) {
-          if (t.isActive) {
-            map.set(t.id, {
-              id: t.id,
-              name: t.name,
-              items: t.items.map(i => ({
-                // The stable id of the component: the breakdown the screen
-                // sends carries it, so the server keys every amount by it.
-                taxComponentId: i.id ?? null,
-                taxName: i.taxName,
-                rate: Number(i.rate),
-                accountId: i.accountId,
-                includedInPrice: i.includedInPrice,
-              })),
-            })
-          }
-        }
-      } catch {
-        // Tax templates are optional: a body that cannot be read leaves the map empty.
-      }
-    }
-    setTaxTemplatesMap(map)
-
-    // Set default template from accounting settings
-    if (settingsRes?.ok) {
-      try {
-        const settings = await settingsRes.json()
-        if (settings.defaultTaxTemplateId && map.has(settings.defaultTaxTemplateId)) {
-          setDefaultTaxTemplate(map.get(settings.defaultTaxTemplateId)!)
-        }
-      } catch {
-        // The default template is optional too.
-      }
-    }
-  }, [])
-
   const fetchTables = useCallback(async () => {
     if (!config.showTableSelector) return
     try {
@@ -825,52 +879,43 @@ export default function POSPage() {
   // part C).
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
-  // The payment stays closed until the scope is known and, for a company-level
-  // cashier, until the accounting reads have resolved, so a sale is never sent
-  // with a total that was computed before the tax templates were known. An
-  // unknown scope (the read is on its way, or it failed) keeps the payment
-  // closed as well: the page cannot tell a company person from a branch-limited
-  // one, and a company person who pays before the reads are over is refused by
-  // the server. Only a scope that is confirmed as branch-limited skips the
-  // reads, and the server decides for that person.
-  const paymentBlocked = scope === null || (isCompanyScope && !accountingReadsSettled)
-
-  const fetchCostCenters = useCallback(async () => {
-    try {
-      const res = await fetch('/api/accounting/cost-centers?all=true')
-      if (!res.ok) return
-      const data = await res.json()
-      const list = Array.isArray(data) ? data : data.data || []
-      setHasCostCenters(list.filter((c: { isGroup?: boolean }) => !c.isGroup).length > 0)
-    } catch {
-      // Cost centers are optional
-    }
-  }, [])
+  const paymentDataKey = scope ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
+  // Wait for the known scope and its tax reads. Company payment also waits for
+  // cost centers so it cannot skip a cost center the POS profile requires.
+  const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
+  const taxContextFailed = currentPaymentData !== null && !currentPaymentData.taxContext
+  const paymentBlocked = currentPaymentData === null || (!isReturnMode && taxContextFailed)
+  const taxTemplatesMap = currentPaymentData?.taxContext?.map ?? emptyTaxTemplates
+  const defaultTaxTemplate = currentPaymentData?.taxContext?.defaultTemplate ?? null
+  const hasCostCenters = currentPaymentData?.hasCostCenters ?? false
 
   useEffect(() => {
-    if (!isCompanyScope) return
-    setAccountingReadsSettled(false)
+    setPaymentData(null)
+    if (!paymentDataKey) return
     let cancelled = false
-    // The payment opens when the three reads are over, answered or refused:
-    // the tax templates and the accounting settings (both inside
-    // fetchTaxTemplates) and the cost centers. A cost center read that is
-    // still on its way would let a sale skip the cost center the profile
-    // requires, so the payment waits for it too.
+
+    // The reads settle independently, including network and HTTP failures.
     void Promise.all([
-      fetchTaxTemplates().catch(() => {}),
-      fetchCostCenters().catch(() => {}),
-    ]).then(() => {
-      if (!cancelled) setAccountingReadsSettled(true)
+      readPosTaxContext(isCompanyScope),
+      isCompanyScope ? readPaymentData('/api/accounting/cost-centers?all=true') : null,
+    ]).then(([taxContext, costCenters]) => {
+      if (cancelled) return
+      const list = Array.isArray(costCenters) ? costCenters : costCenters?.data
+      setPaymentData({
+        key: paymentDataKey,
+        taxContext,
+        hasCostCenters: Array.isArray(list) && list.some((center: { isGroup?: boolean }) => !center.isGroup),
+      })
     })
     return () => {
       cancelled = true
     }
-  }, [isCompanyScope, fetchTaxTemplates, fetchCostCenters])
+  }, [isCompanyScope, paymentDataKey, taxRetry])
 
   useEffect(() => {
-    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables()])
+    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables(), fetchBranchZones()])
       .finally(() => setLoading(false))
-  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables])
+  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables, fetchBranchZones])
 
   useEffect(() => {
     if (posWarehouse) {
@@ -2155,12 +2200,26 @@ export default function POSPage() {
   const subtotal = moneyNumber(sumMoney(cart.map(item => toAmountText(item.total)), currencyCode), currencyCode)
   const itemCount = Math.abs(sumCartQuantities(cart.map(item => Math.abs(item.quantity))) ?? 0)
 
+  // Station 2.7d: the discount of the cart is a share of the money of the
+  // cart, so the money module computes it (the same `percentOf` the money
+  // of the product uses) and the total after it is a difference of two
+  // amounts of the currency.
   const discountAmount = saleDiscount.value > 0
-    ? moneyNumber(saleDiscount.type === 'percentage'
-      ? (Math.abs(subtotal) * saleDiscount.value) / 100
-      : saleDiscount.value, currencyCode)
+    ? moneyNumber(
+      saleDiscount.type === 'percentage'
+        ? percentOf(toAmountText(Math.abs(subtotal)), String(saleDiscount.value), currencyCode)
+        : toAmountText(saleDiscount.value),
+      currencyCode,
+    )
     : 0
-  const afterDiscount = subtotal - (subtotal >= 0 ? discountAmount : -discountAmount)
+  const afterDiscount = moneyNumber(
+    subMoney(
+      toAmountText(subtotal),
+      subtotal >= 0 ? toAmountText(discountAmount) : toAmountText(-discountAmount),
+      currencyCode,
+    ),
+    currencyCode,
+  )
 
   const loyaltyRedeemPoints = parseInt(loyaltyPointsToRedeem) || 0
   const customerTier = loyaltyProgram?.tiers?.find(t => t.tier === (selectedCustomer?.loyaltyTier || 'bronze') && t.isActive)
@@ -2184,19 +2243,43 @@ export default function POSPage() {
       return { tax: 0, saleTaxBreakdown: [] as TaxBreakdownItem[], cartWithTax: cart }
     }
 
-    // Proportionally distribute discount across items
-    const absSubtotal = Math.abs(subtotal)
-    const discRatio = absSubtotal > 0 ? 1 - (discountAmount / absSubtotal) : 1
+    // The discount of the cart is shared over the lines in proportion to
+    // what every line is worth. The share of a line is money: it is one
+    // exact rational step of the money module (the line times what is left of
+    // the subtotal, over the subtotal), rounded once at the decimals of the
+    // currency. A ratio of two floats multiplied by the line put a fil too
+    // much in the tax of the cart and a total the route of the sale refused
+    // (review round 1, P1).
+    const absSubtotalText = toAmountText(Math.abs(subtotal))
+    const afterDiscountText = subMoney(
+      absSubtotalText,
+      toAmountText(discountAmount),
+      currencyCode,
+    )
+    const hasDiscount =
+      compareMoney(absSubtotalText, '0', currencyCode) > 0 &&
+      compareMoney(discountAmount, '0', currencyCode) !== 0
 
-    let totalTax = 0
+    const taxAmounts: string[] = []
     const allBreakdowns: TaxBreakdownItem[][] = []
-    const updatedCart = cart.map(item => {
+    // The share of the discount that falls on every line (review round 2,
+    // P2-5): the amount that is left of the cart is shared over the lines in
+    // proportion to what every line is worth, and the parts always add up to
+    // it. A share that is rounded on its own put a fil too much in the tax of
+    // the cart: two lines of 0.005 with a discount of 0.001 are 0.009, and
+    // the tax of 0.009 at 10% is 0.001, not 0.002.
+    const lineTotals = cart.map((item) => toAmountText(item.total))
+    const discountedLineTotals = hasDiscount
+      ? allocate(afterDiscountText, lineTotals, currencyCode)
+      : lineTotals
+    const updatedCart = cart.map((item, index) => {
       // Resolve template: item-level → default → null (zero tax)
       const templateId = item.taxTemplateId
       const template = templateId ? taxTemplatesMap.get(templateId) || defaultTaxTemplate : defaultTaxTemplate
-      const discountedLineTotal = item.total * discRatio
-      const result = calculateItemTaxForCurrency(toAmountText(discountedLineTotal), currencyCode, template, false)
-      totalTax += result.totalTax
+      const discountedLineTotal = discountedLineTotals[index]
+      const result = calculateItemTaxForCurrency(discountedLineTotal, currencyCode, template, false)
+      // The tax of the cart is the exact sum of the taxes of its lines.
+      taxAmounts.push(toAmountText(result.totalTax))
       if (result.breakdown.length > 0) {
         allBreakdowns.push(result.breakdown)
       }
@@ -2210,7 +2293,7 @@ export default function POSPage() {
     })
 
     return {
-      tax: moneyNumber(totalTax, currencyCode),
+      tax: moneyNumber(sumMoney(taxAmounts, currencyCode), currencyCode),
       saleTaxBreakdown: aggregateTaxBreakdownForCurrency(allBreakdowns, currencyCode),
       cartWithTax: updatedCart,
     }
@@ -2869,6 +2952,21 @@ export default function POSPage() {
       }
       const saleData = await res.json()
 
+      // The zone of the branch the sale happened at (station 2.7d, review round
+      // 1, P2-8): the receipt prints the day and the hour of that branch. A
+      // sale of a branch without a zone, or of a branch the register never
+      // read, keeps the zone of the tenant.
+      //
+      // The context of the print is the one that was captured before the first
+      // wait, so the receipt keeps the language and the settings of the screen
+      // that asked for it; only the zone of the branch of the sale is added.
+      const saleBranchId =
+        typeof saleData.branchId === 'string' && saleData.branchId ? saleData.branchId : null
+      const branchZone = saleBranchId ? branchZonesRef.current[saleBranchId] ?? null : null
+      const receiptFormatting = branchZone
+        ? createFormatting({ ...formatting.context, timeZone: branchZone })
+        : formatting
+
       const businessName = escapeHtml(tenantInfo?.name || t('receipt.businessName'))
       const headerLines = [
         `<p class="font-bold text-sm">${businessName}</p>`,
@@ -2909,7 +3007,9 @@ export default function POSPage() {
         const performerLine = performers.length > 0
           ? `<div style="font-size:9px;color:#666;margin-top:1px">${labelWithValue(escapeHtml(t('receipt.servedBy')), performers.map((performer) => {
               const name = escapeHtml(performer.user?.fullName ?? '')
-              const share = performers.length > 1 ? ` (${(performer.shareBps / 100).toFixed(2)}%)` : ''
+              const share = performers.length > 1
+                ? ` (${receiptFormatting.formatPercent(performer.shareBps / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+                : ''
               return `${name}${share}`
             }).join(', '))}</div>`
           : ''
@@ -2917,10 +3017,10 @@ export default function POSPage() {
         <div style="margin-bottom:4px">
           <div style="font-weight:500">${escapeHtml(item.itemName)}</div>
           <div style="display:flex;justify-content:space-between;font-size:10px">
-            <span>${parseFloat(item.quantity)} x ${displayMoney(item.unitPrice, currencyCode)}</span>
-            <span>${displayMoney(item.total, currencyCode)}</span>
+            <span>${receiptFormatting.formatQuantity(item.quantity)} x ${receiptFormatting.formatMoney(item.unitPrice, { symbol: false })}</span>
+            <span>${receiptFormatting.formatMoney(item.total, { symbol: false })}</span>
           </div>
-          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${displayMoney(item.discount, currencyCode)}</span></div>` : ''}
+          ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(item.discount, { symbol: false })}</bdi></span></div>` : ''}
           ${performerLine}
           ${serialLine}
         </div>
@@ -2930,7 +3030,7 @@ export default function POSPage() {
       const payments = (saleData.payments || []).map((p: { id: string; method: string; amount: string }) => `
         <div style="display:flex;justify-content:space-between;font-size:10px">
           <span>${escapeHtml(receiptTenderLabel(p.method))}</span>
-          <span>${displayMoney(p.amount, currencyCode)}</span>
+          <span>${receiptFormatting.formatMoney(p.amount, { symbol: false })}</span>
         </div>
       `).join('')
 
@@ -2939,7 +3039,7 @@ export default function POSPage() {
       // over, so the two lines tell the customer what was paid and what came
       // back.
       const changeLine = compareMoney(saleData.changeAmount || '0', '0', currencyCode) > 0
-        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${displayMoney(saleData.changeAmount, currencyCode)}</span></div>`
+        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${receiptFormatting.formatMoney(saleData.changeAmount, { symbol: false })}</span></div>`
         : ''
 
       // The total of a return is a refund: the lines of the receipt are
@@ -2962,17 +3062,17 @@ export default function POSPage() {
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(format.dateTime(new Date(saleData.createdAt), { dateStyle: 'medium', timeStyle: 'short' }))}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(receiptFormatting.formatDateTime(saleData.createdAt))}</span></div>
           ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${displayMoney(saleData.subtotal, currencyCode)}</span></div>
-          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${displayMoney(saleData.discountAmount, currencyCode)}</span></div>` : ''}
-          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${displayMoney(saleData.taxAmount, currencyCode)}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${currencyCode} ${displayMoney(signedTotalText, currencyCode)}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(saleData.subtotal, { symbol: false })}</span></div>
+          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(saleData.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
+          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(saleData.taxAmount, { symbol: false })}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${currencyCode} ${receiptFormatting.formatMoney(signedTotalText, { symbol: false })}</bdi></span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>
@@ -3136,6 +3236,14 @@ export default function POSPage() {
             onHoldSale={holdSale}
             onOpenPayment={openPaymentModal}
             paymentDisabled={paymentBlocked}
+            paymentNotice={!isReturnMode && taxContextFailed && (
+              <div role="alert" className="p-3 text-sm text-pp-danger">
+                {t('taxLookup.unavailable')}{' '}
+                <button type="button" className="min-h-[44px] xl:min-h-0 underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
+                  {t('taxLookup.retry')}
+                </button>
+              </div>
+            )}
             allowDiscount={allowDiscount}
             onShowDiscount={() => setShowDiscountModal(true)}
             loyaltyProgram={loyaltyProgram}

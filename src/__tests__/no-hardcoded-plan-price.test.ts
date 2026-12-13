@@ -32,6 +32,9 @@ const ALLOWED_PRICE_ASSIGNMENT_PATHS = new Set([
   'src/lib/db/schema.ts',
   // Test-only fixture rows shared by the shift checkout suites (sellingPrice: '10.000')
   'src/lib/db/test-support/shift-checkout.ts',
+  // Test-only body of the invoice of a sale, shared by the screen test and
+  // the route test (unitPrice: 1)
+  'src/lib/pos/test-support/screen-sale-bodies.ts',
   // New line-item row initializers (unitPrice: 0)
   'src/app/(dashboard)/purchase-orders/[id]/page.tsx',
   'src/app/(dashboard)/purchases/[id]/page.tsx',

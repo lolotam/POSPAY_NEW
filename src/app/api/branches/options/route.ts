@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { hasPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
@@ -18,7 +18,7 @@ import { branchFilter, scopeOf } from '@/lib/branches/scope'
  * Every query filters on the tenant (WSR-012), so a branch of another company
  * is never in the list.
  */
-export async function GET() {
+export async function GET(request?: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -32,9 +32,11 @@ export async function GET() {
     const customRoleId = (session.user as Record<string, unknown>).customRoleId as
       | string
       | undefined
+    const includeInactive = request?.nextUrl.searchParams.get('includeInactive') === 'true'
     const canReadBranches =
       hasPermission(session.user.role, 'viewReports', tenantId, customRoleId) ||
-      hasPermission(session.user.role, 'managePOS', tenantId, customRoleId)
+      hasPermission(session.user.role, 'managePOS', tenantId, customRoleId) ||
+      (includeInactive && hasPermission(session.user.role, 'createSales', tenantId, customRoleId))
     if (!canReadBranches) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
@@ -45,16 +47,29 @@ export async function GET() {
       // A branch outside the scope would answer 403 on every report anyway.
       const branchCondition = branchFilter(scopeOf(session), branches.id)
 
+      // The register reads the branches that are closed as well (review round
+      // 2, P2-10): the receipt of a sale of a branch that was closed prints
+      // the day and the hour of that branch, and the zone of a closed branch
+      // is not in the list of the switcher.
       const rows = await db
         .select({
           id: branches.id,
           name: branches.name,
           nameAr: branches.nameAr,
           code: branches.code,
+          // The zone of the branch travels with it (station 2.7d, review round
+          // 1, P2-8): the receipt of a sale prints the day and the hour of the
+          // branch the sale happened at, so the register has to know the zone of
+          // its branches.
+          timezone: branches.timezone,
           isDefault: branches.isDefault,
         })
         .from(branches)
-        .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true), branchCondition))
+        .where(and(
+          eq(branches.tenantId, tenantId),
+          includeInactive ? undefined : eq(branches.isActive, true),
+          branchCondition,
+        ))
         .orderBy(desc(branches.isDefault), asc(branches.name), asc(branches.id))
 
       return NextResponse.json(rows)

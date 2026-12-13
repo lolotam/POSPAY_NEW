@@ -8,6 +8,7 @@ import { ImportWizard } from '@/components/import-export/ImportWizard'
 import { useExport } from '@/hooks/useExport'
 import { useImport } from '@/hooks/useImport'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import {
   Pagination,
   EmptyState,
@@ -49,6 +50,9 @@ interface Vehicle {
 }
 
 export default function VehiclesPage() {
+  // Station 2.7d: the day of the vehicle is read through the shared
+  // formatting layer.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const [showModal, setShowModal] = useState(false)
@@ -221,7 +225,7 @@ export default function VehiclesPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-muted">
-                      {new Date(vehicle.createdAt).toLocaleDateString()}
+                      {formatting.formatCivilDate(vehicle.createdAt)}
                     </td>
                     <td className="px-4 py-3 text-end">
                       <button

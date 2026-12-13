@@ -9,10 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { useLocale, useTranslations } from 'next-intl'
-import { intlLocaleOf, type AppLocale } from '@/i18n/config'
+import { useTranslations } from 'next-intl'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
 
 // The checkout surface keeps its own tender names ("Transfer", "Mobile"); the
@@ -170,9 +170,10 @@ export function POSPaymentModal({
 }: POSPaymentModalProps) {
   const { currency: currencyCode } = useCurrency()
   const t = useTranslations('posCheckout')
-  // The digits of the quick amounts are always Latin, whatever the language of
-  // the browser is: the cashier reads the same amount in both languages.
-  const intlLocale = intlLocaleOf(useLocale() as AppLocale)
+  // Station 2.7d: the tender suggestions of the drawer are written with the
+  // grouping of the language of the screen, and they keep the precision of
+  // their own value.
+  const formatting = useFormatting()
   const zeroText = roundMoney('0', currencyCode)
 
   // A tender the POS profile does not know keeps its raw code as its caption.
@@ -336,7 +337,7 @@ export function POSPaymentModal({
         // Single note that covers the total
         if (!seen.has(note)) {
           seen.add(note)
-          amounts.push({ id: `note-${note}`, label: note.toLocaleString(intlLocale), value: note })
+          amounts.push({ id: `note-${note}`, label: formatting.formatQuantity(note), value: note })
         }
       }
       // Round up to multiples of common notes
@@ -345,7 +346,7 @@ export function POSPaymentModal({
         const rounded = Math.ceil(payableValue / note) * note
         if (rounded > payableValue && !seen.has(rounded)) {
           seen.add(rounded)
-          amounts.push({ id: `rounded-${rounded}`, label: rounded.toLocaleString(intlLocale), value: rounded })
+          amounts.push({ id: `rounded-${rounded}`, label: formatting.formatQuantity(rounded), value: rounded })
         }
       }
       // Sort suggestions by value

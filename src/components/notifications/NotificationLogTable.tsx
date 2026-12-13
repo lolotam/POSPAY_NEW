@@ -1,12 +1,11 @@
 'use client'
 
 import { useCallback, useState } from 'react'
-import { useLocale, useTranslations } from 'next-intl'
-import { formatDistance } from 'date-fns'
-import type { Locale } from 'date-fns'
-import { ar } from 'date-fns/locale/ar'
-import { enUS } from 'date-fns/locale/en-US'
+import { useTranslations } from 'next-intl'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
+import { LONG_RELATIVE_TIME_POLICY } from '@/i18n/formatting'
 import { Pagination } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -40,15 +39,16 @@ interface NotificationLogTableProps {
   channel?: 'sms' | 'email' | 'all'
 }
 
-/** The calendars of the languages of the product. */
-const DATE_LOCALES: Record<string, Locale> = {
-  ar,
-  en: enUS,
-}
-
+/**
+ * The table of the log of the notifications.
+ *
+ * The relative time of a row is read through the shared layer of station
+ * 2.7: the ladder of the log is the long one (a minute, an hour, a day, a
+ * month, and the absolute date after a year), and every row of the table is
+ * measured from the clock of the screen.
+ */
 export function NotificationLogTable({ channel = 'all' }: NotificationLogTableProps) {
   const t = useTranslations('notificationSettings')
-  const locale = useLocale()
   const { describe } = useErrorDisplay()
   // The sentence of a stored failure: the record keeps what it kept, and
   // the screen shows the sentence of the public outcome.
@@ -75,6 +75,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
       status: statusFilter !== 'all' ? statusFilter : '',
     },
   })
+  const referenceTime = useListReferenceTime(logs)
+  const formatting = useFormatting({ referenceTime })
 
   const getStatusBadge = (status: string) => {
     const styles = {
@@ -105,16 +107,16 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
   /**
    * The relative time of a moment, in the language of the screen.
    *
-   * The moment the distance is measured from is read once per render, so a
-   * test can pin the clock instead of reading the wall clock.
+   * Every row uses the same reference, refreshed when the log data changes.
    */
   const formatDate = useCallback(
-    (dateStr: string, now: Date): string =>
-      formatDistance(new Date(dateStr), now, {
-        addSuffix: true,
-        locale: DATE_LOCALES[locale] ?? enUS,
-      }),
-    [locale],
+    (dateStr: string): string =>
+      formatting.formatRelativeTime(
+        dateStr,
+        formatting.context.referenceTime,
+        LONG_RELATIVE_TIME_POLICY,
+      ),
+    [formatting],
   )
 
   const handleResend = async (log: NotificationLog) => {
@@ -192,8 +194,6 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
     a.click()
     URL.revokeObjectURL(url)
   }
-
-  const now = new Date()
 
   return (
     <div className="space-y-4">
@@ -325,7 +325,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="text-[12px] xl:text-sm text-pp-fg-muted">
-                        {formatDate(log.sentAt || log.createdAt, now)}
+                        {formatDate(log.sentAt || log.createdAt)}
                       </div>
                       {log.sentByName && (
                         <div className="text-[12px] xl:text-sm text-pp-fg-muted">{t('logs.by', { name: log.sentByName })}</div>

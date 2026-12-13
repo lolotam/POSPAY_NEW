@@ -1,4 +1,8 @@
 {
+  "taxLookup": {
+    "unavailable": "Tax details are unavailable. Payment is paused.",
+    "retry": "Retry tax lookup"
+  },
   "paymentMethods": {
     "checkout": {
       "cash": "Cash",

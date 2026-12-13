@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { act, screen } from '@testing-library/react'
-import { renderWithIntl } from '@/test-utils/intl'
+import { act, render, screen } from '@testing-library/react'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
+import { FormattingClockProvider } from '@/components/i18n/FormattingClockProvider'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -158,5 +159,133 @@ describe('Timeline, ActivityFeed, and ActivityList', () => {
     expect(screen.getByText('Sara')).toBeInTheDocument()
     expect(screen.queryByText('Omar')).toBeNull()
     expect(screen.getByRole('button', { name: 'View all activity' })).toBeInTheDocument()
+  })
+})
+
+/**
+ * Station 2.7 (2.7c, T029) — the relative time of the activity.
+ *
+ * Three minutes past, three minutes future, the moment that is now, a value
+ * that cannot be read, one reference for the whole list and the language of
+ * the screen — on the path of the timeline and on the path of the activity
+ * list.
+ */
+describe('the relative time of the activity', () => {
+  const CLOCK = new Date('2026-01-02T09:00:00Z')
+
+  const relativeItems: TimelineItemData[] = [
+    { id: 'p', type: 'created', title: 'Past', timestamp: '2026-01-02T08:57:00Z' },
+    { id: 'f', type: 'created', title: 'Future', timestamp: '2026-01-02T09:03:00Z' },
+    { id: 'n', type: 'created', title: 'Now', timestamp: '2026-01-02T09:00:00Z' },
+    { id: 'x', type: 'created', title: 'Broken', timestamp: 'not-a-date' },
+  ]
+
+  function tree(locale: 'ar' | 'en' = 'en', items = relativeItems) {
+    return (
+      <IntlTestProvider locale={locale}>
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <Timeline items={items} />
+        </FormattingClockProvider>
+      </IntlTestProvider>
+    )
+  }
+
+  it('writes the past, the future, the moment that is now and the value that cannot be read', () => {
+    render(tree())
+
+    expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+    expect(screen.getByText('in 3 minutes')).toBeInTheDocument()
+    expect(screen.getByText('now')).toBeInTheDocument()
+    expect(screen.getByText('-')).toBeInTheDocument()
+  })
+
+  it('writes the relative time in the language of the screen', () => {
+    render(tree('ar'))
+
+    expect(screen.getByText('قبل 3 دقائق')).toBeInTheDocument()
+    expect(screen.getByText('خلال 3 دقائق')).toBeInTheDocument()
+    expect(screen.queryByText('3 minutes ago')).not.toBeInTheDocument()
+  })
+
+  it('reads one reference for the whole list', () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(CLOCK)
+      const { rerender } = render(tree())
+      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+
+      // The wall clock moves; the list keeps the reference of its rendering.
+      jest.setSystemTime(new Date('2026-01-02T09:05:00Z'))
+      rerender(tree())
+
+      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+      expect(screen.queryByText('8 minutes ago')).not.toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('uses the server clock initially and refreshes the reference for new items', () => {
+    jest.useFakeTimers()
+    try {
+      jest.setSystemTime(new Date('2026-01-02T10:00:00Z'))
+      const initialItems = [relativeItems[0]]
+      const { rerender } = render(tree('en', initialItems))
+      expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
+
+      rerender(tree('en', [...initialItems, {
+        id: 'latest', type: 'created', title: 'Latest', timestamp: new Date(),
+      }]))
+
+      expect(screen.getByText('now')).toBeInTheDocument()
+      expect(screen.getByText('1 hour ago')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps the machine-readable timestamp of the item', () => {
+    render(tree())
+
+    const time = screen.getByText('3 minutes ago').closest('time')
+    expect(time?.getAttribute('datetime')).toBe('2026-01-02T08:57:00.000Z')
+  })
+
+  it('names no moment for a timestamp without a zone', () => {
+    // Review round 2, P3-11: the shared layer refuses a text without a zone
+    // (it is the wall time of an unknown place, not an instant), so the row
+    // shows the placeholder. The attribute of `<time>` used to name the
+    // moment the machine of the rendering read, which differs between the
+    // server and the browser.
+    render(
+      <IntlTestProvider locale="en">
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <Timeline
+            items={[
+              { id: 'c', type: 'created', title: 'Civil', timestamp: '2026-01-02T08:57:00' },
+            ]}
+          />
+        </FormattingClockProvider>
+      </IntlTestProvider>,
+    )
+
+    const time = screen.getByText('-').closest('time')
+    expect(time?.getAttribute('datetime')).toBeNull()
+  })
+
+  it('writes the relative time of the activity list', () => {
+    render(
+      <IntlTestProvider locale="en">
+        <FormattingClockProvider referenceTime={CLOCK}>
+          <ActivityList
+            items={[
+              { id: 'a', action: 'logged in', user: 'Sara', timestamp: '2026-01-02T08:57:00Z' },
+            ]}
+          />
+        </FormattingClockProvider>
+      </IntlTestProvider>,
+    )
+
+    expect(screen.getByText('3 minutes ago')).toBeInTheDocument()
   })
 })

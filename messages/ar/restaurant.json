@@ -1,4 +1,12 @@
 {
+  "recipeWasteOutOfRange": "يجب أن تكون نسبة الهدر بين 0% و100%.",
+  "recipeIngredient": {
+    "unknownItem": "عنصر غير معروف",
+    "fallbackName": "المكوّن",
+    "removeLabel": "إزالة {name}",
+    "removeConfirmation": "هل أنت متأكد من إزالة «{name}» من هذه الوصفة؟",
+    "costHint": "تُحسب تكلفة السطر من سعر تكلفة الصنف."
+  },
   "orderStatus": {
     "open": "مفتوح",
     "closed": "مغلق",

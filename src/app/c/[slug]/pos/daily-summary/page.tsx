@@ -7,6 +7,7 @@ import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTrian
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Input } from '@/components/ui/input'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -96,10 +97,30 @@ export default function DailySummaryPage() {
   // waits for them: a summary of another day is never printed under the day
   // of the picker.
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  // The selection the numbers on the screen belong to. The key of the day and
+  // of the branch is not enough: A, then B, then A again gives the key of the
+  // first read back, so the numbers of the first read would answer for the
+  // third selection when its read fails (review round 2, P2-9).
+  const [loadedSelection, setLoadedSelection] = useState(0)
+  // The selection the screen waits for, kept in the state and not only in the
+  // ref: the render reads it, and a ref read during a render is a value that
+  // the screen may not paint (react-hooks/refs).
+  const [selectionNumber, setSelectionNumber] = useState(0)
   // The day and the branch whose read failed. The failure belongs to that day
   // only: the screen of another day never shows it.
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [expandedShifts, setExpandedShifts] = useState<Set<string>>(new Set())
+
+  // Station 2.7d (T116): the zone of the authorized branch, with the branch
+  // it belongs to. It travels with the summary it belongs to, so the instants
+  // of the shifts are read in the zone of that branch and never in the zone
+  // of the machine. The candidate of another branch is never used, so the
+  // branch of the header is enough to tell the candidate of the branch on the
+  // screen from the candidate of the branch before it.
+  const [branchTimeZone, setBranchTimeZone] = useState<{
+    branch: string
+    zone: string | null
+  } | null>(null)
 
   // The day and the branch the screen shows right now.
   const currentKey = `${selectedDate}|${branchId ?? ''}`
@@ -107,38 +128,74 @@ export default function DailySummaryPage() {
   // the answer of the key the screen waits for is kept, even when another read
   // of that same key is in the air.
   const latestKeyRef = useRef(currentKey)
+  // The selection the reads belong to. The key alone is not enough: A, then
+  // B, then A again leaves the key of the first read equal to the key the
+  // screen waits for, so a late answer of the first read would restore the
+  // summary it carried over the newer one (review round 1, P1). Every change of
+  // the key opens a new selection; two reads of one selection stay equals, so a
+  // refresh that fails never throws away a read of the same selection that
+  // answered.
+  const selectionRef = useRef({ key: currentKey, number: 0 })
+
+  // The formatters of the screen. The zone of the branch wins over the zone
+  // of the tenant, and an aggregate selection keeps the zone of the tenant
+  // for the whole summary (PM5). A zone the runtime does not know is no
+  // zone: the page falls back to the zone of the tenant.
+  // The zone of the branch of the screen: the candidate of the branch that is
+  // on the screen, and nothing else.
+  const effectiveBranchTimeZone =
+    branchTimeZone && branchTimeZone.branch === (branchId ?? '')
+      ? branchTimeZone.zone
+      : null
+
+  const formatting = useFormatting({ timeZone: effectiveBranchTimeZone })
 
   const fetchSummary = useCallback(() => {
     const requestDate = selectedDate
     const requestKey = `${requestDate}|${branchId ?? ''}`
-    // From now on the screen waits for this key.
+    // From now on the screen waits for this key and for this selection.
     latestKeyRef.current = requestKey
+    if (selectionRef.current.key !== requestKey) {
+      selectionRef.current = { key: requestKey, number: selectionRef.current.number + 1 }
+      // The state follows the ref: the render compares the answer with the
+      // selection the screen waits for.
+      setSelectionNumber(selectionRef.current.number)
+    }
+    const requestSelection = selectionRef.current.number
+    // The answer of a read of another selection never reaches the screen,
+    // whatever the key it carries.
+    const superseded = () =>
+      requestSelection !== selectionRef.current.number || requestKey !== latestKeyRef.current
     const params = new URLSearchParams({ date: requestDate })
     if (branchId) params.set('branchId', branchId)
     // The answer is read in a promise: the screen is never rendered twice for
     // the read itself, only for what the answer says.
     fetch(`/api/pos-daily-summary?${params}`)
       .then(async (res) => {
-        // A late answer of another day or another branch never reaches the
-        // screen.
-        if (requestKey !== latestKeyRef.current) return
+        // A late answer of another day, of another branch or of a read that was
+        // superseded never reaches the screen.
+        if (superseded()) return
         if (!res.ok) {
-          // The read of this day failed: the screen says so. The numbers of a
-          // read that succeeded for this day stay on the screen.
+          // The read of this day and of this branch failed: the screen says so.
+          // The numbers of another branch never stay under this one.
           setFailedKey(requestKey)
           return
         }
         const json = await res.json()
-        if (requestKey !== latestKeyRef.current) return
+        if (superseded()) return
+        // The zone of the branch travels with the summary it belongs to.
+        const candidate = res.headers?.get?.('X-PosPay-Branch-Timezone') ?? null
+        setBranchTimeZone({ branch: branchId ?? '', zone: candidate })
         setData(json)
         setLoadedKey(requestKey)
+        setLoadedSelection(requestSelection)
         setFailedKey(null)
       })
       .catch((error) => {
         console.error('Error fetching daily summary:', error)
         // The read never reached the server: the failure belongs to the day
-        // the screen waits for.
-        if (requestKey === latestKeyRef.current) setFailedKey(requestKey)
+        // and to the branch the screen waits for.
+        if (!superseded()) setFailedKey(requestKey)
       })
   }, [selectedDate, branchId])
 
@@ -166,8 +223,16 @@ export default function DailySummaryPage() {
     })
   }
 
+  /**
+   * The instant of a shift, read through the shared formatting layer.
+   *
+   * The text carries the calendar day and the time of the day of the instant
+   * in the effective zone: the zone of the authorized branch when the summary
+   * came with one, the zone of the tenant otherwise. The zone of the machine
+   * that renders the screen never decides it.
+   */
   function formatTime(dateStr: string) {
-    return new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return formatting.formatInstant(dateStr)
   }
 
   function handleDateChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -187,9 +252,18 @@ export default function DailySummaryPage() {
     void fetchSummary()
   }, [selectedDate, fetchSummary])
 
-  // The numbers on the screen belong to the day and the branch of the picker,
-  // or to nothing: the totals of another day never stay under a new day.
-  const visibleData = data && loadedKey === currentKey ? data : null
+  // The numbers on the screen belong to the day of the picker and to the
+  // branch of the header, or to nothing: the totals of another day and the
+  // totals of another branch never stay under the ones the cashier chose
+  // (review round 1, P1). The zone of the branch travels with its own summary.
+  // The numbers on the screen belong to the day of the picker and to the
+  // branch of the header, and to the selection that answered: the read of a
+  // selection that failed leaves no numbers under the ones of another
+  // selection, and the print never waits for them (review round 2, P2-9).
+  const visibleData =
+    data && loadedKey === currentKey && loadedSelection === selectionNumber
+      ? data
+      : null
   // The failure of the day of the picker: the screen says so instead of the
   // numbers of another day.
   const failed = failedKey === currentKey
@@ -234,7 +308,7 @@ export default function DailySummaryPage() {
             numbers it prints are never the ones of another day. */}
         <button
           onClick={() => window.print()}
-          disabled={loadedKey !== currentKey}
+          disabled={visibleData === null}
           className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed print:hidden"
         >
           <Printer size={14} /> {t('dailySummary.printSummary')}
@@ -243,7 +317,9 @@ export default function DailySummaryPage() {
 
       <div>
         {/* A failed read of the day of the picker keeps the numbers that
-            succeeded for that day, and says that the read failed. */}
+            succeeded for that day, and says that the read failed. A read that
+            failed leaves no numbers under the ones of another selection: the
+            section of the shifts says so on its own (review round 2, P2-9). */}
         {failed && visibleData && (
           <div
             role="alert"

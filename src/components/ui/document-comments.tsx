@@ -1,14 +1,15 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { MessageSquare, Send, Trash2, History, Loader2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import type { EntityType } from '@/lib/websocket/events'
-import { formatDistanceToNow } from 'date-fns'
 import { Button } from './button'
 import { Input } from './input'
 
@@ -54,9 +55,15 @@ export function DocumentCommentsAndActivity({
 }: DocumentCommentsAndActivityProps) {
   const t = useTranslations('ui')
   const { data: session } = useSession()
+  // One context and one moment for the whole panel (station 2.7): the
+  // comments of a document are measured from the same instant, in the
+  // language of the screen.
   const [activeTab, setActiveTab] = useState<'comments' | 'activity'>('comments')
   const [comments, setComments] = useState<Comment[]>([])
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([])
+  const commentsReferenceTime = useListReferenceTime(comments)
+  const activityReferenceTime = useListReferenceTime(activityLogs)
+  const formatting = useFormatting({ referenceTime: commentsReferenceTime })
   const [newComment, setNewComment] = useState('')
   const [loadingComments, setLoadingComments] = useState(false)
   const [loadingActivity, setLoadingActivity] = useState(false)
@@ -149,14 +156,14 @@ export function DocumentCommentsAndActivity({
     }
   }
 
-  const timelineItems: TimelineItemData[] = activityLogs.map(log => ({
+  const timelineItems = useMemo<TimelineItemData[]>(() => activityLogs.map(log => ({
     id: log.id,
     type: actionToTimelineType[log.action] || 'default',
     title: log.description || `${log.action}`,
     user: log.user ? { name: log.user.fullName } : undefined,
     timestamp: log.createdAt,
     metadata: log.metadata as TimelineItemData['metadata'],
-  }))
+  })), [activityLogs])
 
   return (
     <div className="rounded-pp-lg border border-pp-border bg-pp-surface">
@@ -252,7 +259,7 @@ export function DocumentCommentsAndActivity({
                           {comment.user?.fullName || t('comments.unknownUser')}
                         </span>
                         <span className="text-[10px] text-pp-fg-muted">
-                          {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
+                          {formatting.formatRelativeTime(comment.createdAt)}
                         </span>
                         {comment.userId === session?.user?.id && (
                           <Button
@@ -284,7 +291,7 @@ export function DocumentCommentsAndActivity({
             ) : timelineItems.length === 0 ? (
               <p className="text-sm text-pp-fg-muted text-center py-4">{t('comments.noActivity')}</p>
             ) : (
-              <Timeline items={timelineItems} />
+              <Timeline items={timelineItems} referenceTime={activityReferenceTime} />
             )}
           </div>
         )}

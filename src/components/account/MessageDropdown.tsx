@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRealtimeData } from '@/hooks'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { MessageSquare, Plus, Loader2, ExternalLink } from 'lucide-react'
@@ -22,6 +23,8 @@ export function MessageDropdown() {
   const relativeTime = useRelativeTime()
   const [isOpen, setIsOpen] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  // Every row shares the screen clock until the list loads (station 2.7).
+  const now = useListReferenceTime(conversations)
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -77,10 +80,6 @@ export function MessageDropdown() {
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [isOpen])
-
-  // The moment the distances are measured from. The list reads it again on
-  // every render, so the times stay in step with the wall clock.
-  const now = new Date()
 
   const handleConversationClick = (conversation: Conversation) => {
     setIsOpen(false)

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import { Car, Download, X } from 'lucide-react'
@@ -78,6 +79,9 @@ const paymentStatusLabels: Record<string, string> = {
 }
 
 export default function WorkOrdersPage() {
+  // Station 2.7d: the day and the time of the order are read through the
+  // shared formatting layer, in the zone of the screen.
+  const formatting = useFormatting()
   const { currency } = useCurrency()
   const router = useRouter()
   const params = useParams()
@@ -219,7 +223,7 @@ export default function WorkOrdersPage() {
                     ) : '-'}
                   </td>
                   <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
-                    <bdi dir="ltr">{displayMoney(parseFloat(wo.total), currency)}</bdi>
+                    <bdi dir="ltr">{displayMoney(wo.total, currency)}</bdi>
                   </td>
                   <td className="px-4 py-3">
                     {wo.paymentStatus ? (
@@ -231,8 +235,8 @@ export default function WorkOrdersPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted text-xs sm:text-sm">
-                    {new Date(wo.createdAt).toLocaleDateString()}{' '}
-                    {new Date(wo.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {formatting.formatCivilDate(wo.createdAt)}{' '}
+                    {formatting.formatWallTime(wo.createdAt)}
                   </td>
                 </tr>
               ))

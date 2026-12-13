@@ -1,4 +1,8 @@
 {
+  "taxLookup": {
+    "unavailable": "تعذّر تحميل تفاصيل الضريبة. الدفع متوقف مؤقتًا.",
+    "retry": "إعادة محاولة تحميل الضريبة"
+  },
   "paymentMethods": {
     "checkout": {
       "cash": "نقداً",

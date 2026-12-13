@@ -218,7 +218,8 @@
       "insuranceTitle": "عرض سعر تأمين"
     },
     "workOrder": {
-      "title": "أمر عمل"
+      "title": "أمر عمل",
+      "tax": "الضريبة"
     }
   },
   "printTemplates": {
