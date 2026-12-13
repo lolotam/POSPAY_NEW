@@ -425,6 +425,51 @@ function contextKeyOf(ref: TenantReference): string | null {
 async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   const { tx, tenantId, scope, refs } = ctx
 
+  // Spec 007, review round 3, findings CX-R3-04 and CB-R3-03: ONE order
+  // for the locks of a request, the order of the documents themselves:
+  //
+  //   estimate -> work order -> customer -> appointment -> sale -> item
+  //
+  // The estimate is the document a work order comes from, and the work
+  // order is the document the customer, the appointment and the item hang
+  // on. Every writer of these rows follows this order, so two requests that
+  // share a row meet on that row in the same order and never on the two
+  // locks in the opposite order.
+  //
+  // The estimate is locked first: the conversion of an estimate locks it
+  // at its first read, and the removal of a work order locks the estimates
+  // that name it before the work order itself.
+  const estimateIds = idsOf(refs, 'insuranceEstimate')
+  if (estimateIds.length > 0) {
+    const estimates = await lockEstimates(ctx, estimateIds, modeOf(refs, 'insuranceEstimate'))
+    const warehouseBranch = await lockWarehouses(
+      ctx,
+      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
+      'share',
+    )
+    for (const [id, estimate] of estimates) {
+      if (!estimateInScope(scope, estimate, warehouseBranch)) continue
+      offer(ctx, 'insuranceEstimate', id, null, estimate.row)
+    }
+  }
+
+  const workOrderIds = idsOf(refs, 'workOrder')
+  if (workOrderIds.length > 0) {
+    const rows = await tx
+      .select(getTableColumns(workOrders))
+      .from(workOrders)
+      .where(
+        allOf(
+          eq(workOrders.tenantId, tenantId),
+          inArray(workOrders.id, workOrderIds),
+          branchFilter(scope, workOrders.branchId),
+        ),
+      )
+      .orderBy(workOrders.id)
+      .for(modeOf(refs, 'workOrder'))
+    for (const row of rows) offer(ctx, 'workOrder', row.id, null, row)
+  }
+
   const customerIds = idsOf(refs, 'customer')
   if (customerIds.length > 0) {
     const rows = await tx
@@ -569,22 +614,6 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
     for (const row of rows) offer(ctx, 'branch', row.id, null, row)
   }
 
-  const workOrderIds = idsOf(refs, 'workOrder')
-  if (workOrderIds.length > 0) {
-    const rows = await tx
-      .select(getTableColumns(workOrders))
-      .from(workOrders)
-      .where(
-        allOf(
-          eq(workOrders.tenantId, tenantId),
-          inArray(workOrders.id, workOrderIds),
-          branchFilter(scope, workOrders.branchId),
-        ),
-      )
-      .orderBy(workOrders.id)
-      .for(modeOf(refs, 'workOrder'))
-    for (const row of rows) offer(ctx, 'workOrder', row.id, null, row)
-  }
 
   const appointmentIds = idsOf(refs, 'appointment')
   if (appointmentIds.length > 0) {
@@ -614,22 +643,6 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
     for (const row of rows) offer(ctx, 'sale', row.id, null, row)
   }
 
-  // An estimate carries no branch: it reaches its branch through its stock
-  // location, so the estimate and that stock location are both locked and the
-  // scope is answered from the locked rows.
-  const estimateIds = idsOf(refs, 'insuranceEstimate')
-  if (estimateIds.length > 0) {
-    const estimates = await lockEstimates(ctx, estimateIds, modeOf(refs, 'insuranceEstimate'))
-    const warehouseBranch = await lockWarehouses(
-      ctx,
-      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
-      'share',
-    )
-    for (const [id, estimate] of estimates) {
-      if (!estimateInScope(scope, estimate, warehouseBranch)) continue
-      offer(ctx, 'insuranceEstimate', id, null, estimate.row)
-    }
-  }
 }
 
 /**
@@ -692,6 +705,33 @@ async function lockWorkOrders(
     .orderBy(workOrders.id)
     .for(mode)
   for (const row of rows) found.set(row.id, row.branchId ?? null)
+  return found
+}
+
+/**
+ * The inspections of these ids, locked in id order, with their work order
+ * and their row.
+ *
+ * The lock is the one of the request: the inspection is a child of the work
+ * order, and the work order is locked before it (review round 3, CX-R3-03).
+ */
+async function lockInspectionRows(
+  ctx: LoadContext,
+  ids: readonly string[],
+  mode: ReferenceLockMode,
+): Promise<Map<string, { workOrderId: string; row: typeof vehicleInspections.$inferSelect }>> {
+  const found = new Map<string, { workOrderId: string; row: typeof vehicleInspections.$inferSelect }>()
+  if (ids.length === 0) return found
+
+  const rows = await ctx.tx
+    .select(getTableColumns(vehicleInspections))
+    .from(vehicleInspections)
+    .where(and(eq(vehicleInspections.tenantId, ctx.tenantId), inArray(vehicleInspections.id, [...ids])))
+    .orderBy(vehicleInspections.id)
+    .for(mode)
+  for (const row of rows) {
+    if (row.workOrderId) found.set(row.id, { workOrderId: row.workOrderId, row })
+  }
   return found
 }
 
@@ -1006,6 +1046,45 @@ async function readCategories(
 async function loadChildKinds(ctx: LoadContext): Promise<void> {
   const { tx, tenantId, scope, refs } = ctx
 
+  // Spec 007, review round 3, finding CX-R3-03: the work order of the
+  // tree is locked BEFORE the inspection and before the rows under it.
+  // The removal of an inspection locks the work order first (the guard of
+  // migration 0160), and the upload of a photo locked the inspection first
+  // and the work order afterwards: the two requests met on the two locks in
+  // the opposite order, and PostgreSQL answered one of them with 40P01.
+  const parentOrderIds = uniqueIds(
+    refs
+      .filter(
+        (ref) =>
+          ref.kind === 'inspection' ||
+          ref.kind === 'workOrderPart' ||
+          ref.kind === 'workOrderService',
+      )
+      .map((ref) => contextOf(ref, 'workOrderId')),
+  )
+  const parentOrders = await lockWorkOrders(ctx, parentOrderIds, 'share')
+
+  // The inspections are locked before the rows that hang on them.
+  const inspectionIds = uniqueIds([
+    ...idsOf(refs, 'inspection'),
+    ...refs
+      .filter(
+        (ref) =>
+          ref.kind === 'inspectionResponse' ||
+          ref.kind === 'damageMark' ||
+          ref.kind === 'inspectionPhoto',
+      )
+      .map((ref) => contextOf(ref, 'inspectionId')),
+  ])
+  const inspectionMode = modeOf(
+    refs,
+    'inspection',
+    'inspectionResponse',
+    'damageMark',
+    'inspectionPhoto',
+  )
+  const inspectionRows = await lockInspectionRows(ctx, inspectionIds, inspectionMode)
+
   const partIds = idsOf(refs, 'workOrderPart')
   if (partIds.length > 0) {
     const rows = await tx
@@ -1022,7 +1101,7 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
       .orderBy(workOrderParts.id)
       .for(modeOf(refs, 'workOrderPart'), { of: workOrderParts })
 
-    const parents = await lockWorkOrders(ctx, uniqueIds(rows.map((row) => row.workOrderId)), 'share')
+    const parents = parentOrders
     for (const row of rows) {
       const branchId = parents.get(row.workOrderId)
       if (branchId === undefined || !inScope(scope, branchId)) continue
@@ -1046,7 +1125,7 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
       .orderBy(workOrderServices.id)
       .for(modeOf(refs, 'workOrderService'), { of: workOrderServices })
 
-    const parents = await lockWorkOrders(ctx, uniqueIds(rows.map((row) => row.workOrderId)), 'share')
+    const parents = parentOrders
     for (const row of rows) {
       const branchId = parents.get(row.workOrderId)
       if (branchId === undefined || !inScope(scope, branchId)) continue
@@ -1054,27 +1133,12 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
     }
   }
 
-  const inspectionIds = idsOf(refs, 'inspection')
-  if (inspectionIds.length > 0) {
-    const rows = await tx
-      .select(getTableColumns(vehicleInspections))
-      .from(vehicleInspections)
-      .innerJoin(workOrders, eq(vehicleInspections.workOrderId, workOrders.id))
-      .where(
-        allOf(
-          eq(vehicleInspections.tenantId, tenantId),
-          inArray(vehicleInspections.id, inspectionIds),
-          eq(workOrders.tenantId, tenantId),
-        ),
-      )
-      .orderBy(vehicleInspections.id)
-      .for(modeOf(refs, 'inspection'), { of: vehicleInspections })
-
-    const parents = await lockWorkOrders(ctx, uniqueIds(rows.map((row) => row.workOrderId)), 'share')
-    for (const row of rows) {
-      const branchId = parents.get(row.workOrderId)
+  const inspectionRefIds = idsOf(refs, 'inspection')
+  if (inspectionRefIds.length > 0) {
+    for (const [id, entry] of inspectionRows) {
+      const branchId = parentOrders.get(entry.workOrderId)
       if (branchId === undefined || !inScope(scope, branchId)) continue
-      offer(ctx, 'inspection', row.id, row.workOrderId, row)
+      offer(ctx, 'inspection', id, entry.workOrderId, entry.row)
     }
   }
 
@@ -1096,7 +1160,7 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
       .orderBy(inspectionResponses.id)
       .for(modeOf(refs, 'inspectionResponse'), { of: inspectionResponses })
 
-    await offerInspectionChildren(ctx, rows, 'inspectionResponse')
+    await offerInspectionChildren(ctx, rows, 'inspectionResponse', inspectionRows, parentOrders)
   }
 
   const markIds = idsOf(refs, 'damageMark')
@@ -1117,7 +1181,7 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
       .orderBy(inspectionDamageMarks.id)
       .for(modeOf(refs, 'damageMark'), { of: inspectionDamageMarks })
 
-    await offerInspectionChildren(ctx, rows, 'damageMark')
+    await offerInspectionChildren(ctx, rows, 'damageMark', inspectionRows, parentOrders)
   }
 
   const photoIds = idsOf(refs, 'inspectionPhoto')
@@ -1138,7 +1202,7 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
       .orderBy(inspectionPhotos.id)
       .for(modeOf(refs, 'inspectionPhoto'), { of: inspectionPhotos })
 
-    await offerInspectionChildren(ctx, rows, 'inspectionPhoto')
+    await offerInspectionChildren(ctx, rows, 'inspectionPhoto', inspectionRows, parentOrders)
   }
 
   const estimateLineIds = idsOf(refs, 'estimateLine')
@@ -1201,18 +1265,13 @@ async function offerInspectionChildren(
   ctx: LoadContext,
   rows: ReadonlyArray<{ id: string; inspectionId: string }>,
   kind: 'inspectionResponse' | 'damageMark' | 'inspectionPhoto',
+  inspections: Map<string, { workOrderId: string; row: unknown }>,
+  parents: Map<string, string | null>,
 ): Promise<void> {
-  const inspections = await lockInspections(
-    ctx,
-    uniqueIds(rows.map((row) => row.inspectionId)),
-    'share',
-  )
-  const parents = await lockWorkOrders(ctx, uniqueIds([...inspections.values()]), 'share')
-
   for (const row of rows) {
-    const workOrderId = inspections.get(row.inspectionId)
-    if (!workOrderId) continue
-    const branchId = parents.get(workOrderId)
+    const inspection = inspections.get(row.inspectionId)
+    if (!inspection) continue
+    const branchId = parents.get(inspection.workOrderId)
     if (branchId === undefined || !inScope(ctx.scope, branchId)) continue
     offer(ctx, kind, row.id, row.inspectionId, row)
   }
@@ -1232,6 +1291,28 @@ async function loadAttachmentKinds(ctx: LoadContext): Promise<void> {
 
   const attachmentIds = idsOf(refs, 'estimateAttachment')
   if (attachmentIds.length > 0) {
+    // Spec 007, review round 3, finding CX-R3-02: the estimate of the
+    // attachment is locked BEFORE the row of the file. The upload of an
+    // attachment locks the estimate first and the row of the file
+    // afterwards, and the removal of an attachment locked the row of the
+    // file first and the estimate afterwards: the two requests met on the
+    // two locks in the opposite order, and PostgreSQL answered one of them
+    // with 40P01.
+    const estimates = await lockEstimates(
+      ctx,
+      uniqueIds(
+        refs
+          .filter((ref) => ref.kind === 'estimateAttachment')
+          .map((ref) => contextOf(ref, 'estimateId')),
+      ),
+      'share',
+    )
+    const warehouseBranch = await lockWarehouses(
+      ctx,
+      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
+      'share',
+    )
+
     const rows = await tx
       .select(getTableColumns(files))
       .from(files)
@@ -1247,12 +1328,6 @@ async function loadAttachmentKinds(ctx: LoadContext): Promise<void> {
       .orderBy(files.id)
       .for(modeOf(refs, 'estimateAttachment'), { of: files })
 
-    const estimates = await lockEstimates(ctx, uniqueIds(rows.map((row) => row.attachedToId)), 'share')
-    const warehouseBranch = await lockWarehouses(
-      ctx,
-      uniqueIds([...estimates.values()].map((estimate) => estimate.warehouseId)),
-      'share',
-    )
     for (const row of rows) {
       if (!row.attachedToId) continue
       if (!estimateInScope(scope, estimates.get(row.attachedToId), warehouseBranch)) continue
@@ -1262,6 +1337,27 @@ async function loadAttachmentKinds(ctx: LoadContext): Promise<void> {
 
   const sourceIds = idsOf(refs, 'attachmentSource')
   if (sourceIds.length > 0) {
+    // Spec 007, review round 3, finding CX-R3-02: the parent document of
+    // the source is locked BEFORE the row of the file, so the row of the
+    // file is never locked before the estimate that decides its scope.
+    // The rows are read once without a lock, to learn their parent.
+    const preview = await tx
+      .select({
+        id: files.id,
+        attachedToType: files.attachedToType,
+        attachedToId: files.attachedToId,
+        branchId: files.branchId,
+        linkedFromFileId: files.linkedFromFileId,
+        linkSourceBranchId: files.linkSourceBranchId,
+      })
+      .from(files)
+      .where(and(eq(files.tenantId, tenantId), inArray(files.id, sourceIds)))
+      .orderBy(files.id)
+
+    // The parents of the rows whose branch is not answered by the row itself
+    // are resolved in one query per document type.
+    const parentBranch = await loadParentBranches(ctx, rowsNeedingParent(preview))
+
     const rows = await tx
       .select(getTableColumns(files))
       .from(files)
@@ -1269,20 +1365,17 @@ async function loadAttachmentKinds(ctx: LoadContext): Promise<void> {
       .orderBy(files.id)
       .for(modeOf(refs, 'attachmentSource'))
 
-    // The parents of the rows whose branch is not answered by the row itself
-    // are resolved in one query per document type.
-    const needsParent = rows.filter((row) => {
-      const type = row.attachedToType ?? null
-      if (!type || !(BRANCH_PARENTED_ATTACHMENT_TYPES as readonly string[]).includes(type)) return false
-      if (row.linkSourceBranchId) return false
-      const stampIsAuthoritative =
-        typeof row.branchId === 'string' &&
-        row.branchId.length > 0 &&
-        (!(PARENT_RESOLVED_ATTACHMENT_TYPES as readonly string[]).includes(type) || Boolean(row.linkedFromFileId))
-      return !stampIsAuthoritative && Boolean(row.attachedToId)
-    })
-
-    const parentBranch = await loadParentBranches(ctx, needsParent)
+    // A row whose parent changed between the two reads is resolved now. The
+    // row is locked already, so its parent is locked after it; the parent
+    // of a row of the files table is not moved in practice.
+    const missingParents = rowsNeedingParent(rows).filter(
+      (row) => !parentBranch.has(`${row.attachedToType}:${row.attachedToId}`),
+    )
+    if (missingParents.length > 0) {
+      for (const [key, branchId] of await loadParentBranches(ctx, missingParents)) {
+        parentBranch.set(key, branchId)
+      }
+    }
 
     for (const row of rows) {
       const resolution = resolveRowBranch(row, parentBranch)
@@ -1305,6 +1398,33 @@ async function loadAttachmentKinds(ctx: LoadContext): Promise<void> {
       }
     }
   }
+}
+
+/**
+ * The rows whose branch is not answered by the row itself.
+ *
+ * The row carries the stamp of its upload, and the rows written before the
+ * stamp was introduced carry the branch of their parent document.
+ */
+function rowsNeedingParent(
+  rows: ReadonlyArray<{
+    attachedToType: string | null
+    attachedToId: string | null
+    branchId?: string | null
+    linkedFromFileId?: string | null
+    linkSourceBranchId?: string | null
+  }>,
+): Array<{ attachedToType: string | null; attachedToId: string | null }> {
+  return rows.filter((row) => {
+    const type = row.attachedToType ?? null
+    if (!type || !(BRANCH_PARENTED_ATTACHMENT_TYPES as readonly string[]).includes(type)) return false
+    if (row.linkSourceBranchId) return false
+    const stampIsAuthoritative =
+      typeof row.branchId === 'string' &&
+      row.branchId.length > 0 &&
+      (!(PARENT_RESOLVED_ATTACHMENT_TYPES as readonly string[]).includes(type) || Boolean(row.linkedFromFileId))
+    return !stampIsAuthoritative && Boolean(row.attachedToId)
+  })
 }
 
 /**

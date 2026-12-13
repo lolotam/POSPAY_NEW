@@ -22,7 +22,7 @@
  *      object can be removed again later. The orphan is never silent.
  */
 
-import { and, eq, sql, type SQL } from 'drizzle-orm'
+import { and, eq, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { withTenant, type TenantDb } from '@/lib/db/tenant-context'
 import { systemTenant } from '@/lib/db/system-tenant'
 import {
@@ -105,6 +105,20 @@ function keyPattern(key: string): SQL {
   return sql`${'%/' + escapeLike(key)}`
 }
 
+/**
+ * The predicate that finds the rows whose column may hold the key.
+ *
+ * Spec 007, review round 3 (CB-R3-07): the pattern alone missed the rows
+ * that store the key in its BARE form. The writers of the bucket store the
+ * bare key (`{slug}/...`), and a pattern that looks for a key behind a
+ * slash never matched such a row: the scan answered that nothing names this
+ * key, and the object was removed from the bucket while a row of the tenant
+ * still named it. The column is compared with the key itself as well.
+ */
+function keyMatch(column: SQLWrapper, key: string): SQL {
+  return sql`(${column} = ${key} OR ${column} LIKE ${keyPattern(key)})`
+}
+
 /** The rows of one table whose columns may hold the key. */
 function collectReferences(
   table: string,
@@ -146,7 +160,6 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
   const key = storageKeyOf(url)
   if (!key) return []
 
-  const pattern = keyPattern(key)
   const references: StorageReference[] = []
 
   const fileRows = await db
@@ -158,7 +171,10 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
       previewUrl: files.previewUrl,
     })
     .from(files)
-    .where(and(eq(files.tenantId, tenantId), sql`(${files.fileUrl} LIKE ${pattern} OR ${files.privateFileUrl} LIKE ${pattern} OR ${files.thumbnailUrl} LIKE ${pattern} OR ${files.previewUrl} LIKE ${pattern})`))
+    .where(and(
+      eq(files.tenantId, tenantId),
+      sql`(${keyMatch(files.fileUrl, key)} OR ${keyMatch(files.privateFileUrl, key)} OR ${keyMatch(files.thumbnailUrl, key)} OR ${keyMatch(files.previewUrl, key)})`,
+    ))
   references.push(
     ...collectReferences('files', fileRows, ['fileUrl', 'privateFileUrl', 'thumbnailUrl', 'previewUrl'], key),
   )
@@ -166,7 +182,7 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
   const versionRows = await db
     .select({ id: fileVersions.id, fileUrl: fileVersions.fileUrl })
     .from(fileVersions)
-    .where(and(eq(fileVersions.tenantId, tenantId), sql`${fileVersions.fileUrl} LIKE ${pattern}`))
+    .where(and(eq(fileVersions.tenantId, tenantId), keyMatch(fileVersions.fileUrl, key)))
   references.push(...collectReferences('file_versions', versionRows, ['fileUrl'], key))
 
   const photoRows = await db
@@ -176,7 +192,10 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
       privatePhotoUrl: inspectionPhotos.privatePhotoUrl,
     })
     .from(inspectionPhotos)
-    .where(and(eq(inspectionPhotos.tenantId, tenantId), sql`(${inspectionPhotos.photoUrl} LIKE ${pattern} OR ${inspectionPhotos.privatePhotoUrl} LIKE ${pattern})`))
+    .where(and(
+      eq(inspectionPhotos.tenantId, tenantId),
+      sql`(${keyMatch(inspectionPhotos.photoUrl, key)} OR ${keyMatch(inspectionPhotos.privatePhotoUrl, key)})`,
+    ))
   references.push(
     ...collectReferences('inspection_photos', photoRows, ['photoUrl', 'privatePhotoUrl'], key),
   )
@@ -187,7 +206,7 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
     .where(
       and(
         eq(insuranceEstimateAttachments.tenantId, tenantId),
-        sql`${insuranceEstimateAttachments.filePath} LIKE ${pattern}`,
+        keyMatch(insuranceEstimateAttachments.filePath, key),
       ),
     )
   references.push(
@@ -197,7 +216,7 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
   const documentRows = await db
     .select({ id: vehicleDocuments.id, fileUrl: vehicleDocuments.fileUrl })
     .from(vehicleDocuments)
-    .where(and(eq(vehicleDocuments.tenantId, tenantId), sql`${vehicleDocuments.fileUrl} LIKE ${pattern}`))
+    .where(and(eq(vehicleDocuments.tenantId, tenantId), keyMatch(vehicleDocuments.fileUrl, key)))
   references.push(...collectReferences('vehicle_documents', documentRows, ['fileUrl'], key))
 
   const diagramRows = await db
@@ -206,7 +225,7 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
     .where(
       and(
         eq(vehicleTypeDiagramViews.tenantId, tenantId),
-        sql`${vehicleTypeDiagramViews.imageUrl} LIKE ${pattern}`,
+        keyMatch(vehicleTypeDiagramViews.imageUrl, key),
       ),
     )
   references.push(
@@ -216,7 +235,7 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
   const itemRows = await db
     .select({ id: items.id, imageUrl: items.imageUrl })
     .from(items)
-    .where(and(eq(items.tenantId, tenantId), sql`${items.imageUrl} LIKE ${pattern}`))
+    .where(and(eq(items.tenantId, tenantId), keyMatch(items.imageUrl, key)))
   references.push(...collectReferences('items', itemRows, ['imageUrl'], key))
 
   return references

@@ -18,6 +18,7 @@ import {
   type TenantReference,
 } from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { hasForeignDamageMarkPhotos } from '@/lib/validation/ownership-checks'
 import { serializeInspectionList } from '@/lib/files/attachment-serialize'
 
 // GET damage marks for an inspection
@@ -372,6 +373,20 @@ export async function DELETE(
 
       if (inspection.status === 'completed') {
         return NextResponse.json({ error: 'Cannot modify completed inspection' }, { status: 400 })
+      }
+
+      // Spec 007, review round 3 (CB-R3-01): the delete of a mark sets the
+      // damage_mark_id of the photos that point at it to NULL. That
+      // referential action runs as the owner of the table, so it crosses the
+      // row level security of the table and clears the link of a photo of
+      // ANOTHER company. The guard locks the work order, the inspection and
+      // the mark of the caller, and the delete is refused while a photo of
+      // another company points at the mark.
+      if (await hasForeignDamageMarkPhotos(db, workOrderId, inspectionId, markId)) {
+        return NextResponse.json(
+          { error: 'This damage mark cannot be deleted because a photo of another company points at it.' },
+          { status: 409 },
+        )
       }
 
       // Verify mark belongs to this inspection and delete (cascades to photos)

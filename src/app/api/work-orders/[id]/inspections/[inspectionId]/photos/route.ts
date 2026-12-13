@@ -21,6 +21,7 @@ import {
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+import { hasForeignFileDependencies } from '@/lib/validation/ownership-checks'
 import { findReusableObject } from '@/lib/files/dedup-candidate'
 import {
   deleteObjectIfUnreferenced,
@@ -473,8 +474,25 @@ export async function DELETE(
             assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
           }
 
+          // Spec 007, review round 3 (CX-R3-01): the delete of a file row
+          // crosses the row level security of the tables that point at it:
+          // the versions of the file (CASCADE), the collections it belongs
+          // to (CASCADE), the audit log of the file (SET NULL), the photos of
+          // the inspections (SET NULL) and the rows that name it as their
+          // version or as their folder (SET NULL). A reference of another
+          // company would be erased by that delete. The guard locks the file
+          // row and refuses the delete while such a reference exists.
+          if (await hasForeignFileDependencies(db, fileRecord.id)) {
+            return { response: NextResponse.json({ error: 'This file cannot be deleted because a record of another company points at it.' }, { status: 409 }), urls: [] as string[] }
+          }
+
           await db.delete(files).where(and(eq(files.id, photo.fileId), eq(files.tenantId, session.user.tenantId)))
           releasedUrls.add(fileRecord.fileUrl)
+          // Spec 007, review round 3, finding CB-R3-07: the private copy
+          // of the object is an object of its own in the bucket, and the
+          // copy script of station 1.9c.iv writes it. A removal that
+          // ignores it leaves the private copy behind for ever.
+          if (fileRecord.privateFileUrl) releasedUrls.add(fileRecord.privateFileUrl)
         }
       }
 
@@ -482,6 +500,11 @@ export async function DELETE(
       // files table has no row of its own.
       if (photo.photoUrl) {
         releasedUrls.add(photo.photoUrl)
+      }
+      // Spec 007, review round 3, finding CB-R3-07: the private copy of
+      // the object of a photo written before the unified files table.
+      if (photo.privatePhotoUrl) {
+        releasedUrls.add(photo.privatePhotoUrl)
       }
 
       logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {

@@ -84,6 +84,25 @@ export async function POST(
       // Station 1.9b, B27: fail when RLS hides the work order.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      // Spec 007, review round 3, finding CB-R3-03: the work order is locked
+      // FOR UPDATE at the first read of the transaction, BEFORE the customer
+      // and the appointments are locked. The update of a work order locks
+      // the work order first as well, and this invoice locked the customer
+      // first and the work order after five statements of stock and shifts:
+      // two requests that shared a customer met on the two locks in the
+      // opposite order, and PostgreSQL answered one of them with 40P01.
+      const [lockedWorkOrderRow] = await db
+        .select({ id: workOrders.id })
+        .from(workOrders)
+        .where(and(
+          eq(workOrders.id, workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId),
+        ))
+        .for('update')
+      if (!lockedWorkOrderRow) {
+        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+      }
+
       const parsed = await validateBody(request, createWorkOrderInvoiceSchema)
       if (!parsed.success) return parsed.response
       const { expectedUpdatedAt, paymentMethod, paidAmount, creditAmount, reference, addOverpaymentToCredit } = parsed.data

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
+import { eq, and, sql, inArray, or } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
-import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
+import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, assertRowInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
@@ -38,8 +38,10 @@ import {
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
-import { hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
+import { hasForeignFileDependencies, hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
+import { releaseDocumentFiles } from '@/lib/utils/file-cleanup'
 
 /**
  * The estimates that are the parents of the rows this request consumes.
@@ -329,6 +331,50 @@ export async function PUT(
 
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const result = await tenantDb.transaction(async (tx) => {
+      // Spec 007, review round 3, finding CX-R3-04: the body of the request
+      // is read before the locks, because the status it carries decides
+      // which rows the request locks.
+      const parsed = await validateBody(request, updateWorkOrderSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason } = parsed.data
+
+      // The estimates that name this work order are locked BEFORE the work
+      // order itself, when the request cancels it: the cancellation releases
+      // the links of the estimate, and the conversion of an estimate locks
+      // the estimate first. The two requests met on the two locks in the
+      // opposite order, and PostgreSQL answered one of them with 40P01.
+      if (status === 'cancelled') {
+        const cancelEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(and(
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            or(
+              eq(insuranceEstimates.workOrderId, id),
+              sql`${id}::uuid = ANY(${insuranceEstimates.workOrderIds})`,
+            ),
+          ))
+        const cancelLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(and(
+            eq(insuranceEstimateItems.convertedToWorkOrderId, id),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+          ))
+        const cancelEstimateIds = parentEstimateIds(cancelEstimateRows, cancelLineRows)
+        if (cancelEstimateIds.length > 0) {
+          await tx
+            .select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .where(and(
+              eq(insuranceEstimates.tenantId, session.user.tenantId),
+              inArray(insuranceEstimates.id, cancelEstimateIds),
+            ))
+            .orderBy(insuranceEstimates.id)
+            .for('update')
+        }
+      }
+
         // Lock and get current work order to validate status transition (RLS scopes the query)
         const [currentWorkOrder] = await tx
           .select()
@@ -338,10 +384,6 @@ export async function PUT(
 
       // Station 1.9b, B27: fail when RLS hides the work order.
       assertRowFoundInScope(scopeOf(session), currentWorkOrder)
-
-      const parsed = await validateBody(request, updateWorkOrderSchema)
-      if (!parsed.success) return { error: parsed.response }
-      const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason } = parsed.data
 
       // Spec 007 (WSR-012): every relationship this update supplies, and the
       // previous assignee the assignment history copies, has to be available
@@ -1142,6 +1184,46 @@ export async function DELETE(
     const deletedWorkOrder = await withTenant(session, async (tenantDb) => {
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const deleted = await tenantDb.transaction(async (tx) => {
+        // Spec 007, review round 3, finding CX-R3-04 (and CB-R3-02): the
+        // estimates that name this work order are locked BEFORE the work
+        // order itself, in id order. The conversion of an estimate locks
+        // the estimate first, and this removal used to lock the work order
+        // first: the two requests met on the two locks in the opposite
+        // order, and PostgreSQL answered one of them with 40P01.
+        //
+        // The rows are read without a lock first, to learn which estimates
+        // name this work order: the primary link, and the list of the work
+        // orders of a partial conversion.
+        const preLinkedEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(and(
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            or(
+              eq(insuranceEstimates.workOrderId, id),
+              sql`${id}::uuid = ANY(${insuranceEstimates.workOrderIds})`,
+            ),
+          ))
+        const preConvertedLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(and(
+            eq(insuranceEstimateItems.convertedToWorkOrderId, id),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+          ))
+        const parentEstimateIdList = parentEstimateIds(preLinkedEstimateRows, preConvertedLineRows)
+        if (parentEstimateIdList.length > 0) {
+          await tx
+            .select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .where(and(
+              eq(insuranceEstimates.tenantId, session.user.tenantId),
+              inArray(insuranceEstimates.id, parentEstimateIdList),
+            ))
+            .orderBy(insuranceEstimates.id)
+            .for('update')
+        }
+
         // Lock and get work order to validate status (RLS scopes the query)
         const [workOrder] = await tx
           .select()
@@ -1167,7 +1249,7 @@ export async function DELETE(
           with: {
             photos: {
               where: (photo, { eq }) => eq(photo.tenantId, session.user.tenantId),
-              columns: { photoUrl: true, fileId: true },
+              columns: { photoUrl: true, privatePhotoUrl: true, fileId: true },
             },
           },
         })
@@ -1205,31 +1287,19 @@ export async function DELETE(
         }
         await assertReferencesAvailable(tx as unknown as TenantDb, session, cleanupConsumed)
 
-        // Issue 5: Clear workOrderId from linked appointments before deletion
-        const clearedAppointments = await tx.update(appointments)
-          .set({ workOrderId: null, updatedAt: new Date() })
-          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
-          .returning({ branchId: appointments.branchId })
-
-        // Also clear from linked estimates
-        await tx.update(insuranceEstimates)
-          .set({ workOrderId: null, updatedAt: new Date() })
-          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
-
-        // Clear convertedToWorkOrderId from estimate items
-        await tx.update(insuranceEstimateItems)
-          .set({ convertedToWorkOrderId: null })
-          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
-
-        await tx.delete(workOrders)
-          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
-
         // Spec 007, review round 1, finding R1-02: the rows of the files
         // table of the photos of these inspections belong to these
         // inspections. Their ownership is verified before they are removed,
         // so the object of a photo is released together with the row that
         // named it, and a row of another document is never removed by the
         // removal of this work order.
+        //
+        // Spec 007, review round 3, finding CB-R3-04: the scope of every
+        // file row is resolved BEFORE the inspections are removed. The
+        // resolver reads the parent of the row, and the parent of a row of
+        // a photo is the inspection of the photo: a row whose parent is
+        // gone answers "company only", and a person of one branch would
+        // have removed it.
         const inspectionIds = inspectionsToCleanup.map((inspection) => inspection.id)
         const photoFileIds = inspectionsToCleanup
           .flatMap((inspection) => inspection.photos.map((photo) => photo.fileId))
@@ -1246,14 +1316,32 @@ export async function DELETE(
             })
           : []
 
+        // The objects the rows of the files table release.
+        const releasedUrls = new Set<string>()
+
         if (ownedFiles.length > 0) {
           // Spec 007, review round 1 (R1-02): the scope of the source of
           // every file row is checked before the row is removed, exactly
           // like the removal of a single photo does it.
+          //
+          // Spec 007, review round 3, finding CB-R3-04: a row that answers
+          // "company only" is a row of the whole company, so a person of
+          // one branch may not remove it.
           for (const row of ownedFiles) {
             const fileScope = await resolveAttachmentBranch(tx, row, session.user.tenantId)
             if (fileScope.kind === 'branch') {
               assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+            } else if (fileScope.kind === 'company-only') {
+              requireCompanyScreen(scopeOf(session))
+            }
+
+            // Spec 007, review round 3, finding CX-R3-01: the delete of a
+            // file row crosses the row level security of the tables that
+            // point at it, so a reference of another company would be erased
+            // by it. The guard locks the file row and refuses the delete
+            // while such a reference exists.
+            if (await hasForeignFileDependencies(tx, row.id)) {
+              throw new Error('FOREIGN_FILE_DEPENDENCIES')
             }
           }
 
@@ -1261,10 +1349,74 @@ export async function DELETE(
             eq(files.tenantId, session.user.tenantId),
             inArray(files.id, ownedFiles.map((row) => row.id)),
           ))
+
+          for (const row of ownedFiles) {
+            if (row.fileUrl) releasedUrls.add(row.fileUrl)
+            // Spec 007, review round 3, finding CB-R3-07: the private copy
+            // of the object is an object of its own in the bucket.
+            if (row.privateFileUrl) releasedUrls.add(row.privateFileUrl)
+          }
         }
+
+        // Spec 007, review round 3, finding CB-R3-05: the rows of the files
+        // table that are attached to the work order itself are removed in
+        // this transaction as well, with the tenant in the predicate of the
+        // delete.
+        for (const url of await releaseDocumentFiles(tx, session.user.tenantId, 'work_order', id)) {
+          releasedUrls.add(url)
+        }
+
+        // Issue 5: Clear workOrderId from linked appointments before deletion
+        const clearedAppointments = await tx.update(appointments)
+          .set({ workOrderId: null, updatedAt: new Date() })
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
+          .returning({ branchId: appointments.branchId })
+
+        // Also clear from linked estimates
+        await tx.update(insuranceEstimates)
+          .set({ workOrderId: null, updatedAt: new Date() })
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
+
+        // Spec 007, review round 3, finding CX-R3-05 (and CB-R3-02): the
+        // identifier of the removed work order is taken out of the list of
+        // the work orders of the estimate as well. A list that names a
+        // removed work order makes every later conversion of the estimate
+        // fail with a validation error, for ever.
+        await tx.update(insuranceEstimates)
+          .set({
+            workOrderIds: sql`array_remove(${insuranceEstimates.workOrderIds}, ${id}::uuid)`,
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            sql`${id}::uuid = ANY(${insuranceEstimates.workOrderIds})`,
+          ))
+
+        // Clear convertedToWorkOrderId from estimate items
+        await tx.update(insuranceEstimateItems)
+          .set({ convertedToWorkOrderId: null })
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
+
+        // Spec 007, review round 3, finding CB-R3-04: the children of the
+        // work order are removed BEFORE the work order itself. The foreign
+        // keys of the inspections, the parts, the services and the
+        // assignment history are NO ACTION, so the delete of the work order
+        // failed with a database error (23503) while a child hung on it.
+        await tx.delete(vehicleInspections)
+          .where(and(eq(vehicleInspections.workOrderId, id), eq(vehicleInspections.tenantId, session.user.tenantId)))
+        await tx.delete(workOrderParts)
+          .where(and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)))
+        await tx.delete(workOrderServices)
+          .where(and(eq(workOrderServices.workOrderId, id), eq(workOrderServices.tenantId, session.user.tenantId)))
+        await tx.delete(workOrderAssignmentHistory)
+          .where(and(eq(workOrderAssignmentHistory.workOrderId, id), eq(workOrderAssignmentHistory.tenantId, session.user.tenantId)))
+
+        await tx.delete(workOrders)
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
 
         return {
           inspectionsToCleanup,
+          releasedUrls: [...releasedUrls],
           branchId: workOrder.branchId,
           appointmentBranchIds: [...new Set(clearedAppointments.map((a) => a.branchId))],
         }
@@ -1294,8 +1446,17 @@ export async function DELETE(
       ).catch(() => {})
     }
 
-    // Clean up any files attached via files table (photos, documents, etc.)
-    await deleteFilesByDocument(session.user.tenantId, 'work-order', id, session.user.tenantSlug).catch(() => {})
+    // Spec 007, review round 3, finding CB-R3-05: the rows of the files
+    // table are removed inside the transaction that released them, so only
+    // the objects are released here, after the commit of that transaction.
+    for (const url of deletedWorkOrder.releasedUrls) {
+      await deleteObjectIfUnreferenced(
+        session.user.tenantId,
+        url,
+        session.user.tenantSlug,
+        'work_orders.delete:file',
+      ).catch(() => {})
+    }
 
     return NextResponse.json({ success: true })
   } catch (error) {
@@ -1317,6 +1478,9 @@ export async function DELETE(
     }
     if (message === 'FOREIGN_INSPECTION_CHILDREN') {
       return NextResponse.json({ error: 'This work order cannot be deleted because its inspections contain records owned by another company.' }, { status: 409 })
+    }
+    if (message === 'FOREIGN_FILE_DEPENDENCIES') {
+      return NextResponse.json({ error: 'This work order cannot be deleted because one of its files is referenced by a record of another company.' }, { status: 409 })
     }
     if (message === 'NOT_DRAFT') {
       return NextResponse.json({ error: 'Only draft work orders can be deleted' }, { status: 400 })

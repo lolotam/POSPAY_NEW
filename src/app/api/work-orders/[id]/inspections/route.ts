@@ -126,6 +126,17 @@ export async function POST(
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
 
+      // Spec 007, review round 3, finding R1-08: the work order is locked
+      // FOR SHARE at its first read. The vehicle of the inspection is the
+      // vehicle of the work order, and a concurrent change of that vehicle
+      // used to leave the new inspection on the old vehicle, with the
+      // checklist of the type of that vehicle.
+      await db
+        .select({ id: workOrders.id })
+        .from(workOrders)
+        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+        .for('share')
+
       // Station 1.9, K9: the inspection is a child of the work order, so the
       // branch of that work order has to be inside the scope of the person
       // before the inspection is written.

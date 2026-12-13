@@ -91,6 +91,7 @@ jest.mock('@/lib/accounting/validate-config', () => ({
 jest.mock('@/lib/utils/file-cleanup', () => ({
   deleteWorkOrderInspectionFiles: jest.fn(async () => undefined),
   deleteFilesByDocument: jest.fn(async () => undefined),
+  releaseDocumentFiles: jest.fn(async () => []),
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'

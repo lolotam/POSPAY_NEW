@@ -116,6 +116,27 @@ export type StorageKeyOwner =
   | { kind: 'tenant-id'; tenantId: string }
 
 /**
+ * The prefixes of the bucket that belong to the platform, not to a company.
+ *
+ * An avatar of an account lives under `avatars/{accountId}/`. An account is
+ * not a company: no company owns that object, and no company may remove it.
+ *
+ * Spec 007, review round 3 (CX-R2-01): the fallback below reads the first
+ * segment of a key as the slug of a company. Without this list, the key of an
+ * account avatar was read as the object of the company whose slug happens to
+ * be `avatars` — and `avatars` is a slug a company may take, because the
+ * reserved list of the slugs does not name it. The object of another company
+ * was then removed by the request of that company.
+ *
+ * Every prefix of the bucket that is written outside the writers of a company
+ * has to be listed here. The writers of a company write under the slug of the
+ * company (`{slug}/`, `private/{slug}/`, `thumbnails/{slug}/`,
+ * `private/thumbnails/{slug}/`) or under its identifier (`logos/{tenantId}`,
+ * `items/{tenantId}/`); the only other writer is the account avatar route.
+ */
+export const PLATFORM_STORAGE_PREFIXES: ReadonlySet<string> = new Set(['avatars'])
+
+/**
  * The owner of the object of a key, or null when the key names no company.
  *
  * @param key - The key of the object, as the bucket knows it
@@ -149,7 +170,12 @@ export function storageKeyOwner(key: string): StorageKeyOwner | null {
   }
 
   const slug = value.split('/')[0] ?? ''
-  return slug ? { kind: 'tenant-slug', slug } : null
+  if (!slug) return null
+  // Spec 007, review round 3 (CX-R2-01): a prefix of the platform names no
+  // company. The key of an account avatar is never the object of a company
+  // whose slug reads like that prefix.
+  if (PLATFORM_STORAGE_PREFIXES.has(slug)) return null
+  return { kind: 'tenant-slug', slug }
 }
 
 /**

@@ -67,6 +67,7 @@ jest.mock('@/lib/files', () => ({
 
 jest.mock('@/lib/utils/file-cleanup', () => ({
   deleteFilesByDocument: jest.fn(async () => {}),
+  releaseDocumentFiles: jest.fn(async () => []),
 }))
 
 import { authWithCompany } from '@/lib/auth'

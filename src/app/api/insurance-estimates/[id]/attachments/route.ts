@@ -17,6 +17,7 @@ import { documentBranches, documentInScope } from '@/lib/branches/document-scope
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+import { hasForeignFileDependencies } from '@/lib/validation/ownership-checks'
 import { findReusableObject } from '@/lib/files/dedup-candidate'
 import {
   deleteObjectIfUnreferenced,
@@ -463,7 +464,7 @@ export async function DELETE(
       })
 
       if (!estimate) {
-        return { response: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }), url: null as string | null }
+        return { response: NextResponse.json({ error: 'Estimate not found' }, { status: 404 }), urls: [] as string[] }
       }
 
       // Station 1.9b: a scoped person may remove a file only from the
@@ -483,7 +484,7 @@ export async function DELETE(
       const attachmentId = searchParams.get('attachmentId')
 
       if (!attachmentId) {
-        return { response: NextResponse.json({ error: 'Attachment ID required' }, { status: 400 }), url: null as string | null }
+        return { response: NextResponse.json({ error: 'Attachment ID required' }, { status: 400 }), urls: [] as string[] }
       }
 
       // Spec 007, T054: the removed row is an attachment of THIS estimate, and
@@ -506,7 +507,15 @@ export async function DELETE(
       })
 
       if (!attachment) {
-        return { response: NextResponse.json({ error: 'Attachment not found' }, { status: 404 }), url: null as string | null }
+        return { response: NextResponse.json({ error: 'Attachment not found' }, { status: 404 }), urls: [] as string[] }
+      }
+
+      // Spec 007, review round 3 (CX-R3-01): the delete of a file row crosses
+      // the row level security of the tables that point at it, so a
+      // reference of another company would be erased by it. The guard locks
+      // the file row and refuses the delete while such a reference exists.
+      if (await hasForeignFileDependencies(db, attachment.id)) {
+        return { response: NextResponse.json({ error: 'This attachment cannot be deleted because a record of another company points at it.' }, { status: 409 }), urls: [] as string[] }
       }
 
       // Delete from database
@@ -521,13 +530,22 @@ export async function DELETE(
 
       // The object is removed after the commit of the transaction above, and
       // only when no row of the tenant names its key any more (R1-02).
-      return { response: NextResponse.json({ success: true }), url: attachment.fileUrl }
+      //
+      // Spec 007, review round 3, finding CB-R3-07: the private copy of
+      // the object is an object of its own in the bucket, and it is released
+      // with the public one.
+      return {
+        response: NextResponse.json({ success: true }),
+        urls: [attachment.fileUrl, attachment.privateFileUrl].filter(
+          (url): url is string => typeof url === 'string' && url.length > 0,
+        ),
+      }
     })
 
-    if (removal.url) {
+    for (const url of removal.urls) {
       await deleteObjectIfUnreferenced(
         session.user.tenantId,
-        removal.url,
+        url,
         session.user.tenantSlug,
         'insurance_estimates.attachments.delete',
       )

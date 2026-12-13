@@ -323,7 +323,7 @@ export async function DELETE(
       // Fetch photos before deletion (for file cleanup)
       const photosToDelete = await db.query.inspectionPhotos.findMany({
         where: and(eq(inspectionPhotos.inspectionId, inspectionId), eq(inspectionPhotos.tenantId, session.user.tenantId)),
-        columns: { id: true, photoUrl: true, fileId: true },
+        columns: { id: true, photoUrl: true, privatePhotoUrl: true, fileId: true },
       })
 
       // Spec 007, T046: the inspection and the photos it deletes are consumed
@@ -387,7 +387,12 @@ export async function DELETE(
 
       return {
         response: NextResponse.json({ success: true }),
-        photos: photosToDelete.map((photo) => ({ photoUrl: photo.photoUrl })),
+        // Spec 007, review round 3, finding CB-R3-07: the private copy of
+        // the object of the photo is released with the public one.
+        photos: photosToDelete.map((photo) => ({
+          photoUrl: photo.photoUrl,
+          privatePhotoUrl: photo.privatePhotoUrl,
+        })),
       }
     })
 

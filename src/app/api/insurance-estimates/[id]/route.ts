@@ -2,10 +2,12 @@ import { assertUniqueClaimNumber, ClaimNumberConflict } from '@/lib/insurance/cl
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
+import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses, files } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteEstimateAttachmentFiles } from '@/lib/utils/file-cleanup'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
+import { hasForeignFileDependencies } from '@/lib/validation/ownership-checks'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -430,7 +432,22 @@ export async function PUT(
         // keeps the company of the estimate, so the company it sends is not
         // checked at all: a request that cannot change the company is never
         // refused because of it.
-        if (stored.insuranceCompanyId && stored.insuranceCompanyId !== currentEstimate.insuranceCompanyId) {
+        // Spec 007, FR-014 (review round 3, CB-R3-06): a reference the
+        // request supplies EXPLICITLY has to satisfy the requirements even
+        // when its value is the value that is stored already. The estimate
+        // of a draft may carry the company of another company (the legacy
+        // rows of WSR-012), and a request that sends that identifier again
+        // has to be refused: the request supplies the reference, so the
+        // reference is checked.
+        //
+        // After the draft the company of the estimate cannot change any
+        // more (review round 1, R1-11), so a request that sends it is not
+        // refused because of it.
+        if (
+          stored.insuranceCompanyId &&
+          ((Boolean(insuranceCompanyId) && currentEstimate.status === 'draft') ||
+            stored.insuranceCompanyId !== currentEstimate.insuranceCompanyId)
+        ) {
           supplied.push({ kind: 'insuranceCompany', id: stored.insuranceCompanyId })
         }
         const pairChanged = stored.assessorId !== currentEstimate.assessorId ||
@@ -845,6 +862,8 @@ export async function DELETE(
       // The branch of the stock location of the estimate, so the broadcast
       // carries the branch of the row it is about.
       let estimateBranchId: string | null = null
+      // The objects of the file rows removed with the estimate (CX-R2-04).
+      const releasedFileUrls: string[] = []
 
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const attachmentsToDelete = await db.transaction(async (tx) => {
@@ -891,6 +910,32 @@ export async function DELETE(
           columns: { filePath: true, fileHash: true },
         })
 
+        // Spec 007, review round 2 (CX-R2-04): the rows of the files table
+        // of the estimate go with it, so an upload that committed before this
+        // delete leaves no orphaned row. Each row is guarded against a
+        // reference of another company before it is removed (CX-R3-01).
+        const estimateFiles = await tx
+          .select({ id: files.id, fileUrl: files.fileUrl, privateFileUrl: files.privateFileUrl, isFolder: files.isFolder })
+          .from(files)
+          .where(and(
+            eq(files.tenantId, session.user.tenantId),
+            eq(files.attachedToType, 'estimate'),
+            eq(files.attachedToId, id),
+          ))
+          .orderBy(files.id)
+          .for('update')
+        for (const fileRow of estimateFiles) {
+          if (await hasForeignFileDependencies(tx, fileRow.id)) {
+            throw new Error('FOREIGN_FILE_DEPENDENCY')
+          }
+          await tx.delete(files)
+            .where(and(eq(files.id, fileRow.id), eq(files.tenantId, session.user.tenantId)))
+          if (fileRow.isFolder) continue
+          for (const url of [fileRow.fileUrl, fileRow.privateFileUrl]) {
+            if (url) releasedFileUrls.push(url)
+          }
+        }
+
         // Delete attachments first
         // Spec 007: every dependent write carries the tenant of the request
         // next to the parent it belongs to.
@@ -919,13 +964,21 @@ export async function DELETE(
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'estimate', 'deleted', id, estimateBranchId ? { branchIds: [estimateBranchId] } : undefined)
 
-      return { response: NextResponse.json({ success: true }), attachments: attachmentsToDelete }
+      return { response: NextResponse.json({ success: true }), attachments: attachmentsToDelete, releasedFileUrls }
     })
 
     // The objects are removed after the commit of the transaction above, and
     // only when a scan of the whole tenant proved that no row names their
     // key any more (spec 007, review round 1, finding R1-02).
     // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
+    for (const url of new Set(removal.releasedFileUrls)) {
+      await deleteObjectIfUnreferenced(
+        session.user.tenantId,
+        url,
+        session.user.tenantSlug,
+        'insurance_estimates.delete',
+      )
+    }
     if (removal.attachments.length > 0) {
       await deleteEstimateAttachmentFiles(
         session.user.tenantId,
@@ -953,6 +1006,9 @@ export async function DELETE(
     }
     if (message === 'NOT_DRAFT') {
       return NextResponse.json({ error: 'Only draft estimates can be deleted' }, { status: 400 })
+    }
+    if (message === 'FOREIGN_FILE_DEPENDENCY') {
+      return NextResponse.json({ error: 'This estimate cannot be deleted because a record of another company points at one of its files.' }, { status: 409 })
     }
 
     return NextResponse.json({ error: 'Failed to delete insurance estimate' }, { status: 500 })

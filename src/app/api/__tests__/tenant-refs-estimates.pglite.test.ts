@@ -1016,6 +1016,36 @@ describe('spec 007 slice 1: insurance estimates (WSR-012)', () => {
       expect(mockLogAndBroadcast).toHaveBeenCalledTimes(1)
     })
 
+    it('CX-R2-04: removes the file rows of the attachments of the estimate with it', async () => {
+      const fileId = '0a000000-0000-4000-8000-0000000004a1'
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.files).values({
+          id: fileId,
+          tenantId: IDS.tenantA,
+          fileName: 'late-upload.png',
+          fileUrl: 'https://r2.test/alpha-garage/aa/late-upload.png',
+          fileSize: 68,
+          fileType: 'image/png',
+          contentHash: 'c'.repeat(64),
+          isPrivate: false,
+          isFolder: false,
+          attachedToType: 'estimate',
+          attachedToId: LOCAL.draftEstimate,
+          category: 'damage',
+          uploadedBy: IDS.ownerA,
+        })
+      })
+      actAs(companyActorA())
+      const [request, context] = deleteRequest(LOCAL.draftEstimate)
+      const raw = await readRaw(await deleteEstimate(request, context))
+      expect(raw.status).toBe(200)
+
+      const left = await withoutTenant(async (tx) =>
+        tx.select({ id: schema.files.id }).from(schema.files).where(eq(schema.files.id, fileId)),
+      )
+      expect(left).toEqual([])
+    })
+
     it('answers an estimate of another tenant like an estimate that does not exist and deletes nothing', async () => {
       actAs(companyActorA())
       const before = await businessState()

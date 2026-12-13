@@ -8,6 +8,14 @@
  * any more. The scan lives in `@/lib/files/storage-lifecycle`; the helpers
  * of this module call it.
  *
+ * Spec 007, review round 3, finding CB-R3-05: the rows of the files table
+ * are removed INSIDE the transaction that released them, in the tenant
+ * transaction of the caller, with the tenant in the predicate of the delete.
+ * The unscoped connection bypasses the row level security of the table, and
+ * a delete by the identifier alone is not bounded by the company: a row of
+ * another company that happened to carry the same identifier would be
+ * removed with it.
+ *
  * Every helper of this module is meant to run AFTER the commit of the
  * transaction that released the rows. A caller that removes an object before
  * the commit removes an object the rolled back rows still need.
@@ -15,17 +23,96 @@
 
 import { db } from '@/lib/db'
 import { files } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray } from 'drizzle-orm'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 interface AttachmentInfo {
   filePath: string
   fileHash: string | null
+  /**
+   * The private copy of the object of the attachment (station 1.9c.iv).
+   *
+   * Spec 007, review round 3, finding CB-R3-07: the private copy is an
+   * object of its own in the bucket, and the copy script of station 1.9c.iv
+   * writes it. A removal that ignores it leaves the private copy in the
+   * bucket for ever.
+   */
+  privateFileUrl?: string | null
 }
 
 interface InspectionPhotoInfo {
   photoUrl: string
+  /**
+   * The private copy of the object of the photo (station 1.9c.iv).
+   *
+   * Spec 007, review round 3, finding CB-R3-07): see `AttachmentInfo`.
+   */
+  privatePhotoUrl?: string | null
+}
+
+/**
+ * The types a document may have carried in its attachments.
+ *
+ * The unified files table writes `work_order`, with an underscore
+ * (migration 0159). The rows written before the unification carry
+ * `work-order`, with a hyphen, and both name the same document: a removal
+ * that only knows one of them leaves the rows of the other one behind, with
+ * their objects in the bucket.
+ */
+const ATTACHED_TO_TYPE_VARIANTS: Record<string, string[]> = {
+  work_order: ['work_order', 'work-order'],
+  'work-order': ['work_order', 'work-order'],
+}
+
+/**
+ * The rows of the files table of a document, and their objects.
+ *
+ * The rows are removed by the transaction of the caller, so the removal of a
+ * row and the release of its object happen in one place: a row that is
+ * removed by another transaction cannot release an object that this one
+ * still owns.
+ *
+ * @param db - The tenant transaction of the caller
+ * @param tenantId - The tenant whose rows are removed
+ * @param attachedToType - The type of the document
+ * @param attachedToId - The identifier of the document
+ */
+export async function releaseDocumentFiles(
+  db: Pick<TenantDb, 'select' | 'delete'>,
+  tenantId: string,
+  attachedToType: string,
+  attachedToId: string,
+): Promise<string[]> {
+  const types = ATTACHED_TO_TYPE_VARIANTS[attachedToType] ?? [attachedToType]
+
+  const fileRecords = await db
+    .select({
+      id: files.id,
+      fileUrl: files.fileUrl,
+      privateFileUrl: files.privateFileUrl,
+      isFolder: files.isFolder,
+    })
+    .from(files)
+    .where(and(
+      eq(files.tenantId, tenantId),
+      inArray(files.attachedToType, types),
+      eq(files.attachedToId, attachedToId),
+    ))
+
+  const released: string[] = []
+  for (const fileRecord of fileRecords) {
+    // The tenant is in the predicate of the delete (spec 007, CB-R3-05): the
+    // row of another company is never removed by this request.
+    await db
+      .delete(files)
+      .where(and(eq(files.id, fileRecord.id), eq(files.tenantId, tenantId)))
+    if (fileRecord.isFolder) continue
+    if (fileRecord.fileUrl) released.push(fileRecord.fileUrl)
+    if (fileRecord.privateFileUrl) released.push(fileRecord.privateFileUrl)
+  }
+  return released
 }
 
 /**
@@ -46,13 +133,14 @@ export async function deleteFilesByDocument(
   // Invalidate storage cache since we're about to delete file records
   invalidateStorageCache(tenantId)
   const result = { deleted: 0, skipped: 0, errors: [] as string[] }
+  const types = ATTACHED_TO_TYPE_VARIANTS[attachedToType] ?? [attachedToType]
 
   try {
     // Find all file records for this document
     const fileRecords = await db.query.files.findMany({
       where: and(
         eq(files.tenantId, tenantId),
-        eq(files.attachedToType, attachedToType),
+        inArray(files.attachedToType, types),
         eq(files.attachedToId, attachedToId),
       ),
     })
@@ -62,18 +150,28 @@ export async function deleteFilesByDocument(
         // The row goes first: the scan that decides about the object has to
         // see the rows that still name its key, and this row is one of them
         // while it exists.
-        await db.delete(files).where(eq(files.id, fileRecord.id))
+        //
+        // Spec 007, review round 3, finding CB-R3-05: the tenant is in the
+        // predicate of the delete. The unscoped connection bypasses the row
+        // level security of the table, and a delete by the identifier alone
+        // is not bounded by the company.
+        await db
+          .delete(files)
+          .where(and(eq(files.id, fileRecord.id), eq(files.tenantId, tenantId)))
 
         if (fileRecord.isFolder) continue
 
-        const outcome = await deleteObjectIfUnreferenced(
-          tenantId,
-          fileRecord.fileUrl,
-          tenantSlug,
-          `files.delete_document:${attachedToType}`,
-        )
-        if (outcome.deleted) result.deleted++
-        else if (outcome.kept) result.skipped++
+        for (const url of [fileRecord.fileUrl, fileRecord.privateFileUrl]) {
+          if (!url) continue
+          const outcome = await deleteObjectIfUnreferenced(
+            tenantId,
+            url,
+            tenantSlug,
+            `files.delete_document:${attachedToType}`,
+          )
+          if (outcome.deleted) result.deleted++
+          else if (outcome.kept) result.skipped++
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         result.errors.push(`${fileRecord.fileUrl}: ${message}`)
@@ -100,23 +198,26 @@ export async function deleteFilesByDocument(
 export async function deleteEstimateAttachmentFiles(
   tenantId: string,
   attachments: AttachmentInfo[],
-  tenantSlug: string = ''
+  tenantSlug: string = '',
 ): Promise<{ deleted: number; skipped: number; errors: string[] }> {
   const result = { deleted: 0, skipped: 0, errors: [] as string[] }
 
   for (const attachment of attachments) {
-    try {
-      const outcome = await deleteObjectIfUnreferenced(
-        tenantId,
-        attachment.filePath,
-        tenantSlug,
-        'insurance_estimates.delete:attachment',
-      )
-      if (outcome.deleted) result.deleted++
-      else if (outcome.kept) result.skipped++
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      result.errors.push(`${attachment.filePath}: ${message}`)
+    for (const url of [attachment.filePath, attachment.privateFileUrl]) {
+      if (!url) continue
+      try {
+        const outcome = await deleteObjectIfUnreferenced(
+          tenantId,
+          url,
+          tenantSlug,
+          'insurance_estimates.delete:attachment',
+        )
+        if (outcome.deleted) result.deleted++
+        else if (outcome.kept) result.skipped++
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        result.errors.push(`${url}: ${message}`)
+      }
     }
   }
 
@@ -142,18 +243,21 @@ export async function deleteInspectionPhotoFiles(
   const result = { deleted: 0, skipped: 0, errors: [] as string[] }
 
   for (const photo of photos) {
-    try {
-      const outcome = await deleteObjectIfUnreferenced(
-        tenantId,
-        photo.photoUrl,
-        tenantSlug,
-        operation,
-      )
-      if (outcome.deleted) result.deleted++
-      else if (outcome.kept) result.skipped++
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      result.errors.push(`${photo.photoUrl}: ${message}`)
+    for (const url of [photo.photoUrl, photo.privatePhotoUrl]) {
+      if (!url) continue
+      try {
+        const outcome = await deleteObjectIfUnreferenced(
+          tenantId,
+          url,
+          tenantSlug,
+          operation,
+        )
+        if (outcome.deleted) result.deleted++
+        else if (outcome.kept) result.skipped++
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        result.errors.push(`${url}: ${message}`)
+      }
     }
   }
 
