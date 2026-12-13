@@ -17,12 +17,20 @@
  * A hidden match is never a refusal. When no candidate is accessible, the
  * upload stores its own copy of the bytes: the answer of the upload is the
  * answer of an upload, not the disclosure of a row of another branch.
+ *
+ * The reuse NEVER waits (review round 5, CB-R5-02): the locks of the source
+ * (the document it hangs on and the row of the file itself) are taken with
+ * `FOR SHARE SKIP LOCKED`, so a source another transaction holds is not a
+ * source, and the bytes are stored again. Two uploads that write on two
+ * estimates of the same branch hold two estimates and wait for the estimate
+ * of the other one: with locks that wait, PostgreSQL answers one of them
+ * with 40P01 and its route with 500.
  */
 
 import { and, eq } from 'drizzle-orm'
 import { scopeOf, visibleRow } from '@/lib/branches/scope'
 import {
-  lockAttachmentParent,
+  lockAttachmentParentNoWait,
   resolveAttachmentBranchFromParent,
 } from '@/lib/files/attachment-access'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
@@ -91,7 +99,13 @@ async function readSourceRow(
  * the write of the new row, so the new row never points at an object that
  * the removal of the last reference has already taken away.
  *
- * null means the source is gone: the bytes are stored again.
+ * Spec 007, review round 5 (CB-R5-02): the lock NEVER waits. The reuse of
+ * the object of the source is an optimisation, so a source another
+ * transaction holds is not a source: the lock is taken with `FOR SHARE
+ * SKIP LOCKED`, and the candidate is unusable. The bytes are stored again.
+ *
+ * null means the source is gone, or another transaction holds it: the bytes
+ * are stored again.
  */
 async function lockSourceRow(
   db: TenantDb,
@@ -102,7 +116,7 @@ async function lockSourceRow(
     .select(sourceColumns)
     .from(files)
     .where(and(eq(files.id, id), eq(files.tenantId, tenantId)))
-    .for('share')
+    .for('share', { skipLocked: true })
     .limit(1)
 
   return rows[0] ?? null
@@ -152,7 +166,15 @@ export async function findReusableObject(
 
     // The document of the source is locked first, in the order of the
     // project: the estimate, the work order, the inspection.
-    const parent = await lockAttachmentParent(db, preview, tenantId)
+    //
+    // Spec 007, review round 5 (CB-R5-02): the lock NEVER waits. The reuse
+    // of the object of the source is an optimisation, so the source is
+    // unusable when another transaction holds its document: the bytes are
+    // stored again. The two requests of the cross-estimate race hold two
+    // estimates and wait for the estimate of the other one, and PostgreSQL
+    // answered one of them with 40P01 and its route with 500.
+    const parent = await lockAttachmentParentNoWait(db, preview, tenantId)
+    if (parent.kind === 'contended') continue
 
     // Spec 007, review round 2 (CX-R2-02): the row of the source is locked
     // here, and everything this decision needs is read again from the
@@ -178,7 +200,10 @@ export async function findReusableObject(
 
     // The ancestors that decide the scope of the source are locked with it,
     // so the branch of the source cannot change while the row is written.
-    const resolution = resolveAttachmentBranchFromParent(source, parent?.branchId)
+    const resolution = resolveAttachmentBranchFromParent(
+      source,
+      parent.kind === 'locked' ? parent.parent.branchId : null,
+    )
 
     if (resolution.kind === 'branch') {
       // The source has to be inside the scope of the person.

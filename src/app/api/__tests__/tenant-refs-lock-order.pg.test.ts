@@ -12,6 +12,9 @@
  *             the cancellation of a work order it names   estimate -> work order
  *   CB-R3-03  the invoice of a work order against an update of that work
  *             order                                       work order -> customer
+ *   CB-R5-02  the upload of an attachment of an estimate against the upload
+ *             of an attachment of the estimate that owns the source of the
+ *             bytes                          the source of a reuse never waits
  *
  * Why this file is a `*.pg.test.ts` (constitution III, rule K2):
  *
@@ -61,14 +64,18 @@ import { pngBytes } from '@/test-utils/file-fixtures'
 let mockPool: Pool
 
 /**
- * The barrier of the suite.
+ * The barriers of the suite.
  *
  * The first request of a case stops right after the first statement that
  * matches one of the patterns returned: that statement is the one that took
  * the first row lock of the request. The pid of that backend is the blocker
  * of the second request.
+ *
+ * A case that runs two requests against two documents of the same branch
+ * needs two barriers: each request stops after it locked its own document,
+ * and both are released together.
  */
-let lockBarrier: { patterns: RegExp[]; reached: (pid: number) => Promise<void> } | undefined
+let lockBarriers: Array<{ patterns: RegExp[]; reached: (pid: number) => Promise<void> }> = []
 
 jest.mock('@/lib/db/pool', () => ({
   getSharedPool: () => mockPool,
@@ -80,9 +87,11 @@ jest.mock('@/lib/db/pool', () => ({
         async query(query: string | QueryConfig, values?: unknown[]) {
           const result = await client.query(query, values)
           const text = typeof query === 'string' ? query : (query.text ?? '')
-          const waiting = lockBarrier
-          if (waiting && waiting.patterns.some((pattern) => pattern.test(text))) {
-            lockBarrier = undefined
+          const index = lockBarriers.findIndex((barrier) =>
+            barrier.patterns.some((pattern) => pattern.test(text)),
+          )
+          if (index >= 0) {
+            const [waiting] = lockBarriers.splice(index, 1)
             const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
             await waiting.reached(rows[0].pid)
           }
@@ -180,6 +189,14 @@ const describeIf = testPgUrl ? describe : describe.skip
 const UPLOAD_BYTES = Buffer.from(pngBytes())
 const UPLOAD_HASH = computeFileHash(UPLOAD_BYTES)
 
+/**
+ * The bytes of the second upload of the suite: the same picture with one
+ * byte more, so the two uploads carry different hashes and neither of them
+ * is a duplicate of the other.
+ */
+const UPLOAD_BYTES_SECOND = Buffer.from(new Uint8Array([...UPLOAD_BYTES, 0x00]))
+const UPLOAD_HASH_SECOND = computeFileHash(UPLOAD_BYTES_SECOND)
+
 /** The estimate and the attachment of the case of the attachments. */
 const ESTIMATE_ATTACHMENT = '0c000000-0000-4000-8000-0000000000a1'
 const ATTACHMENT = '0c000000-0000-4000-8000-0000000000a2'
@@ -218,6 +235,17 @@ const APPOINTMENT_INVOICE = '0c000000-0000-4000-8000-0000000000f3'
 const ESTIMATE_DEDUP_TARGET = '0c000000-0000-4000-8000-0000000000e1'
 const ESTIMATE_DEDUP_SOURCE = '0c000000-0000-4000-8000-0000000000e2'
 const FILE_DEDUP_SOURCE = '0c000000-0000-4000-8000-0000000000e3'
+
+/**
+ * The two estimates of the case of the cross-estimate upload, and the file
+ * row of each one: the bytes of the upload of the first estimate are only
+ * on the second one, and the bytes of the upload of the second estimate are
+ * only on the first one.
+ */
+const ESTIMATE_CROSS_FIRST = '0c000000-0000-4000-8000-000000000101'
+const ESTIMATE_CROSS_SECOND = '0c000000-0000-4000-8000-000000000102'
+const FILE_CROSS_FIRST = '0c000000-0000-4000-8000-000000000103'
+const FILE_CROSS_SECOND = '0c000000-0000-4000-8000-000000000104'
 
 /**
  * The estimate that receives the link, the work order, the inspection and the
@@ -352,7 +380,7 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
     mockObjectStore.clear()
     mockAuthWithCompany.mockResolvedValue(companyActorA())
     mockResolveUserIdRequired.mockResolvedValue(IDS.ownerA)
-    lockBarrier = undefined
+    lockBarriers = []
     await resetDocuments()
   })
 
@@ -700,6 +728,89 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
   }
 
   /**
+   * The two estimates of the case of the cross-estimate upload, and the file
+   * row of each one.
+   *
+   * The bytes of the upload of the first estimate are only on the second
+   * estimate, and the bytes of the upload of the second estimate are only on
+   * the first one: every upload looks for the bytes it carries on the
+   * estimate of the OTHER request, and the lock of that estimate is the lock
+   * the two requests meet on.
+   */
+  async function seedCrossEstimateCase(): Promise<void> {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.insuranceEstimates).values([
+        {
+          id: ESTIMATE_CROSS_FIRST,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-LOCK-CROSS-FIRST',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseA1,
+          insuranceCompanyId: IDS.insuranceCompanyA,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+          workOrderId: null,
+          workOrderIds: [],
+          holdStock: false,
+        },
+        {
+          id: ESTIMATE_CROSS_SECOND,
+          tenantId: IDS.tenantA,
+          estimateNo: 'EST-LOCK-CROSS-SECOND',
+          estimateType: 'insurance',
+          customerId: IDS.customerA,
+          vehicleId: IDS.vehicleA,
+          warehouseId: IDS.warehouseA1,
+          insuranceCompanyId: IDS.insuranceCompanyA,
+          status: 'draft',
+          createdBy: IDS.ownerA,
+          workOrderId: null,
+          workOrderIds: [],
+          holdStock: false,
+        },
+      ])
+      await tx.insert(schema.files).values([
+        {
+          id: FILE_CROSS_FIRST,
+          tenantId: IDS.tenantA,
+          fileName: 'photo.png',
+          fileUrl: ATTACHMENT_URL,
+          fileSize: UPLOAD_BYTES_SECOND.length,
+          fileType: 'image/png',
+          // The bytes of the SECOND upload: the first estimate holds the
+          // source of the second request, and not its own bytes.
+          contentHash: UPLOAD_HASH_SECOND,
+          isPrivate: false,
+          isFolder: false,
+          attachedToType: 'estimate',
+          attachedToId: ESTIMATE_CROSS_FIRST,
+          branchId: IDS.branchA1,
+          uploadedBy: IDS.ownerA,
+        },
+        {
+          id: FILE_CROSS_SECOND,
+          tenantId: IDS.tenantA,
+          fileName: 'photo.png',
+          fileUrl: ATTACHMENT_URL,
+          fileSize: UPLOAD_BYTES.length,
+          fileType: 'image/png',
+          // The bytes of the FIRST upload.
+          contentHash: UPLOAD_HASH,
+          isPrivate: false,
+          isFolder: false,
+          attachedToType: 'estimate',
+          attachedToId: ESTIMATE_CROSS_SECOND,
+          branchId: IDS.branchA1,
+          uploadedBy: IDS.ownerA,
+        },
+      ])
+    })
+    mockObjectStore.set(ATTACHMENT_KEY, UPLOAD_BYTES)
+  }
+
+  /**
    * A draft estimate that receives the link, a draft work order with a draft
    * inspection, and the file row of that inspection.
    *
@@ -778,9 +889,9 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
     })
   }
 
-  function uploadRequest(url: string): NextRequest {
+  function uploadRequest(url: string, bytes: Buffer<ArrayBuffer> = UPLOAD_BYTES): NextRequest {
     const form = new FormData()
-    form.append('file', new File([UPLOAD_BYTES], 'photo.png', { type: 'image/png' }))
+    form.append('file', new File([bytes], 'photo.png', { type: 'image/png' }))
     return new NextRequest(url, { method: 'POST', body: form })
   }
 
@@ -837,13 +948,15 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
   }): Promise<{ first: RawResponse; second: RawResponse }> {
     const locked = Promise.withResolvers<number>()
     const resume = Promise.withResolvers<void>()
-    lockBarrier = {
-      patterns: options.afterLock,
-      reached: async (pid) => {
-        locked.resolve(pid)
-        await resume.promise
+    lockBarriers = [
+      {
+        patterns: options.afterLock,
+        reached: async (pid) => {
+          locked.resolve(pid)
+          await resume.promise
+        },
       },
-    }
+    ]
 
     const first = options.first()
     let second: Promise<Response | undefined> | undefined
@@ -857,8 +970,81 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
       second = options.second()
       await waitForBlockedBackend(blocker)
     } finally {
-      lockBarrier = undefined
+      lockBarriers = []
       resume.resolve()
+      await Promise.allSettled(second ? [first, second] : [first])
+    }
+
+    return { first: await readRaw(await first), second: await readRaw(await second!) }
+  }
+
+  /**
+   * Runs two requests that write on two documents of the same branch.
+   *
+   * Each request stops right after it locked its own document (the hook of
+   * the pool above), and both are released together: the two requests then
+   * meet on the locks of the REUSE SOURCE, because each one looks for the
+   * bytes it uploads on the document of the other one.
+   *
+   * The lock of a reuse source never waits: a source another transaction
+   * holds is not a source, and the bytes are stored again. With the locks
+   * of the reuse source waiting, the two requests close a cycle, and
+   * PostgreSQL answers one of them with `40P01` and its route with `500`.
+   */
+  async function runCrossDocumentRace(options: {
+    afterLock: RegExp[]
+    first: () => Promise<Response | undefined>
+    second: () => Promise<Response | undefined>
+  }): Promise<{ first: RawResponse; second: RawResponse }> {
+    const firstLocked = Promise.withResolvers<void>()
+    const secondLocked = Promise.withResolvers<void>()
+    const releaseFirst = Promise.withResolvers<void>()
+    const releaseSecond = Promise.withResolvers<void>()
+
+    lockBarriers = [
+      {
+        patterns: options.afterLock,
+        reached: async () => {
+          firstLocked.resolve()
+          await releaseFirst.promise
+        },
+      },
+    ]
+    const first = options.first()
+
+    let second: Promise<Response | undefined> | undefined
+    try {
+      await Promise.race([
+        firstLocked.promise,
+        first.then((response) => {
+          throw new Error('The first request answered before it took the lock of the barrier: ' + response?.status)
+        }),
+      ])
+
+      // The second request stops after it locked its own document too: the two
+      // requests hold two different documents at the same time.
+      lockBarriers = [
+        {
+          patterns: options.afterLock,
+          reached: async () => {
+            secondLocked.resolve()
+            await releaseSecond.promise
+          },
+        },
+      ]
+      second = options.second()
+      await Promise.race([
+        secondLocked.promise,
+        second.then((response) => {
+          throw new Error('The second request answered before it took the lock of the barrier: ' + response?.status)
+        }),
+      ])
+    } finally {
+      lockBarriers = []
+      // Both requests go on together: each one asks for the document of the
+      // other one, and the two asks are the cycle when the locks wait.
+      releaseFirst.resolve()
+      releaseSecond.resolve()
       await Promise.allSettled(second ? [first, second] : [first])
     }
 
@@ -1317,4 +1503,64 @@ describeIf('the lock order of two requests that share a row (PostgreSQL)', () =>
       expect(state.appointment?.notes).toBe('Updated while the invoice waited')
     }, 60_000)
   })
+  describe('CB-R5-02: the locks of the reuse source never wait', () => {
+    it('the upload of an attachment of an estimate against the upload of an attachment of the estimate that owns the source of the bytes', async () => {
+      await seedCrossEstimateCase()
+      const deadlocksBefore = await deadlockCount()
+
+      const { first: uploadedFirst, second: uploadedSecond } = await runCrossDocumentRace({
+        // The first lock of each request: the estimate it writes on. The two
+        // requests hold two different estimates at the same time, and each
+        // one then looks for the bytes it uploads on the estimate of the
+        // other one.
+        afterLock: [/from "insurance_estimates"[\s\S]*for update/i],
+        first: () =>
+          uploadAttachment(
+            uploadRequest(estimateUrl(ESTIMATE_CROSS_FIRST) + '/attachments', UPLOAD_BYTES),
+            idParams(ESTIMATE_CROSS_FIRST),
+          ),
+        second: () =>
+          uploadAttachment(
+            uploadRequest(estimateUrl(ESTIMATE_CROSS_SECOND) + '/attachments', UPLOAD_BYTES_SECOND),
+            idParams(ESTIMATE_CROSS_SECOND),
+          ),
+      })
+
+      // The reuse of an object is an optimisation: a source that cannot be
+      // locked at once is not a source, and the bytes are stored again. Both
+      // uploads are answered, no request waited for the lock of the other
+      // one, and PostgreSQL counted no deadlock.
+      const deadlocks = (await deadlockCount()) - deadlocksBefore
+      const sqlStates = mockLogError.mock.calls.flatMap((call: unknown[]) => sqlStatesOf(call[1]))
+      expect({
+        first: uploadedFirst.status,
+        second: uploadedSecond.status,
+        deadlocks,
+        deadlockErrors: sqlStates.filter((state) => state === '40P01'),
+      }).toEqual({
+        first: 200,
+        second: 200,
+        deadlocks: 0,
+        deadlockErrors: [],
+      })
+      await expectNoDeadlock(deadlocksBefore)
+
+      // Every estimate keeps the row it had and the row of its upload.
+      const rows = await withoutTenant((tx) =>
+        tx
+          .select({
+            attachedToId: schema.files.attachedToId,
+            contentHash: schema.files.contentHash,
+          })
+          .from(schema.files),
+      )
+      const firstRows = rows.filter((row) => row.attachedToId === ESTIMATE_CROSS_FIRST)
+      const secondRows = rows.filter((row) => row.attachedToId === ESTIMATE_CROSS_SECOND)
+      expect(firstRows).toHaveLength(2)
+      expect(secondRows).toHaveLength(2)
+      expect(firstRows.some((row) => row.contentHash === UPLOAD_HASH)).toBe(true)
+      expect(secondRows.some((row) => row.contentHash === UPLOAD_HASH_SECOND)).toBe(true)
+    }, 60_000)
+  })
 })
+

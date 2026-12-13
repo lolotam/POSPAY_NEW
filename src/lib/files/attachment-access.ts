@@ -298,49 +298,174 @@ export async function lockAttachmentParent(
   file: AttachmentBranchInput,
   tenantId?: string,
 ): Promise<LockedAttachmentParent | null> {
+  const result = await lockAttachmentParentInternal(db, file, tenantId, 'wait')
+  return result.kind === 'locked' ? result.parent : null
+}
+
+/**
+ * The parent of an attachment, locked WITHOUT waiting.
+ *
+ * Spec 007, review round 5 (CB-R5-02): the reuse of the object of another
+ * row is an OPTIMISATION. The upload stores its own copy of the bytes
+ * whenever the source cannot be used, so the lock of the source never has
+ * to wait: a parent another transaction holds is `contended`, and the
+ * caller treats the candidate as unusable (the "source vanished" path).
+ *
+ * The lock is taken with `FOR SHARE SKIP LOCKED`, so the request passes
+ * by a row another transaction holds instead of waiting for it. The read
+ * without a lock tells the two cases apart: the row is gone, or the row is
+ * held by another transaction.
+ */
+export async function lockAttachmentParentNoWait(
+  db: AttachmentParentDb,
+  file: AttachmentBranchInput,
+  tenantId?: string,
+): Promise<AttachmentParentLockResult> {
+  return lockAttachmentParentInternal(db, file, tenantId, 'never')
+}
+
+/**
+ * The mode of the lock of a parent document.
+ *
+ * `wait` waits for the lock of the parent, the way every writer of a
+ * document does. `never` never waits: the lock is taken with
+ * `FOR SHARE SKIP LOCKED`.
+ */
+type AttachmentParentLockMode = 'wait' | 'never'
+
+/**
+ * The outcome of the lock of one parent row.
+ *
+ * `missing` means the row is gone (or hidden from the person), and
+ * `contended` means another transaction holds it and this request did not
+ * wait for it.
+ */
+type AttachmentParentRow<T> =
+  | { kind: 'locked'; row: T }
+  | { kind: 'missing' }
+  | { kind: 'contended' }
+
+/**
+ * The result of the lock of the parent of an attachment.
+ *
+ * `none` means there is no parent to lock: the row answers its own branch,
+ * or it hangs on no document at all. `contended` means the parent is held
+ * by another transaction and this request did not wait for it.
+ */
+export type AttachmentParentLockResult =
+  | { kind: 'locked'; parent: LockedAttachmentParent }
+  | { kind: 'none' }
+  | { kind: 'contended' }
+
+/**
+ * Reads one row of a parent document, with the lock of the mode.
+ *
+ * The lock of the mode `never` never waits: it is taken with `FOR SHARE
+ * SKIP LOCKED`, so a row another transaction holds is passed by. The read
+ * without a lock tells the two cases apart: the row is gone, or the row is
+ * held by another transaction.
+ */
+async function readParentRow<T>(
+  mode: AttachmentParentLockMode,
+  read: (lock: 'none' | 'share' | 'skip-locked') => Promise<readonly T[]>,
+): Promise<AttachmentParentRow<T>> {
+  if (mode === 'wait') {
+    const rows = await read('share')
+    return rows[0] ? { kind: 'locked', row: rows[0] } : { kind: 'missing' }
+  }
+  const rows = await read('skip-locked')
+  if (rows[0]) return { kind: 'locked', row: rows[0] }
+  const plain = await read('none')
+  return plain[0] ? { kind: 'contended' } : { kind: 'missing' }
+}
+
+/**
+ * The parent of an attachment, locked in the order of the project.
+ *
+ * The lock order of the project is: estimate, work order, inspection, the
+ * rows under the inspection, the lines of the estimate, the files. The parent
+ * of an attachment is locked BEFORE the row of the file, because the removal
+ * of a document locks the document first and its files afterwards: the two
+ * requests that met on these two rows took them in the opposite order, and
+ * PostgreSQL answered one of them with 40P01.
+ *
+ * The locks inside the parent follow the same order: the work order of an
+ * inspection is locked before the inspection, and the stock location of an
+ * estimate after the estimate.
+ */
+async function lockAttachmentParentInternal(
+  db: AttachmentParentDb,
+  file: AttachmentBranchInput,
+  tenantId: string | undefined,
+  mode: AttachmentParentLockMode,
+): Promise<AttachmentParentLockResult> {
   const type = file.attachedToType ?? null
-  if (!type || !isBranchParentedAttachmentType(type)) return null
+  if (!type || !isBranchParentedAttachmentType(type)) return { kind: 'none' }
   // The row answers its own branch: there is no parent to lock.
-  if (branchFromAttachmentRow(file) !== null) return null
-  if (!file.attachedToId) return null
+  if (branchFromAttachmentRow(file) !== null) return { kind: 'none' }
+  if (!file.attachedToId) return { kind: 'none' }
   const id = file.attachedToId
 
   switch (type) {
     case 'estimate': {
       // The estimate reaches its branch through its stock location: the
       // estimate is locked first, the stock location afterwards.
-      const [estimate] = await db
-        .select({ warehouseId: insuranceEstimates.warehouseId })
-        .from(insuranceEstimates)
-        .where(and(
-          eq(insuranceEstimates.id, id),
-          tenantId ? eq(insuranceEstimates.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      if (!estimate?.warehouseId) return { type, id, branchId: null }
-      const [warehouse] = await db
-        .select({ branchId: warehouses.branchId })
-        .from(warehouses)
-        .where(and(
-          eq(warehouses.id, estimate.warehouseId),
-          tenantId ? eq(warehouses.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      return { type, id, branchId: warehouse?.branchId ?? null }
+      const estimate = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ warehouseId: string | null }>> => {
+          const query = db
+            .select({ warehouseId: insuranceEstimates.warehouseId })
+            .from(insuranceEstimates)
+            .where(and(
+              eq(insuranceEstimates.id, id),
+              tenantId ? eq(insuranceEstimates.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (estimate.kind === 'contended') return { kind: 'contended' }
+      const warehouseId = estimate.kind === 'locked' ? estimate.row.warehouseId : null
+      if (!warehouseId) return { kind: 'locked', parent: { type, id, branchId: null } }
+      const warehouse = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ branchId: string }>> => {
+          const query = db
+            .select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, warehouseId),
+              tenantId ? eq(warehouses.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (warehouse.kind === 'contended') return { kind: 'contended' }
+      const branchId = warehouse.kind === 'locked' ? warehouse.row.branchId : null
+      return { kind: 'locked', parent: { type, id, branchId } }
     }
     case 'work_order': {
-      const [order] = await db
-        .select({ branchId: workOrders.branchId })
-        .from(workOrders)
-        .where(and(
-          eq(workOrders.id, id),
-          tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      return { type, id, branchId: order?.branchId ?? null }
+      const order = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ branchId: string }>> => {
+          const query = db
+            .select({ branchId: workOrders.branchId })
+            .from(workOrders)
+            .where(and(
+              eq(workOrders.id, id),
+              tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (order.kind === 'contended') return { kind: 'contended' }
+      const branchId = order.kind === 'locked' ? order.row.branchId : null
+      return { kind: 'locked', parent: { type, id, branchId } }
     }
     case 'inspection': {
       // The work order is the parent of the inspection: it is locked BEFORE
@@ -353,53 +478,84 @@ export async function lockAttachmentParent(
           tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
         ))
         .limit(1)
-      if (!inspection?.workOrderId) return { type, id, branchId: null }
-      const [order] = await db
-        .select({ branchId: workOrders.branchId })
-        .from(workOrders)
-        .where(and(
-          eq(workOrders.id, inspection.workOrderId),
-          tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      await db
-        .select({ id: vehicleInspections.id })
-        .from(vehicleInspections)
-        .where(and(
-          eq(vehicleInspections.id, id),
-          tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      return { type, id, branchId: order?.branchId ?? null }
+      if (!inspection?.workOrderId) return { kind: 'locked', parent: { type, id, branchId: null } }
+      const order = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ branchId: string }>> => {
+          const query = db
+            .select({ branchId: workOrders.branchId })
+            .from(workOrders)
+            .where(and(
+              eq(workOrders.id, inspection.workOrderId),
+              tenantId ? eq(workOrders.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (order.kind === 'contended') return { kind: 'contended' }
+      const lockedInspection = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ id: string }>> => {
+          const query = db
+            .select({ id: vehicleInspections.id })
+            .from(vehicleInspections)
+            .where(and(
+              eq(vehicleInspections.id, id),
+              tenantId ? eq(vehicleInspections.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (lockedInspection.kind === 'contended') return { kind: 'contended' }
+      const branchId = order.kind === 'locked' ? order.row.branchId : null
+      return { kind: 'locked', parent: { type, id, branchId } }
     }
     case 'purchase': {
-      const [purchase] = await db
-        .select({ branchId: purchases.branchId })
-        .from(purchases)
-        .where(and(
-          eq(purchases.id, id),
-          tenantId ? eq(purchases.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      return { type, id, branchId: purchase?.branchId ?? null }
+      const purchase = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ branchId: string }>> => {
+          const query = db
+            .select({ branchId: purchases.branchId })
+            .from(purchases)
+            .where(and(
+              eq(purchases.id, id),
+              tenantId ? eq(purchases.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (purchase.kind === 'contended') return { kind: 'contended' }
+      const branchId = purchase.kind === 'locked' ? purchase.row.branchId : null
+      return { kind: 'locked', parent: { type, id, branchId } }
     }
     case 'purchase-order': {
-      const [order] = await db
-        .select({ branchId: purchaseOrders.branchId })
-        .from(purchaseOrders)
-        .where(and(
-          eq(purchaseOrders.id, id),
-          tenantId ? eq(purchaseOrders.tenantId, tenantId) : undefined,
-        ))
-        .for('share')
-        .limit(1)
-      return { type, id, branchId: order?.branchId ?? null }
+      const order = await readParentRow(
+        mode,
+        async (lock): Promise<Array<{ branchId: string }>> => {
+          const query = db
+            .select({ branchId: purchaseOrders.branchId })
+            .from(purchaseOrders)
+            .where(and(
+              eq(purchaseOrders.id, id),
+              tenantId ? eq(purchaseOrders.tenantId, tenantId) : undefined,
+            ))
+          if (lock === 'none') return query.limit(1)
+          if (lock === 'share') return query.for('share').limit(1)
+          return query.for('share', { skipLocked: true }).limit(1)
+        },
+      )
+      if (order.kind === 'contended') return { kind: 'contended' }
+      const branchId = order.kind === 'locked' ? order.row.branchId : null
+      return { kind: 'locked', parent: { type, id, branchId } }
     }
     default:
-      return null
+      return { kind: 'none' }
   }
 }
 
