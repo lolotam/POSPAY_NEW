@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney, currencyDecimals, moneyInputStep, mulMoney, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -218,8 +218,7 @@ interface ServiceGridRow {
   serviceName: string
   technicianId: string
   hours: number
-  rate: number
-  amount: number
+  rate: string
   isNew?: boolean
   isDeleted?: boolean
   isDirty?: boolean
@@ -231,8 +230,8 @@ interface PartGridRow {
   itemId: string
   itemName: string
   quantity: number
-  unitPrice: number
-  total: number
+  unitPrice: string
+  total?: string
   availableStock: number
   discount?: string | null
   taxTemplateId?: string | null
@@ -423,10 +422,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // old sale is not answered to them, and neither is a receipt of another
   // branch. Adding up the rows the screen can see makes the balance too big,
   // and a receipt that opens for that balance collects the same money twice.
-  const [saleBalanceDue, setSaleBalanceDue] = useState<number | null>(null)
+  const [saleBalanceDue, setSaleBalanceDue] = useState<string | null>(null)
   // The sum of the rows the screen can see. It is not the balance: it is only
   // the fallback for the case where the server answered without one.
-  const [salePaidAmount, setSalePaidAmount] = useState(0)
+  const [salePaidAmount, setSalePaidAmount] = useState('0')
   const [salePayments, setSalePayments] = useState<{ id: string; amount: string; method: string; reference: string | null; receivedBy: string | null; createdAt: string }[]>([])
   const [paymentEntriesData, setPaymentEntriesData] = useState<{ id: string; paymentEntryId: string; entryNumber: string; postingDate: string; allocatedAmount: string; status: string }[]>([])
   const [showPaymentHistory, setShowPaymentHistory] = useState(true)
@@ -504,6 +503,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   }, [hasDirtyChanges, saving, assigningToAll])
 
   // Totals calculation
+  const serviceAmount = useCallback((row: ServiceGridRow) =>
+    mulMoney(row.rate || '0', row.hours, currency), [currency])
+  const partAmount = useCallback((row: PartGridRow) =>
+    workOrderPartTotal(row, currency), [currency])
+
   const totals = useMemo(() => {
     const activeServices = services.filter(s => !s.isDeleted)
     const activeParts = parts.filter(p => !p.isDeleted)
@@ -602,7 +606,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         return {
           serviceTypeId: value as string,
           serviceName: option?.label || '',
-          rate: parseFloat(option?.data?.defaultRate as string || '0'),
+          rate: String(option?.data?.defaultRate ?? '0'),
           hours: parseFloat(option?.data?.defaultHours as string || '1'),
         }
       },
@@ -632,18 +636,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       width: '15%',
       align: 'right',
       min: 0,
-      step: 0.01,
-      precision: 2,
+      step: Number(moneyInputStep(currency)),
+      precision: currencyDecimals(currency),
+      decimalText: true,
     },
     {
       key: 'amount',
       label: 'Amount',
-      type: 'readonly',
+      type: 'currency',
       width: '15%',
       align: 'right',
-      calculate: (row) => row.hours * row.rate,
+      precision: currencyDecimals(currency),
+      calculate: serviceAmount,
     },
-  ], [searchServiceTypes, technicianOptions])
+  ], [searchServiceTypes, technicianOptions, currency, serviceAmount])
 
   const partColumns = useMemo((): ColumnDef<PartGridRow>[] => [
     {
@@ -666,7 +672,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         return {
           itemId: value as string,
           itemName: formatItemLabel({ name, barcode, sku, oemPartNumber }, businessType),
-          unitPrice: parseFloat(option?.data?.sellingPrice as string || '0'),
+          unitPrice: String(option?.data?.sellingPrice ?? '0'),
           taxTemplateId: (option?.data?.taxTemplateId as string | null) ?? null,
           availableStock: parseFloat(option?.data?.availableStock as string || '0'),
         }
@@ -689,16 +695,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       width: '15%',
       align: 'right',
       min: 0,
-      step: 0.01,
-      precision: 2,
+      step: Number(moneyInputStep(currency)),
+      precision: currencyDecimals(currency),
+      decimalText: true,
     },
     {
       key: 'total',
       label: 'Total',
-      type: 'readonly',
+      type: 'currency',
       width: '15%',
       align: 'right',
-      render: (_value, row) => displayMoney(workOrderPartTotal(row, currency), currency),
+      precision: currencyDecimals(currency),
+      calculate: partAmount,
     },
     {
       key: 'availableStock',
@@ -716,7 +724,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         )
       },
     },
-  ], [searchItems, businessType, currency])
+  ], [searchItems, businessType, currency, partAmount])
 
   // ============================================
   // DATA FETCHING
@@ -853,8 +861,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           serviceName: s.serviceType?.name || s.description || 'Custom Service',
           technicianId: s.technician?.id || '',
           hours: parseFloat(s.hours) || 0,
-          rate: parseFloat(s.rate) || 0,
-          amount: parseFloat(s.amount) || 0,
+          rate: s.rate ?? '0',
         })))
 
         // Convert parts to grid rows
@@ -863,8 +870,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           itemId: p.itemId,
           itemName: p.item ? formatItemLabel(p.item, businessType) : 'Unknown Item',
           quantity: parseFloat(p.quantity) || 0,
-          unitPrice: parseFloat(p.unitPrice) || 0,
-          total: parseFloat(p.total) || 0,
+          unitPrice: p.unitPrice ?? '0',
+          total: p.total,
           discount: p.discount,
           taxTemplateId: p.item?.taxTemplateId ?? null,
           availableStock: parseFloat(p.item?.availableStock || '0') || 0,
@@ -875,7 +882,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           fetchPendingAppointments(data.vehicleId)
         }
         if (data.saleId) {
-          fetchPaymentData(data.saleId)
+          fetchPaymentData(data.saleId, currency)
         }
         fetchLinkedEstimate()
         fetchLinkedAppointment()
@@ -894,8 +901,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         setLoading(false)
       }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchPendingAppointments, fetchLinkedEstimate, fetchLinkedAppointment are stable
-  }, [id, isCreateMode, router, slug, clearRetryTimer])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchPaymentData, fetchPendingAppointments, fetchLinkedEstimate, fetchLinkedAppointment are stable
+  }, [id, isCreateMode, router, slug, clearRetryTimer, currency])
 
   useLayoutEffect(() => {
     loadWorkOrderRef.current = loadWorkOrder
@@ -1096,7 +1103,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     }
   }, [id])
 
-  const fetchPaymentData = useCallback(async (saleId: string) => {
+  const fetchPaymentData = useCallback(async (saleId: string, currency: string) => {
     try {
       const res = await fetch(`/api/sales/${saleId}/payments`)
       if (res.ok) {
@@ -1105,13 +1112,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         setPaymentEntriesData(data.paymentEntries || [])
         // The balance is the one of the server. The rows the screen can see are
         // never added up to find it.
-        const serverBalanceDue = Number(data.balanceDue)
-        setSaleBalanceDue(Number.isFinite(serverBalanceDue) ? Math.max(0, serverBalanceDue) : null)
+        const serverBalanceDue = parseMoneyInput(String(data.balanceDue ?? ''), currency)
+        setSaleBalanceDue(serverBalanceDue.ok ? serverBalanceDue.value : null)
         // The sum of the rows the screen can see. It is not the balance: it is
         // only the fallback for the case where the server answered without one.
-        const legacyPaid = (data.payments || []).reduce((sum: number, p: { amount: string }) => sum + parseFloat(p.amount), 0)
-        const entryPaid = (data.paymentEntries || []).reduce((sum: number, pe: { allocatedAmount: string }) => sum + parseFloat(pe.allocatedAmount), 0)
-        setSalePaidAmount(legacyPaid + entryPaid)
+        setSalePaidAmount(sumMoney([
+          ...(data.payments || []).map((p: { amount: string }) => p.amount),
+          ...(data.paymentEntries || []).map((pe: { allocatedAmount: string }) => pe.allocatedAmount),
+        ], currency))
       }
     } catch {
       // ignore
@@ -1190,8 +1198,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       serviceName: '',
       technicianId: '',
       hours: 1,
-      rate: 0,
-      amount: 0,
+      rate: '0',
       isNew: true,
     }
   }
@@ -1202,8 +1209,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       itemId: '',
       itemName: '',
       quantity: 1,
-      unitPrice: 0,
-      total: 0,
+      unitPrice: '0',
       availableStock: 0,
       isNew: true,
     }
@@ -1230,18 +1236,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   function handleServiceRowChange(row: ServiceGridRow, _rowIndex: number, _field: string, _value: unknown) {
     setServices(prev => prev.map(s => {
       if (s.id !== row.id) return s
-      const updated = { ...s, ...row, isDirty: !s.isNew }
-      updated.amount = updated.hours * updated.rate
-      return updated
+      return { ...s, ...row, rate: row.rate || '0', isDirty: !s.isNew }
     }))
   }
 
   function handlePartRowChange(row: PartGridRow, _rowIndex: number, _field: string, _value: unknown) {
     setParts(prev => prev.map(p => {
       if (p.id !== row.id) return p
-      const updated = { ...p, ...row, isDirty: !p.isNew }
-      updated.total = Number(workOrderPartTotal(updated, currency))
-      return updated
+      return { ...p, ...row, unitPrice: row.unitPrice || '0', isDirty: !p.isNew }
     }))
   }
 
@@ -1318,7 +1320,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         const partsPayload = activeParts.map(p => ({
           itemId: p.itemId,
           quantity: p.quantity,
-          unitPrice: p.unitPrice,
+          unitPrice: p.unitPrice || '0',
         }))
 
         const res = await fetch('/api/work-orders', {
@@ -1525,7 +1527,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           setWorkOrderUpdatedAt(latestUpdatedAt)
           // Clear dirty flags
           setServices(prev => prev.filter(s => !s.isDeleted).map(s => ({ ...s, isDirty: false, isNew: false })))
-          setParts(prev => prev.filter(p => !p.isDeleted).map(p => ({ ...p, isDirty: false, isNew: false })))
+          setParts(prev => prev.filter(p => !p.isDeleted).map(p => ({
+            ...p,
+            total: workOrderPartTotal(p, currency),
+            isDirty: false,
+            isNew: false,
+          })))
           setDeletedPartNames([])
           setDeletedServiceNames([])
           fetchWorkOrder()
@@ -1554,16 +1561,15 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       serviceName: s.serviceType?.name || s.description || 'Custom Service',
       technicianId: s.technician?.id || '',
       hours: parseFloat(s.hours) || 0,
-      rate: parseFloat(s.rate) || 0,
-      amount: parseFloat(s.amount) || 0,
+      rate: s.rate ?? '0',
     })))
     setParts(workOrder.parts.map(p => ({
       id: p.id,
       itemId: p.itemId,
       itemName: p.item ? formatItemLabel(p.item, businessType) : 'Unknown Item',
       quantity: parseFloat(p.quantity) || 0,
-      unitPrice: parseFloat(p.unitPrice) || 0,
-      total: parseFloat(p.total) || 0,
+      unitPrice: p.unitPrice ?? '0',
+      total: p.total,
       discount: p.discount,
       taxTemplateId: p.item?.taxTemplateId ?? null,
       availableStock: parseFloat(p.item?.availableStock || '0') || 0,
@@ -1646,7 +1652,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     // The receipt opens with what the customer still owes, and the server owns
     // that number: the money of the branches the screen cannot see paid the
     // invoice too.
-    const balanceDue = saleBalanceDue ?? Math.max(0, parseFloat(workOrder.total) - salePaidAmount)
+    const balanceDue = saleBalanceDue ?? subMoney(workOrder.total, salePaidAmount, currency)
     const params = new URLSearchParams({
       paymentType: 'receive',
       partyType: 'customer',
@@ -1654,7 +1660,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       partyName: workOrder.customer.name,
       referenceType: 'sale',
       referenceId: workOrder.saleId,
-      amount: String(balanceDue),
+      amount: compareMoney(balanceDue, '0', currency) <= 0 ? '0' : balanceDue.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''),
       returnUrl: `/c/${tenantSlug}/work-orders/${workOrder.id}`,
     })
     router.push(`/c/${tenantSlug}/accounting/payment-entries/new?${params}`)
@@ -1725,7 +1731,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           body: JSON.stringify({
             serviceId: service.id,
             hours: parseFloat(service.hours),
-            rate: parseFloat(service.rate),
+            rate: service.rate,
             technicianId: bulkTechnicianId,
           }),
         })
@@ -2233,20 +2239,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">Services</span>
-                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.servicesTotal, currency)}</bdi></span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.servicesTotal, { symbol: false })}</bdi></span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">Parts</span>
-                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.partsTotal, currency)}</bdi></span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.partsTotal, { symbol: false })}</bdi></span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-pp-fg-soft">{tPrint('documents.workOrder.tax')}</span>
-                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.exclusiveTax, currency)}</bdi></span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.exclusiveTax, { symbol: false })}</bdi></span>
                 </div>
                 <div className="border-t border-pp-border pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">
                     <span className="text-pp-fg">Total</span>
-                    <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.total, currency)}</bdi></span>
+                    <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.total, { symbol: false })}</bdi></span>
                   </div>
                 </div>
               </div>

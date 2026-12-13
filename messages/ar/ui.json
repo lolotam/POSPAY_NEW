@@ -1,4 +1,20 @@
 {
+  "appointmentCalendar": {
+    "previousMonth": "الشهر السابق",
+    "nextMonth": "الشهر التالي",
+    "today": "اليوم",
+    "noCustomer": "بدون عميل",
+    "noService": "بدون خدمة",
+    "more": "+{count} أخرى",
+    "status": {
+      "scheduled": "مجدول",
+      "confirmed": "مؤكد",
+      "arrived": "وصل",
+      "completed": "مكتمل",
+      "cancelled": "ملغى",
+      "no_show": "لم يحضر"
+    }
+  },
   "chat": {
     "today": "اليوم",
     "yesterday": "أمس"

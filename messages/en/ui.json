@@ -1,4 +1,20 @@
 {
+  "appointmentCalendar": {
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "today": "Today",
+    "noCustomer": "No customer",
+    "noService": "No service",
+    "more": "+{count} more",
+    "status": {
+      "scheduled": "Scheduled",
+      "confirmed": "Confirmed",
+      "arrived": "Arrived",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "no_show": "No show"
+    }
+  },
   "chat": {
     "today": "Today",
     "yesterday": "Yesterday"

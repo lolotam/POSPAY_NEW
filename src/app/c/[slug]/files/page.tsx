@@ -1165,6 +1165,9 @@ const GridView = React.memo(function GridView({
   onToggleStar,
   onContextMenu,
 }: ViewProps) {
+  // The formatting of the screen: the size and the day of a file are read
+  // through the shared layer.
+  const formatting = useFormatting()
   if (loading) {
     return (
       <div className="bg-pp-surface p-4">
@@ -1200,6 +1203,7 @@ const GridView = React.memo(function GridView({
           <FileCard
             key={file.id}
             file={file}
+            formatting={formatting}
             index={index}
             isSelected={selectedFiles.has(file.id)}
             isCut={cutFileIds.has(file.id)}
@@ -1223,6 +1227,7 @@ const GridView = React.memo(function GridView({
 
 const FileCard = React.memo(function FileCard({
   file,
+  formatting,
   index = 0,
   isSelected,
   isCut,
@@ -1239,6 +1244,7 @@ const FileCard = React.memo(function FileCard({
   onContextMenu,
 }: {
   file: FileRecord
+  formatting: Formatting
   index?: number
   isSelected: boolean
   isCut: boolean
@@ -1254,9 +1260,6 @@ const FileCard = React.memo(function FileCard({
   onToggleStar: (e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent) => void
 }) {
-  // The formatting of the screen: the size and the day of a file are read
-  // through the shared layer.
-  const formatting = useFormatting()
   const [imgError, setImgError] = useState(false)
   const showThumbnail = isImageFile(file) && !imgError
   // Prefer pre-generated thumbnail: for public files use CDN URL directly, for private use thumbnail API

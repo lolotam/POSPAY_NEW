@@ -8,8 +8,9 @@
  */
 
 import * as React from 'react'
-import { screen } from '@testing-library/react'
-import { renderWithIntl } from '@/test-utils/intl'
+import { render, screen, within } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
+import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { ConversationList } from '@/components/chat/ConversationList'
 import { MessageList } from '@/components/chat/MessageList'
 import type { ChatConversation, ChatMessage } from '@/lib/stores/chat-store'
@@ -141,5 +142,37 @@ describe('the chat through the shared formatting layer', () => {
     // The day of an older message is the long day of the language of the
     // screen.
     expect(screen.getByText('14 ديسمبر 2023')).toBeInTheDocument()
+  })
+
+  it('separates two messages across Kuwait midnight even on the same UTC date', () => {
+    const sameDeviceDay = jest.spyOn(Date.prototype, 'toDateString').mockReturnValue('Sun Jan 14 2024')
+    try {
+      const messages = ['20:59', '21:01'].map((time, index) => ({
+        id: String(index),
+        senderId: 'u2',
+        senderName: 'Ali',
+        content: time,
+        createdAt: `2024-01-14T${time}:00Z`,
+        messageType: 'text',
+      })) as ChatMessage[]
+
+      const tree = <IntlTestProvider><MessageList messages={messages} currentUserId="u1" /></IntlTestProvider>
+      const container = document.createElement('div')
+      container.innerHTML = renderToString(tree)
+      document.body.appendChild(container)
+      expect(within(container).getByText('Yesterday')).toBeInTheDocument()
+      expect(within(container).getByText('Today')).toBeInTheDocument()
+
+      sameDeviceDay.mockImplementation(function (this: Date) {
+        return this.getUTCHours() < 21 ? 'Sun Jan 14 2024' : 'Mon Jan 15 2024'
+      })
+      const onRecoverableError = jest.fn()
+      render(tree, { container, hydrate: true, onRecoverableError })
+      expect(screen.getByText('Yesterday')).toBeInTheDocument()
+      expect(screen.getByText('Today')).toBeInTheDocument()
+      expect(onRecoverableError).not.toHaveBeenCalled()
+    } finally {
+      sameDeviceDay.mockRestore()
+    }
   })
 })

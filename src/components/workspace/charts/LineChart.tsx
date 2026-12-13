@@ -26,6 +26,7 @@ interface ChartProps {
   }>
   height?: number
   color?: string
+  money?: boolean
 }
 
 function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
@@ -54,7 +55,7 @@ function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
   return path
 }
 
-export default function LineChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+export default function LineChart({ labels, datasets, height = 300, color = 'blue', money }: ChartProps) {
   const t = useTranslations('workspace')
   // The formatting of the screen: one set of formatters for the whole chart.
   const formatting = useFormatting()
@@ -102,7 +103,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
   const xStep = pointCount > 1 ? chartWidth / (pointCount - 1) : chartWidth / 2
 
   /**
-   * The value of a bar, a point or a tick.
+   * The label of an axis tick.
    *
    * The chart abbreviates its values, so the abbreviation is the compact
    * form of the language: "1.5 مليون" in Arabic and "1.5M" in English. The
@@ -148,10 +149,10 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
         </defs>
 
         {/* Gridlines */}
-        {yTicks.map((tick) => {
+        {yTicks.map((tick, index) => {
           const y = paddingTop + chartHeight - (tick / maxValue) * chartHeight
           return (
-            <g key={`grid-${tick}`}>
+            <g key={`grid-${index}`}>
               <line
                 x1={paddingLeft}
                 y1={y}
@@ -223,6 +224,10 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
               {/* Data points */}
               {points.map((pt, pi) => {
                 const isHovered = hoveredPoint?.datasetIndex === di && hoveredPoint?.pointIndex === pi
+                const tooltip = isHovered && (money
+                  ? formatting.formatMoney(pt.value, { symbol: false })
+                  : formatting.formatQuantity(pt.value))
+                const tooltipWidth = Math.max(70, (tooltip || '').length * 7 + 16)
                 return (
                   <g
                     key={`dot-${di}-${pi}`}
@@ -245,12 +250,12 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
                     />
 
                     {/* Tooltip */}
-                    {isHovered && (
+                    {tooltip && (
                       <g>
                         <rect
-                          x={pt.x - 35}
+                          x={pt.x - tooltipWidth / 2}
                           y={pt.y - 32}
-                          width={70}
+                          width={tooltipWidth}
                           height={22}
                           rx={4}
                           fill="#1f2937"
@@ -263,7 +268,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
                           fontSize={11}
                           fontWeight={500}
                         >
-                          {formatValue(pt.value)}
+                          {tooltip}
                         </text>
                       </g>
                     )}
