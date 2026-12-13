@@ -10,6 +10,7 @@ import { SessionProvider } from 'next-auth/react'
 import { ToastProvider } from '@/components/layout/ToastProvider'
 import { ClientProviders } from '@/components/layout/ClientProviders'
 import { SessionValidator } from '@/components/auth/SessionValidator'
+import { SessionRenewal } from '@/components/auth/SessionRenewal'
 import { ActivityTracker } from '@/components/auth/ActivityTracker'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 import { SystemAnnouncement } from '@/components/layout/SystemAnnouncement'
@@ -108,9 +109,22 @@ async function CompanyLayoutContent({
   // ── LOCKED PAGE: Auth required, skip status check (breaks redirect loop) ──
   const isLockedPage = pathname === `/c/${slug}/locked`
   if (isLockedPage) {
+    // The cookie of the session lives fifteen minutes, and the renewal of the
+    // tab signs it again every five minutes: the session of an open tab never
+    // expires, even when nobody touches the screen. The provider does not
+    // poll the session endpoint: a poll that fails turns a live session into
+    // a session that is not there.
     return (
-      <SessionProvider session={session} refetchInterval={840}>
+      <SessionProvider
+        session={session}
+        refetchInterval={0}
+        refetchOnWindowFocus={false}
+      >
         <ClientProviders>
+          {/* The renewal of the cookie belongs to the tab, and this page has
+              no guard of the session: the renewal sits here, so a user that
+              waits on this page does not lose the session. */}
+          <SessionRenewal sessionUrl="/api/auth/session" />
           <SubdomainUrlCleaner />
           {children}
           <ToastProvider />
@@ -179,8 +193,17 @@ async function CompanyLayoutContent({
 
   // Setup page: render minimal layout (no sidebar, navbar, etc.)
   if (isSetupPage) {
+    // The cookie of the session lives fifteen minutes, and the renewal of the
+    // tab signs it again every five minutes: the session of an open tab never
+    // expires, even when nobody touches the screen. The provider does not
+    // poll the session endpoint: a poll that fails turns a live session into
+    // a session that is not there.
     return (
-      <SessionProvider session={session} refetchInterval={840}>
+      <SessionProvider
+        session={session}
+        refetchInterval={0}
+        refetchOnWindowFocus={false}
+      >
         <CompanyContextProvider value={companyContext}>
           <SessionValidator scope="company" tenantSlug={slug}>
             <ActivityTracker scope="company" tenantSlug={slug} />
@@ -195,8 +218,17 @@ async function CompanyLayoutContent({
     )
   }
 
+  // The cookie of the session lives fifteen minutes, and the renewal of the
+  // tab signs it again every five minutes: the session of an open tab never
+  // expires, even when nobody touches the screen. The provider does not poll
+  // the session endpoint: a poll that fails turns a live session into a
+  // session that is not there.
   return (
-    <SessionProvider session={session} refetchInterval={840}>
+    <SessionProvider
+        session={session}
+        refetchInterval={0}
+        refetchOnWindowFocus={false}
+      >
       <CompanyContextProvider value={companyContext}>
         <SessionValidator scope="company" tenantSlug={slug}>
           <ActivityTracker scope="company" tenantSlug={slug} />
