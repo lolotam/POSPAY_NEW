@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep, mulMoney } from '@/lib/money'
+import { compareMoney, moneyInputStep, mulMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
@@ -12,6 +12,7 @@ import { toast } from '@/components/ui/toast'
 import { useRealtimeData, useDebouncedValue } from '@/hooks'
 import { CancellationReasonModal } from '@/components/modals'
 import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
+import { OrderSettleDialog } from '@/components/restaurant/OrderSettleDialog'
 import {
   Plus, Trash2, Search, Minus, Users, ChefHat,
   Clock, CheckCircle, XCircle, AlertCircle, Loader2
@@ -52,6 +53,14 @@ interface Order {
   taxAmount: string
   tipAmount: string
   total: string
+  /**
+   * What the table still owes on its invoice (B9/R2, HIGH-1).
+   *
+   * A table that was put on the account of a customer is completed with an
+   * invoice that is not paid: the balance stays here, and the drawer
+   * collects it.
+   */
+  outstanding?: string | null
   cancellationReason: string | null
   createdAt: string
   updatedAt: string
@@ -119,6 +128,7 @@ export function OrderDetailDrawer({
   const [savingTip, setSavingTip] = useState(false)
   const [processingAction, setProcessingAction] = useState(false)
   const [showCancellationModal, setShowCancellationModal] = useState(false)
+  const [showSettleDialog, setShowSettleDialog] = useState(false)
 
   // Fetch order details
   const fetchOrder = useCallback(async () => {
@@ -317,9 +327,25 @@ export function OrderDetailDrawer({
     }
   }
 
-  // Complete order (finalize payment)
-  async function handleCompleteOrder() {
-    if (!order || order.status !== 'closed') return
+  // B9/R2 (HIGH-1): the balance the table still owes on its invoice.
+  //
+  // A table that was put on the account of a customer is completed with an
+  // invoice that is not paid: the cashier collects that balance from the
+  // drawer, and the dialog of the tenders starts with the balance and not
+  // with the total of the table.
+  const outstandingText = order?.outstanding ?? null
+  const outstandingAmount = outstandingText ? Number(outstandingText) : 0
+  // The money is compared as the exact text of the currency, never as a float.
+  const hasOutstanding =
+    !!outstandingText && compareMoney(outstandingText, '0', currency) > 0
+  const isCompletedWithBalance = order?.status === 'completed' && hasOutstanding
+  const settleTotal = isCompletedWithBalance
+    ? (outstandingText as string)
+    : (order?.total ?? '0')
+
+  // Complete order (finalize payment) with the tenders the cashier chose (B9).
+  async function handleCompleteOrder(tenders: { method: string; amount: string }[]) {
+    if (!order || (order.status !== 'closed' && !isCompletedWithBalance)) return
 
     setProcessingAction(true)
     try {
@@ -328,16 +354,18 @@ export function OrderDetailDrawer({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: 'completed',
+          payments: tenders,
           expectedUpdatedAt: order.updatedAt,
         }),
       })
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || t('drawer.completeFailed'))
+        throw new Error(settleErrorMessage(error))
       }
 
       toast.success(t('drawer.completed'))
+      setShowSettleDialog(false)
       fetchOrder()
       onOrderUpdated?.()
     } catch (error) {
@@ -379,6 +407,19 @@ export function OrderDetailDrawer({
     }
   }
 
+  // B9: the server answers a refused settle with a stable code. The drawer
+  // shows the caption of that code in the language of the person, never the
+  // raw English sentence of the server; a code without a caption falls back to
+  // the generic message.
+  function settleErrorMessage(error: { error?: string; code?: string } | null): string {
+    const code = error?.code
+    if (code) {
+      const key = `drawer.settleErrors.${code}` as 'drawer.settleErrors.CONFLICT'
+      if (t.has(key)) return t(key)
+    }
+    return t('drawer.completeFailed')
+  }
+
   // Known order statuses get their caption; an unknown code keeps the raw value.
   function orderStatusLabel(status: string): string {
     const key = `orderStatus.${status}` as 'orderStatus.open'
@@ -415,7 +456,22 @@ export function OrderDetailDrawer({
         }
         size="lg"
         footer={
-          order && !isTerminal && (
+          order && (isCompletedWithBalance ? (
+            // B9/R2 (HIGH-1): a table that was completed and still owes money
+            // can be collected from the drawer: the balance of its invoice is
+            // what the cashier settles.
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="default"
+                onClick={() => setShowSettleDialog(true)}
+                disabled={processingAction}
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-success text-pp-primary-fg hover:bg-pp-success/90 active:bg-pp-success/90 rounded transition-colors disabled:opacity-50"
+              >
+                {processingAction ? t('drawer.processing') : t('drawer.collectBalance')}
+              </Button>
+            </div>
+          ) : !isTerminal ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Button
                 type="button"
@@ -442,7 +498,7 @@ export function OrderDetailDrawer({
                   <Button
                     type="button"
                     variant="default"
-                    onClick={handleCompleteOrder}
+                    onClick={() => setShowSettleDialog(true)}
                     disabled={processingAction}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-success text-pp-primary-fg hover:bg-pp-success/90 active:bg-pp-success/90 rounded transition-colors disabled:opacity-50"
                   >
@@ -451,7 +507,7 @@ export function OrderDetailDrawer({
                 )}
               </div>
             </div>
-          )
+          ) : null)
         }
       >
         {loading && !order ? (
@@ -696,6 +752,17 @@ export function OrderDetailDrawer({
                 <span className="text-pp-fg">{t('drawer.total')}</span>
                 <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.total), currency)}</bdi></span>
               </div>
+
+              {/* B9/R2 (HIGH-1): the balance the table still owes on its
+                  invoice. It is what the drawer collects. */}
+              {hasOutstanding && (
+                <div className="flex justify-between text-sm font-medium">
+                  <span className="text-pp-fg-muted">{t('drawer.outstanding')}</span>
+                  <span className="text-pp-danger tabular-nums">
+                    <bdi>{displayMoney(outstandingAmount, currency)}</bdi>
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Cancellation Reason (for cancelled orders) */}
@@ -715,6 +782,16 @@ export function OrderDetailDrawer({
           </div>
         ) : null}
       </Drawer>
+
+      {/* The tenders of the bill (B9): the cashier chooses how the guest pays. */}
+      <OrderSettleDialog
+        open={showSettleDialog && (isClosed || isCompletedWithBalance)}
+        onOpenChange={setShowSettleDialog}
+        total={settleTotal}
+        currency={currency}
+        processing={processingAction}
+        onConfirm={handleCompleteOrder}
+      />
 
       {/* Cancellation Reason Modal */}
       <CancellationReasonModal

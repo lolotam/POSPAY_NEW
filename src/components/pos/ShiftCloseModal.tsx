@@ -3,14 +3,18 @@
 import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
+import { openBillsVersion } from '@/lib/pos/open-bills-version'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@ui-sdk/react/textarea'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { toast } from '@/components/ui/toast'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import { 
   PaymentMethodReconciliationTable, 
   type PaymentMethodBreakdown 
@@ -26,6 +30,9 @@ interface Shift {
   entryNumber: string
   openingTime: string
   status: string
+  /** The cashier the shift belongs to. */
+  userId?: string
+  user?: { id: string; fullName: string | null } | null
   posProfile?: {
     id: string
     name: string
@@ -41,17 +48,41 @@ interface Shift {
     totalTransactions: number
   }
   paymentMethodBreakdown?: PaymentMethodBreakdown
+  /** The table bills that are still open on the branch of the shift (B8). */
+  openTableBills?: OpenTableBill[]
+}
+
+/** One bill of a table that is still open (B8). */
+interface OpenTableBill {
+  id: string
+  orderNo: string
+  tableName: string | null
+  total: string
+  status?: string
+}
+
+/** One open shift a manager or an owner may choose to close (B8). */
+interface OpenShiftOption {
+  id: string
+  entryNumber: string
+  user?: { id: string; fullName: string | null } | null
 }
 
 interface ShiftCloseModalProps {
   isOpen: boolean
   shift: Shift | null
   onClose: () => void
-  onShiftClosed: () => void
+  /** The id of the shift that was closed, so the caller updates the right shift. */
+  onShiftClosed: (closedShiftId: string) => void
+}
+
+function shiftOptionLabel(entry: OpenShiftOption): string {
+  return entry.user?.fullName ? `${entry.entryNumber} — ${entry.user.fullName}` : entry.entryNumber
 }
 
 export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: ShiftCloseModalProps) {
   const { currency } = useCurrency()
+  const company = useCompany()
   const t = useTranslations('posCheckout')
   // Station 2.7d: the instant the shift was opened at is read in the zone of
   // the screen, never in the zone of the machine.
@@ -62,18 +93,77 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   const [actualAmounts, setActualAmounts] = useState<Record<string, number>>({})
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
+  const [openBills, setOpenBills] = useState<OpenTableBill[]>([])
+  // B8: a manager or an owner may close the shift of a colleague, so the shift
+  // that is closed is the one they choose here, not only their own.
+  const [targetShiftId, setTargetShiftId] = useState<string | null>(shift?.id ?? null)
+  const [openShifts, setOpenShifts] = useState<OpenShiftOption[]>([])
+  // B8: the confirmation of a close with open table bills is explicit: the
+  // approver ticks it after reading the bills.
+  const [confirmOpenBills, setConfirmOpenBills] = useState(false)
+
+  const actorId = company.userId ?? null
+  const isApprover = ['owner', 'manager'].includes(company.role)
+  // The picker is offered to the person the server lets close the shift of
+  // somebody else, and only when the person is known.
+  const canPickTarget = isApprover && !!actorId
+
+  // Every opening starts on the shift the caller handed over.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen)
+    if (isOpen) {
+      setTargetShiftId(shift?.id ?? null)
+      setConfirmOpenBills(false)
+    }
+  }
+
+  // B8: the open shifts of the branches this person sees, so a manager can
+  // open the shift of the cashier whose table bills are still open.
+  useEffect(() => {
+    if (!isOpen || !canPickTarget) return
+    let cancelled = false
+    fetch('/api/pos-opening-entries?status=open')
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (!cancelled) setOpenShifts(Array.isArray(data) ? (data as OpenShiftOption[]) : [])
+      })
+      .catch(() => {
+        if (!cancelled) setOpenShifts([])
+      })
+    return () => { cancelled = true }
+  }, [isOpen, canPickTarget])
 
   // Fetch shift details when opened
   useEffect(() => {
-    if (isOpen && shift?.id) {
-      setLoadingDetails(true)
-      fetch(`/api/pos-opening-entries/${shift.id}`)
-        .then(res => {
-          if (!res.ok) throw new Error(`Failed to load shift (${res.status})`)
-          return res.json()
-        })
-        .then(data => {
-          setShiftDetails(data)
+    if (!isOpen) return
+    if (!targetShiftId) {
+      // A manager without a shift of their own opens the modal to choose one.
+      setLoadingDetails(false)
+      setShiftDetails(null)
+      return
+    }
+    // The details of the previous choice are dropped before the request, and
+    // an answer that arrives after the choice changed is ignored: the modal
+    // never shows, and never sends, the money of a shift that is not the one
+    // that is being closed.
+    let cancelled = false
+    setLoadingDetails(true)
+    setShiftDetails(null)
+    setOpenBills([])
+    setActualAmounts({})
+    fetch(`/api/pos-opening-entries/${targetShiftId}`)
+      .then(res => {
+        if (!res.ok) throw new Error(`Failed to load shift (${res.status})`)
+        return res.json()
+      })
+      .then(data => {
+        if (cancelled) return
+        setShiftDetails(data)
+          setOpenBills(Array.isArray(data.openTableBills) ? data.openTableBills : [])
+          // The bills of another shift are another decision: the confirmation
+          // of the previous shift never carries over.
+          setConfirmOpenBills(false)
           
           // Initialize actual amounts from all available payment method sources
           const initialActualAmounts: Record<string, number> = {}
@@ -100,21 +190,24 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           }
           // Fallback to POS profile payment methods if no breakdown methods found
           if (Object.keys(initialActualAmounts).length === 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const paymentMethods = data.posProfile?.paymentMethods?.map((pm: any) => pm.paymentMethod) || ['cash']
+            const paymentMethods = (data.posProfile?.paymentMethods?.map((pm: { paymentMethod: string }) => pm.paymentMethod) || ['cash']) as string[]
             paymentMethods.forEach((method: string) => {
               initialActualAmounts[method] = 0
             })
           }
-          setActualAmounts(initialActualAmounts)
-        })
-        .catch(err => {
-          console.error('Failed to load shift details:', err)
-          toast.error(t('shiftClose.failedToLoad'))
-        })
-        .finally(() => setLoadingDetails(false))
-    }
-  }, [isOpen, shift?.id, t])
+        setActualAmounts(initialActualAmounts)
+      })
+      .catch(err => {
+        if (cancelled) return
+        console.error('Failed to load shift details:', err)
+        setShiftDetails(null)
+        toast.error(t('shiftClose.failedToLoad'))
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetails(false)
+      })
+    return () => { cancelled = true }
+  }, [isOpen, targetShiftId, t])
 
   const handleActualAmountChange = (paymentMethod: string, amount: number) => {
     setActualAmounts(prev => ({
@@ -127,14 +220,19 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     setActualAmounts({})
     setNotes('')
     setError('')
+    setOpenBills([])
     setShiftDetails(null)
+    setOpenShifts([])
+    setConfirmOpenBills(false)
     onClose()
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
-    if (!shiftDetails?.id) {
+    // The details on screen have to be the details of the shift that is
+    // chosen: the money of another shift is never sent.
+    if (!shiftDetails?.id || !targetShiftId || shiftDetails.id !== targetShiftId) {
       setError(t('shiftClose.noShift'))
       return
     }
@@ -149,27 +247,57 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         amount
       }))
 
+      // A note that was not typed is not sent at all: the schema takes an
+      // optional text, not a null.
+      const body: Record<string, unknown> = { actualAmounts: actualAmountsArray }
+      if (notes.trim()) body.notes = notes
+      // The confirmation names the shift that is closed and the bills the
+      // approver read, so the server compares the list it reads under its lock
+      // with the list that was confirmed.
+      //
+      // The version of the list travels with it (fix round 3): the ids alone
+      // do not say that the amount and the status of every bill are the ones
+      // that were shown on the screen.
+      if (needsExplicitConfirm && confirmOpenBills) {
+        body.openBillsConfirmation = {
+          shiftId: shiftDetails.id,
+          billIds: openBills.map((bill) => bill.id),
+          listVersion: openBillsVersion(openBills),
+        }
+      }
+
       const res = await fetch(`/api/pos-opening-entries/${shiftDetails.id}/close`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          actualAmounts: actualAmountsArray,
-          notes: notes || null,
-        }),
+        body: JSON.stringify(body),
       })
 
       const data = await res.json()
 
       if (res.ok) {
         toast.success(t('shiftClose.closed'))
-        onShiftClosed()
+        onShiftClosed(shiftDetails.id)
         handleClose()
       } else {
+        // B8: the close was refused because table bills are still open. The
+        // server lists them; a manager or an owner other than the cashier of
+        // the shift has to confirm the close.
+        if (data.code === 'OPEN_TABLE_BILLS' || data.code === 'OPEN_TABLE_BILLS_CHANGED') {
+          setOpenBills(Array.isArray(data.openBills) ? data.openBills : [])
+          // The list the server answered with is the list of the moment: the
+          // confirmation of the list that was read before is not enough.
+          setConfirmOpenBills(false)
+          setError(
+            data.code === 'OPEN_TABLE_BILLS_CHANGED'
+              ? t('shiftClose.openBillsChanged')
+              : t('shiftClose.openBillsRefused'),
+          )
+          return
+        }
         setError(data.error || t('shiftClose.failedToClose'))
         // Handle missing payment methods
         if (data.missingMethods) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const missingLabels = data.missingMethods.map((m: any) => m.label).join(', ')
+          const missingLabels = (data.missingMethods as { label: string }[]).map((m) => m.label).join(', ')
           toast.error(t('shiftClose.missingMethods', { methods: missingLabels }))
         }
       }
@@ -180,10 +308,62 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     }
   }
 
+  // The submit stays closed while the details on screen are not the details of
+  // the chosen shift.
+  const detailsMatchTarget = !!shiftDetails?.id && !!targetShiftId && shiftDetails.id === targetShiftId
+
   // A counted amount of 0 is valid: a shift with no sales and no opening cash closes at 0.
   const hasActualAmounts =
     Object.keys(actualAmounts).length > 0 &&
     Object.values(actualAmounts).every(amount => Number.isFinite(amount) && amount >= 0)
+
+  // B8: the cashier of the shift never confirms their own close, so the
+  // confirmation is asked of an approver who is not that cashier.
+  const shiftCashierId = shiftDetails?.userId ?? null
+  const isOwnShift = !!actorId && !!shiftCashierId && actorId === shiftCashierId
+  const needsExplicitConfirm = openBills.length > 0 && isApprover && !isOwnShift
+
+  // The shift that is closed is always one of the options: the shift the
+  // caller handed over stays selectable even when the list has not loaded yet.
+  const shiftOptions: OpenShiftOption[] =
+    targetShiftId && shift?.id === targetShiftId && !openShifts.some((entry) => entry.id === targetShiftId)
+      ? [{ id: shift.id, entryNumber: shift.entryNumber, user: shift.user ?? null }, ...openShifts]
+      : openShifts
+
+  // B8: a manager or an owner opens the shift they close. The picker sits
+  // above the details, so the shift of a colleague can be chosen before
+  // anything is loaded.
+  const shiftPicker = canPickTarget && shiftOptions.length > 0 ? (
+    <Select
+      value={targetShiftId}
+      onValueChange={(value) => {
+        setTargetShiftId(value)
+        setConfirmOpenBills(false)
+      }}
+      items={shiftOptions.map((entry) => ({
+        value: entry.id,
+        label: shiftOptionLabel(entry),
+      }))}
+    >
+      <SelectLabel className="block text-sm font-medium mb-1">
+        {t('shiftClose.targetShift')}
+      </SelectLabel>
+      <SelectTrigger className="min-h-[44px] w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className="max-h-60 overflow-y-auto rounded border border-pp-border bg-pp-surface shadow-lg">
+        {shiftOptions.map((entry) => (
+          <SelectItem
+            key={entry.id}
+            value={entry.id}
+            className="min-h-[44px] px-3 py-2 data-[highlighted]:bg-pp-surface-2"
+          >
+            {shiftOptionLabel(entry)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : null
 
   return (
     <Modal
@@ -192,19 +372,68 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
       title={t('shiftClose.title')}
       size="xl"
     >
+      <div className="space-y-4">
+      {shiftPicker}
       {loadingDetails ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : !shiftDetails ? (
         <div className="text-center py-8">
-          <p className="text-pp-fg-muted">{t('shiftClose.failedToLoad')}</p>
+          <p className="text-pp-fg-muted">
+            {targetShiftId ? t('shiftClose.failedToLoad') : t('shiftClose.pickShift')}
+          </p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
             <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
+            </div>
+          )}
+
+          {/* B8: the table bills that are still open on this shift. */}
+          {openBills.length > 0 && (
+            <div className="rounded border border-pp-warning bg-pp-warning-soft p-3">
+              <p className="flex items-center gap-2 text-sm font-medium text-pp-warning">
+                <AlertTriangle size={16} aria-hidden="true" />
+                {t('shiftClose.openBillsTitle')} ({openBills.length})
+              </p>
+              <p className="mt-1 text-sm text-pp-fg-muted">{t('shiftClose.openBillsHint')}</p>
+              <div className="mt-2 max-h-48 overflow-y-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead>
+                    <tr className="text-pp-fg-muted">
+                      <th className="py-1 text-start font-medium">{t('shiftClose.openBillsOrder')}</th>
+                      <th className="py-1 text-start font-medium">{t('shiftClose.openBillsTable')}</th>
+                      <th className="py-1 text-end font-medium">{t('shiftClose.openBillsTotal')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {openBills.map((bill) => (
+                      <tr key={bill.id} className="border-t border-pp-border">
+                        <td className="py-1"><bdi dir="ltr">{bill.orderNo}</bdi></td>
+                        <td className="py-1">{bill.tableName ?? '-'}</td>
+                        <td className="py-1 text-end tabular-nums">
+                          <bdi>{displayMoney(bill.total, currency)}</bdi>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {needsExplicitConfirm && (
+                <label className="mt-2 flex min-h-[44px] items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={confirmOpenBills}
+                    onCheckedChange={(checked) => setConfirmOpenBills(checked === true)}
+                    className="h-4 w-4"
+                  >
+                    <CheckboxIndicator aria-hidden="true" />
+                  </Checkbox>
+                  {t('shiftClose.openBillsConfirm')}
+                </label>
+              )}
             </div>
           )}
 
@@ -291,14 +520,15 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
               type="button"
               variant="outline"
               onClick={handleClose}
-              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2"
             >
               {t('shiftClose.cancel')}
             </Button>
             <Button
               type="submit"
-              disabled={loading || !hasActualAmounts}
-              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger disabled:opacity-50 flex items-center gap-2"
+              variant="destructive"
+              disabled={loading || !detailsMatchTarget || !hasActualAmounts || (needsExplicitConfirm && !confirmOpenBills)}
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftClose.submit')}
@@ -306,6 +536,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           </div>
         </form>
       )}
+      </div>
     </Modal>
   )
 }

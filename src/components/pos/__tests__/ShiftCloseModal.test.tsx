@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { ShiftCloseModal } from '@/components/pos/ShiftCloseModal'
+import { openBillsVersion } from '@/lib/pos/open-bills-version'
 
 jest.mock('@/components/ui/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -33,6 +34,34 @@ const EMPTY_SHIFT = {
     varianceByMethod: { cash: 0 },
     totalVariance: 0,
   },
+}
+
+const MANAGER_COMPANY: CompanyContext = {
+  ...KWD_COMPANY,
+  userId: 'manager-1',
+  role: 'manager',
+  isOwner: false,
+}
+
+// The shift of a colleague: the cashier of the shift is somebody else, and two
+// table bills are still open on its branch.
+const SHIFT_WITH_OPEN_BILLS = {
+  id: 'shift-3',
+  entryNumber: 'POS-OPEN-3',
+  openingTime: '2026-12-05T08:00:00.000Z',
+  status: 'open',
+  userId: 'cashier-1',
+  user: { id: 'cashier-1', fullName: 'Cashier One' },
+  paymentMethodBreakdown: {
+    openingBalances: {},
+    salesByMethod: {},
+    expectedAmounts: { cash: 0 },
+    varianceByMethod: { cash: 0 },
+    totalVariance: 0,
+  },
+  openTableBills: [
+    { id: 'bill-1', orderNo: 'RO-000003', tableName: 'T7', total: '4.750', status: 'open' },
+  ],
 }
 
 describe('ShiftCloseModal', () => {
@@ -95,7 +124,9 @@ describe('ShiftCloseModal', () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          id: 'shift-2',
+          // The details of the shift that was chosen: the modal never closes
+          // the shift of another answer.
+          id: 'shift-1',
           entryNumber: 'POS-OPEN-2',
           openingTime: '2026-12-05T08:00:00.000Z',
           status: 'open',
@@ -150,7 +181,7 @@ describe('ShiftCloseModal', () => {
 
     await waitFor(() => expect(onShiftClosed).toHaveBeenCalledTimes(1))
     const [url, init] = fetchMock.mock.calls[1]
-    expect(url).toBe('/api/pos-opening-entries/shift-2/close')
+    expect(url).toBe('/api/pos-opening-entries/shift-1/close')
     expect(JSON.parse(init.body)).toEqual({
       actualAmounts: [
         { paymentMethod: 'cash', amount: 25 },
@@ -197,6 +228,167 @@ describe('ShiftCloseModal', () => {
     )
 
     expect(await screen.findByText('11:00 ص')).toBeInTheDocument()
+  })
+
+  it('lets a manager open the shift of a colleague, read the open bills and confirm the close explicitly', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const target = String(url)
+      if (target.includes('status=open')) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 'shift-3', entryNumber: 'POS-OPEN-3', user: { id: 'cashier-1', fullName: 'Cashier One' } },
+          ],
+        }
+      }
+      if (target.includes('/close')) return { ok: true, json: async () => ({ id: 'closing-3' }) }
+      return { ok: true, json: async () => SHIFT_WITH_OPEN_BILLS }
+    })
+    const onShiftClosed = jest.fn()
+
+    render(
+      <CompanyContextProvider value={MANAGER_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={{
+            id: 'shift-3',
+            entryNumber: 'POS-OPEN-3',
+            openingTime: '2026-12-05T08:00:00.000Z',
+            status: 'open',
+          }}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+
+    // B8: the bills of the shift that is closed are read before anything is
+    // confirmed, and the shift of the colleague can be chosen.
+    expect(await screen.findByText(/Open table bills/)).toBeInTheDocument()
+    expect(screen.getByText('RO-000003')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /shift to close/i })).toBeInTheDocument()
+
+    // The close stays refused until the approver confirms it explicitly.
+    const closeButton = screen.getByRole('button', { name: /close shift/i })
+    await waitFor(() => expect(closeButton).toBeDisabled())
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    await waitFor(() => expect(closeButton).toBeEnabled())
+    fireEvent.click(closeButton)
+
+    await waitFor(() => expect(onShiftClosed).toHaveBeenCalledTimes(1))
+    const closeCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/close'))
+    expect(closeCall).toBeDefined()
+    expect(String(closeCall?.[0])).toBe('/api/pos-opening-entries/shift-3/close')
+    // The confirmation names the shift that is closed and the bills the
+    // approver read, and a note that was not typed is not sent at all.
+    expect(JSON.parse(String(closeCall?.[1]?.body))).toEqual({
+      actualAmounts: [{ paymentMethod: 'cash', amount: 0 }],
+      openBillsConfirmation: {
+        shiftId: 'shift-3',
+        billIds: ['bill-1'],
+        // Fix round 3 (MEDIUM-1): the confirmation is bound to the version of
+        // the list that was READ: the ids alone do not say that the amount
+        // and the status of the bill are the ones that were shown.
+        listVersion: openBillsVersion([{ id: 'bill-1', total: '4.750', status: 'open' }]),
+      },
+    })
+  })
+
+  it('never sends the money of a shift other than the one that is chosen', async () => {
+    // The answer of the server carries another shift than the one that was
+    // chosen: the close is not sent, whatever the money on screen says.
+    fetchMock.mockImplementation(async (url: string) => {
+      const target = String(url)
+      if (target.includes('status=open')) return { ok: true, json: async () => [] }
+      if (target.includes('/close')) return { ok: true, json: async () => ({ id: 'closing-9' }) }
+      return { ok: true, json: async () => ({ ...EMPTY_SHIFT, id: 'shift-9' }) }
+    })
+    const onShiftClosed = jest.fn()
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const closeButton = await screen.findByRole('button', { name: /close shift/i })
+    await waitFor(() => expect(closeButton).toBeDisabled())
+    fireEvent.click(closeButton)
+
+    expect(onShiftClosed).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/close'))).toBe(false)
+  })
+
+  it('ignores the answer of a shift that is no longer the one that is chosen', async () => {
+    let resolveFirst: ((value: unknown) => void) | null = null
+    fetchMock.mockImplementation((url: string) => {
+      const target = String(url)
+      if (target.includes('/api/pos-opening-entries/shift-1')) {
+        // The answer of the first shift arrives late.
+        return new Promise((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      if (target.includes('/api/pos-opening-entries/shift-2')) {
+        return Promise.resolve({ ok: true, json: async () => ({ ...EMPTY_SHIFT, id: 'shift-2', entryNumber: 'POS-OPEN-2' }) })
+      }
+      if (target.includes('status=open')) return Promise.resolve({ ok: true, json: async () => [] })
+      return Promise.resolve({ ok: true, json: async () => ({ id: 'closing-2' }) })
+    })
+    const onShiftClosed = jest.fn()
+
+    const { rerender } = render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+
+    // The modal is closed and opened again on another shift while the first
+    // answer is still on its way.
+    rerender(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen={false}
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+    rerender(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={{ ...EMPTY_SHIFT, id: 'shift-2', entryNumber: 'POS-OPEN-2' }}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const closeButton = await screen.findByRole('button', { name: /close shift/i })
+    await waitFor(() => expect(closeButton).toBeEnabled())
+
+    // The late answer of the first shift never replaces the shift on screen.
+    ;(resolveFirst as ((value: unknown) => void) | null)?.({ ok: true, json: async () => ({ ...EMPTY_SHIFT, id: 'shift-1', entryNumber: 'POS-OPEN-1' }) })
+    await waitFor(() => expect(screen.getByText('POS-OPEN-2')).toBeInTheDocument())
+
+    fireEvent.click(closeButton)
+    await waitFor(() => expect(onShiftClosed).toHaveBeenCalledTimes(1))
+    expect(onShiftClosed).toHaveBeenCalledWith('shift-2')
+    const closeCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/close'))
+    expect(String(closeCall?.[0])).toBe('/api/pos-opening-entries/shift-2/close')
   })
 })
 

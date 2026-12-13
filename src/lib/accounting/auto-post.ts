@@ -4,7 +4,7 @@
 import { createGLEntries, planGLPosting, reverseGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { ensureKnetModeOfPayment } from '@/lib/accounting/modes-of-payment'
@@ -193,14 +193,14 @@ interface SalePostingData {
   saleId: string
   invoiceNumber: string
   saleDate: string // YYYY-MM-DD
-  subtotal: number
-  tax: number
-  discount: number
-  total: number
-  amountPaid: number
-  creditAmount: number
-  overpaymentCredit?: number
-  costOfGoodsSold: number // Total cost of items sold (for COGS entry)
+  subtotal: MoneyInput
+  tax: MoneyInput
+  discount: MoneyInput
+  total: MoneyInput
+  amountPaid: MoneyInput
+  creditAmount: MoneyInput
+  overpaymentCredit?: MoneyInput
+  costOfGoodsSold: MoneyInput // Total cost of items sold (for COGS entry)
   paymentMethod: string
   customerId?: string | null
   isReturn?: boolean
@@ -214,30 +214,30 @@ interface SalePostingData {
    * each on the account of the mode of payment of that tender. The amounts are
    * the gross amounts the customer handed over.
    */
-  tenders?: { method: string; amount: number }[]
+  tenders?: { method: string; amount: MoneyInput }[]
   /**
    * The change that is given back out of the cash (station 3.4, decision D2).
    * It leaves the cash account, so the cash that stays in the drawer is the
    * net of the cash tender.
    */
-  changeAmount?: number
+  changeAmount?: MoneyInput
   /**
    * The tenders of a refund (station 3.4, decision D3): the voucher gets one
    * credit line per method, in the proportion the original tenders paid.
    */
-  refundTenders?: { method: string; amount: number }[]
+  refundTenders?: { method: string; amount: MoneyInput }[]
   /**
    * The part of a refund that reduces the receivable of the customer
    * (station 3.4, decision D4): the return of a sale that was put on the
    * account of a customer. It is not money: the customer owes less.
    */
-  refundReceivableAmount?: number
+  refundReceivableAmount?: MoneyInput
   /**
    * The part of a refund that goes to the store credit of the customer
    * (station 3.4, decision D4): the return of a sale that is settled. It is
    * not money either: it is the liability of the customer that grows.
    */
-  refundStoreCreditAmount?: number
+  refundStoreCreditAmount?: MoneyInput
   /**
    * The money of the gift card items of the sale (station 3.4).
    *
@@ -246,7 +246,7 @@ interface SalePostingData {
    * of the revenue. The tenders of the sale are posted once, on the account of
    * their own method, so a KNET tender is never posted to the cash account.
    */
-  giftCardItemAmount?: number
+  giftCardItemAmount?: MoneyInput
 }
 
 /**
@@ -290,7 +290,11 @@ export async function postSaleToGL(
   const currency = await getTenantCurrency(tx, tenantId)
 
   // Build tax entries — per-account breakdown or single fallback
-  const taxEntries: { accountId: string; amount: number; remark: string }[] = []
+  //
+  // The amounts of the tax lines stay decimal text: they are written to a
+  // column that keeps three decimals, and a text never carries the noise of a
+  // float on the way.
+  const taxEntries: { accountId: string; amount: string; remark: string }[] = []
 
   if (data.taxBreakdown && data.taxBreakdown.length > 0) {
     // Group breakdown items by accountId (fallback to defaultTaxAccountId).
@@ -301,15 +305,15 @@ export async function postSaleToGL(
       const acctId = item.accountId || config.defaultTaxAccountId
       if (!acctId) continue
       const amount = moneyText(item.amount, currency)
-      if (Number(amount) <= 0) continue
+      if (compareMoney(amount, '0', currency) <= 0) continue
       byAccount.set(acctId, addMoney(byAccount.get(acctId) || '0', amount, currency))
     }
     for (const [acctId, amount] of byAccount) {
-      taxEntries.push({ accountId: acctId, amount: moneyNumber(amount, currency), remark: 'Tax collected on sale' })
+      taxEntries.push({ accountId: acctId, amount, remark: 'Tax collected on sale' })
     }
-  } else if (data.tax > 0 && config.defaultTaxAccountId) {
+  } else if (compareMoney(data.tax, '0', currency) > 0 && config.defaultTaxAccountId) {
     // Legacy single-account fallback
-    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyNumber(data.tax, currency), remark: 'Tax collected on sale' })
+    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyText(data.tax, currency), remark: 'Tax collected on sale' })
   }
 
   const totalTaxPosted = sumMoney(taxEntries.map((e) => e.amount), currency)
@@ -317,15 +321,12 @@ export async function postSaleToGL(
   // of the gift cards the sale creates, not revenue. It leaves the revenue and
   // is credited to the liability account of the gift cards, in the voucher of
   // the sale itself.
-  const giftCardItemAmount = moneyNumber(data.giftCardItemAmount ?? 0, currency)
+  const giftCardItemAmount = moneyText(data.giftCardItemAmount ?? '0', currency)
   // Revenue = total - all tax entries - the gift card items (ensures debits = credits)
-  const adjustedNetRevenue = moneyNumber(
-    subMoney(
-      subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
-      moneyText(giftCardItemAmount, currency),
-      currency,
-    ),
-    currency
+  const adjustedNetRevenue = subMoney(
+    subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
+    giftCardItemAmount,
+    currency,
   )
 
   if (data.isReturn) {
@@ -356,8 +357,8 @@ export async function postSaleToGL(
     // The money that was handed over is paid back over the tenders of the
     // original sale; the rest of the return reduces what the customer still
     // owes, or goes to the store credit of the customer.
-    const refundReceivable = moneyNumber(data.refundReceivableAmount ?? 0, currency)
-    const refundStoreCredit = moneyNumber(data.refundStoreCreditAmount ?? 0, currency)
+    const refundReceivable = moneyText(data.refundReceivableAmount ?? '0', currency)
+    const refundStoreCredit = moneyText(data.refundStoreCreditAmount ?? '0', currency)
 
     if (data.refundTenders && data.refundTenders.length > 0) {
       // Station 3.4 (decision D3): the refund of a sale that was paid with
@@ -375,7 +376,7 @@ export async function postSaleToGL(
           remarks: `Refund to customer (${tender.method})`,
         })
       }
-    } else if (refundReceivable === 0 && refundStoreCredit === 0) {
+    } else if (compareMoney(refundReceivable, '0', currency) === 0 && compareMoney(refundStoreCredit, '0', currency) === 0) {
       // The refund of a sale that was paid with one method: the whole
       // return is paid back on the account of that method.
       const refundAccountId = await resolveRefundAccount(tx, tenantId, refundPaymentMethod, config)
@@ -392,7 +393,7 @@ export async function postSaleToGL(
     // Station 3.4 (decision D4): the part of the return that reduces what
     // the customer still owes on the sale. The receivable of the customer
     // goes down, so the sale is settled by its own return.
-    if (refundReceivable > 0) {
+    if (compareMoney(refundReceivable, '0', currency) > 0) {
       entries.push({
         accountId: config.defaultReceivableAccountId,
         credit: refundReceivable,
@@ -405,7 +406,7 @@ export async function postSaleToGL(
 
     // Station 3.4 (decision D4): the part of the return that goes to the
     // store credit of the customer. The liability of the customer grows.
-    if (refundStoreCredit > 0) {
+    if (compareMoney(refundStoreCredit, '0', currency) > 0) {
       const advanceAccountId = config.defaultAdvanceReceivedAccountId
       if (!advanceAccountId) {
         throw new Error('GL_ACCOUNTS_MISSING: Cannot post a return to the store credit \u2014 missing Customer Advances account. Configure in Settings \u2192 Accounting.')
@@ -421,7 +422,7 @@ export async function postSaleToGL(
     }
 
     // COGS reversal: Dr Stock/Inventory, Cr COGS (returns goods to stock)
-    if (data.costOfGoodsSold > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
+    if (compareMoney(data.costOfGoodsSold, '0', currency) > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
         && config.defaultCOGSAccountId !== config.defaultStockAccountId) {
       entries.push({
         accountId: config.defaultStockAccountId,
@@ -460,7 +461,7 @@ export async function postSaleToGL(
     // gift cards. The liability is credited in the voucher of the sale, so
     // the tenders of the sale are posted once, on the account of their own
     // method.
-    if (giftCardItemAmount > 0) {
+    if (compareMoney(giftCardItemAmount, '0', currency) > 0) {
       if (!config.defaultGiftCardLiabilityAccountId) {
         throw new Error('GL_ACCOUNTS_MISSING: Cannot post a sale with gift card items — missing Gift Card Liability account. Configure in Settings → Accounting.')
       }
@@ -483,11 +484,16 @@ export async function postSaleToGL(
     }
 
     const advanceAccountId = config.defaultAdvanceReceivedAccountId
-    const overpaymentCredit = data.overpaymentCredit ?? 0
-    const overpayment = advanceAccountId && overpaymentCredit > 0
-      ? moneyNumber(overpaymentCredit, currency)
-      : 0
-    const cashOverpayment = Math.min(overpayment, Math.max(data.amountPaid, 0))
+    const overpaymentCredit = data.overpaymentCredit ?? '0'
+    const overpayment = advanceAccountId && compareMoney(overpaymentCredit, '0', currency) > 0
+      ? moneyText(overpaymentCredit, currency)
+      : moneyText('0', currency)
+    // The overpayment that was credited to the customer is never more than the
+    // money that was handed over.
+    const paidText = moneyText(data.amountPaid, currency)
+    const cashOverpayment = compareMoney(overpayment, paidText, currency) > 0
+      ? paidText
+      : overpayment
 
     if (data.tenders && data.tenders.length > 0) {
       // Station 3.4: a sale that is paid with several tenders keeps one debit
@@ -508,8 +514,8 @@ export async function postSaleToGL(
 
       // The change the cashier gave back leaves the cash account: the cash that
       // stays in the drawer is the net of the cash tender.
-      const change = moneyNumber(data.changeAmount ?? 0, currency)
-      if (change > 0) {
+      const change = moneyText(data.changeAmount ?? '0', currency)
+      if (compareMoney(change, '0', currency) > 0) {
         const changeAccountId = cashAccountId ?? await resolveTenderAccount(tx, tenantId, 'cash', config)
         entries.push({
           accountId: changeAccountId,
@@ -519,8 +525,8 @@ export async function postSaleToGL(
         })
       }
 
-      const tenderReceivableCredit = moneyNumber(subMoney(data.amountPaid, cashOverpayment, currency), currency)
-      if (tenderReceivableCredit > 0) {
+      const tenderReceivableCredit = subMoney(data.amountPaid, cashOverpayment, currency)
+      if (compareMoney(tenderReceivableCredit, '0', currency) > 0) {
         entries.push({
           accountId: config.defaultReceivableAccountId,
           credit: tenderReceivableCredit,
@@ -530,7 +536,7 @@ export async function postSaleToGL(
           remarks: 'Payment against sale',
         })
       }
-    } else if (data.amountPaid > 0) {
+    } else if (compareMoney(data.amountPaid, '0', currency) > 0) {
       // If payment received immediately (cash/card/gift_card), settle the receivable
       let resolvedPaymentAccountId: string
 
@@ -559,7 +565,7 @@ export async function postSaleToGL(
         }
       }
 
-      const receivableCredit = moneyNumber(subMoney(data.amountPaid, cashOverpayment, currency), currency)
+      const receivableCredit = subMoney(data.amountPaid, cashOverpayment, currency)
 
       // Dr Cash/Bank/Gift Card Liability
       entries.push({
@@ -570,7 +576,7 @@ export async function postSaleToGL(
       })
 
       // Cr Accounts Receivable
-      if (receivableCredit > 0) {
+      if (compareMoney(receivableCredit, '0', currency) > 0) {
         entries.push({
           accountId: config.defaultReceivableAccountId,
           credit: receivableCredit,
@@ -583,7 +589,7 @@ export async function postSaleToGL(
     }
 
     // Cr Customer Advance (overpayment kept as store credit)
-    if (overpayment > 0 && advanceAccountId) {
+    if (compareMoney(overpayment, '0', currency) > 0 && advanceAccountId) {
       entries.push({
         accountId: advanceAccountId,
         credit: overpayment,
@@ -595,7 +601,7 @@ export async function postSaleToGL(
     }
 
     // If customer credit (store credit/advance) used, settle that portion of receivable
-    if (data.creditAmount > 0 && advanceAccountId) {
+    if (compareMoney(data.creditAmount, '0', currency) > 0 && advanceAccountId) {
       // Dr Customer Advance/Deposit (liability reduction)
       entries.push({
         accountId: advanceAccountId,
@@ -608,8 +614,8 @@ export async function postSaleToGL(
 
       // Cr Accounts Receivable for the credit that settled this sale.
       const creditOverpayment = subMoney(overpayment, cashOverpayment, currency)
-      const receivableCredit = moneyNumber(subMoney(data.creditAmount, creditOverpayment, currency), currency)
-      if (receivableCredit > 0) {
+      const receivableCredit = subMoney(data.creditAmount, creditOverpayment, currency)
+      if (compareMoney(receivableCredit, '0', currency) > 0) {
         entries.push({
           accountId: config.defaultReceivableAccountId,
           credit: receivableCredit,
@@ -623,7 +629,7 @@ export async function postSaleToGL(
 
     // COGS entries: Dr Cost of Goods Sold, Cr Stock/Inventory
     // Only post if both accounts are configured and they are different accounts
-    if (data.costOfGoodsSold > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
+    if (compareMoney(data.costOfGoodsSold, '0', currency) > 0 && config.defaultCOGSAccountId && config.defaultStockAccountId
         && config.defaultCOGSAccountId !== config.defaultStockAccountId) {
       entries.push({
         accountId: config.defaultCOGSAccountId,
@@ -644,6 +650,114 @@ export async function postSaleToGL(
     tenantId,
     postingDate: data.saleDate,
     voucherType: data.isReturn ? 'refund' : 'sale',
+    voucherId: data.saleId,
+    voucherNumber: data.invoiceNumber,
+    fiscalYearId: config.currentFiscalYearId,
+    currency,
+    entries,
+  })
+}
+
+/**
+ * A collection on an invoice that was not paid in full.
+ *
+ * The voucher of the sale was posted when the sale was made: the revenue and
+ * the receivable of the invoice are already in the ledger. The money that is
+ * collected now is a payment on that invoice and nothing else:
+ * - the money of every tender is debited on the account of its own method;
+ * - the change comes out of the cash;
+ * - the receivable of the invoice goes down by the money that settled it.
+ */
+interface SaleCollectionPostingData {
+  saleId: string
+  invoiceNumber: string
+  saleDate: string // YYYY-MM-DD
+  /** The money the customer handed over, per method. */
+  tenders: { method: string; amount: MoneyInput }[]
+  /** The change that was given back. */
+  changeAmount?: MoneyInput
+  /** The money that settled the invoice. */
+  appliedAmount: MoneyInput
+  customerId?: string | null
+  costCenterId?: string | null
+}
+
+/**
+ * Posts a collection on an invoice that was not paid in full.
+ *
+ * The rules are the rules of the voucher of a sale: every tender is debited
+ * on the account of its own mode of payment, the change leaves the cash
+ * account, and the receivable of the invoice is credited with the money that
+ * settled it. Every amount is exact decimal text at the decimals of the
+ * currency of the company.
+ */
+export async function postSaleCollectionToGL(
+  tx: DbOrTx,
+  tenantId: string,
+  data: SaleCollectionPostingData
+): Promise<string[] | null> {
+  const config = await getAccountingConfig(tx, tenantId)
+  if (!config || !config.autoPostSales) return null
+
+  if (!config.currentFiscalYearId) {
+    throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
+  }
+
+  if (!config.defaultReceivableAccountId || !config.defaultCashAccountId) {
+    const missing = [
+      !config.defaultReceivableAccountId && 'Accounts Receivable',
+      !config.defaultCashAccountId && 'Cash',
+    ].filter(Boolean).join(', ')
+    throw new Error(`GL_ACCOUNTS_MISSING: Cannot post a collection — missing ${missing} account(s). Configure in Settings → Accounting.`)
+  }
+
+  const costCenterId = data.costCenterId || config.defaultCostCenterId || null
+  const currency = await getTenantCurrency(tx, tenantId)
+  const entries: GLEntryInput[] = []
+
+  let cashAccountId: string | null = null
+  for (const tender of data.tenders) {
+    const tenderAccountId = await resolveTenderAccount(tx, tenantId, tender.method, config)
+    if (tender.method === 'cash') cashAccountId = tenderAccountId
+    entries.push({
+      accountId: tenderAccountId,
+      debit: tender.amount,
+      costCenterId,
+      remarks: `Payment received (${tender.method})`,
+    })
+  }
+
+  // The change the cashier gave back leaves the cash account: the cash that
+  // stays in the drawer is the net of the cash tender.
+  const change = moneyText(data.changeAmount ?? '0', currency)
+  if (compareMoney(change, '0', currency) > 0) {
+    const changeAccountId = cashAccountId ?? await resolveTenderAccount(tx, tenantId, 'cash', config)
+    entries.push({
+      accountId: changeAccountId,
+      credit: change,
+      costCenterId,
+      remarks: 'Change given to the customer',
+    })
+  }
+
+  const applied = moneyText(data.appliedAmount, currency)
+  if (compareMoney(applied, '0', currency) > 0) {
+    entries.push({
+      accountId: config.defaultReceivableAccountId,
+      credit: applied,
+      partyType: data.customerId ? 'customer' : null,
+      partyId: data.customerId || null,
+      costCenterId,
+      remarks: 'Payment against sale',
+    })
+  }
+
+  if (entries.length === 0) return null
+
+  return createGLEntries(tx, {
+    tenantId,
+    postingDate: data.saleDate,
+    voucherType: 'payment',
     voucherId: data.saleId,
     voucherNumber: data.invoiceNumber,
     fiscalYearId: config.currentFiscalYearId,
@@ -721,7 +835,7 @@ export async function postPurchaseToGL(
       const acctId = item.accountId || config.defaultTaxAccountId
       if (!acctId) continue
       const amount = moneyText(item.amount, currency)
-      if (Number(amount) <= 0) continue
+      if (compareMoney(amount, '0', currency) <= 0) continue
       byAccount.set(acctId, addMoney(byAccount.get(acctId) || '0', amount, currency))
     }
     for (const [acctId, amount] of byAccount) {

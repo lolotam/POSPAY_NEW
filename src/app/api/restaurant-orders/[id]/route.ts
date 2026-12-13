@@ -2,15 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, payments, recipes, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
+import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, ne } from 'drizzle-orm'
+import { eq, and, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { roundDecimalValue } from '@/lib/utils/round'
@@ -20,10 +20,16 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
-import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
-import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
+import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
+import { collectOnLinkedInvoice, type LinkedInvoice } from '@/lib/sales/invoice-collection'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -89,7 +95,40 @@ export async function GET(
         return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
       }
 
-      return NextResponse.json(visibleOrder)
+      // B9/R2 (HIGH-1): what the table still owes.
+      //
+      // The money of the invoice is read with the definition the product uses
+      // everywhere (the payment rows, the payment entries, the journal
+      // entries, the returns and the money of the header of an old invoice),
+      // so the drawer and the invoice never disagree about the balance of a
+      // table. A table that was completed on the account of a customer keeps
+      // its balance here, and the cashier collects it from the drawer.
+      let outstanding: string | null = null
+      const linkedSale = visibleOrder.sale ?? null
+      if (linkedSale) {
+        const currency = await getTenantCurrency(db, session.user.tenantId).catch(
+          () => DEFAULT_CURRENCY_CODE,
+        )
+        const allocations = await withScopeElevated(
+          db as unknown as ScopeElevationClient,
+          async () =>
+            readSalePaymentAllocations(
+              { elevated: true },
+              COMPANY_SCOPE,
+              db,
+              session.user.tenantId,
+              linkedSale.id,
+              currency,
+            ),
+        )
+        outstanding = saleOutstanding(
+          moneyText(linkedSale.total, currency),
+          allocations,
+          currency,
+        ).outstanding
+      }
+
+      return NextResponse.json({ ...visibleOrder, outstanding })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
@@ -125,7 +164,7 @@ export async function PUT(
     const { status, tipAmount, cancellationReason, expectedUpdatedAt,
       deliveryStatus, deliveryAddress, deliveryPhone, deliveryNotes,
       driverName, driverPhone, estimatedDeliveryTime, deliveryFee,
-      skipSaleCreation, saleId: providedSaleId } = parsed.data
+      skipSaleCreation, saleId: providedSaleId, payments: bodyPayments } = parsed.data
 
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
@@ -156,19 +195,62 @@ export async function PUT(
         deliveryFeeText = parsed.value
       }
 
+      // B9: the tenders the cashier chose in the Orders drawer. A settle that
+      // names NO list at all is the cash the POS would have taken for the whole
+      // bill. A settle that names an EMPTY list takes no money: that is the bill
+      // of zero, which completes with its stock moves and no payment row.
+      const requestedTenders = Array.isArray(bodyPayments)
+        ? bodyPayments.map((tender) => ({
+            method: tender.method,
+            amount: tender.amount,
+            reference: tender.reference ?? undefined,
+          }))
+        : null
+      // B9: the amount of a tender is money, so it has to fit the decimals of
+      // the currency of the company exactly like every amount of the POS. An
+      // amount with more decimals than the currency has is refused instead of
+      // being rounded away (FR-017).
+      if (requestedTenders) {
+        for (const [index, tender] of requestedTenders.entries()) {
+          const parsedAmount = parseMoneyInput(toAmountText(tender.amount), currency)
+          if (!parsedAmount.ok) {
+            return NextResponse.json(
+              {
+                error: `Payment ${index + 1} amount is not valid for ${currency}: ${parsedAmount.reason}`,
+                code: 'AMOUNT_PRECISION',
+              },
+              { status: 400 },
+            )
+          }
+        }
+      }
+      // Owner decision A: only the cash of the invoice needs the open shift of
+      // the cashier. A bill settled on a card or on KNET alone takes no money
+      // out of a drawer.
+      const completionHasCashTender = requestedTenders
+        ? compareMoney(cashOfTenders(requestedTenders, currency), '0', currency) > 0
+        : true
+
       const result = await db.transaction(async (tx) => {
-        // ── The shift of the cash of this invoice (owner decision A) ─────────
+        // ── The shift of this invoice, then the branch, then the order ───────
         // A completion that invoices the order writes a CASH payment row: that
         // money has to land in the drawer of the open shift of the cashier.
         //
-        // The shift is the FIRST lock of this write (shift -> order -> ...), the
-        // order the sale takes, so two writers cannot deadlock. The branch of
-        // the order is read without a lock here: this read locks nothing, and
-        // the order itself is locked right after. The refusal itself waits for
-        // the amount of the invoice, which is known only once the order is read.
+        // The locks of this write are always taken in the same order, whatever
+        // the tenders are: the row of the shift, then the branch lock of the
+        // open table bills (B8), then the row of the order. The POS sale locks
+        // the shift first as well, so the two paths cannot deadlock on the same
+        // order and the same shift.
+        //
+        // The branch of the order is read without a lock here: this read locks
+        // nothing, and the branch of the locked row is checked against it
+        // below.
         let invoiceShiftCheck: OpenShiftCheck | null = null
         let previewBranchId: string | null = null
-        if (status === 'completed') {
+        // The shift a settle that takes no cash still belongs to. It is read
+        // (and locked FOR SHARE) HERE, before the order is locked.
+        let reservedShiftId: string | null = null
+        {
           const [orderPreview] = await tx
             .select({ branchId: restaurantOrders.branchId })
             .from(restaurantOrders)
@@ -179,13 +261,32 @@ export async function PUT(
             .limit(1)
           if (orderPreview) {
             previewBranchId = orderPreview.branchId
-            invoiceShiftCheck = await checkOpenShiftForCash({
-              db: tx,
-              tenantId: session.user.tenantId,
-              branchId: orderPreview.branchId,
-              userId,
-              hasCashTender: true,
-            })
+            if (status === 'completed') {
+              invoiceShiftCheck = await checkOpenShiftForCash({
+                db: tx,
+                tenantId: session.user.tenantId,
+                branchId: orderPreview.branchId,
+                userId,
+                hasCashTender: completionHasCashTender,
+              })
+              if (!completionHasCashTender) {
+                // B9: the rule of the cash locks no shift when the bill takes
+                // no cash, so the open shift of the cashier is read and locked
+                // here, before the order is locked. Looking it up after the
+                // lock of the order is what let a card settle and a POS sale
+                // wait for each other.
+                const openShift = await findOpenShiftOfBranch(tx, session.user.tenantId, {
+                  branchId: orderPreview.branchId,
+                  userId,
+                })
+                reservedShiftId = openShift?.id ?? null
+              }
+            }
+            // B8: this write can take the order out of the set of the open
+            // table bills of its branch (a completion, a cancellation) or link
+            // an invoice to it. The close of a shift reads that set under this
+            // lock, so it can never decide on a list that is already stale.
+            await lockBranchTableBills(tx, session.user.tenantId, previewBranchId)
           }
         }
 
@@ -218,16 +319,77 @@ export async function PUT(
         // order and the stock movements of its recipes carry that branch.
         const orderBranchId = currentOrder.branchId
 
-        // The shift was resolved against the branch the order carried before
-        // the lock. When the locked row carries another branch, the shift is
-        // resolved again against the branch of the locked row.
-        if (invoiceShiftCheck && previewBranchId !== orderBranchId) {
-          invoiceShiftCheck = await checkOpenShiftForCash({
-            db: tx,
+        // The shift and the branch lock were taken against the branch the
+        // order carried before the lock. The branch of an order is stamped
+        // when the order is taken and never changes, so a locked row that
+        // carries another branch is a state this write does not support: it is
+        // refused instead of locking a second shift and a second branch out of
+        // the order every writer uses.
+        if (previewBranchId && previewBranchId !== orderBranchId) {
+          throw new Error('ORDER_BRANCH_CHANGED')
+        }
+
+        // B9/R2 (HIGH-1): the invoice of the table, when it has one.
+        //
+        // The table may be invoiced by a sale the POS wrote (the sale carries
+        // the id of the order) or by a sale the order points at (the sale the
+        // POS paid before it completed the order). The money that is still
+        // owed on that invoice is collected from the drawer, even when the
+        // order is ALREADY completed: a table that was put on the account of
+        // a customer is completed with an invoice that is not paid.
+        const linkedInvoiceConditions: SQL[] = [
+          eq(sales.tenantId, session.user.tenantId),
+          ne(sales.status, 'void'),
+        ]
+        const linkedInvoiceLinks: SQL[] = [eq(sales.restaurantOrderId, id)]
+        if (currentOrder.saleId) linkedInvoiceLinks.push(eq(sales.id, currentOrder.saleId))
+        const linkedInvoiceLink = or(...linkedInvoiceLinks)
+        if (linkedInvoiceLink) linkedInvoiceConditions.push(linkedInvoiceLink)
+        const [existingOrderSale] = await tx
+          .select({
+            id: sales.id,
+            invoiceNo: sales.invoiceNo,
+            total: sales.total,
+            paidAmount: sales.paidAmount,
+            status: sales.status,
+            customerId: sales.customerId,
+            costCenterId: sales.costCenterId,
+            branchId: sales.branchId,
+          })
+          .from(sales)
+          .where(and(...linkedInvoiceConditions))
+          .limit(1)
+
+        // B9/R2 (HIGH-1) and fix round 3 (HIGH-4): the collection of the
+        // balance of an invoice is a write of money, and it asks for the very
+        // permission the collection of an invoice asks for (createSales),
+        // BEFORE any money is written. A role that runs the kitchen of the
+        // restaurant may not collect the money of a table.
+        const collectTheBalanceOfTheInvoice = async (
+          invoice: LinkedInvoice | null,
+        ): Promise<void> => {
+          if (!invoice) return
+          if (requirePermission(session, 'createSales')) {
+            throw new Error('COLLECTION_PERMISSION_REQUIRED')
+          }
+          await collectOnLinkedInvoice({
+            tx,
             tenantId: session.user.tenantId,
-            branchId: orderBranchId,
             userId,
-            hasCashTender: true,
+            currency,
+            invoice: {
+              id: invoice.id,
+              invoiceNo: invoice.invoiceNo,
+              total: moneyText(invoice.total, currency),
+              paidAmount: invoice.paidAmount === null ? null : String(invoice.paidAmount),
+              customerId: invoice.customerId,
+              costCenterId: invoice.costCenterId,
+              branchId: invoice.branchId ?? orderBranchId,
+            },
+            tenders: requestedTenders,
+            shiftCheck: invoiceShiftCheck,
+            shiftId: invoiceShiftCheck?.ok ? invoiceShiftCheck.shiftId : reservedShiftId,
+            scope: scopeOf(session),
           })
         }
 
@@ -306,7 +468,15 @@ export async function PUT(
 
         // A repeated completion of the same sale returns the order unchanged: nothing is
         // recomputed and the ingredients are not deducted a second time (station 1.10, R3).
-        if (providedSale && currentOrder.status === 'completed') {
+        //
+        // B9/R2 (HIGH-1): the balance the invoice of the table still owes may be
+        // collected even when the order is ALREADY completed. The completion is
+        // NOT repeated (no stock move, no new invoice, no new totals): only the
+        // money is collected.
+        if (currentOrder.status === 'completed' && status === 'completed') {
+          if (requestedTenders) {
+            await collectTheBalanceOfTheInvoice(existingOrderSale)
+          }
           return currentOrder
         }
 
@@ -431,18 +601,11 @@ export async function PUT(
             const tipAmtStr = roundMoney(currentOrder.tipAmount || '0', currency)
             const totalStr = addMoney(moneyText(taxCalcResult.total, currency), tipAmtStr, currency)
 
-            // F3: an order is invoiced once. A sale of this tenant that is already linked to
-            // the order is reused instead of a second one. The sale that the caller names
-            // was checked above: it must belong to this tenant and to this order.
-            const [existingOrderSale] = await tx
-              .select({ id: sales.id })
-              .from(sales)
-              .where(and(
-                eq(sales.tenantId, session.user.tenantId),
-                eq(sales.restaurantOrderId, id),
-                ne(sales.status, 'void'),
-              ))
-              .limit(1)
+            // F3: an order is invoiced once. The sale of this tenant that is already
+            // linked to the order was read above, under the lock of the order:
+            // it is reused instead of a second one. The sale that the caller
+            // names was checked above: it must belong to this tenant and to
+            // this order.
 
             const linkedSaleId = existingOrderSale
               ? existingOrderSale.id
@@ -468,16 +631,106 @@ export async function PUT(
                 updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
                 updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
               }
+
+              // B9 (HIGH-1): the invoice of this table is not paid in full.
+              //
+              // The money the guest still owes is collected here, on that
+              // invoice, before the table is settled. A table that is settled
+              // with a pending invoice hides the money the guest owes: the
+              // tenders the cashier chose were never recorded, the money
+              // never reached a drawer, and the order left the check of the
+              // open table bills as if it were paid.
+              await collectTheBalanceOfTheInvoice(existingOrderSale)
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
               //
               // Owner decision A: the cash of this invoice needs the open shift
               // of the cashier. The refusal comes before the counter, so a
               // refused invoice never burns a number.
-              const invoiceShiftId = invoiceShiftCheck?.ok ? invoiceShiftCheck.shiftId : null
-              if (compareMoney(totalStr, '0', currency) > 0 && !invoiceShiftId) {
+              let invoiceShiftId = invoiceShiftCheck?.ok ? invoiceShiftCheck.shiftId : null
+              if (compareMoney(totalStr, '0', currency) > 0 && completionHasCashTender && !invoiceShiftId) {
                 throw new Error('OPEN_SHIFT_REQUIRED')
               }
+              // A settle that takes no cash needs no shift, but the invoice
+              // still belongs to the shift the cashier works in when there is
+              // one, the way the POS binds it. That shift was read and locked
+              // BEFORE the order was locked (B9): it is never looked up here,
+              // after the lock of the order.
+              if (!invoiceShiftId) invoiceShiftId = reservedShiftId
+
+              // B9: the plan of the tenders the cashier chose, against the
+              // total of the invoice. The rules are the rules of the POS: only
+              // the cash may be handed over too much, and the excess is the
+              // change.
+              // A bill of zero takes no money: a tender on it would be money
+              // no drawer accounts for, so it is refused instead of ignored.
+              if (
+                compareMoney(totalStr, '0', currency) <= 0 &&
+                requestedTenders &&
+                requestedTenders.some((tender) => compareMoney(moneyText(tender.amount, currency), '0', currency) > 0)
+              ) {
+                throw new Error('TENDER_REFUSED:ZERO_BILL_TENDER:A bill of zero takes no payment')
+              }
+
+              let tenderPlan: TenderPlan | null = null
+              if (compareMoney(totalStr, '0', currency) > 0) {
+                const planned = planTenders({
+                  tenders: requestedTenders ?? [{ method: 'cash', amount: totalStr }],
+                  total: totalStr,
+                  creditUsed: '0',
+                  currency,
+                })
+                if (!planned.ok) {
+                  throw new Error(`TENDER_REFUSED:${planned.error.code}:${planned.error.message}`)
+                }
+                tenderPlan = planned.plan
+              }
+
+              // B9 P1: the stock location of the invoice: the location of the
+              // shift the cashier works in, the way the POS takes the goods.
+              const stockLocation = await resolveSaleStockLocation({
+                tx,
+                tenantId: session.user.tenantId,
+                shiftId: invoiceShiftId,
+                branchId: orderBranchId,
+              })
+              if (!stockLocation) {
+                throw new Error('NO_STOCK_LOCATION')
+              }
+              if (stockLocation.warehouseBranchId !== orderBranchId) {
+                throw new Error('STOCK_LOCATION_BRANCH_MISMATCH')
+              }
+              // Station 1.9, K6: the movement lands in the branch of its own
+              // stock location, so that branch has to be inside the scope of
+              // the person.
+              requireBranchAccess(scopeOf(session), stockLocation.warehouseBranchId)
+
+              // The cost of the goods of this invoice, for the voucher.
+              const lineItemIds = orderItems
+                .map((orderItem) => orderItem.itemId)
+                .filter((itemId): itemId is string => !!itemId)
+              const costRows = lineItemIds.length > 0
+                ? await tx
+                    .select({ id: items.id, costPrice: items.costPrice, isGiftCard: items.isGiftCard })
+                    .from(items)
+                    .where(and(
+                      eq(items.tenantId, session.user.tenantId),
+                      inArray(items.id, lineItemIds),
+                    ))
+                : []
+              const costById = new Map(costRows.map((row) => [row.id, row]))
+              const costOfLine = (orderItem: { itemId: string | null; quantity: number | string }): string => {
+                const row = orderItem.itemId ? costById.get(orderItem.itemId) : null
+                if (!row || row.isGiftCard) return '0'
+                return mulMoney(row.costPrice, Number(orderItem.quantity), currency)
+              }
+              const cogsText = sumMoney(orderItems.map(costOfLine), currency)
+              const giftCardItemTotal = sumMoney(
+                orderItems
+                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
+                  .map((orderItem) => mulMoney(orderItem.unitPrice, Number(orderItem.quantity), currency)),
+                currency,
+              )
 
               // Lock order (station 1.10, F4): restaurant order -> customer ->
               // nextCounterNumber -> the insert of the sale. The customer row is locked before the
@@ -497,6 +750,16 @@ export async function PUT(
               // The invoice number comes from the per-tenant counter, taken right before the insert.
               const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
+              // B9 (MEDIUM-6): the cost center of the register of the shift,
+              // the same one the POS reads through the same helper, so a bill
+              // settled in the drawer lands on the same cost center as the
+              // same bill paid at the POS: on the invoice and in its voucher.
+              const costCenterId = await resolveSaleCostCenter({
+                tx,
+                tenantId: session.user.tenantId,
+                shiftId: invoiceShiftId,
+              })
+
               // Station 1.9, K6: the invoice lands in the branch of the order,
               // so that branch has to be inside the scope of the person.
               requireBranchAccess(scopeOf(session), orderBranchId)
@@ -513,13 +776,27 @@ export async function PUT(
                 taxBreakdown: saleTaxBreakdown,
                 total: toDbAmount(totalStr, currency, { integerDigits: 11 }),
                 paidAmount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
-                paymentMethod: 'cash',
+                // B9: the method the invoice carries is the method of its
+                // largest tender, the way the POS decides it.
+                paymentMethod: (tenderPlan?.largestMethod ?? 'cash') as 'cash' | 'card' | 'knet' | 'bank_transfer',
+                // Station 3.4 (decision D2): the cash the cashier handed over
+                // and the change he gave back, for the audit and the receipt.
+                // The POS writes the same two figures from the same plan.
+                cashTendered: tenderPlan
+                  ? toDbAmount(moneyText(tenderPlan.cashTendered, currency), currency, { integerDigits: 11 })
+                  : null,
+                changeAmount: tenderPlan
+                  ? toDbAmount(moneyText(tenderPlan.change, currency), currency, { integerDigits: 11 })
+                  : null,
+                // B9 P1: the stock location the goods of this invoice left.
+                warehouseId: stockLocation.warehouseId,
                 status: 'completed',
                 createdBy: userId,
                 restaurantOrderId: id,
                 // Station 1.8: the invoice of the order carries the branch
                 // of the order.
                 branchId: orderBranchId,
+                costCenterId,
                 // Owner decision A: the money of this invoice belongs to the
                 // drawer of the shift of the cashier.
                 posOpeningEntryId: invoiceShiftId,
@@ -558,19 +835,120 @@ export async function PUT(
                 })
               }
 
-              // Create payment record
-              await tx.insert(payments).values(paymentInsert({
+              // B9: one payment row per tender the cashier chose, in the
+              // order they were given. Only a cash row names the shift whose
+              // drawer holds it (owner decision B). The shared finalisation of
+              // a sale writes the rows, the same way the POS writes them.
+              if (tenderPlan) {
+                await recordSaleTenders({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  userId,
+                  saleId: sale.id,
+                  branchId: sale.branchId,
+                  currency,
+                  tenders: tenderPlan.moneyTenders,
+                  invoiceTotal: totalStr,
+                  change: tenderPlan.change,
+                  appliedCredit: '0',
+                  shiftId: invoiceShiftId,
+                  scope: scopeOf(session),
+                })
+              }
+
+              // B9: the reservations against the stock of the location of the
+              // sale: the parts of the draft work orders, the estimates that
+              // hold their stock and the holds that are still alive. The POS
+              // reads them through the same module, so a bill settled in the
+              // drawer can never take goods another document reserved.
+              const stockReservations = await loadSaleStockReservations(tx, {
                 tenantId: session.user.tenantId,
-                saleId: sale.id,
-                // Station 1.8: the payment copies the branch of the sale it
-                // pays.
-                branchId: sale.branchId,
-                amount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
-                method: 'cash',
-                receivedBy: userId,
-                // The cash of this row is money of the drawer of that shift.
-                posOpeningEntryId: invoiceShiftId,
-              }))
+                warehouseId: stockLocation.warehouseId,
+              })
+              const freshHolds = createFreshHoldCache()
+
+              // B9 P1: the goods the lines of this invoice take out of the
+              // stock location of the sale, with the movement that explains
+              // it. The POS takes them through the same call. The move does
+              // not depend on the tenders: a bill of zero takes no money and
+              // still moves its goods.
+              for (const orderItem of orderItems) {
+                  if (!orderItem.itemId) continue
+                  await finaliseSaleLineStock({
+                    tx,
+                    tenantId: session.user.tenantId,
+                    userId,
+                    warehouseId: stockLocation.warehouseId,
+                    warehouseBranchId: stockLocation.warehouseBranchId,
+                    line: {
+                      itemId: orderItem.itemId,
+                      name: orderItem.itemName,
+                      quantity: Number(orderItem.quantity),
+                      serialNumberIds: null,
+                    },
+                    referenceType: 'sale',
+                    referenceId: sale.id,
+                    isReturn: false,
+                    scope: scopeOf(session),
+                    reservations: {
+                      snapshot: stockReservations.snapshot,
+                      heldSnapshot: stockReservations.heldSnapshot,
+                      excludeHeldSaleId: null,
+                    },
+                    freshHolds,
+                  })
+                }
+
+              // B9 P1: the voucher of the invoice in the general ledger, the
+              // voucher the POS posts for the same cart. A bill of zero posts
+              // no voucher: there is no money and no revenue to post.
+              if (tenderPlan) {
+                await postSaleVoucherToGL({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  currency,
+                  sale: { id: sale.id, invoiceNo: sale.invoiceNo },
+                  totals: {
+                    subtotal: subtotalStr,
+                    tax: taxAmountStr,
+                    discount: '0',
+                    total: totalStr,
+                  },
+                  tenderPlan,
+                  costOfGoodsSold: cogsText,
+                  giftCardItemAmount: giftCardItemTotal,
+                  customerId: currentOrder.customerId ?? null,
+                  costCenterId,
+                  taxBreakdown: taxCalcResult.taxBreakdown ?? null,
+                })
+              }
+
+              // B9 (MEDIUM-7): the gift cards of the gift card items of this
+              // table are issued here, inside the transaction of the settle:
+              // the liability the voucher books is the liability of a card
+              // that exists, and the card is never issued outside the money
+              // of this invoice.
+              const giftCardItemIds = new Set(
+                orderItems
+                  .filter((orderItem) => orderItem.itemId && costById.get(orderItem.itemId)?.isGiftCard)
+                  .map((orderItem) => orderItem.itemId as string),
+              )
+              if (giftCardItemIds.size > 0) {
+                await issueGiftCardsForSale({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  userId,
+                  saleId: sale.id,
+                  customerId: currentOrder.customerId ?? null,
+                  currency,
+                  lines: orderItems.map((orderItem) => ({
+                    itemId: orderItem.itemId,
+                    unitPrice: orderItem.unitPrice,
+                    quantity: Number(orderItem.quantity),
+                  })),
+                  giftCardItemIds,
+                })
+              }
 
               // Update order with sale reference and final totals
               updateData.saleId = sale.id
@@ -595,8 +973,29 @@ export async function PUT(
             }
 
             // Deduct recipe ingredient stock for completed order
+            //
+            // The ingredients of an order are deducted ONCE (fix round 4, item
+            // 5): the void of the invoice of a table reopens the order, and
+            // the settlement of the table again must not take the ingredients
+            // out of the stock a second time. The movements of the order are
+            // the record of the deduction, and they are read before the stock
+            // is touched.
+            const ingredientDeductions = await tx
+              .select({ id: stockMovements.id })
+              .from(stockMovements)
+              .where(and(
+                eq(stockMovements.tenantId, session.user.tenantId),
+                eq(stockMovements.referenceType, 'restaurant_order'),
+                eq(stockMovements.referenceId, id),
+              ))
+              .limit(1)
+
+            // The order is settled once: the ingredients of an order that
+            // were already deducted are not deducted again.
+            const orderItemsToDeduct = ingredientDeductions.length > 0 ? [] : orderItems
+
             try {
-              for (const orderItem of orderItems) {
+              for (const orderItem of orderItemsToDeduct) {
                 if (!orderItem.itemId) continue
 
                 const recipe = await tx.query.recipes.findFirst({
@@ -776,8 +1175,66 @@ export async function PUT(
     if (message === 'CANNOT_COMPLETE_EMPTY_ORDER') {
       return NextResponse.json({ error: 'Cannot complete an order with no items' }, { status: 400 })
     }
+    // B9: the tenders the cashier chose were refused by the planner of the
+    // POS, with the same codes the POS answers.
+    if (message.startsWith('TENDER_REFUSED:')) {
+      const [, code, ...rest] = message.split(':')
+      return NextResponse.json({ error: rest.join(':'), code }, { status: 400 })
+    }
+    // B9 P1: the stock of the invoice.
+    if (message === 'NO_STOCK_LOCATION') {
+      return NextResponse.json({
+        error: 'This company has no active stock location on the branch of this order.',
+        code: 'HIERARCHY_NOT_READY',
+      }, { status: 409 })
+    }
+    if (message === 'STOCK_LOCATION_BRANCH_MISMATCH') {
+      return NextResponse.json({
+        error: 'The stock location of this order belongs to another branch.',
+        code: 'BRANCH_MISMATCH',
+      }, { status: 409 })
+    }
+    if (message.startsWith('INSUFFICIENT_STOCK:')) {
+      return NextResponse.json({
+        error: `Insufficient stock for: ${message.replace('INSUFFICIENT_STOCK:', '')}`,
+        code: 'INSUFFICIENT_STOCK',
+      }, { status: 400 })
+    }
+    if (message.startsWith('GL_ACCOUNTS_MISSING')) {
+      return NextResponse.json({
+        error: message,
+        code: 'GL_ACCOUNTS_MISSING',
+      }, { status: 400 })
+    }
+    // B9 (HIGH-1): the invoice of the table still owes money and the settle
+    // took no payment: the table is not settled, and the guest may settle it
+    // on the invoice.
+    if (message.startsWith('INVOICE_STILL_OWES')) {
+      return NextResponse.json({
+        error: 'This invoice still owes money. Settle the invoice before the table is closed.',
+        code: 'INVOICE_STILL_OWES',
+      }, { status: 409 })
+    }
+    // Fix round 3 (HIGH-4): the collection of the money of an invoice asks
+    // for the permission of the collection of an invoice (createSales), and
+    // the refusal is a 403 with its own code. Nothing was written: the whole
+    // transaction rolled back with the refusal.
+    if (message === 'COLLECTION_PERMISSION_REQUIRED') {
+      return NextResponse.json({
+        error: 'You do not have the permission to collect money on an invoice.',
+        code: 'INSUFFICIENT_PERMISSIONS',
+      }, { status: 403 })
+    }
     if (message === 'SALE_DOES_NOT_BELONG_TO_ORDER') {
       return NextResponse.json({ error: 'The sale does not belong to this order' }, { status: 400 })
+    }
+    // B8/B9: the branch of the locked order is not the branch the locks were
+    // taken for.
+    if (message === 'ORDER_BRANCH_CHANGED') {
+      return NextResponse.json({
+        error: 'The branch of this order changed. Please refresh and try again.',
+        code: 'BRANCH_MISMATCH',
+      }, { status: 409 })
     }
 
     return NextResponse.json({ error: 'Failed to update restaurant order' }, { status: 500 })
@@ -804,6 +1261,22 @@ export async function DELETE(
 
     return await withTenant(session, async (db) => {
       const deletedBranchId = await db.transaction(async (tx) => {
+        // B8: a deleted order leaves the set of the open table bills of its
+        // branch, the set the close of a shift reads under the branch lock.
+        // The branch is read without a lock first, the lock is taken, and the
+        // branch of the locked row is checked against it.
+        const [orderBranchRow] = await tx
+          .select({ branchId: restaurantOrders.branchId })
+          .from(restaurantOrders)
+          .where(and(
+            eq(restaurantOrders.id, id),
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+          ))
+          .limit(1)
+        if (orderBranchRow) {
+          await lockBranchTableBills(tx, session.user.tenantId, orderBranchRow.branchId)
+        }
+
         // Lock and get current order
         const [currentOrder] = await tx
           .select()
@@ -816,6 +1289,11 @@ export async function DELETE(
 
         // Station 1.9b, B27: fail when RLS hides the restaurant order before any read/write.
         assertRowFoundInScope(scopeOf(session), currentOrder)
+
+        // The branch the lock was taken for is the branch of the locked row.
+        if (orderBranchRow && currentOrder.branchId !== orderBranchRow.branchId) {
+          throw new Error('ORDER_BRANCH_CHANGED')
+        }
 
         // Only allow deletion if status is 'open' and no items
         if (currentOrder.status !== 'open') {

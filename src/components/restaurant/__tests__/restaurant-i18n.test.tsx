@@ -198,13 +198,57 @@ describe('restaurant namespace — order detail drawer', () => {
     expect(await screen.findByText('مغلق')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'إتمام الطلب' }))
 
+    // B9: the tenders are chosen before the bill is settled. The default is
+    // the whole bill in cash.
+    await user.click(await screen.findByRole('button', { name: 'تأكيد الدفع' }))
+
     await waitFor(() => {
       const call = mockFetch.mock.calls.find(
         ([url, init]) =>
           String(url).includes('/api/restaurant-orders/order-1') && init?.method === 'PUT',
       )
       expect(call).toBeDefined()
-      expect(JSON.parse(String((call as [string, RequestInit])[1].body)).status).toBe('completed')
+      const body = JSON.parse(String((call as [string, RequestInit])[1].body))
+      expect(body.status).toBe('completed')
+      expect(body.payments).toEqual([{ method: 'cash', amount: '7.000' }])
+    })
+  })
+
+  // B9/R2 (HIGH-1): a table that was completed and still owes money shows
+  // its balance, and the drawer collects that balance (not the total of the
+  // table).
+  it('shows the balance of a completed table and collects it from the drawer', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/api/restaurant-orders/order-1')) {
+        return { ok: true, json: async () => ({ ...ORDER, status: 'completed', outstanding: '4.250' }) }
+      }
+      if (url.includes('/api/items')) {
+        return { ok: true, json: async () => ({ data: MENU_ITEMS }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+
+    renderDrawer('ar')
+
+    expect(await screen.findByText('مكتمل')).toBeInTheDocument()
+    // The balance of the invoice of the table is shown next to the total.
+    expect(screen.getByText('الرصيد المتبقي')).toBeInTheDocument()
+    expect(screen.getByText(/4\.250/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'تحصيل المتبقي' }))
+    await user.click(await screen.findByRole('button', { name: 'تأكيد الدفع' }))
+
+    await waitFor(() => {
+      const call = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/api/restaurant-orders/order-1') && init?.method === 'PUT',
+      )
+      expect(call).toBeDefined()
+      const body = JSON.parse(String((call as [string, RequestInit])[1].body))
+      expect(body.status).toBe('completed')
+      // The balance is what the drawer collects, not the total of the table.
+      expect(body.payments).toEqual([{ method: 'cash', amount: '4.250' }])
     })
   })
 

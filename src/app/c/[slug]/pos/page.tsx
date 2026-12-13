@@ -3482,12 +3482,16 @@ export default function POSPage() {
         isOpen={showShiftCloseModal}
         shift={activeShift}
         onClose={() => setShowShiftCloseModal(false)}
-        onShiftClosed={() => {
-          setActiveShift(null)
+        onShiftClosed={(closedShiftId) => {
           setShowShiftCloseModal(false)
-          if (cart.length > 0) {
-            toast.warning(t('posPage.shiftClosedCartCleared'))
-            clearCart()
+          // Only the shift of this register is dropped: a manager who closed
+          // the shift of a colleague keeps their own shift and their cart.
+          if (activeShift && closedShiftId === activeShift.id) {
+            setActiveShift(null)
+            if (cart.length > 0) {
+              toast.warning(t('posPage.shiftClosedCartCleared'))
+              clearCart()
+            }
           }
         }}
       />

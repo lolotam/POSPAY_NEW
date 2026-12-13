@@ -1,11 +1,11 @@
 // Core General Ledger functions
 // Creates, validates, and reverses GL entries using double-entry bookkeeping
 
-import { eq, and, or, sql, lte, inArray, type SQL } from 'drizzle-orm'
+import { eq, and, or, asc, sql, lte, inArray, type SQL } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, isZeroMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
 
@@ -16,8 +16,13 @@ type DbOrTx = any
 
 export interface GLEntryInput {
   accountId: string
-  debit?: number
-  credit?: number
+  /**
+   * The amount of the line. It is decimal text at the decimals of the
+   * currency of the tenant: the money of the ledger keeps its third decimal
+   * from the screen to the column, so the amount is never carried as a float.
+   */
+  debit?: MoneyInput
+  credit?: MoneyInput
   partyType?: 'customer' | 'supplier' | 'employee' | null
   partyId?: string | null
   costCenterId?: string | null
@@ -298,7 +303,7 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
       })
       .from(fiscalYears)
       .where(inArray(fiscalYears.id, years))
-      .orderBy(fiscalYears.id)
+      .orderBy(asc(fiscalYears.id))
       .for('key share')
 
     for (const row of rows) {
@@ -320,7 +325,7 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
       })
       .from(chartOfAccounts)
       .where(inArray(chartOfAccounts.id, accounts))
-      .orderBy(chartOfAccounts.id)
+      .orderBy(asc(chartOfAccounts.id))
       .for('no key update')
 
     for (const row of rows) {
@@ -414,17 +419,47 @@ export async function createGLEntries(
     throw new Error(`Cannot post to inactive account(s): ${names}`)
   }
 
+  // Fix round 3 (HIGH-5): the accounts of the voucher are locked in ONE
+  // fixed order (the id of the account) BEFORE any balance of them is
+  // updated.
+  //
+  // The voucher of a sale touches the receivable before the cash, and the
+  // voucher of a collection touches the cash before the receivable: two
+  // transactions that post at the same time took the two accounts in
+  // opposite orders and deadlocked. The accounts of the ledger are shared by
+  // every branch of the company, so the deadlock was possible between two
+  // branches as well.
+  //
+  // The lock is taken on every account of the voucher at once, sorted by its
+  // id, so every writer of the ledger takes the accounts in the very same
+  // order and no two of them can wait for each other.
+  //
+  // The lock is a NO KEY UPDATE (the rule of the ledger on main): the voucher
+  // moves the balance of the account, but it never changes its key, so a
+  // foreign key that names the account may take its KEY SHARE lock at the
+  // same time. A plain FOR UPDATE waits for every draft that names the
+  // account, and a draft that names two accounts waits for a voucher that
+  // holds the first one: the voucher and the draft deadlock.
+  await tx
+    .select({ id: chartOfAccounts.id })
+    .from(chartOfAccounts)
+    .where(inArray(chartOfAccounts.id, [...uniqueAccountIds].sort()))
+    .orderBy(asc(chartOfAccounts.id))
+    .for('no key update')
+
   const insertedIds: string[] = []
 
   for (const entry of entries) {
-    const debit = Number(entry.debit || 0)
-    const credit = Number(entry.credit || 0)
+    // The amounts are read as text and written as text: the column keeps
+    // three decimals, and a text never loses one on the way.
+    const debit = toDbAmount(entry.debit ?? '0', currency, { integerDigits: 13 })
+    const credit = toDbAmount(entry.credit ?? '0', currency, { integerDigits: 13 })
 
     // Skip zero entries
-    if (debit === 0 && credit === 0) continue
+    if (isZeroMoney(debit, currency) && isZeroMoney(credit, currency)) continue
 
     // Validate debit XOR credit (not both on same entry)
-    if (debit > 0 && credit > 0) {
+    if (compareMoney(debit, '0', currency) > 0 && compareMoney(credit, '0', currency) > 0) {
       throw new Error(`GL entry for account ${entry.accountId} has both debit (${debit}) and credit (${credit}). Each entry must have only one.`)
     }
 
@@ -432,8 +467,8 @@ export async function createGLEntries(
       tenantId,
       postingDate,
       accountId: entry.accountId,
-      debit: toDbAmount(debit, currency, { integerDigits: 13 }),
-      credit: toDbAmount(credit, currency, { integerDigits: 13 }),
+      debit,
+      credit,
       partyType: entry.partyType || null,
       partyId: entry.partyId || null,
       costCenterId: entry.costCenterId || null,
@@ -472,7 +507,7 @@ export async function createGLEntries(
   if (insertedIds.length > 0) {
     logAndBroadcast(tenantId, 'gl-entry', 'created', voucherId)
     // Notify account updates so COA balances refresh
-    const affectedAccountIds = new Set(entries.filter(e => (Number(e.debit || 0) + Number(e.credit || 0)) > 0).map(e => e.accountId))
+    const affectedAccountIds = new Set(entries.filter(e => !isZeroMoney(e.debit ?? '0', currency) || !isZeroMoney(e.credit ?? '0', currency)).map(e => e.accountId))
     for (const accountId of affectedAccountIds) {
       logAndBroadcast(tenantId, 'account', 'updated', accountId)
     }
@@ -523,8 +558,10 @@ export async function reverseGLEntries(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const reversalEntries: GLEntryInput[] = existingEntries.map((entry: any) => ({
     accountId: entry.accountId,
-    debit: Number(entry.credit), // Swap
-    credit: Number(entry.debit), // Swap
+    // The amounts are swapped as the decimal text the ledger stored: a
+    // reversal never carries a third decimal through a float.
+    debit: toAmountText(entry.credit), // Swap
+    credit: toAmountText(entry.debit), // Swap
     partyType: entry.partyType,
     partyId: entry.partyId,
     costCenterId: entry.costCenterId,

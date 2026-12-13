@@ -1,8 +1,7 @@
-import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -22,7 +21,6 @@ import { auditSaleCalculation } from '@/lib/ai/calculation-auditor'
 import { auditSaleIntegrity } from '@/lib/audit/realtime-hooks'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { validateSerialAvailability, allocateSerials } from '@/lib/inventory/serial-numbers'
 import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-recalculate'
 import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
@@ -34,7 +32,7 @@ import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
-import { paymentInsert, refundInsert, salesInsert, stockMovementInsert, type SalesInsert } from '@/lib/branches/inserts'
+import { paymentInsert, refundInsert, salesInsert, type SalesInsert } from '@/lib/branches/inserts'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
 import {
   readSalePaymentAllocations,
@@ -49,6 +47,9 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter } from '@/lib/sales/sale-finalisation'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { computeSalonPostingBasis, postSalonCommission, SalonPostingError } from '@/lib/commissions/posting'
 import { isSalonReversalSource, postSalonReversals, prepareSalonReturnReversals, SalonReversalError, validateSalonReturnLinks } from '@/lib/commissions/reversals'
@@ -1112,6 +1113,15 @@ export async function POST(request: NextRequest) {
             orderBranchId = linkedOrder?.branchId ?? null
             if (orderBranchId) {
               branchCandidates.push({ source: 'restaurant order', branchId: orderBranchId })
+              // B8: this invoice settles the table order it is linked to, so it
+              // takes that order out of the set of the open table bills of its
+              // branch, the set the close of a shift reads under the branch
+              // lock. The lock itself is taken LATER in this transaction,
+              // after the shift of the sale is reserved and before the order
+              // is locked: the order every writer of these three rows uses is
+              // shift -> branch bills -> order, and a lock that is taken
+              // before the shift is reserved deadlocks with the close of the
+              // shift that is waiting for the branch.
             }
           }
 
@@ -1401,6 +1411,18 @@ export async function POST(request: NextRequest) {
                 : { error: shiftCheck.error, code: shiftCheck.code },
               { status: shiftCheck.status },
             )
+          }
+
+          // B8: the branch lock of the open table bills, taken AFTER the shift
+          // of this sale is reserved and BEFORE the order is locked. The
+          // close of a shift takes the row of the shift first and the branch
+          // lock second, so a sale that took the branch lock before it
+          // reserved its shift and the close that took the shift row would
+          // wait for each other for ever. The order of the locks is the same
+          // in every writer of these three rows: shift -> branch bills ->
+          // order.
+          if (orderBranchId) {
+            await lockBranchTableBills(db, session.user.tenantId, orderBranchId)
           }
 
           // Resolve denormalized names
@@ -1755,88 +1777,27 @@ export async function POST(request: NextRequest) {
           // The authoritative check happens INSIDE the transaction with FOR UPDATE locks.
           // This pre-check provides early validation and better error messages.
           // Skip for returns (they add stock back; reservations could otherwise make available < negative return qty).
-          const reservedMap = new Map<string, number>()
-          // The part of the reservations that comes from the holds is kept apart: it is
-          // computed again inside the transaction, after the stock rows are locked, so a hold
-          // that was consumed meanwhile is not subtracted twice (station 1.10, F5).
-          const heldReservedMap = new Map<string, number>()
+          // B9: the reservations against the stock of the location of the sale:
+          // the draft work orders, the estimates that hold stock and the holds.
+          // The Orders drawer reads them through the same module, so a bill
+          // settled there can never take goods another document reserved.
+          //
+          // The part that comes from the holds is kept apart: it is computed
+          // again inside the transaction, after the stock rows are locked, so a
+          // hold that was consumed meanwhile is not subtracted twice
+          // (station 1.10, F5).
+          const { snapshot: reservedMap, heldSnapshot: heldReservedMap } = !isReturn
+            ? await loadSaleStockReservations(db, {
+                tenantId: session.user.tenantId,
+                warehouseId: warehouseId!,
+                excludeHeldSaleId: heldSaleId ?? null,
+              })
+            : { snapshot: new Map<string, number>(), heldSnapshot: new Map<string, number>() }
+
+          // B9: the pre-check of the stock runs for a sale only: a return adds
+          // stock back, so a reservation may never refuse it (the reservations
+          // themselves are read above for a sale only).
           if (!isReturn) {
-          // Get reserved quantities from multiple sources (RLS scopes all queries)
-
-          // 1. Reserved from draft work orders (warehouse-scoped)
-          const reservedFromWorkOrders = await db
-            .select({
-              itemId: workOrderParts.itemId,
-              reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
-            })
-            .from(workOrderParts)
-            .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-            .where(and(
-              eq(workOrders.status, 'draft'),
-              eq(workOrders.warehouseId, warehouseId!)
-            ))
-            .groupBy(workOrderParts.itemId)
-
-          // 2. Reserved from non-expired held sales (JSONB cart items) - warehouse-scoped
-          const heldSalesConditions = [
-            eq(heldSales.tenantId, session.user.tenantId),
-            eq(heldSales.warehouseId, warehouseId!),
-            sql`${heldSales.expiresAt} > NOW()`,
-          ]
-          // K4: the hold this sale consumes is not a reservation against itself.
-          if (heldSaleId) heldSalesConditions.push(ne(heldSales.id, heldSaleId))
-
-          const heldSalesData = await db.query.heldSales.findMany({
-            where: and(...heldSalesConditions),
-          })
-
-          // 3. Reserved from estimates with holdStock enabled - warehouse-scoped
-          const reservedFromEstimates = await db
-            .select({
-              itemId: insuranceEstimateItems.itemId,
-              reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
-            })
-            .from(insuranceEstimateItems)
-            .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-            .where(
-              and(
-                eq(insuranceEstimates.holdStock, true),
-                eq(insuranceEstimates.warehouseId, warehouseId!),
-                sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-                sql`${insuranceEstimateItems.itemId} IS NOT NULL`
-              )
-            )
-            .groupBy(insuranceEstimateItems.itemId)
-
-        // Combine all sources into reservedMap
-
-        // Add work order reservations
-        for (const r of reservedFromWorkOrders) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
-        }
-
-        // Add held sales reservations (parse JSONB cart items)
-        for (const held of heldSalesData) {
-          const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-          if (Array.isArray(cartItems)) {
-            for (const item of cartItems) {
-              if (item.itemId) {
-                heldReservedMap.set(item.itemId, (heldReservedMap.get(item.itemId) || 0) + (item.quantity || 0))
-              }
-            }
-          }
-        }
-        for (const [heldItemId, heldQty] of heldReservedMap) {
-          reservedMap.set(heldItemId, (reservedMap.get(heldItemId) || 0) + heldQty)
-        }
-
-          // Add estimate reservations (with holdStock enabled)
-          for (const r of reservedFromEstimates) {
-            if (r.itemId) {
-              reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
-            }
-          }
-
           const insufficientStockItems: string[] = []
           for (const cartItem of expandedCartItems) {
             const item = await db.query.items.findFirst({
@@ -1974,20 +1935,17 @@ export async function POST(request: NextRequest) {
           }
 
           // Resolve cost center from POS profile (GL account now resolved from Modes of Payment in auto-post)
-          let costCenterId = providedCostCenterId || null
-          if (effectiveShiftId) {
-            const openingEntry = await db.query.posOpeningEntries.findFirst({
-              where: eq(posOpeningEntries.id, effectiveShiftId),
+          //
+          // The cost center of the register of the shift is read through the
+          // shared helper, so the drawer that settles the same bill posts on
+          // the same cost center and the two never drift apart.
+          const costCenterId = providedCostCenterId
+            || await resolveSaleCostCenter({
+              tx: db,
+              tenantId: session.user.tenantId,
+              shiftId: effectiveShiftId,
             })
-            if (openingEntry) {
-              const posProfile = await db.query.posProfiles.findFirst({
-                where: eq(posProfiles.id, openingEntry.posProfileId),
-              })
-              if (posProfile && !costCenterId && posProfile.costCenterId) {
-                costCenterId = posProfile.costCenterId
-              }
-            }
-          }
+            || null
 
           // Create sale and items in transaction (RLS scopes)
           type SalesTxResult =
@@ -3090,87 +3048,44 @@ export async function POST(request: NextRequest) {
             }
 
           // Station 3.4, fix round 7: the part of every receipt that
-          // settled the invoice. The change the cashier gave back comes out
-          // of the cash, and the store credit of the customer settles the
-          // invoice first. The gross amount of the row stays what the
+          // settled the invoice. The gross amount of the row stays what the
           // cashier handed over: it is the money of the drawer.
           const invoiceTotalText = moneyText(totalAmount, currency)
           const saleChangeText = isReturn ? '0' : (changeText ?? '0')
-          let dueLeft = invoiceTotalText
-          let changeLeft = saleChangeText
-          const appliedCreditText = isReturn
-            ? '0'
-            : compareMoney(moneyText(creditUsed, currency), dueLeft, currency) < 0
-              ? moneyText(creditUsed, currency)
-              : dueLeft
-          if (!isReturn) {
-            dueLeft = subMoney(dueLeft, appliedCreditText, currency)
-          }
-          const appliedOfTender = (amount: string, method: string): string => {
-            if (isReturn) return amount
-            let gross = amount
-            if (method === 'cash' && compareMoney(changeLeft, '0', currency) > 0) {
-              const taken = compareMoney(changeLeft, gross, currency) < 0 ? changeLeft : gross
-              gross = subMoney(gross, taken, currency)
-              changeLeft = subMoney(changeLeft, taken, currency)
-            }
-            const applied = compareMoney(gross, dueLeft, currency) > 0 ? dueLeft : gross
-            dueLeft = subMoney(dueLeft, applied, currency)
-            return compareMoney(applied, '0', currency) > 0 ? applied : '0'
-          }
 
-          // Station 3.4: one payment row per tender. The cash row stays
-          // gross: it holds the cash the cashier handed over, the change is
-          // taken out of it by the shift engine.
-          // Station 3.4: the order of the tenders inside the sale, the
-          // order the cashier gave them in. The sale screen and the return of
-          // the sale read the tenders in this order.
-          let tenderOrder = 0
-          if (tenderPlan) {
-            for (const tender of tenderPlan.moneyTenders) {
-              await tx.insert(payments).values(paymentInsert({
-                tenantId: session.user.tenantId,
-                saleId: newSale.id,
-                branchId: newSale.branchId,
-                // Owner decision B: the money of a tender taken at the sale
-                // belongs to the drawer of the shift of the sale. Only cash is
-                // money of a drawer: a row of another method names no shift
-                // and is read through its sale, the way every non-cash row was
-                // read before (fix round 2, P2-9).
-                posOpeningEntryId: tender.method === 'cash' ? (effectiveShiftId ?? null) : null,
-                amount: toDbAmount(tender.amount, currency, { integerDigits: 11 }),
-                // Station 3.4, fix round 7: the part of the receipt that
-                // settled the invoice.
-                appliedAmount: toDbAmount(appliedOfTender(tender.amount, tender.method), currency, { integerDigits: 11 }),
-                method: tender.method as PaymentMethod,
+          // Station 3.4: one payment row per tender, in the order the cashier
+          // gave them. The cash row stays gross: it holds the cash the
+          // cashier handed over, the change is taken out of it by the shift
+          // engine. Only a cash row names the shift of the drawer (owner
+          // decision B). The shared finalisation writes the rows.
+          const tenderRows = tenderPlan
+            ? tenderPlan.moneyTenders.map((tender) => ({
+                method: tender.method,
+                amount: tender.amount,
                 reference: tender.reference ?? null,
-                receivedBy: userId,
-                sortOrder: tenderOrder,
               }))
-              tenderOrder += 1
-            }
-          } else if (cashCardAmount > 0) {
-            // Create payment record for cash/card payment
-            await tx.insert(payments).values(paymentInsert({
-              tenantId: session.user.tenantId,
-              saleId: newSale.id,
-              branchId: newSale.branchId,
-              // Owner decision B: the money taken at the sale belongs to the
-              // drawer of the shift of the sale. Only cash is money of a
-              // drawer (fix round 2, P2-9).
-              posOpeningEntryId: effectivePaymentMethod === 'cash' ? (effectiveShiftId ?? null) : null,
-              amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
-              // Station 3.4, fix round 7: the part of the receipt that
-              // settled the invoice.
-              appliedAmount: toDbAmount(
-                appliedOfTender(moneyText(cashCardAmount, currency), effectivePaymentMethod),
-                currency,
-                { integerDigits: 11 },
-              ),
-              method: effectivePaymentMethod,
-              receivedBy: userId,
-            }))
-          }
+            : cashCardAmount > 0
+              ? [{
+                  method: effectivePaymentMethod,
+                  amount: moneyText(cashCardAmount, currency),
+                  reference: null,
+                }]
+              : []
+          const { nextOrder: tenderOrder, appliedCreditText } = await recordSaleTenders({
+            tx,
+            tenantId: session.user.tenantId,
+            userId,
+            saleId: newSale.id,
+            branchId: newSale.branchId,
+            currency,
+            tenders: tenderRows,
+            invoiceTotal: invoiceTotalText,
+            change: saleChangeText,
+            appliedCredit: moneyText(creditUsed, currency),
+            shiftId: effectiveShiftId ?? null,
+            isReturn,
+            scope: scopeOf(session),
+          })
 
           // Create payment record for credit used
           if (creditUsed > 0) {
@@ -3310,16 +3225,8 @@ export async function POST(request: NextRequest) {
               clientTax: ClientTaxEvidence | null
             }[] = []
 
-            let freshHeldReservations: Map<string, number> | null = null
+            const freshHolds = createFreshHoldCache()
             for (const cartItem of txCartItems) {
-              // Get item info (for trackStock flag) - RLS scopes inside transaction
-              const [lockedItem] = cartItem.itemId
-                ? await tx
-                    .select()
-                    .from(items)
-                    .where(eq(items.id, cartItem.itemId))
-                    .for('update')
-                : [undefined]
 
             // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
             const clientCartItem = cartItems[cartItem.cartIndex]
@@ -3334,6 +3241,20 @@ export async function POST(request: NextRequest) {
               itemTaxRate = perItem.taxRate
               itemTaxBreakdown = perItem.taxBreakdown
               itemTaxTemplateId = perItem.taxTemplateId
+            }
+
+            // B9: the row of the item is locked FOR UPDATE BEFORE the line is
+            // inserted. The insert itself takes a KEY SHARE lock on the item
+            // (the foreign key of the line), and the shared finalisation asks
+            // for FOR UPDATE afterwards: a lock that is upgraded after the
+            // insert can deadlock with a concurrent sale or return of the same
+            // item. The finalisation re-reads the row it already owns.
+            if (cartItem.itemId) {
+              await tx
+                .select({ id: items.id })
+                .from(items)
+                .where(eq(items.id, cartItem.itemId))
+                .for('update')
             }
 
             // Create sale item
@@ -3395,157 +3316,57 @@ export async function POST(request: NextRequest) {
               })
             }
 
-              // Update warehouse stock (safe now because row is locked)
-              if (lockedItem?.trackStock) {
-                // Lock and get warehouse stock - RLS scopes inside transaction
-                const [lockedStock] = await tx
-                  .select()
-                  .from(warehouseStock)
-                  .where(and(
-                    eq(warehouseStock.itemId, cartItem.itemId),
-                    eq(warehouseStock.warehouseId, warehouseId)
-                  ))
-                  .for('update')
-
-              // For returns: quantity is negative, so subtracting negative = adding back
-              // For sales: quantity is positive, so subtracting = reducing stock
-
-              // Skip stock validation for returns (we're adding stock back)
-              if (!isReturn && cartItem.quantity > 0) {
-                if (!freshHeldReservations) {
-                  const freshHeldConditions = [
-                    eq(heldSales.tenantId, session.user.tenantId),
-                    eq(heldSales.warehouseId, warehouseId!),
-                    sql`${heldSales.expiresAt} > NOW()`,
-                  ]
-                  // K4: the hold this sale consumes is not a reservation against itself.
-                  if (heldSaleId) freshHeldConditions.push(ne(heldSales.id, heldSaleId))
-
-                  const freshHolds = await tx.query.heldSales.findMany({
-                    where: and(...freshHeldConditions),
-                  })
-
-                  freshHeldReservations = new Map<string, number>()
-                  for (const held of freshHolds) {
-                    const heldItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-                    if (!Array.isArray(heldItems)) continue
-                    for (const heldItem of heldItems) {
-                      if (!heldItem.itemId) continue
-                      freshHeldReservations.set(
-                        heldItem.itemId,
-                        (freshHeldReservations.get(heldItem.itemId) || 0) + (heldItem.quantity || 0),
-                      )
-                    }
-                  }
-                }
-
-                const currentStock = lockedStock ? parseFloat(lockedStock.currentStock) : 0
-                // The hold part of the reservations is the fresh one, the work order and the
-                // estimate part is the snapshot of the start of the request.
-                const reserved =
-                  (reservedMap.get(lockedItem.id) || 0) -
-                  (heldReservedMap.get(lockedItem.id) || 0) +
-                  (freshHeldReservations.get(lockedItem.id) || 0)
-                const availableStock = currentStock - reserved
-                if (availableStock < cartItem.quantity) {
-                  throw new Error(`INSUFFICIENT_STOCK:${cartItem.name} (need: ${cartItem.quantity}, have: ${availableStock})`)
-                }
-              }
-
-              // Serial number tracking
-              if (lockedItem?.trackSerialNumbers && cartItem.serialNumberIds?.length) {
-                if (!isReturn) {
-                  // Validate serial count matches quantity
-                  if (cartItem.serialNumberIds.length !== cartItem.quantity) {
-                    throw new Error(`SERIAL_MISMATCH:${cartItem.name} requires ${cartItem.quantity} serial number(s), but ${cartItem.serialNumberIds.length} provided`)
-                  }
-                  // Validate availability + allocate as 'sold'
-                  await validateSerialAvailability(scopeOf(session), tx, cartItem.serialNumberIds, cartItem.itemId, warehouseId)
-                  await allocateSerials(scopeOf(session), tx, {
-                    tenantId: session.user.tenantId,
-                    serialNumberIds: cartItem.serialNumberIds,
-                    newStatus: 'sold',
-                    referenceType: 'sale',
-                    referenceId: newSale.id,
-                    changedBy: userId,
-                  })
-                } else {
-                  // For returns: mark serials as 'returned' and move back to warehouse
-                  await allocateSerials(scopeOf(session), tx, {
-                    tenantId: session.user.tenantId,
-                    serialNumberIds: cartItem.serialNumberIds,
-                    newStatus: 'returned',
-                    referenceType: 'return',
-                    referenceId: newSale.id,
-                    changedBy: userId,
-                  })
-                }
-              }
-
-              if (lockedStock) {
-                // Update existing warehouse stock
-                await tx.update(warehouseStock)
-                  .set({
-                    currentStock: sql`${warehouseStock.currentStock} - ${cartItem.quantity}`,
-                    updatedAt: new Date(),
-                  })
-                  .where(eq(warehouseStock.id, lockedStock.id))
-              } else {
-                // Create warehouse stock record (for returns adding new stock)
-                await tx.insert(warehouseStock).values({
-                  tenantId: session.user.tenantId,
-                  warehouseId: warehouseId,
-                  itemId: cartItem.itemId,
-                  currentStock: String(-cartItem.quantity), // Negative of negative = positive for returns
-                  minStock: '0',
-                })
-              }
-
-              // Create stock movement
-              // For returns: quantity is negative, stock movement shows items coming back in
-              await tx.insert(stockMovements).values(stockMovementInsert({
+              // The stock this line takes out, its serial numbers and the
+              // movement that explains it: the shared finalisation of a sale
+              // (B9 P1). The drawer settles a bill through the same call.
+              await finaliseSaleLineStock({
+                tx,
                 tenantId: session.user.tenantId,
-                warehouseId: warehouseId,
-                // Station 1.8: the movement carries the branch of the stock
-                // location it moved, which is the branch of this sale.
-                branchId: warehouseBranchId,
-                itemId: cartItem.itemId,
-                type: isReturn ? 'in' : 'out',
-                quantity: String(Math.abs(cartItem.quantity)), // Always positive in stock movement
+                userId,
+                warehouseId: warehouseId as string,
+                warehouseBranchId,
+                line: {
+                  itemId: cartItem.itemId,
+                  name: cartItem.name,
+                  quantity: cartItem.quantity,
+                  serialNumberIds: cartItem.serialNumberIds ?? null,
+                },
                 referenceType: isReturn ? 'return' : 'sale',
                 referenceId: newSale.id,
-              }))
+                isReturn,
+                scope: scopeOf(session),
+                reservations: {
+                  snapshot: reservedMap,
+                  heldSnapshot: heldReservedMap,
+                  excludeHeldSaleId: heldSaleId ?? null,
+                },
+                freshHolds,
+              })
             }
-          }
 
             // Auto-create gift cards for gift card items sold
-            const generatedGiftCards: { cardNumber: string; balance: number }[] = []
-            if (!isReturn) {
-              for (const cartItem of expandedCartItems) {
-                const item = tenantItems.find(i => i.id === cartItem.itemId)
-                if (item?.isGiftCard && cartItem.quantity > 0) {
-                  for (let gc = 0; gc < cartItem.quantity; gc++) {
-                    const ts = Date.now().toString(36)
-                    const rand = crypto.randomBytes(5).toString('hex').toUpperCase()
-                    const cardNumber = `GC-${ts}-${rand}`
-                    await tx.insert(giftCards).values({
-                      tenantId: session.user.tenantId,
-                      cardNumber,
-                      initialBalance: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
-                      currentBalance: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
-                      status: 'active',
-                      issuedTo: customerId || null,
-                      createdBy: userId,
-                      purchaseSaleId: newSale.id,
-                    })
-                    generatedGiftCards.push({
-                      cardNumber,
-                      balance: moneyNumber(cartItem.unitPrice, currency),
-                    })
-                  }
-                }
-              }
-            }
+            //
+            // The cards are issued by the shared helper, inside the
+            // transaction of the sale: the liability the voucher of the sale
+            // books is the liability of a card that exists.
+            const generatedGiftCards: { cardNumber: string; balance: number }[] = isReturn
+              ? []
+              : await issueGiftCardsForSale({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  userId,
+                  saleId: newSale.id,
+                  customerId: customerId || null,
+                  currency,
+                  lines: expandedCartItems.map((cartItem) => ({
+                    itemId: cartItem.itemId,
+                    unitPrice: cartItem.unitPrice,
+                    quantity: cartItem.quantity,
+                  })),
+                  giftCardItemIds: new Set(
+                    tenantItems.filter((item) => item.isGiftCard).map((item) => item.id),
+                  ),
+                })
 
             // Station 3.4 (decision D3): the split of the refund, one share
             // per method of the original sale.
@@ -4058,10 +3879,16 @@ export async function POST(request: NextRequest) {
               const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
 
               // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
-              const totalCOGS = moneyNumber(sumMoney(txCartItems.map((ci) => {
+              //
+              // Station 3.4: the cost of the goods of the cart is exact decimal
+              // TEXT at the decimals of the currency, from the sum of the
+              // money module to the voucher of the sale. It is never carried
+              // as a float: a third decimal of a Kuwaiti dinar would be lost
+              // on the way (fix round 3, item 9).
+              const totalCOGS = sumMoney(txCartItems.map((ci) => {
                 if (giftCardItemIds.has(ci.itemId)) return '0'
                 return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
-              }), currency), currency)
+              }), currency)
 
               // Station 3.4: a sale that is paid with several tenders is one
               // voucher. The tenders are debited on the account of their own
@@ -4072,33 +3899,26 @@ export async function POST(request: NextRequest) {
               // of the gift card items is paid by the tenders of the sale,
               // and the liability of the gift cards is what the sale creates.
               if (tenderPlan) {
-                if (txTotal > 0 || tenderPlan.moneyTenders.length > 0) {
-                  await postSaleToGL(tx, session.user.tenantId, {
-                    saleId: newSale.id,
-                    invoiceNumber: newSale.invoiceNo,
-                    saleDate: new Date().toISOString().split('T')[0],
+                await postSaleVoucherToGL({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  currency,
+                  sale: { id: newSale.id, invoiceNo: newSale.invoiceNo },
+                  totals: {
                     subtotal: txSubtotal,
                     tax: txTax,
                     discount: txDiscount,
                     total: txTotal,
-                    amountPaid: moneyNumber(tenderPlan.netMoneyReceived, currency),
-                    creditAmount: creditUsed,
-                    overpaymentCredit: undefined,
-                    costOfGoodsSold: totalCOGS,
-                    paymentMethod: tenderPlan.largestMethod,
-                    tenders: tenderPlan.moneyTenders.map((tender) => ({
-                      method: tender.method,
-                      amount: moneyNumber(tender.amount, currency),
-                    })),
-                    changeAmount: moneyNumber(tenderPlan.change, currency),
-                    // The liability of the gift cards the sale creates.
-                    giftCardItemAmount: giftCardItemTotal,
-                    customerId: customerId || null,
-                    isReturn,
-                    costCenterId: costCenterId || null,
-                    taxBreakdown: txTaxBreakdown ?? undefined,
-                  })
-                }
+                  },
+                  tenderPlan,
+                  costOfGoodsSold: totalCOGS,
+                  creditAmount: creditUsed,
+                  giftCardItemAmount: giftCardItemTotal,
+                  customerId: customerId || null,
+                  costCenterId: costCenterId || null,
+                  taxBreakdown: txTaxBreakdown ?? null,
+                  isReturn,
+                })
               } else if (regularTotal > 0 || isReturn) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the

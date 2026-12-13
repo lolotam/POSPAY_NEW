@@ -4,7 +4,7 @@ import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { paymentEntries, paymentEntryReferences, paymentSchedules, sales, purchases, paymentLedger } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { validateBody } from '@/lib/validation'
@@ -13,6 +13,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
 
   // Check quota before starting transaction
@@ -49,6 +50,63 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // Fetch references
     const references = await tx.select().from(paymentEntryReferences).where(eq(paymentEntryReferences.paymentEntryId, id))
+
+    // Fix round 3 (R2 HIGH-2): the cancellation of a payment entry changes
+    // the payment state of every invoice the entry was allocated to, and the
+    // invoice of a table order decides whether that table is an open bill.
+    //
+    // The writer therefore takes the same branch lock of the open table bills
+    // that the void of an invoice and the collection of the drawer take, and
+    // it takes it BEFORE the rows of the invoices and before the ledger: the
+    // order of the locks is the order every writer of the state of an invoice
+    // uses (branch -> invoice -> ledger), so no two of them can deadlock.
+    const saleReferenceIds = references
+      .filter((ref) => ref.referenceType === 'sale')
+      .map((ref) => ref.referenceId)
+    const purchaseReferenceIds = references
+      .filter((ref) => ref.referenceType === 'purchase')
+      .map((ref) => ref.referenceId)
+
+    const saleBranchRows = saleReferenceIds.length > 0
+      ? await tx
+          .select({ id: sales.id, branchId: sales.branchId })
+          .from(sales)
+          .where(and(
+            eq(sales.tenantId, tenantId),
+            inArray(sales.id, saleReferenceIds),
+          ))
+      : []
+    const purchaseBranchRows = purchaseReferenceIds.length > 0
+      ? await tx
+          .select({ id: purchases.id, branchId: purchases.branchId })
+          .from(purchases)
+          .where(and(
+            eq(purchases.tenantId, tenantId),
+            inArray(purchases.id, purchaseReferenceIds),
+          ))
+      : []
+
+    // The locks are taken in the order of the ids of the branches, so two
+    // writers of two branches never wait for each other.
+    const branchIds = [...new Set(
+      [...saleBranchRows, ...purchaseBranchRows]
+        .map((row) => row.branchId)
+        .filter((branchId): branchId is string => !!branchId),
+    )].sort()
+    for (const branchId of branchIds) {
+      await lockBranchTableBills(tx, tenantId, branchId)
+    }
+
+    // The rows of the invoices are locked before the ledger is touched: the
+    // collection of the drawer takes the invoice before the accounts, and
+    // the cancellation of a payment entry takes them in the same order.
+    for (const saleRow of [...saleBranchRows].sort((a, b) => a.id.localeCompare(b.id))) {
+      await tx
+        .select({ id: sales.id })
+        .from(sales)
+        .where(and(eq(sales.id, saleRow.id), eq(sales.tenantId, tenantId)))
+        .for('update')
+    }
 
     // 1. Reverse GL entries
     await reverseGLEntries(tx, tenantId, 'payment_entry', id, entry.postingDate)

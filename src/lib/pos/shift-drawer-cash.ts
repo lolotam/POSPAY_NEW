@@ -50,6 +50,20 @@ export interface ShiftDrawerPaymentRow {
    */
   reference: string | null
   /**
+   * The part of the receipt that settled the invoice (station 3.4, fix round 7).
+   *
+   * The cash of a receipt that was handed over for more than the invoice owed
+   * is the share that settled it: the change the cashier gave back never
+   * stayed in the drawer (fix round 3, HIGH-3).
+   */
+  appliedAmount?: string | null
+  /**
+   * The person who received the money. NULL on the rows the system writes
+   * itself: the engine of the shift tells a system row from a receipt of a
+   * person by this column, never by the words of the reference alone.
+   */
+  receivedBy?: string | null
+  /**
    * The shift whose drawer holds this row (owner decision B). NULL means the
    * row was written before the column existed: such a row is read through its
    * sale, the way every row was read before.
@@ -170,8 +184,10 @@ export async function loadShiftDrawerEntry(
       .select({
         method: payments.method,
         amount: payments.amount,
+        appliedAmount: payments.appliedAmount,
         voidedAt: payments.voidedAt,
         reference: payments.reference,
+        receivedBy: payments.receivedBy,
         posOpeningEntryId: payments.posOpeningEntryId,
       })
       .from(payments)
@@ -208,8 +224,13 @@ export async function loadShiftDrawerEntry(
         payments: mine.map((payment) => ({
           method: payment.method,
           amount: payment.amount,
+          appliedAmount:
+            payment.appliedAmount === null || payment.appliedAmount === undefined
+              ? null
+              : String(payment.appliedAmount),
           voidedAt: payment.voidedAt,
           reference: payment.reference ?? null,
+          receivedBy: payment.receivedBy ?? null,
           posOpeningEntryId: payment.posOpeningEntryId ?? null,
         })),
       }
@@ -217,8 +238,12 @@ export async function loadShiftDrawerEntry(
     extraPayments: foreignRows.map((row) => ({
       method: row.method,
       amount: row.amount,
+      appliedAmount: row.appliedAmount === null || row.appliedAmount === undefined
+        ? null
+        : String(row.appliedAmount),
       voidedAt: row.voidedAt,
       reference: row.reference ?? null,
+      receivedBy: row.receivedBy ?? null,
       posOpeningEntryId: row.posOpeningEntryId ?? null,
     })),
   }
@@ -301,8 +326,12 @@ export async function computeShiftDrawerSummary(input: {
     extraPayments: (input.entry.extraPayments ?? []).map((payment) => ({
       method: payment.method,
       amount: toAmountText(payment.amount),
+      appliedAmount: payment.appliedAmount === null || payment.appliedAmount === undefined
+        ? null
+        : toAmountText(payment.appliedAmount),
       voidedAt: payment.voidedAt,
       reference: payment.reference ?? null,
+      receivedBy: payment.receivedBy ?? null,
     })),
     sales: sales.map((sale) => ({
       status: sale.status,
@@ -313,8 +342,16 @@ export async function computeShiftDrawerSummary(input: {
       payments: (sale.payments ?? []).map((payment) => ({
         method: payment.method,
         amount: toAmountText(payment.amount),
+        // The part of the receipt that settled the invoice: the cash of the
+        // drawer is that share, and the change the cashier gave back never
+        // stayed in the drawer (fix round 4, item 2).
+        appliedAmount:
+          payment.appliedAmount === null || payment.appliedAmount === undefined
+            ? null
+            : toAmountText(payment.appliedAmount),
         voidedAt: payment.voidedAt,
         reference: payment.reference ?? null,
+        receivedBy: payment.receivedBy ?? null,
       })),
       refunds: refundsBySaleId.get(sale.id) ?? [],
       creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,

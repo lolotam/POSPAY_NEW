@@ -32,8 +32,34 @@ const closingAmountSchema = z.object({
 // POST /api/pos-opening-entries/[id]/close
 export const closePosShiftSchema = z.object({
   actualAmounts: z.array(closingAmountSchema).min(1, 'At least one payment method amount is required').max(50),
-  notes: z.string().max(2000).optional(),
+  // A client that has no note may send null instead of leaving the field out:
+  // both mean the same thing, and neither is a refused request.
+  notes: z.string().max(2000).nullish(),
   version: z.string().optional(), // Optimistic locking
+  /**
+   * The confirmation of the approver of a close with open table bills (B8).
+   *
+   * The confirmation names the shift that is closed and the bills the
+   * approver read, so the server can compare the list it reads under its
+   * lock with the list the approver confirmed: a bill that appeared after
+   * the list was read is a bill nobody confirmed.
+   */
+  openBillsConfirmation: z.object({
+    shiftId: uuidSchema,
+    billIds: z.array(uuidSchema).max(500),
+    /**
+     * The version of the list the approver read (B8, fix round 3): the ids
+     * alone do not say that the amount and the status of every bill are the
+     * ones that were shown. A confirmation without a version is a
+     * confirmation of nothing.
+     *
+     * The version is the sha256 of the list, as 64 hex characters
+     * (`src/lib/pos/open-bills-version.ts`): one length for every list, so
+     * the confirmation of a list of 500 bills fits the schema like the
+     * confirmation of a single bill (B8, fix round 4).
+     */
+    listVersion: z.string().min(1).max(64).optional(),
+  }).optional(),
   // The register of the closing. When it is named, it has to be the register
   // of the shift that is closed (station 1.8).
   posProfileId: optionalUuid,

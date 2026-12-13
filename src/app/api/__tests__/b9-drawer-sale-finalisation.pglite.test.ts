@@ -1,0 +1,1808 @@
+/** @jest-environment node */
+
+/**
+ * B9 P1: a bill settled in the Orders drawer is finalised like the same bill
+ * paid at the POS.
+ *
+ * The drawer used to record a cash payment only, to skip the stock of the
+ * products it sold and to post no voucher. The POS and the drawer now share
+ * one finalisation (`src/lib/sales/sale-finalisation.ts`), so the same cart
+ * moves the same stock, posts the same journal lines and leaves the same
+ * expected cash in the drawer of the shift, whichever screen settled it.
+ *
+ * B9: the tenders the cashier chose are the ones that are recorded: a card
+ * settle takes nothing out of the cash drawer, a split records every tender.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { and, eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+
+/**
+ * Every statement a route ran, in order. The order of the statements is the
+ * order of the locks, so a test can check that a writer takes its locks in the
+ * order every other writer uses.
+ */
+const mockSqlLog: string[] = []
+
+jest.mock('@/lib/db/pool', () => {
+  const makePool = () => {
+    const pool = pgliteAsPool(pglite)
+    const record = (q: string | { text: string; values?: unknown[]; rowMode?: 'array' }) => {
+      const text = typeof q === 'string' ? q : q?.text
+      if (text) mockSqlLog.push(text)
+    }
+    return {
+      query: async (
+        q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+        v?: unknown[],
+      ) => {
+        record(q)
+        return (await pool.connect()).query(q, v)
+      },
+      // The tenant transaction runs on a checked-out client: its statements are
+      // recorded as well.
+      connect: async () => {
+        const client = await pool.connect()
+        return {
+          query: async (
+            q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+            v?: unknown[],
+          ) => {
+            record(q)
+            return client.query(q, v)
+          },
+          release: () => {},
+        }
+      },
+    }
+  }
+  return {
+    getSharedPool: makePool,
+    getTenantPool: makePool,
+    closeSharedPool: jest.fn(),
+  }
+})
+
+let mockCompanySession: unknown = null
+
+jest.mock('@/lib/auth', () => {
+  const actual = jest.requireActual('@/lib/auth/resolve-user')
+  return {
+    authWithCompany: jest.fn(async () => mockCompanySession),
+    resolveUserId: actual.resolveUserId,
+    resolveUserIdRequired: actual.resolveUserIdRequired,
+  }
+})
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  broadcastAccountChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/notifications/auto-trigger', () => ({
+  triggerNotification: jest.fn(async () => undefined),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+  logWarning: jest.fn(),
+  logInfo: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditSaleIntegrity: jest.fn(),
+}))
+
+import { closeAllPools, db } from '@/lib/db'
+import * as schema from '@/lib/db/schema'
+import { POST as createSale } from '@/app/api/sales/route'
+import { PUT as voidSale } from '@/app/api/sales/[id]/route'
+import { POST as collectOnInvoice } from '@/app/api/sales/[id]/payments/route'
+import { PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
+import { POST as cancelPaymentEntry } from '@/app/api/accounting/payment-entries/[id]/cancel/route'
+import { loadOpenTableBills } from '@/lib/pos/open-table-bills'
+import { LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
+
+const TENANT_ID = '11111111-1111-4111-8111-111111111111'
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const USER_ID = '22222222-2222-4222-8222-222222222222'
+const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
+const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444444'
+const SHIFT_ID = '55555555-5555-4555-8555-555555555501'
+const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
+const ITEM_ID = '77777777-7777-4777-8777-777777777771'
+const ORDER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'
+const COST_CENTER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+/** The shift that receives a collection taken after the shift of the invoice. */
+const SHIFT_ID_2 = '55555555-5555-4555-8555-555555555502'
+const GIFT_CARD_ID = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1'
+/** The ingredient of the recipe of the cart: its stock is taken out on completion. */
+const INGREDIENT_ITEM_ID = '77777777-7777-4777-8777-777777777772'
+const RECIPE_ID = '88888888-8888-4888-8888-888888888888'
+const PAYMENT_ENTRY_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'
+const PAYMENT_ENTRY_REFERENCE_ID = 'ffffffff-ffff-4fff-8fff-fffffffffff1'
+
+const ACCOUNTS = {
+  receivable: '99999999-9999-4999-8999-999999999991',
+  income: '99999999-9999-4999-8999-999999999992',
+  cash: '99999999-9999-4999-8999-999999999993',
+  bank: '99999999-9999-4999-8999-999999999994',
+  stock: '99999999-9999-4999-8999-999999999995',
+  cogs: '99999999-9999-4999-8999-999999999996',
+  tax: '99999999-9999-4999-8999-999999999997',
+  payable: '99999999-9999-4999-8999-999999999998',
+  advance: '99999999-9999-4999-8999-999999999999',
+}
+const FISCAL_YEAR_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+const SETTINGS_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+
+/** The cart both screens settle: two plates at 3.500. */
+const CART = { itemId: ITEM_ID, name: 'Shawarma Plate', quantity: 2, unitPrice: '3.500' }
+const TOTAL = '7.000'
+const OPENING_CASH = '10.000'
+
+function buildSession(role: 'owner' | 'chef' | 'cashier' | 'manager' = 'owner') {
+  return {
+    user: {
+      id: USER_ID,
+      accountId: null,
+      email: 'cashier@example.com',
+      name: 'Cashier',
+      role,
+      tenantId: TENANT_ID,
+      tenantSlug: 'parity-store',
+      tenantName: 'Parity Store',
+      businessType: 'restaurant',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: role === 'owner',
+      mode: 'company' as const,
+    },
+  }
+}
+
+async function seed() {
+  await db.insert(schema.tenants).values({
+    id: TENANT_ID,
+    name: 'Parity Store',
+    slug: 'parity-store',
+    email: 'parity@example.com',
+    currency: 'KWD',
+  })
+  await db.insert(schema.activities).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    name: 'restaurant',
+    businessType: 'restaurant',
+    isDefault: true,
+    isActive: true,
+  })
+  await db.insert(schema.branches).values({
+    id: BRANCH_ID,
+    tenantId: TENANT_ID,
+    activityId: BRANCH_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+    isActive: true,
+  })
+  await db.insert(schema.users).values({
+    id: USER_ID,
+    tenantId: TENANT_ID,
+    email: 'cashier@example.com',
+    passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+    fullName: 'Cashier',
+    role: 'owner',
+  })
+  await db.insert(schema.warehouses).values({
+    id: WAREHOUSE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    name: 'Main',
+    code: 'MAIN',
+    isDefault: true,
+  })
+  await db.insert(schema.costCenters).values({
+    id: COST_CENTER_ID,
+    tenantId: TENANT_ID,
+    name: 'Main register',
+    isGroup: false,
+    isActive: true,
+  })
+  await db.insert(schema.posProfiles).values({
+    id: POS_PROFILE_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    name: 'Main POS',
+    warehouseId: WAREHOUSE_ID,
+    allowRateChange: true,
+    allowDiscountChange: true,
+    maxDiscountPercent: '100',
+    // B9 (MEDIUM-6): the register of the shift carries a cost center, so the
+    // parity of the two paths covers the cost center of the voucher.
+    costCenterId: COST_CENTER_ID,
+  })
+  await db.insert(schema.posProfileUsers).values({
+    tenantId: TENANT_ID,
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+  })
+  await db.insert(schema.customers).values({
+    id: CUSTOMER_ID,
+    tenantId: TENANT_ID,
+    name: 'Guest',
+    balance: '0.000',
+  })
+  await db.insert(schema.items).values({
+    id: ITEM_ID,
+    tenantId: TENANT_ID,
+    name: CART.name,
+    sku: 'SHW-1',
+    sellingPrice: '3.500',
+    costPrice: '1.500',
+    trackStock: true,
+    trackSerialNumbers: false,
+  })
+  await db.insert(schema.warehouseStock).values({
+    tenantId: TENANT_ID,
+    warehouseId: WAREHOUSE_ID,
+    itemId: ITEM_ID,
+    currentStock: '100.000',
+    minStock: '0',
+  })
+  await db.insert(schema.fiscalYears).values({
+    id: FISCAL_YEAR_ID,
+    tenantId: TENANT_ID,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+    isClosed: false,
+  })
+  await db.insert(schema.chartOfAccounts).values([
+    { id: ACCOUNTS.receivable, tenantId: TENANT_ID, currency: 'KWD', name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+    { id: ACCOUNTS.income, tenantId: TENANT_ID, currency: 'KWD', name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+    { id: ACCOUNTS.cash, tenantId: TENANT_ID, currency: 'KWD', name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+    { id: ACCOUNTS.bank, tenantId: TENANT_ID, currency: 'KWD', name: 'Bank', accountNumber: '1210', rootType: 'asset', accountType: 'bank' },
+    { id: ACCOUNTS.stock, tenantId: TENANT_ID, currency: 'KWD', name: 'Stock', accountNumber: '1400', rootType: 'asset', accountType: 'stock' },
+    { id: ACCOUNTS.cogs, tenantId: TENANT_ID, currency: 'KWD', name: 'Cost of Goods Sold', accountNumber: '5100', rootType: 'expense', accountType: 'cost_of_goods_sold' },
+    { id: ACCOUNTS.tax, tenantId: TENANT_ID, currency: 'KWD', name: 'Sales Tax Payable', accountNumber: '2110', rootType: 'liability', accountType: 'tax' },
+    { id: ACCOUNTS.payable, tenantId: TENANT_ID, currency: 'KWD', name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
+    { id: ACCOUNTS.advance, tenantId: TENANT_ID, currency: 'KWD', name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+  ])
+  await db.insert(schema.accountingSettings).values({
+    id: SETTINGS_ID,
+    tenantId: TENANT_ID,
+    defaultReceivableAccountId: ACCOUNTS.receivable,
+    defaultIncomeAccountId: ACCOUNTS.income,
+    defaultCashAccountId: ACCOUNTS.cash,
+    defaultBankAccountId: ACCOUNTS.bank,
+    defaultStockAccountId: ACCOUNTS.stock,
+    defaultCOGSAccountId: ACCOUNTS.cogs,
+    defaultTaxAccountId: ACCOUNTS.tax,
+    defaultPayableAccountId: ACCOUNTS.payable,
+    defaultAdvanceReceivedAccountId: ACCOUNTS.advance,
+    currentFiscalYearId: FISCAL_YEAR_ID,
+    autoPostSales: true,
+  })
+  await db.insert(schema.modesOfPayment).values([
+    { tenantId: TENANT_ID, name: 'Cash', type: 'cash', methodKey: 'cash', defaultAccountId: ACCOUNTS.cash, isEnabled: true, sortOrder: 1 },
+    { tenantId: TENANT_ID, name: 'Card', type: 'bank', methodKey: 'card', defaultAccountId: ACCOUNTS.bank, isEnabled: true, sortOrder: 2 },
+    { tenantId: TENANT_ID, name: 'KNET', type: 'bank', methodKey: 'knet', defaultAccountId: ACCOUNTS.bank, isEnabled: true, sortOrder: 3 },
+  ])
+  await db.insert(schema.posOpeningEntries).values({
+    id: SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000001',
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+  await db.insert(schema.posOpeningBalances).values({
+    tenantId: TENANT_ID,
+    openingEntryId: SHIFT_ID,
+    paymentMethod: 'cash',
+    openingAmount: OPENING_CASH,
+  })
+}
+
+/** Every row the two paths wrote about the sale, with the ids left out. */
+async function snapshot() {
+  const movements = await db
+    .select({
+      itemId: schema.stockMovements.itemId,
+      warehouseId: schema.stockMovements.warehouseId,
+      type: schema.stockMovements.type,
+      quantity: schema.stockMovements.quantity,
+      referenceType: schema.stockMovements.referenceType,
+    })
+    .from(schema.stockMovements)
+    .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    .orderBy(schema.stockMovements.itemId)
+
+  const glLines = await db
+    .select({
+      accountId: schema.glEntries.accountId,
+      debit: schema.glEntries.debit,
+      credit: schema.glEntries.credit,
+      voucherType: schema.glEntries.voucherType,
+      costCenterId: schema.glEntries.costCenterId,
+    })
+    .from(schema.glEntries)
+    .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    .orderBy(schema.glEntries.accountId, schema.glEntries.debit, schema.glEntries.credit)
+
+  const stock = await db
+    .select({ itemId: schema.warehouseStock.itemId, currentStock: schema.warehouseStock.currentStock })
+    .from(schema.warehouseStock)
+    .where(eq(schema.warehouseStock.tenantId, TENANT_ID))
+    .orderBy(schema.warehouseStock.itemId)
+
+  const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID)
+  const summary = await computeShiftDrawerSummary({
+    db,
+    tenantId: TENANT_ID,
+    entry: entry!,
+    currency: 'KWD',
+  })
+
+  return {
+    movements: movements.map((row) => ({ ...row, quantity: String(row.quantity) })),
+    glLines: glLines.map((row) => ({ ...row, debit: String(row.debit), credit: String(row.credit) })),
+    stock: stock.map((row) => ({ ...row, currentStock: String(row.currentStock) })),
+    expectedCash: summary.expectedCash,
+    expectedByMethod: summary.expectedByMethod,
+  }
+}
+
+/** The sale of one path, and nothing of the other. */
+async function resetSales() {
+  // The order and the sale point at each other, so both links are cut first.
+  await db.update(schema.sales).set({ restaurantOrderId: null }).where(eq(schema.sales.tenantId, TENANT_ID))
+  await db.update(schema.restaurantOrders).set({ saleId: null }).where(eq(schema.restaurantOrders.tenantId, TENANT_ID))
+  await db.delete(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.tenantId, TENANT_ID))
+  await db.delete(schema.restaurantOrders).where(eq(schema.restaurantOrders.tenantId, TENANT_ID))
+  await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
+  await db.delete(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+  await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
+  // The gift cards and the payment entries point at the invoice: they are
+  // cut before it.
+  await db.delete(schema.giftCards).where(eq(schema.giftCards.tenantId, TENANT_ID))
+  await db.delete(schema.paymentEntryReferences).where(eq(schema.paymentEntryReferences.tenantId, TENANT_ID))
+  await db.delete(schema.paymentEntries).where(eq(schema.paymentEntries.tenantId, TENANT_ID))
+  await db.delete(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+  await db.delete(schema.stockMovements).where(eq(schema.stockMovements.tenantId, TENANT_ID))
+  await db.update(schema.warehouseStock).set({ currentStock: '100.000' }).where(eq(schema.warehouseStock.tenantId, TENANT_ID))
+  // The recipe of the ingredient is written by the test that needs it and is
+  // gone again here, so the stock of the ingredient never leaks into another
+  // test of the file.
+  await db.delete(schema.recipeIngredients).where(eq(schema.recipeIngredients.tenantId, TENANT_ID))
+  await db.delete(schema.recipes).where(eq(schema.recipes.tenantId, TENANT_ID))
+  await db.delete(schema.warehouseStock).where(eq(schema.warehouseStock.itemId, INGREDIENT_ITEM_ID))
+  await db.delete(schema.items).where(eq(schema.items.id, INGREDIENT_ITEM_ID))
+  await db.update(schema.chartOfAccounts).set({ balance: '0.000' }).where(eq(schema.chartOfAccounts.tenantId, TENANT_ID))
+
+  // The shift of the cashier is opened again, and the second shift of the
+  // tests is gone: every test starts with one open shift.
+  await db.delete(schema.posOpeningBalances).where(eq(schema.posOpeningBalances.tenantId, TENANT_ID))
+  await db.delete(schema.posOpeningEntries).where(eq(schema.posOpeningEntries.tenantId, TENANT_ID))
+  await db.insert(schema.posOpeningEntries).values({
+    id: SHIFT_ID,
+    tenantId: TENANT_ID,
+    branchId: BRANCH_ID,
+    entryNumber: 'OPEN-000001',
+    posProfileId: POS_PROFILE_ID,
+    userId: USER_ID,
+    warehouseId: WAREHOUSE_ID,
+    status: 'open',
+    openingTime: new Date('2026-12-01T08:00:00Z'),
+  })
+  await db.insert(schema.posOpeningBalances).values({
+    tenantId: TENANT_ID,
+    openingEntryId: SHIFT_ID,
+    paymentMethod: 'cash',
+    openingAmount: OPENING_CASH,
+  })
+}
+
+/** The same cart paid at the POS, with the tenders the cashier chose. */
+async function settleAtPos(tenders: { method: string; amount: string }[]) {
+  const response = await createSale(new NextRequest('http://localhost/api/sales', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      posOpeningEntryId: SHIFT_ID,
+      cartItems: [{
+        itemId: CART.itemId,
+        name: CART.name,
+        quantity: CART.quantity,
+        unitPrice: CART.unitPrice,
+        discount: 0,
+      }],
+      subtotal: TOTAL,
+      discount: 0,
+      tax: 0,
+      total: TOTAL,
+      payments: tenders,
+    }),
+  }))
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  return body
+}
+
+/** The order of the drawer, with its one line. */
+async function insertDrawerOrder(options: { orderNo?: string; unitPrice?: string } = {}) {
+  await db.insert(schema.restaurantOrders).values({
+    id: ORDER_ID,
+    tenantId: TENANT_ID,
+    orderNo: options.orderNo ?? 'RO-000001',
+    branchId: BRANCH_ID,
+    orderType: 'takeaway',
+    status: 'closed',
+    customerId: CUSTOMER_ID,
+    subtotal: TOTAL,
+    taxAmount: '0.000',
+    tipAmount: '0.000',
+    total: TOTAL,
+    createdBy: USER_ID,
+  })
+  await db.insert(schema.restaurantOrderItems).values({
+    tenantId: TENANT_ID,
+    orderId: ORDER_ID,
+    itemId: CART.itemId,
+    itemName: CART.name,
+    quantity: CART.quantity,
+    unitPrice: options.unitPrice ?? CART.unitPrice,
+    status: 'served',
+  })
+}
+
+/** Settles the order of the drawer with the tenders the cashier chose. */
+async function completeOrderInDrawer(tenders: { method: string; amount: string }[]) {
+  return updateOrder(
+    new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'completed', payments: tenders }),
+    }),
+    { params: Promise.resolve({ id: ORDER_ID }) },
+  )
+}
+
+/** The same cart settled in the Orders drawer, with the tenders the cashier chose. */
+async function settleInDrawer(tenders: { method: string; amount: string }[]) {
+  await insertDrawerOrder()
+
+  const response = await completeOrderInDrawer(tenders)
+  const body = await response.json()
+  expect(response.status).toBe(200)
+  return body
+}
+
+/** The invoice both paths wrote, without the ids. */
+async function saleRow() {
+  const [row] = await db
+    .select({
+      total: schema.sales.total,
+      paymentMethod: schema.sales.paymentMethod,
+      cashTendered: schema.sales.cashTendered,
+      changeAmount: schema.sales.changeAmount,
+      shift: schema.sales.posOpeningEntryId,
+      costCenterId: schema.sales.costCenterId,
+    })
+    .from(schema.sales)
+    .where(eq(schema.sales.tenantId, TENANT_ID))
+
+  return {
+    total: String(row.total),
+    paymentMethod: row.paymentMethod,
+    cashTendered: row.cashTendered === null ? null : String(row.cashTendered),
+    changeAmount: row.changeAmount === null ? null : String(row.changeAmount),
+    shift: row.shift,
+    costCenterId: row.costCenterId,
+  }
+}
+
+/** The stock of the item of the cart, as the database stores it. */
+async function stockOfCartItem() {
+  const [row] = await db
+    .select({ currentStock: schema.warehouseStock.currentStock })
+    .from(schema.warehouseStock)
+    .where(eq(schema.warehouseStock.tenantId, TENANT_ID))
+  return String(row.currentStock)
+}
+
+async function paymentRows() {
+  return db
+    .select({
+      method: schema.payments.method,
+      amount: schema.payments.amount,
+      appliedAmount: schema.payments.appliedAmount,
+      shift: schema.payments.posOpeningEntryId,
+    })
+    .from(schema.payments)
+    .where(eq(schema.payments.tenantId, TENANT_ID))
+    .orderBy(schema.payments.sortOrder)
+}
+
+describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () => {
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    await seed()
+  })
+
+  afterAll(async () => {
+    await closeAllPools()
+  })
+
+  beforeEach(async () => {
+    mockSqlLog.length = 0
+    mockCompanySession = buildSession()
+    await resetSales()
+  })
+
+
+  /**
+   * A return against an invoice whose money was not paid back: the
+   * receivable of the invoice goes down by the amount of the return.
+   */
+  async function insertReturnAgainst(saleId: string, total: string) {
+    await db.insert(schema.sales).values({
+      tenantId: TENANT_ID,
+      invoiceNo: 'RET-000001',
+      branchId: BRANCH_ID,
+      originalBranchId: BRANCH_ID,
+      returnAgainst: saleId,
+      isReturn: true,
+      status: 'completed',
+      subtotal: total,
+      total,
+      paidAmount: '0.000',
+      customerId: CUSTOMER_ID,
+    })
+  }
+
+  /**
+   * The recipe of the cart: two plates of the cart take half a kilogram of
+   * the ingredient out of the stock.
+   */
+  async function seedRecipeOfTheCart() {
+    await db.insert(schema.items).values({
+      id: INGREDIENT_ITEM_ID,
+      tenantId: TENANT_ID,
+      name: 'Tomato',
+      sku: 'TOM-1',
+      sellingPrice: '0.500',
+      costPrice: '0.200',
+      trackStock: true,
+    })
+    await db.insert(schema.warehouseStock).values({
+      tenantId: TENANT_ID,
+      warehouseId: WAREHOUSE_ID,
+      itemId: INGREDIENT_ITEM_ID,
+      currentStock: '100.000',
+      minStock: '0',
+    })
+    await db.insert(schema.recipes).values({
+      id: RECIPE_ID,
+      tenantId: TENANT_ID,
+      itemId: ITEM_ID,
+      name: 'Shawarma Plate',
+      isActive: true,
+    })
+    await db.insert(schema.recipeIngredients).values({
+      tenantId: TENANT_ID,
+      recipeId: RECIPE_ID,
+      ingredientItemId: INGREDIENT_ITEM_ID,
+      quantity: '0.2500',
+      unit: 'kg',
+    })
+  }
+
+  /** The stock of one item, as the database holds it. */
+  async function stockOfItem(itemId: string) {
+    const [row] = await db
+      .select({ currentStock: schema.warehouseStock.currentStock })
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, itemId))
+    return String(row.currentStock)
+  }
+
+  it('moves the same stock, posts the same voucher and leaves the same expected cash as the POS', async () => {
+    await settleAtPos([{ method: 'cash', amount: TOTAL }])
+    const atPos = await snapshot()
+
+    await resetSales()
+    await settleInDrawer([{ method: 'cash', amount: TOTAL }])
+    const inDrawer = await snapshot()
+
+    // The drawer used to post no voucher and to leave the stock untouched.
+    expect(atPos.glLines.length).toBeGreaterThan(0)
+    expect(atPos.movements.length).toBeGreaterThan(0)
+    expect(inDrawer).toEqual(atPos)
+  })
+
+  it('takes nothing out of the cash drawer when the bill is settled on a card', async () => {
+    await settleInDrawer([{ method: 'card', amount: TOTAL }])
+
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID)
+    const summary = await computeShiftDrawerSummary({ db, tenantId: TENANT_ID, entry: entry!, currency: 'KWD' })
+
+    // The opening float is all that is still in the drawer.
+    expect(summary.expectedCash).toBe(OPENING_CASH)
+    expect(summary.expectedByMethod.card).toBe(TOTAL)
+
+    const rows = await paymentRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0].method).toBe('card')
+    expect(String(rows[0].amount)).toBe(TOTAL)
+    // Only a cash row names the shift whose drawer holds it.
+    expect(rows[0].shift).toBeNull()
+  })
+
+  it('records every tender of a split and keeps only the cash in the drawer', async () => {
+    await settleInDrawer([
+      { method: 'cash', amount: '3.000' },
+      { method: 'card', amount: '4.000' },
+    ])
+
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount)])).toEqual([
+      ['cash', '3.000'],
+      ['card', '4.000'],
+    ])
+    expect(rows[0].shift).toBe(SHIFT_ID)
+    expect(rows[1].shift).toBeNull()
+
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID)
+    const summary = await computeShiftDrawerSummary({ db, tenantId: TENANT_ID, entry: entry!, currency: 'KWD' })
+    expect(summary.expectedCash).toBe('13.000')
+    expect(summary.expectedByMethod.card).toBe('4.000')
+  })
+
+  it('refuses a tender list that does not cover the bill', async () => {
+    await db.insert(schema.restaurantOrders).values({
+      id: ORDER_ID,
+      tenantId: TENANT_ID,
+      orderNo: 'RO-000002',
+      branchId: BRANCH_ID,
+      orderType: 'takeaway',
+      status: 'closed',
+      customerId: CUSTOMER_ID,
+      subtotal: TOTAL,
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+      total: TOTAL,
+      createdBy: USER_ID,
+    })
+    await db.insert(schema.restaurantOrderItems).values({
+      tenantId: TENANT_ID,
+      orderId: ORDER_ID,
+      itemId: CART.itemId,
+      itemName: CART.name,
+      quantity: CART.quantity,
+      unitPrice: CART.unitPrice,
+      status: 'served',
+    })
+
+    const response = await updateOrder(
+      new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'completed', payments: [{ method: 'cash', amount: '1.000' }] }),
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) },
+    )
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('TENDERS_DO_NOT_COVER')
+    expect(await paymentRows()).toHaveLength(0)
+  })
+
+  // ── The parity of a mixed tender with change ─────────────────────────────
+
+  it('settles a mixed tender with change exactly like the POS: the rows, the applied amounts, the shift link and the invoice', async () => {
+    const tenders = [
+      { method: 'cash', amount: '5.000' },
+      { method: 'card', amount: '3.000' },
+    ]
+    const readPath = async () => ({
+      figures: await snapshot(),
+      rows: (await paymentRows()).map((row) => ({
+        method: row.method,
+        amount: String(row.amount),
+        applied: row.appliedAmount === null ? null : String(row.appliedAmount),
+        shift: row.shift,
+      })),
+      invoice: await saleRow(),
+    })
+
+    await settleAtPos(tenders)
+    const atPos = await readPath()
+
+    await resetSales()
+    await settleInDrawer(tenders)
+    const inDrawer = await readPath()
+
+    expect(inDrawer).toEqual(atPos)
+
+    // 5.000 in cash and 3.000 on a card for a bill of 7.000: 1.000 comes back
+    // out of the cash, and the invoice carries the two figures of the audit.
+    expect(atPos.invoice.cashTendered).toBe('5.000')
+    expect(atPos.invoice.changeAmount).toBe('1.000')
+    expect(atPos.invoice.shift).toBe(SHIFT_ID)
+    expect(atPos.rows.map((row) => row.method)).toEqual(['cash', 'card'])
+    expect(atPos.rows[0].shift).toBe(SHIFT_ID)
+    expect(atPos.rows[1].shift).toBeNull()
+    // The opening float of 10.000, the cash that stayed in the drawer (5.000
+    // less the 1.000 of change).
+    expect(atPos.figures.expectedCash).toBe('14.000')
+  })
+
+  it('writes nothing when a settle is refused, and the retry settles the bill exactly once', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-000010' })
+
+    const refused = await completeOrderInDrawer([{ method: 'cash', amount: '1.000' }])
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).code).toBe('TENDERS_DO_NOT_COVER')
+    expect(await paymentRows()).toHaveLength(0)
+    expect(await stockOfCartItem()).toBe('100.000')
+
+    const retried = await completeOrderInDrawer([{ method: 'cash', amount: TOTAL }])
+    expect(retried.status).toBe(200)
+
+    expect(await paymentRows()).toHaveLength(1)
+    expect(await stockOfCartItem()).toBe('98.000')
+    const movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    expect(movements).toHaveLength(1)
+  })
+
+  // ── A bill of zero ───────────────────────────────────────────────────────
+
+  it('completes a bill of zero with its stock moves and no payment row', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-000020', unitPrice: '0.000' })
+
+    const response = await completeOrderInDrawer([])
+    expect(response.status).toBe(200)
+
+    expect(await paymentRows()).toHaveLength(0)
+    expect(await stockOfCartItem()).toBe('98.000')
+    const movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    expect(movements).toHaveLength(1)
+    const glLines = await db
+      .select()
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    expect(glLines).toHaveLength(0)
+    expect((await saleRow()).total).toBe('0.000')
+  })
+
+  it('refuses a payment on a bill of zero and writes nothing', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-000021', unitPrice: '0.000' })
+
+    const response = await completeOrderInDrawer([{ method: 'cash', amount: '1.000' }])
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('ZERO_BILL_TENDER')
+    expect(await paymentRows()).toHaveLength(0)
+    expect(await stockOfCartItem()).toBe('100.000')
+  })
+
+  // ── The order of the locks ───────────────────────────────────────────────
+
+  it('locks the shift, then the branch of the open bills, then the order, whatever the tender is', async () => {
+    await settleInDrawer([{ method: 'card', amount: TOTAL }])
+
+    const shiftLock = mockSqlLog.findIndex(
+      (text) => text.includes('"pos_opening_entries"') && /for (share|update)/i.test(text),
+    )
+    const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
+    const orderLock = mockSqlLog.findIndex(
+      (text) => text.includes('"restaurant_orders"') && /for update/i.test(text),
+    )
+
+    expect(shiftLock).toBeGreaterThanOrEqual(0)
+    expect(branchLock).toBeGreaterThan(shiftLock)
+    expect(orderLock).toBeGreaterThan(branchLock)
+  })
+
+  it('locks the row of the item before it inserts the line of the sale', async () => {
+    await settleAtPos([{ method: 'cash', amount: TOTAL }])
+
+    const itemLock = mockSqlLog.findIndex((text) => text.includes('"items"') && /for update/i.test(text))
+    const lineInsert = mockSqlLog.findIndex((text) => /insert into "sale_items"/i.test(text))
+
+    expect(itemLock).toBeGreaterThanOrEqual(0)
+    expect(lineInsert).toBeGreaterThan(itemLock)
+  })
+
+  it('takes the branch lock of the open table bills when the POS invoices a table order', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-000030' })
+
+    const response = await createSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        posOpeningEntryId: SHIFT_ID,
+        restaurantOrderId: ORDER_ID,
+        cartItems: [{
+          itemId: CART.itemId,
+          name: CART.name,
+          quantity: CART.quantity,
+          unitPrice: CART.unitPrice,
+          discount: 0,
+        }],
+        subtotal: TOTAL,
+        discount: 0,
+        tax: 0,
+        total: TOTAL,
+        payments: [{ method: 'cash', amount: TOTAL }],
+      }),
+    }))
+    expect(response.status).toBe(200)
+
+    const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
+    const orderLock = mockSqlLog.findIndex(
+      (text) => text.includes('"restaurant_orders"') && /for update/i.test(text),
+    )
+
+    expect(branchLock).toBeGreaterThanOrEqual(0)
+    expect(orderLock).toBeGreaterThan(branchLock)
+  })
+
+  // ── A table the POS invoiced without collecting the money (HIGH-1) ────────
+
+  /** A table order of the POS: the order carries no lines, its invoice is the sale. */
+  async function insertTableOrder() {
+    await db.insert(schema.restaurantOrders).values({
+      id: ORDER_ID,
+      tenantId: TENANT_ID,
+      orderNo: 'RO-TABLE-1',
+      branchId: BRANCH_ID,
+      orderType: 'dine_in',
+      status: 'open',
+      customerId: CUSTOMER_ID,
+      subtotal: TOTAL,
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+      total: TOTAL,
+      createdBy: USER_ID,
+    })
+  }
+
+  /** The POS invoices the table, with or without the money of the guest. */
+  async function invoiceTableAtPos(payments: { method: string; amount: string }[]) {
+    const response = await createSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        posOpeningEntryId: SHIFT_ID,
+        restaurantOrderId: ORDER_ID,
+        cartItems: [{
+          itemId: CART.itemId,
+          name: CART.name,
+          quantity: CART.quantity,
+          unitPrice: CART.unitPrice,
+          discount: 0,
+        }],
+        subtotal: TOTAL,
+        discount: 0,
+        tax: 0,
+        total: TOTAL,
+        // A table that is put on the account of a customer is invoiced with no
+        // tender at all: the request names no list of payments.
+        ...(payments.length > 0 ? { payments } : {}),
+      }),
+    }))
+    const body = await response.json()
+    if (response.status !== 200) throw new Error(`POS invoice refused: ${JSON.stringify(body)}`)
+
+    const [sale] = await db
+      .select({ id: schema.sales.id, status: schema.sales.status, paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.restaurantOrderId, ORDER_ID))
+    return { ...body, id: sale.id, status: sale.status, paidAmount: String(sale.paidAmount) }
+  }
+
+  /**
+   * The drawer settles the table the POS already invoiced.
+   *
+   * A request that names NO list of tenders (`null`) is the follow-up of the
+   * POS: the order is completed and no money is collected.
+   */
+  async function settleLinkedTableInDrawer(
+    saleId: string,
+    payments: { method: string; amount: string }[] | null,
+  ) {
+    return updateOrder(
+      new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          status: 'completed',
+          skipSaleCreation: true,
+          saleId,
+          ...(payments ? { payments } : {}),
+        }),
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) },
+    )
+  }
+
+  /** The void of an invoice. */
+  async function voidInvoice(saleId: string) {
+    return voidSale(
+      new NextRequest(`http://localhost/api/sales/${saleId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ voidReason: 'test' }),
+      }),
+      { params: Promise.resolve({ id: saleId }) },
+    )
+  }
+
+  /**
+   * A payment entry of the accounting that paid part of an invoice.
+   *
+   * The money of a payment entry is a payment of the invoice, so the drawer
+   * of the invoice must not collect it a second time.
+   */
+  async function payPartOfInvoiceWithPaymentEntry(saleId: string, amount: string) {
+    await db.insert(schema.paymentEntries).values({
+      id: PAYMENT_ENTRY_ID,
+      tenantId: TENANT_ID,
+      entryNumber: 'PE-000001',
+      paymentType: 'receive',
+      postingDate: '2026-12-01',
+      paidAmount: amount,
+      receivedAmount: amount,
+      totalAllocatedAmount: amount,
+      unallocatedAmount: '0.000',
+      writeOffAmount: '0.000',
+      status: 'submitted',
+      createdBy: USER_ID,
+    })
+    await db.insert(schema.paymentEntryReferences).values({
+      id: PAYMENT_ENTRY_REFERENCE_ID,
+      tenantId: TENANT_ID,
+      paymentEntryId: PAYMENT_ENTRY_ID,
+      referenceType: 'sale',
+      referenceId: saleId,
+      totalAmount: amount,
+      outstandingAmount: '0.000',
+      allocatedAmount: amount,
+    })
+  }
+
+  /** A second shift of the cashier: the drawer that receives a later collection. */
+  async function openSecondShift() {
+    await db.insert(schema.posOpeningEntries).values({
+      id: SHIFT_ID_2,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      entryNumber: 'OPEN-000002',
+      posProfileId: POS_PROFILE_ID,
+      userId: USER_ID,
+      warehouseId: WAREHOUSE_ID,
+      status: 'open',
+      openingTime: new Date('2026-12-01T16:00:00Z'),
+    })
+    await db.insert(schema.posOpeningBalances).values({
+      tenantId: TENANT_ID,
+      openingEntryId: SHIFT_ID_2,
+      paymentMethod: 'cash',
+      openingAmount: '0.000',
+    })
+  }
+
+  async function openBillIds() {
+    return (await loadOpenTableBills(db, TENANT_ID, BRANCH_ID)).map((bill) => bill.id)
+  }
+
+  it('collects the money the invoice of the table still owes when the drawer settles it', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+    expect(invoice.status).toBe('pending')
+
+    // The table owes its money: an invoice nobody paid is an open bill.
+    expect(await openBillIds()).toContain(ORDER_ID)
+
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: TOTAL }])
+    expect(response.status).toBe(200)
+
+    // The tender the cashier chose is recorded on the invoice of the table, in
+    // the drawer of the shift.
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount), row.shift])).toEqual([
+      ['cash', TOTAL, SHIFT_ID],
+    ])
+
+    const [sale] = await db
+      .select({ status: schema.sales.status, paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+    expect(String(sale.paidAmount)).toBe(TOTAL)
+
+    // The money reached the drawer, and the ledger carries the payment.
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID)
+    const summary = await computeShiftDrawerSummary({ db, tenantId: TENANT_ID, entry: entry!, currency: 'KWD' })
+    expect(summary.expectedCash).toBe('17.000')
+
+    const paymentLines = await db
+      .select({
+        accountId: schema.glEntries.accountId,
+        debit: schema.glEntries.debit,
+        credit: schema.glEntries.credit,
+        voucherType: schema.glEntries.voucherType,
+      })
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.voucherType, 'payment'))
+    expect(paymentLines.map((line) => [line.accountId, String(line.debit), String(line.credit)])).toEqual([
+      [ACCOUNTS.cash, TOTAL, '0.000'],
+      [ACCOUNTS.receivable, '0.000', TOTAL],
+    ])
+
+    // The table is settled only now.
+    expect(await openBillIds()).not.toContain(ORDER_ID)
+  })
+
+  it('refuses to settle a table whose invoice still owes when the settle takes no payment', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    const response = await settleLinkedTableInDrawer(invoice.id, [])
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('INVOICE_STILL_OWES')
+
+    expect(await paymentRows()).toHaveLength(0)
+    expect(await openBillIds()).toContain(ORDER_ID)
+  })
+
+  // ── The branch lock of the writers of the invoice state (HIGH-2) ──────────
+
+  it('takes the branch lock before the row of the invoice when a sale of a table is voided', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    expect(await openBillIds()).not.toContain(ORDER_ID)
+
+    mockSqlLog.length = 0
+    const response = await voidSale(
+      new NextRequest(`http://localhost/api/sales/${invoice.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ voidReason: 'test' }),
+      }),
+      { params: Promise.resolve({ id: invoice.id }) },
+    )
+    expect(response.status).toBe(200)
+
+    const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
+    const saleLock = mockSqlLog.findIndex(
+      (text) => text.includes('"sales"') && /for update/i.test(text),
+    )
+    expect(branchLock).toBeGreaterThanOrEqual(0)
+    expect(saleLock).toBeGreaterThan(branchLock)
+
+    // The invoice no longer settles the table: the table is an open bill again.
+    expect(await openBillIds()).toContain(ORDER_ID)
+  })
+
+  it('takes the branch lock before the row of the invoice when a later collection settles it', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+    expect(await openBillIds()).toContain(ORDER_ID)
+
+    mockSqlLog.length = 0
+    const response = await collectOnInvoice(
+      new NextRequest(`http://localhost/api/sales/${invoice.id}/payments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: 7, method: 'cash' }),
+      }),
+      { params: Promise.resolve({ id: invoice.id }) },
+    )
+    expect(response.status).toBe(200)
+
+    const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
+    const saleLock = mockSqlLog.findIndex(
+      (text) => text.includes('"sales"') && /for update/i.test(text),
+    )
+    expect(branchLock).toBeGreaterThanOrEqual(0)
+    expect(saleLock).toBeGreaterThan(branchLock)
+
+    expect(await openBillIds()).not.toContain(ORDER_ID)
+  })
+
+  // ── The order of the locks when the shift is discovered late (HIGH-3) ─────
+
+  it('locks the shift before the branch lock when the POS sale names no shift', async () => {
+    await insertTableOrder()
+
+    const response = await createSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        restaurantOrderId: ORDER_ID,
+        cartItems: [{
+          itemId: CART.itemId,
+          name: CART.name,
+          quantity: CART.quantity,
+          unitPrice: CART.unitPrice,
+          discount: 0,
+        }],
+        subtotal: TOTAL,
+        discount: 0,
+        tax: 0,
+        total: TOTAL,
+        payments: [{ method: 'cash', amount: TOTAL }],
+      }),
+    }))
+    expect(response.status).toBe(200)
+
+    const shiftLock = mockSqlLog.findIndex(
+      (text) => text.includes('"pos_opening_entries"') && /for (share|update)/i.test(text),
+    )
+    const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
+    const orderLock = mockSqlLog.findIndex(
+      (text) => text.includes('"restaurant_orders"') && /for update/i.test(text),
+    )
+
+    expect(shiftLock).toBeGreaterThanOrEqual(0)
+    expect(branchLock).toBeGreaterThan(shiftLock)
+    expect(orderLock).toBeGreaterThan(branchLock)
+  })
+
+  // ── The retry of the POS ─────────────────────────────────────────────────
+
+  it('writes nothing when the POS sale is refused, and the retry settles the bill exactly once', async () => {
+    const refused = await createSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        posOpeningEntryId: SHIFT_ID,
+        cartItems: [{
+          itemId: CART.itemId,
+          name: CART.name,
+          quantity: CART.quantity,
+          unitPrice: CART.unitPrice,
+          discount: 0,
+        }],
+        subtotal: TOTAL,
+        discount: 0,
+        tax: 0,
+        total: TOTAL,
+        payments: [{ method: 'cash', amount: '1.000' }],
+      }),
+    }))
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).code).toBe('TENDERS_DO_NOT_COVER')
+    expect(await paymentRows()).toHaveLength(0)
+    expect(await stockOfCartItem()).toBe('100.000')
+
+    await settleAtPos([{ method: 'cash', amount: TOTAL }])
+
+    expect(await paymentRows()).toHaveLength(1)
+    expect(await stockOfCartItem()).toBe('98.000')
+    const movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    expect(movements).toHaveLength(1)
+    const vouchers = await db
+      .select({ voucherId: schema.glEntries.voucherId })
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    expect(new Set(vouchers.map((row) => row.voucherId)).size).toBe(1)
+  })
+
+  it('settles a table a second time without a second payment, a second stock move or a second voucher', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-000040' })
+
+    const first = await completeOrderInDrawer([{ method: 'cash', amount: TOTAL }])
+    expect(first.status).toBe(200)
+
+    const second = await completeOrderInDrawer([{ method: 'cash', amount: TOTAL }])
+    expect(second.status).toBe(200)
+
+    expect(await paymentRows()).toHaveLength(1)
+    expect(await stockOfCartItem()).toBe('98.000')
+    const movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    expect(movements).toHaveLength(1)
+
+    // The replay writes no second voucher: the ledger carries exactly the
+    // lines of the first settle (fix round 3, item 11).
+    const glLines = await db
+      .select({
+        accountId: schema.glEntries.accountId,
+        debit: schema.glEntries.debit,
+        credit: schema.glEntries.credit,
+        voucherType: schema.glEntries.voucherType,
+      })
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.tenantId, TENANT_ID))
+      .orderBy(schema.glEntries.accountId)
+    expect(glLines.length).toBeGreaterThan(0)
+    expect(new Set(glLines.map((line) => line.voucherType)).size).toBe(1)
+    // The cash of the drawer is booked once.
+    expect(glLines.filter((line) => line.accountId === ACCOUNTS.cash)).toHaveLength(1)
+  })
+
+  // ── Fix round 3 (HIGH-1): the completion and the collection are two things ──
+
+  it('completes the order of a table on the account of a customer without collecting any money (HIGH-1)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+    expect(invoice.status).toBe('pending')
+
+    // The follow-up of the POS: the order is completed and the request names
+    // NO list of tenders. The absence of a tender is not a tender of cash.
+    const response = await settleLinkedTableInDrawer(invoice.id, null)
+    expect(response.status).toBe(200)
+
+    const [order] = await db
+      .select({ status: schema.restaurantOrders.status })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(order.status).toBe('completed')
+
+    // No money was collected: the table still owes its money.
+    expect(await paymentRows()).toHaveLength(0)
+    const [sale] = await db
+      .select({ status: schema.sales.status, paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('pending')
+    expect(String(sale.paidAmount)).toBe('0.000')
+
+    // And the table is still an open bill of the branch.
+    expect(await openBillIds()).toContain(ORDER_ID)
+  })
+
+  // ── Fix round 3 (HIGH-2): the money of the invoice is read once ───────────
+
+  it('collects only what the invoice still owes when the accounting paid part of it (HIGH-2)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+    await payPartOfInvoiceWithPaymentEntry(invoice.id, '3.000')
+
+    // The invoice owes 4.000, not 7.000: the payment entry of the accounting
+    // is a payment of the invoice.
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: '4.000' }])
+    expect(response.status).toBe(200)
+
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount)])).toEqual([['cash', '4.000']])
+
+    const [sale] = await db
+      .select({ status: schema.sales.status, paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+    expect(String(sale.paidAmount)).toBe(TOTAL)
+  })
+
+  it('locks the invoice row before it reads the money of it (HIGH-2)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    mockSqlLog.length = 0
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: TOTAL }])
+    expect(response.status).toBe(200)
+
+    const invoiceLock = mockSqlLog.findIndex(
+      (text) => text.includes('"sales"') && /for update/i.test(text),
+    )
+    const moneyRead = mockSqlLog.findIndex(
+      (text) => text.includes('"payments"') && /select/i.test(text),
+    )
+
+    expect(invoiceLock).toBeGreaterThanOrEqual(0)
+    expect(moneyRead).toBeGreaterThan(invoiceLock)
+  })
+
+  // ── Fix round 3 (HIGH-3): the net cash of the collection ─────────────────
+
+  it('keeps the net cash of a collection in the drawer of the shift that received it (HIGH-3)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    // The shift of the invoice closes: the collection happens in the next
+    // shift of the same cashier.
+    await db
+      .update(schema.posOpeningEntries)
+      .set({ status: 'closed' })
+      .where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+    await openSecondShift()
+
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: '10.000' }])
+    expect(response.status).toBe(200)
+
+    // The change of 3.000 was given back, so the drawer of the shift that
+    // received the collection keeps the net: 7.000, the figure the ledger
+    // books.
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID_2)
+    const summary = await computeShiftDrawerSummary({
+      db,
+      tenantId: TENANT_ID,
+      entry: entry!,
+      currency: 'KWD',
+    })
+    expect(summary.expectedCash).toBe('7.000')
+
+    // The invoice carries the cash and the change of the collection.
+    const [sale] = await db
+      .select({
+        cashTendered: schema.sales.cashTendered,
+        changeAmount: schema.sales.changeAmount,
+      })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(String(sale.cashTendered)).toBe('10.000')
+    expect(String(sale.changeAmount)).toBe('3.000')
+  })
+
+  // ── Fix round 3 (HIGH-4): the permission of the collection ────────────────
+
+  it('refuses the collection of the balance of an invoice when the person may not create a sale (HIGH-4)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    // A chef runs the kitchen of the restaurant, but does not collect money.
+    mockCompanySession = buildSession('chef')
+
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'card', amount: TOTAL }])
+    expect(response.status).toBe(403)
+    expect((await response.json()).code).toBe('INSUFFICIENT_PERMISSIONS')
+
+    // Nothing was written.
+    expect(await paymentRows()).toHaveLength(0)
+    const [sale] = await db
+      .select({ status: schema.sales.status })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('pending')
+  })
+
+  // ── Fix round 3 (HIGH-5): the order of the locks of the ledger ────────────
+
+  it('locks the accounts of the voucher in the order of their ids (HIGH-5)', async () => {
+    await settleInDrawer([{ method: 'cash', amount: TOTAL }])
+
+    const accountLock = mockSqlLog.findIndex(
+      (text) => text.includes('"chart_of_accounts"') && /for (no key )?update/i.test(text),
+    )
+    expect(accountLock).toBeGreaterThanOrEqual(0)
+    expect(mockSqlLog[accountLock]).toMatch(/order by/i)
+    expect(mockSqlLog[accountLock]).toMatch(/"chart_of_accounts"\."id" asc/i)
+  })
+
+  // ── Fix round 3 (HIGH-6): the gift cards of a voided invoice ─────────────
+
+  it('deactivates the gift cards of a voided invoice (HIGH-6)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    await db.insert(schema.giftCards).values({
+      id: GIFT_CARD_ID,
+      tenantId: TENANT_ID,
+      cardNumber: 'GC-TEST-1',
+      initialBalance: '5.000',
+      currentBalance: '5.000',
+      status: 'active',
+      purchaseSaleId: invoice.id,
+    })
+
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(200)
+
+    const [card] = await db
+      .select({ status: schema.giftCards.status })
+      .from(schema.giftCards)
+      .where(eq(schema.giftCards.id, GIFT_CARD_ID))
+    expect(card.status).toBe('inactive')
+  })
+
+  it('refuses the void of an invoice whose gift card was already spent (HIGH-6)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+    await db.insert(schema.giftCards).values({
+      id: GIFT_CARD_ID,
+      tenantId: TENANT_ID,
+      cardNumber: 'GC-TEST-2',
+      initialBalance: '5.000',
+      currentBalance: '1.000',
+      status: 'active',
+      purchaseSaleId: invoice.id,
+    })
+
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('GIFT_CARD_SPENT')
+
+    // Nothing was written: the invoice is not void.
+    const [sale] = await db
+      .select({ status: schema.sales.status })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+    const [card] = await db
+      .select({ status: schema.giftCards.status })
+      .from(schema.giftCards)
+      .where(eq(schema.giftCards.id, GIFT_CARD_ID))
+    expect(card.status).toBe('active')
+  })
+
+  // ── Fix round 3 (MEDIUM): the void of the invoice of a table ─────────────
+
+  it('reopens the order of a voided invoice so the table can be invoiced again (MEDIUM)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+
+    // The POS completes the order of the table it invoiced.
+    const completion = await settleLinkedTableInDrawer(invoice.id, null)
+    expect(completion.status).toBe(200)
+    const [completed] = await db
+      .select({ status: schema.restaurantOrders.status, saleId: schema.restaurantOrders.saleId })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(completed.status).toBe('completed')
+    expect(completed.saleId).toBe(invoice.id)
+
+    // The invoice is void: the table owes its money again, and the order is
+    // reopened and unlinked so it can be invoiced again.
+    const response = await voidInvoice(invoice.id)
+    expect(response.status).toBe(200)
+
+    const [reopened] = await db
+      .select({ status: schema.restaurantOrders.status, saleId: schema.restaurantOrders.saleId })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(reopened.status).toBe('closed')
+    expect(reopened.saleId).toBeNull()
+  })
+
+  // ── Fix round 3 (R2 HIGH-2): the branch lock of every writer ─────────────
+
+  it('takes the branch lock before the accounting changes the payment state of an invoice (R2 HIGH-2)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+    await payPartOfInvoiceWithPaymentEntry(invoice.id, '3.000')
+
+    mockSqlLog.length = 0
+    const response = await cancelPaymentEntry(
+      new NextRequest(`http://localhost/api/accounting/payment-entries/${PAYMENT_ENTRY_ID}/cancel`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cancellationReason: 'test' }),
+      }),
+      { params: Promise.resolve({ id: PAYMENT_ENTRY_ID }) },
+    )
+    expect(response.status).toBe(200)
+
+    const branchLock = mockSqlLog.findIndex((text) => text.includes('pg_advisory_xact_lock'))
+    const saleUpdate = mockSqlLog.findIndex((text) => /update "sales"/i.test(text))
+    expect(branchLock).toBeGreaterThanOrEqual(0)
+    expect(saleUpdate).toBeGreaterThan(branchLock)
+  })
+
+  // ── Fix round 3 (R2 HIGH-1): the balance of a completed table ─────────────
+
+  it('counts a completed table whose invoice is not paid as an open bill (R2 HIGH-1)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    const completion = await settleLinkedTableInDrawer(invoice.id, null)
+    expect(completion.status).toBe(200)
+
+    // The order is completed, but its invoice is not paid: the money the
+    // table owes is still an open bill of the branch.
+    expect(await openBillIds()).toContain(ORDER_ID)
+  })
+
+  it('collects the balance of a table that is already completed (R2 HIGH-1)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    const completion = await settleLinkedTableInDrawer(invoice.id, null)
+    expect(completion.status).toBe(200)
+    expect(await openBillIds()).toContain(ORDER_ID)
+
+    // The cashier collects the balance of the table from the drawer.
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: TOTAL }])
+    expect(response.status).toBe(200)
+
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount), row.shift])).toEqual([
+      ['cash', TOTAL, SHIFT_ID],
+    ])
+    const [sale] = await db
+      .select({ status: schema.sales.status })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+    expect(await openBillIds()).not.toContain(ORDER_ID)
+  })
+
+  // ── Fix round 4 (item 1): the money the header of the invoice carried ────
+
+  it('pins the money the header of the invoice carried and adds it to the money the collection applied (item 1)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    // The invoice was paid 3.000 before the tenders existed: the money lives
+    // on its header and no payment row carries it.
+    await db.update(schema.sales)
+      .set({ paidAmount: '3.000', paymentMethod: 'cash' })
+      .where(eq(schema.sales.id, invoice.id))
+
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: '4.000' }])
+    expect(response.status).toBe(200)
+
+    const rows = await db
+      .select({
+        method: schema.payments.method,
+        amount: schema.payments.amount,
+        appliedAmount: schema.payments.appliedAmount,
+        reference: schema.payments.reference,
+        receivedBy: schema.payments.receivedBy,
+      })
+      .from(schema.payments)
+      .where(eq(schema.payments.tenantId, TENANT_ID))
+      .orderBy(schema.payments.sortOrder)
+
+    // The money of the header became a row of its own, before the row of the
+    // collection: the header never carries it again. The row is a row of the
+    // system (it has no receiver), so a receipt of a cashier that carries the
+    // same words is never confused with it.
+    expect(
+      rows.map((row) => [
+        row.method,
+        String(row.amount),
+        String(row.appliedAmount),
+        row.reference,
+        row.receivedBy,
+      ]),
+    ).toEqual([
+      ['cash', '3.000', '3.000', LEGACY_HEADER_REFERENCE, null],
+      ['cash', '4.000', '4.000', null, USER_ID],
+    ])
+
+    // The header carries what was paid for the invoice: the 3.000 of the
+    // header and the 4.000 of the collection.
+    const [sale] = await db
+      .select({ paidAmount: schema.sales.paidAmount, status: schema.sales.status })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+    expect(String(sale.paidAmount)).toBe('7.000')
+  })
+
+  it('never writes the total of the invoice as the money that was paid when a return took the receivable down (item 1)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    // A return of 3.000 that was not paid back in money: the receivable of
+    // the invoice goes down, and the invoice owes 4.000.
+    await insertReturnAgainst(invoice.id, '3.000')
+
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: '4.000' }])
+    expect(response.status).toBe(200)
+
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount)])).toEqual([['cash', '4.000']])
+
+    // The money that was paid is the 4.000 of the collection and not the
+    // 7.000 of the invoice: the 3.000 of the return was never paid.
+    const [sale] = await db
+      .select({ paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(String(sale.paidAmount)).toBe('4.000')
+  })
+
+  // ── Fix round 4 (item 2): the net cash of the collection ─────────────────
+
+  it('keeps the net of the collection in the drawer of the shift that holds the row, when the invoice was paid part by the accounting (item 2)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    // The accounting paid 3.000 of the invoice: the invoice owes 4.000.
+    await payPartOfInvoiceWithPaymentEntry(invoice.id, '3.000')
+
+    // The cashier hands over 10.000 and gets 6.000 back.
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: '10.000' }])
+    expect(response.status).toBe(200)
+
+    const [sale] = await db
+      .select({ cashTendered: schema.sales.cashTendered, changeAmount: schema.sales.changeAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(String(sale.cashTendered)).toBe('10.000')
+    expect(String(sale.changeAmount)).toBe('6.000')
+
+    // The drawer of the shift that holds the row of the collection keeps the
+    // NET of the receipt: 4.000, the figure the next shift keeps too. The
+    // money of the payment entry never went through a drawer.
+    const entry = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID)
+    const summary = await computeShiftDrawerSummary({
+      db,
+      tenantId: TENANT_ID,
+      entry: entry!,
+      currency: 'KWD',
+    })
+    expect(summary.expectedCash).toBe('14.000')
+  })
+
+  it('keeps the net of the collection the same in the shift of the invoice and in the shift that collects it (item 2)', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+
+    // The accounting paid 3.000 of the invoice: the invoice owes 4.000.
+    await payPartOfInvoiceWithPaymentEntry(invoice.id, '3.000')
+
+    // The shift of the invoice closes: the collection happens in the next
+    // shift of the same cashier.
+    await db
+      .update(schema.posOpeningEntries)
+      .set({ status: 'closed' })
+      .where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+    await openSecondShift()
+
+    // The cashier hands over 10.000 and gets 6.000 back.
+    const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'cash', amount: '10.000' }])
+    expect(response.status).toBe(200)
+
+    // The shift that collects it keeps the net of the receipt: 4.000.
+    const next = await loadShiftDrawerEntry(db, TENANT_ID, SHIFT_ID_2)
+    const nextSummary = await computeShiftDrawerSummary({
+      db,
+      tenantId: TENANT_ID,
+      entry: next!,
+      currency: 'KWD',
+    })
+    expect(nextSummary.expectedCash).toBe('4.000')
+  })
+
+  // ── Fix round 4 (item 3): the lock of the accounts of the ledger ─────────
+
+  it('locks the accounts of the voucher with NO KEY UPDATE, so a draft of the journal never waits for a voucher (item 3)', async () => {
+    await settleInDrawer([{ method: 'cash', amount: TOTAL }])
+
+    const accountLock = mockSqlLog.findIndex(
+      (text) => text.includes('"chart_of_accounts"') && /for no key update/i.test(text),
+    )
+    expect(accountLock).toBeGreaterThanOrEqual(0)
+    expect(mockSqlLog[accountLock]).toMatch(/order by/i)
+    expect(mockSqlLog[accountLock]).toMatch(/"chart_of_accounts"."id" asc/i)
+  })
+
+  // ── Fix round 4 (item 5): the ingredients of a table that is settled again ─
+
+  it('deducts the ingredients of the recipe of an order once, even when its invoice is voided and the order is settled again (item 5)', async () => {
+    await seedRecipeOfTheCart()
+
+    await settleInDrawer([{ method: 'cash', amount: TOTAL }])
+
+    // The ingredient of the recipe left the stock when the order was
+    // completed: two plates take half a kilogram of it.
+    expect(await stockOfItem(INGREDIENT_ITEM_ID)).toBe('99.500')
+
+    const [order] = await db
+      .select({ saleId: schema.restaurantOrders.saleId })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(order.saleId).not.toBeNull()
+
+    // The invoice of the order is void: the table is reopened and it can be
+    // invoiced again.
+    const voided = await voidInvoice(order.saleId!)
+    expect(voided.status).toBe(200)
+
+    // The table is settled again.
+    const settled = await completeOrderInDrawer([{ method: 'cash', amount: TOTAL }])
+    expect(settled.status).toBe(200)
+
+    // The ingredients are taken out of the stock ONCE: the order was sold
+    // once, the void of the invoice sold nothing, and the second settle did
+    // not take the ingredients out a second time.
+    expect(await stockOfItem(INGREDIENT_ITEM_ID)).toBe('99.500')
+    const movements = await db
+      .select({ id: schema.stockMovements.id })
+      .from(schema.stockMovements)
+      .where(and(
+        eq(schema.stockMovements.tenantId, TENANT_ID),
+        eq(schema.stockMovements.referenceType, 'restaurant_order'),
+      ))
+    expect(movements).toHaveLength(1)
+  })
+
+  // ── Fix round 4 (item 6): the replay of a request with its key ───────────
+
+  it('replays a request with the same Idempotency-Key without a second stock move, a second payment, a second voucher or a second drawer (item 6)', async () => {
+    const key = '3f2b1a00-1111-4222-8333-444455556666'
+    const body = {
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      posOpeningEntryId: SHIFT_ID,
+      cartItems: [{
+        itemId: CART.itemId,
+        name: CART.name,
+        quantity: CART.quantity,
+        unitPrice: CART.unitPrice,
+        discount: 0,
+      }],
+      subtotal: TOTAL,
+      discount: 0,
+      tax: 0,
+      total: TOTAL,
+      payments: [{ method: 'cash', amount: TOTAL }],
+    }
+    const request = () => new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify(body),
+    })
+
+    const first = await createSale(request())
+    expect(first.status).toBe(200)
+    const before = await snapshot()
+
+    // The very same request with the very same key is answered with the
+    // answer of the first one, and it writes nothing.
+    const second = await createSale(request())
+    expect(second.status).toBe(200)
+    expect(second.headers.get('Idempotent-Replay')).toBe('true')
+
+    // The stock, the payment rows, the ledger and the drawer of the shift are
+    // the ones of the first request.
+    expect(await snapshot()).toEqual(before)
+    expect(await paymentRows()).toHaveLength(1)
+    const sales = await db
+      .select({ id: schema.sales.id })
+      .from(schema.sales)
+      .where(eq(schema.sales.tenantId, TENANT_ID))
+    expect(sales).toHaveLength(1)
+  })
+})
