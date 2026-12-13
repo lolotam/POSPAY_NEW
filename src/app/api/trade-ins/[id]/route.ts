@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { tradeInVehicles, vehicleInventory, warehouses } from '@/lib/db/schema'
-import { eq, and, inArray } from 'drizzle-orm'
+import { tradeInVehicles, vehicleInventory, vehicleMakes, vehicleModels, warehouses } from '@/lib/db/schema'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -146,7 +146,26 @@ export async function PUT(
           updateData.status = status
 
           // When trade-in is accepted and added to inventory, create a vehicleInventory record
-          if (status === 'added_to_inventory') {
+          if (status === 'added_to_inventory' && !current.addedToInventoryId) {
+            const tradeInMake = make ?? current.make
+            const tradeInModel = model ?? current.model
+            const catalogMatches = tradeInMake && tradeInModel
+              ? await tx
+                  .select({ makeId: vehicleMakes.id, modelId: vehicleModels.id })
+                  .from(vehicleMakes)
+                  .innerJoin(vehicleModels, eq(vehicleModels.makeId, vehicleMakes.id))
+                  .where(and(
+                    sql`lower(${vehicleMakes.name}) = lower(${tradeInMake.trim()})`,
+                    sql`lower(${vehicleModels.name}) = lower(${tradeInModel.trim()})`,
+                  ))
+                  .limit(2)
+              : []
+            if (catalogMatches.length !== 1) {
+              return NextResponse.json({
+                error: `Make/model not found in the catalog: ${tradeInMake ?? ''} / ${tradeInModel ?? ''}`,
+              }, { status: 400 })
+            }
+
             const tradeInVin = vin ? vin.trim().toUpperCase() : current.vin
             const tradeInYear = year ?? current.year
             const tradeInMileage = mileage ?? current.mileage
@@ -160,6 +179,7 @@ export async function PUT(
 
             const [newInventory] = await tx.insert(vehicleInventory).values({
               tenantId: session.user.tenantId,
+              ...catalogMatches[0],
               vin: tradeInVin || null,
               year: tradeInYear,
               condition: tradeInCondition,
@@ -187,6 +207,8 @@ export async function PUT(
 
         return updated
       })
+
+      if (result instanceof NextResponse) return result
 
       // Broadcast the trade-in change to connected clients
       logAndBroadcast(session.user.tenantId, 'trade-in', 'updated', id)

@@ -14,6 +14,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { vehicleNameFields } from '@/lib/dealership/vehicle-names'
 import { nextCounterNumber } from '@/lib/db/document-number'
+import { lockVehicleStockNumbers, stockNumberExists } from '@/lib/dealership/stock-number'
 
 // GET all vehicle inventory for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -141,16 +142,6 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
-      // Check for duplicate stock number within tenant (RLS scopes the query)
-      if (stockNo) {
-        const existingStockNo = await db.query.vehicleInventory.findFirst({
-          where: eq(vehicleInventory.stockNo, stockNo.trim()),
-        })
-        if (existingStockNo) {
-          return NextResponse.json({ error: 'A vehicle with this stock number already exists' }, { status: 400 })
-        }
-      }
-
       // Check for duplicate VIN within tenant (RLS scopes the query)
       if (vin) {
         const existingVin = await db.query.vehicleInventory.findFirst({
@@ -175,12 +166,25 @@ export async function POST(request: NextRequest) {
         : []
       requireBranchAccess(scopeOf(session!), vehicleWarehouse?.branchId ?? null)
 
-      // An empty stock number is generated here, inside the same transaction
-      // as the insert: the number is unique per company (the counter row is
-      // per company, not per branch).
-      const finalStockNo = stockNo
-        ? stockNo.trim()
-        : await nextCounterNumber(db, session!.user.tenantId, 'STK')
+      const tenantId = session!.user.tenantId
+      await lockVehicleStockNumbers(db, tenantId)
+      let finalStockNo = stockNo
+      if (finalStockNo) {
+        if (await stockNumberExists(db, tenantId, finalStockNo)) {
+          return NextResponse.json({ error: 'A vehicle with this stock number already exists' }, { status: 400 })
+        }
+      } else {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const candidate = await nextCounterNumber(db, tenantId, 'STK')
+          if (!(await stockNumberExists(db, tenantId, candidate))) {
+            finalStockNo = candidate
+            break
+          }
+        }
+        if (!finalStockNo) {
+          return NextResponse.json({ error: 'Could not allocate an unused stock number' }, { status: 409 })
+        }
+      }
 
       const [newVehicle] = await db.insert(vehicleInventory).values({
         tenantId: session!.user.tenantId,

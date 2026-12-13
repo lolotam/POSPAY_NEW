@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
-import { vehicleImports } from '@/lib/db/schema'
+import { vehicleImports, vehicleInventory, vehicleMakes, vehicleModels } from '@/lib/db/schema'
 import { eq, and, or, ilike, desc, sql, type SQL } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -13,6 +13,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleImportsListSchema, createVehicleImportSchema } from '@/lib/validation/schemas/vehicles'
 import { MoneyRangeError, MoneyScaleError } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { vehicleNameFields } from '@/lib/dealership/vehicle-names'
 import { ImportTaxValidationError } from '@/lib/dealership/import-tax-calculator'
 import {
   deriveVehicleImportAmounts,
@@ -70,20 +71,39 @@ export async function GET(request: NextRequest) {
       const offset = all ? undefined : (page - 1) * pageSize
 
       const result = await db
-        .select()
+        .select({
+          record: vehicleImports,
+          makeName: vehicleMakes.name,
+          modelName: vehicleModels.name,
+          stockNo: vehicleInventory.stockNo,
+          year: vehicleInventory.year,
+        })
         .from(vehicleImports)
+        .leftJoin(vehicleInventory, and(
+          eq(vehicleImports.vehicleInventoryId, vehicleInventory.id),
+          eq(vehicleImports.tenantId, vehicleInventory.tenantId),
+        ))
+        .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
+        .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .where(whereClause)
         .orderBy(desc(vehicleImports.createdAt))
         .limit(limit)
         .offset(offset ?? 0)
 
+      const data = result.map(({ record, makeName, modelName, stockNo, year }) => ({
+        ...record,
+        ...vehicleNameFields({ makeName, modelName }),
+        stockNo,
+        year,
+      }))
+
       // Return paginated response (or just array for backward compatibility with all=true)
       if (all) {
-        return NextResponse.json(result)
+        return NextResponse.json(data)
       }
 
       return NextResponse.json({
-        data: result,
+        data,
         pagination: {
           page,
           pageSize,

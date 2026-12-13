@@ -84,7 +84,7 @@ export async function GET(request: NextRequest) {
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(customers, eq(testDrives.customerId, customers.id))
-        .leftJoin(users, eq(testDrives.salespersonId, users.id))
+        .leftJoin(users, and(eq(testDrives.salespersonId, users.id), eq(testDrives.tenantId, users.tenantId)))
         .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
         .where(whereClause)
         .orderBy(desc(testDrives.scheduledDate))
@@ -200,20 +200,19 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // The name of the salesperson is matched against the staff of the
-      // company: the row stores the id of the person, and the screens read the
-      // name that is joined from the staff.
-      const typedSalespersonId = await resolveSalespersonId(
-        db,
-        session.user.tenantId,
-        salesperson
-      )
+      const resolvedSalesperson = await resolveSalespersonId(db, session.user.tenantId, {
+        id: salespersonId,
+        name: salesperson,
+      })
+      if (!resolvedSalesperson.success) {
+        return NextResponse.json({ error: resolvedSalesperson.error }, { status: 400 })
+      }
 
       const [newTestDrive] = await db.insert(testDrives).values({
         tenantId: session.user.tenantId,
         vehicleInventoryId,
         customerId: customerId || null,
-        salespersonId: salespersonId || typedSalespersonId || session.user.id,
+        salespersonId: resolvedSalesperson.id ?? session.user.id,
         scheduledDate,
         scheduledTime: scheduledTime || null,
         durationMinutes,

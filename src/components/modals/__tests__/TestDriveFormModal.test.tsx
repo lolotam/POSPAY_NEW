@@ -1,5 +1,6 @@
 import { screen, waitFor, fireEvent } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
+import { toast } from '@/components/ui/toast'
 import { TestDriveFormModal } from '../TestDriveFormModal'
 
 jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
@@ -54,9 +55,11 @@ function reply(body: unknown, status = 200) {
 }
 
 describe('the vehicle of a test drive', () => {
+  let saveResponse: Response
   let posted: { url: string; body: Record<string, unknown> } | null
 
   beforeEach(() => {
+    saveResponse = reply({ id: 'td-1' })
     posted = null
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -64,7 +67,7 @@ describe('the vehicle of a test drive', () => {
       if (url.startsWith('/api/users/directory')) return reply(STAFF)
       if (init?.body) {
         posted = { url, body: JSON.parse(String(init.body)) }
-        return reply({ id: 'td-1' })
+        return saveResponse
       }
       return reply({})
     }) as unknown as typeof fetch
@@ -97,6 +100,22 @@ describe('the vehicle of a test drive', () => {
         document.querySelector('#test-drive-salesperson option[value="Sales Rep One"]')
       ).not.toBeNull()
     })
+  })
+
+  it('shows the server?s salesperson validation message in a toast', async () => {
+    const error = 'Salesperson must match one staff member'
+    saveResponse = reply({ error }, 400)
+    const onSuccess = jest.fn()
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={onSuccess} />)
+
+    await screen.findByRole('option', { name: 'STK-000001 - 2024 Toyota Corolla' })
+    fireEvent.change(screen.getByLabelText(/Customer Name/), { target: { value: 'Customer One' } })
+    fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
+    fireEvent.change(screen.getByLabelText(/Salesperson/), { target: { value: 'Unknown' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule Test Drive' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(error))
+    expect(onSuccess).not.toHaveBeenCalled()
   })
 
   it('sends the name of the salesperson that was typed', async () => {

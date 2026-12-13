@@ -10,19 +10,18 @@ import { useCurrency, usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { formatMoney } from '@/lib/money'
 import { useFormatting } from '@/hooks/useFormatting'
+import { vehicleLabel, type VehicleLabelSource } from '@/lib/dealership/vehicle-names'
 import {
   isLegacySriLankanImport,
   type LegacySriLankanTaxColumns,
 } from '@/lib/dealership/import-tax-calculator'
 
-interface VehicleImport extends LegacySriLankanTaxColumns {
+interface VehicleImport extends LegacySriLankanTaxColumns, VehicleLabelSource {
   id: string
   importNo: string
   vehicleInventoryId: string | null
   supplierId: string | null
   supplierName: string | null
-  vehicleDescription: string | null
-  stockNo: string | null
   cifCurrency?: string | null
   cifValueLocal: string | null
   totalTaxes: string | null
@@ -194,7 +193,7 @@ function VehicleImportsPageInner() {
                         href={`/c/${tenantSlug}/dealership/inventory/${item.vehicleInventoryId}`}
                         className="text-pp-accent hover:underline inline-flex items-center gap-1"
                       >
-                        {item.vehicleDescription || item.stockNo || 'View Vehicle'}
+                        {vehicleLabel(item)}
                         <ExternalLink size={12} className="rtl:-scale-x-100" />
                       </Link>
                     ) : (

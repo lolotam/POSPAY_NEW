@@ -170,7 +170,9 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save test drive')
+        const message = data.error || 'Failed to save test drive'
+        setError(message)
+        if (res.status === 400) toast.error(message)
       }
     } catch {
       setError('Failed to save test drive')

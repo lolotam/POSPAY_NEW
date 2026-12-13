@@ -69,7 +69,7 @@ export async function GET(
         .leftJoin(vehicleMakes, eq(vehicleInventory.makeId, vehicleMakes.id))
         .leftJoin(vehicleModels, eq(vehicleInventory.modelId, vehicleModels.id))
         .leftJoin(customers, eq(testDrives.customerId, customers.id))
-        .leftJoin(users, eq(testDrives.salespersonId, users.id))
+        .leftJoin(users, and(eq(testDrives.salespersonId, users.id), eq(testDrives.tenantId, users.tenantId)))
         .leftJoin(warehouses, eq(vehicleInventory.warehouseId, warehouses.id))
         .where(and(eq(testDrives.id, id), scoped))
         .limit(1)
@@ -134,7 +134,9 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateTestDriveSchema)
+    const parsed = await validateBody(request, updateTestDriveSchema, {
+      preserveBlankFields: ['salespersonId', 'salesperson'],
+    })
     if (!parsed.success) return parsed.response
     const {
       vehicleInventoryId, customerId, salespersonId, salesperson,
@@ -169,14 +171,13 @@ export async function PUT(
           requireBranchAccess(scopeOf(session), await vehicleBranchId(tx, vehicleInventoryId))
         }
 
-        // The name of the salesperson is matched against the staff of the
-        // company: the row stores the id of the person, and the screens read the
-        // name that is joined from the staff. A name that belongs to nobody
-        // leaves the salesperson of the test drive as it is.
-        const typedSalespersonId =
-          salesperson !== undefined
-            ? await resolveSalespersonId(tx, session.user.tenantId, salesperson)
-            : null
+        const resolvedSalesperson = await resolveSalespersonId(tx, session.user.tenantId, {
+          id: salespersonId,
+          name: salesperson,
+        })
+        if (!resolvedSalesperson.success) {
+          return NextResponse.json({ error: resolvedSalesperson.error }, { status: 400 })
+        }
 
         // Build update data
         const updateData: Record<string, unknown> = {
@@ -185,8 +186,7 @@ export async function PUT(
 
         if (vehicleInventoryId !== undefined) updateData.vehicleInventoryId = vehicleInventoryId
         if (customerId !== undefined) updateData.customerId = customerId || null
-        if (salespersonId !== undefined) updateData.salespersonId = salespersonId
-        else if (typedSalespersonId) updateData.salespersonId = typedSalespersonId
+        if (resolvedSalesperson.id !== undefined) updateData.salespersonId = resolvedSalesperson.id
         if (scheduledDate !== undefined) updateData.scheduledDate = scheduledDate
         if (scheduledTime !== undefined) updateData.scheduledTime = scheduledTime
         if (durationMinutes !== undefined) updateData.durationMinutes = durationMinutes ?? null
@@ -211,6 +211,8 @@ export async function PUT(
 
         return updated
       })
+
+      if (result instanceof NextResponse) return result
 
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'test-drive', 'updated', id)

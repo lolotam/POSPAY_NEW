@@ -1,36 +1,33 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { users } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
-/**
- * The salesperson of a test drive is a staff user of the company: the row of
- * the test drive carries `salesperson_id` and the name of the person is
- * joined from `users`. The screens ask for a name, so the name that was typed
- * is matched against the staff of the company and the id of the match is
- * stored.
- *
- * A name that belongs to nobody is not stored: the test drive then belongs to
- * the person who scheduled it.
- */
+type SalespersonResult =
+  | { success: true; id: string | null | undefined }
+  | { success: false; error: string }
+
 export async function resolveSalespersonId(
-  // A tenant-scoped db or a transaction handle: both read the staff.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  db: any,
+  db: Pick<TenantDb, 'select'>,
   tenantId: string,
-  name?: string | null
-): Promise<string | null> {
+  { id, name }: { id?: string | null; name?: string | null },
+): Promise<SalespersonResult> {
+  if (id) {
+    const [staff] = await db.select({ id: users.id }).from(users)
+      .where(and(eq(users.tenantId, tenantId), eq(users.id, id)))
+      .limit(1)
+    if (!staff) return { success: false, error: 'Salesperson must belong to this company' }
+  }
+
   const text = name?.trim()
-  if (!text) return null
+  if (!text) {
+    if (id !== undefined) return { success: true, id }
+    return { success: true, id: name === undefined ? undefined : null }
+  }
 
-  const [user] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(
-      and(
-        eq(users.tenantId, tenantId),
-        sql`lower(${users.fullName}) = lower(${text})`
-      )
-    )
-    .limit(1)
+  const matches = await db.select({ id: users.id }).from(users)
+    .where(and(eq(users.tenantId, tenantId), sql`lower(${users.fullName}) = lower(${text})`))
+    .limit(2)
+  if (matches.length !== 1) return { success: false, error: 'Salesperson must match one staff member' }
 
-  return user?.id ?? null
+  return { success: true, id: id === undefined ? matches[0].id : id }
 }

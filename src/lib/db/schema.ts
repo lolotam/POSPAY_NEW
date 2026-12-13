@@ -8090,7 +8090,7 @@ export const testDrivesRelations = relations(testDrives, ({ one }) => ({
 export const tradeInVehiclesRelations = relations(tradeInVehicles, ({ one }) => ({
   tenant: one(tenants, { fields: [tradeInVehicles.tenantId], references: [tenants.id] }),
   sale: one(sales, { fields: [tradeInVehicles.saleId], references: [sales.id] }),
-  addedToInventory: one(vehicleInventory, { fields: [tradeInVehicles.addedToInventoryId], references: [vehicleInventory.id] }),
+  addedToInventory: one(vehicleInventory, { fields: [tradeInVehicles.addedToInventoryId, tradeInVehicles.tenantId], references: [vehicleInventory.id, vehicleInventory.tenantId] }),
   appraisedByUser: one(users, { fields: [tradeInVehicles.appraisedBy], references: [users.id] }),
 }))
 
@@ -8141,7 +8141,7 @@ export const vehicleImportsRelations = relations(vehicleImports, ({ one, many })
 export const dealerAllocationsRelations = relations(dealerAllocations, ({ one }) => ({
   tenant: one(tenants, { fields: [dealerAllocations.tenantId], references: [tenants.id] }),
   dealer: one(dealers, { fields: [dealerAllocations.dealerId], references: [dealers.id] }),
-  vehicleInventory: one(vehicleInventory, { fields: [dealerAllocations.vehicleInventoryId], references: [vehicleInventory.id] }),
+  vehicleInventory: one(vehicleInventory, { fields: [dealerAllocations.vehicleInventoryId, dealerAllocations.tenantId], references: [vehicleInventory.id, vehicleInventory.tenantId] }),
   allocatedByUser: one(users, { fields: [dealerAllocations.allocatedBy], references: [users.id] }),
   returnedByUser: one(users, { fields: [dealerAllocations.returnedBy], references: [users.id] }),
   stockTransfer: one(stockTransfers, { fields: [dealerAllocations.stockTransferId], references: [stockTransfers.id] }),
@@ -8167,7 +8167,7 @@ export const dealershipInspectionsRelations = relations(dealershipInspections, (
 export const dealerPaymentsRelations = relations(dealerPayments, ({ one }) => ({
   tenant: one(tenants, { fields: [dealerPayments.tenantId], references: [tenants.id] }),
   dealer: one(dealers, { fields: [dealerPayments.dealerId], references: [dealers.id] }),
-  vehicleInventory: one(vehicleInventory, { fields: [dealerPayments.vehicleInventoryId], references: [vehicleInventory.id] }),
+  vehicleInventory: one(vehicleInventory, { fields: [dealerPayments.vehicleInventoryId, dealerPayments.tenantId], references: [vehicleInventory.id, vehicleInventory.tenantId] }),
   dealerAllocation: one(dealerAllocations, { fields: [dealerPayments.dealerAllocationId], references: [dealerAllocations.id] }),
   sale: one(sales, { fields: [dealerPayments.saleId], references: [sales.id] }),
   journalEntry: one(journalEntries, { fields: [dealerPayments.journalEntryId], references: [journalEntries.id] }),

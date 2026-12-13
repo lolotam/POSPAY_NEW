@@ -72,7 +72,9 @@ jest.mock('@/hooks', () => ({
       {
         id: 'gcc-1',
         importNo: 'IM-GCC-1',
-        vehicleInventoryId: null,
+        vehicleInventoryId: 'vehicle-1',
+        make: 'Toyota',
+        model: 'Corolla',
         supplierId: null,
         supplierName: 'Dubai Auto',
         vehicleDescription: null,
@@ -152,6 +154,14 @@ describe('Legacy LKR and uncalculated import display', () => {
     expect(screen.getByText('KWD 3,070.000')).toBeInTheDocument()
     expect(screen.getByText('KWD 153.500')).toBeInTheDocument()
     expect(screen.getByText('KWD 3,223.500')).toBeInTheDocument()
+  })
+
+  it('links to inventory using the linked vehicle?s catalog name', () => {
+    renderWithIntl(<VehicleImportsPage />)
+
+    expect(screen.getByRole('link', { name: 'Toyota Corolla' })).toHaveAttribute(
+      'href', '/c/acme/dealership/inventory/vehicle-1',
+    )
   })
 
   it('displays legacy LKR banner, Other legacy taxes line, and balanced formula on the import detail page', async () => {
