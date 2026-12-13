@@ -34,7 +34,7 @@ import { builtinReasonKey } from '@/components/modals/cancellation-reasons'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { Button } from '@/components/ui/button'
 import { PrintPreview, ReceiptTemplate } from '@/components/print'
-import { salePresentationTotal } from '@/lib/sales/presentation-total'
+import { returnReceiptSummary } from '@/lib/sales/presentation-total'
 
 /**
  * The reason the server writes for a return: the number of the invoice of the
@@ -1666,9 +1666,8 @@ export default function SalesInvoiceDetailPage() {
               settings={settings}
               sale={{
                 ...sale,
+                ...returnReceiptSummary(sale, currency),
                 saleNo: sale.invoiceNo,
-                total: salePresentationTotal(sale.total, sale.isReturn, currency),
-                changeAmount: sale.changeAmount ?? '0',
                 cashier: sale.user ? { name: sale.user.fullName } : null,
                 customer: sale.customer ? {
                   name: sale.customer.name,

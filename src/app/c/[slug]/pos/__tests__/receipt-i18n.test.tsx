@@ -1080,9 +1080,9 @@ describe('POS receipt i18n', () => {
     customerName: null,
     isReturn: true,
     subtotal: '10.000',
-    discountAmount: '0.000',
-    taxAmount: '0.000',
-    total: '10.000',
+    discountAmount: '1.000',
+    taxAmount: '0.450',
+    total: '9.450',
     items: [
       {
         id: 'line-r1',
@@ -1104,7 +1104,10 @@ describe('POS receipt i18n', () => {
 
     const html = lastPrintCall().html
     // The label says the line is a refund, and the amount is the negative one.
-    expect(html).toContain('<span>REFUND:</span><span><bdi dir="ltr">KWD -10.000</bdi></span>')
+    expect(html).toContain('<span>Subtotal:</span><span>-10.000</span>')
+    expect(html).toContain('<span>Discount:</span><span><bdi dir="ltr">-1.000</bdi></span>')
+    expect(html).toContain('<span>Tax:</span><span>-0.450</span>')
+    expect(html).toContain('<span>REFUND:</span><span><bdi dir="ltr">KWD -9.450</bdi></span>')
     expect(html).not.toContain('<span>TOTAL:</span>')
   })
 
@@ -1114,7 +1117,7 @@ describe('POS receipt i18n', () => {
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
 
     const html = lastPrintCall().html
-    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">KWD -10.000</bdi></span>')
+    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">KWD -9.450</bdi></span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 

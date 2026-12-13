@@ -79,7 +79,7 @@ import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type Res
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
 import { computeReturnAmount } from '@/lib/sales/return-amount'
-import { salePresentationTotal } from '@/lib/sales/presentation-total'
+import { returnReceiptSummary, salePresentationTotal } from '@/lib/sales/presentation-total'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
@@ -3036,22 +3036,28 @@ export default function POSPage() {
         </div>
       `).join('')
 
+      // The total of a return is a refund: the lines of the receipt are
+      // negative, so the summary has to be negative too (RCPT). The label says
+      // what the line is.
+      const isReturnReceipt = Boolean(saleData.isReturn)
+      const summary = isReturnReceipt
+        ? returnReceiptSummary(saleData, currencyCode)
+        : { ...saleData, total: salePresentationTotal(saleData.total, false, currencyCode) }
+      const summarySign = isReturnReceipt ? -1 : 1
+      const receiptTotalLabel = isReturnReceipt
+        ? t('receipt.refundTotalLabel')
+        : t('receipt.totalLabel')
+
       // Station 3.4 (decision D2): the change the cashier gave back is printed
       // on the receipt. The cash tender keeps the amount that was handed
       // over, so the two lines tell the customer what was paid and what came
       // back.
-      const changeLine = compareMoney(saleData.changeAmount || '0', '0', currencyCode) > 0
-        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${receiptFormatting.formatMoney(saleData.changeAmount, { symbol: false })}</span></div>`
+      const changeLine = compareMoney(summary.changeAmount || '0', '0', currencyCode) === summarySign
+        ? `<div style="display:flex;justify-content:space-between;font-size:10px"><span>${t('payment.changeDue')}</span><span>${receiptFormatting.formatMoney(summary.changeAmount, { symbol: false })}</span></div>`
         : ''
 
-      // The total of a return is a refund: the lines of the receipt are
-      // negative, so the total has to be negative too (RCPT). The label says
-      // what the line is.
-      const isReturnReceipt = Boolean(saleData.isReturn)
-      const signedTotalText = salePresentationTotal(saleData.total, isReturnReceipt, currencyCode)
-      const receiptTotalLabel = isReturnReceipt
-        ? t('receipt.refundTotalLabel')
-        : t('receipt.totalLabel')
+      const discountSign = compareMoney(summary.discountAmount || '0', '0', currencyCode)
+      const taxSign = compareMoney(summary.taxAmount || '0', '0', currencyCode)
 
       // The wrapper carries the language and the direction, so the print
       // document and the fallback window both read in the right direction.
@@ -3068,10 +3074,10 @@ export default function POSPage() {
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(saleData.subtotal, { symbol: false })}</span></div>
-          ${compareMoney(saleData.discountAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(saleData.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
-          ${compareMoney(saleData.taxAmount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(saleData.taxAmount, { symbol: false })}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${currencyCode} ${receiptFormatting.formatMoney(signedTotalText, { symbol: false })}</bdi></span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(summary.subtotal, { symbol: false })}</span></div>
+          ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
+          ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${currencyCode} ${receiptFormatting.formatMoney(summary.total, { symbol: false })}</bdi></span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>
