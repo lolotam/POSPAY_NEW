@@ -349,6 +349,10 @@ export async function POST(request: NextRequest) {
           // The reference of the provider is written when the row carries
           // none: a reference that is already written is never replaced.
           providerRef: sql`coalesce(${gatewayTransactions.providerRef}, ${checkout.providerRef ?? null})`,
+          // The session of the payment is the reference of the payment as a
+          // whole: it is what the provider can be asked about before any
+          // attempt exists.
+          providerSessionId: sql`coalesce(${gatewayTransactions.providerSessionId}, ${checkout.providerSessionId ?? null})`,
           updatedAt: new Date(),
         })
         .where(eq(gatewayTransactions.orderRef, orderRef))

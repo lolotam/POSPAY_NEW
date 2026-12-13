@@ -18,7 +18,17 @@ import {
   type GatewayVerifiedEvent,
   type GatewayWebhookHeaders,
   type PaymentGateway,
+  PROVIDER_REJECTED_CODE,
+  findProviderCode,
+  providerRefusalMessage,
+  providerStatusFailureMessage,
+  readProviderCode,
 } from './types'
+import {
+  classifyProviderFailure,
+  providerFailureCode,
+  type ProviderOperation,
+} from './provider-failure'
 
 /**
  * The UPayments connector.
@@ -46,6 +56,60 @@ import {
 export const UPAYMENTS_BASE_URLS: Record<GatewayMode, string> = {
   sandbox: 'https://sandboxapi.upayments.com/api/v1/',
   live: 'https://uapi.upayments.com/api/v1/',
+}
+
+/**
+ * The domain the hosted checkout of UPayments lives under.
+ *
+ * The session of the payment is read out of the address of the checkout, and
+ * only out of an address UPayments owns: a text that names another host names
+ * no session of the provider, and a session that was read from a host nobody
+ * controls is not a session of ours.
+ */
+export const UPAYMENTS_CHECKOUT_DOMAIN = 'upayments.com'
+
+/**
+ * Whether a host belongs to UPayments.
+ *
+ * The host is the one of the domain itself or one of its subdomains: the
+ * checkout of the sandbox lives on a host of its own
+ * (`sandbox.upayments.com`), and a host that only ends with the name of the
+ * domain belongs to nobody.
+ */
+export function isUpaymentsCheckoutHost(host: string): boolean {
+  const name = (host ?? '').trim().toLowerCase()
+  if (name === '') return false
+  return name === UPAYMENTS_CHECKOUT_DOMAIN || name.endsWith('.' + UPAYMENTS_CHECKOUT_DOMAIN)
+}
+
+/**
+ * The session of the payment, read out of the address of the checkout.
+ *
+ * The documented answer of UPayments puts the session in the address of the
+ * checkout and nowhere else:
+ *
+ *   { "status": true, "data": { "link": "https://sandbox.upayments.com?session_id=..." } }
+ *
+ * The session is what the provider can be asked about before any attempt
+ * exists: the track id of an attempt only exists from the moment the customer
+ * chose a payment method.
+ *
+ * The address is only read when it is an https address of UPayments. A text
+ * that names another host is never the address of the provider, and the
+ * session of another host is not a session of ours.
+ */
+export function readUpaymentsSessionFromLink(link: string): string | null {
+  let url: URL
+  try {
+    url = new URL((link ?? '').trim())
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:') return null
+  if (!isUpaymentsCheckoutHost(url.hostname)) return null
+
+  const session = (url.searchParams.get('session_id') ?? '').trim()
+  return session === '' ? null : session
 }
 
 /**
@@ -205,6 +269,23 @@ function valueAtPath(root: unknown, path: string): unknown {
 function textValue(value: unknown): string | null {
   if (typeof value === 'string' && value.trim() !== '') return value.trim()
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return null
+}
+
+/**
+ * The boolean a provider writes, when it writes one.
+ *
+ * It is null when the provider names no boolean: nothing is decided on a
+ * guess.
+ */
+function readBoolean(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return Number.isFinite(value) ? value !== 0 : null
+  if (typeof value === 'string') {
+    const text = value.trim().toLowerCase()
+    if (text === 'true') return true
+    if (text === 'false') return false
+  }
   return null
 }
 
@@ -472,10 +553,24 @@ class UpaymentsGateway implements PaymentGateway {
 
     const payload = await this.request('POST', 'charge', body)
 
+    // An answer that says the provider refused is a refusal: the provider
+    // read the request and said no, so the call reached it. The code of the
+    // provider is kept, and the words it wrote in its own message are not.
     const status = valueAtPath(payload, 'status')
+    if (status === false) {
+      throw new GatewayError(
+        providerRefusalMessage('UPayments', findProviderCode(payload)),
+        undefined,
+        PROVIDER_REJECTED_CODE,
+      )
+    }
     if (status !== true) {
-      const message = textValue(valueAtPath(payload, 'message')) ?? 'no reason given'
-      throw new GatewayError('UPayments refused the request: ' + message)
+      // An answer that does not say whether the request was accepted is not
+      // an answer anybody can use: it is a fault of the integration, and the
+      // caller is told that the provider could not be reached.
+      throw new GatewayError(
+        'UPayments answered the checkout without saying whether it was accepted',
+      )
     }
 
     const redirectUrl = firstText(payload, [
@@ -492,12 +587,30 @@ class UpaymentsGateway implements PaymentGateway {
     // the row of the payment may carry none.
     const providerRef = firstText(payload, ['track_id', 'trackId', 'data.track_id'])
 
+    // The session id is the reference of the payment from the moment the
+    // checkout was made: it is what the provider can be asked about before
+    // any attempt exists (https://developers.upayments.com/reference/checkpaymentstatus).
+    //
+    // The documented answer of the provider puts the session in the address
+    // of the checkout and nowhere else, so the address is read first. The
+    // address is only read when it is the address of UPayments: a text that
+    // names another host names no session of ours.
+    const providerSessionId =
+      readUpaymentsSessionFromLink(redirectUrl) ??
+      firstText(payload, [
+        'data.session_id',
+        'session_id',
+        'data.sessionId',
+        'sessionId',
+      ])
+
     return {
       providerRef,
       redirectUrl,
       // The answer of a charge names no currency: the currency of the invoice
       // is the currency of the order.
       currency: null,
+      providerSessionId,
     }
   }
 
@@ -549,6 +662,9 @@ class UpaymentsGateway implements PaymentGateway {
       refundAmount: parsed.kind === 'refund' ? amount : null,
       disputeStatus: null,
       disputeId: null,
+      // The provider says when nothing will change any more: the payment
+      // link expired and no other attempt can be made on it.
+      terminal: readBoolean(payload.isTerminalStatus),
       // The whole body of the notification is signed, so the whole body is
       // the signed data.
       signedData: payload,
@@ -570,12 +686,19 @@ class UpaymentsGateway implements PaymentGateway {
       )
     }
 
-    const trackId = (reference ?? '').trim()
-    if (trackId === '') {
+    const key = (reference ?? '').trim()
+    if (key === '') {
       throw new GatewayError('The reference of the payment is empty')
     }
 
-    const { transaction, orderRef } = await this.readTransaction(trackId)
+    // The provider knows a transaction by the track id of the attempt, and by
+    // the session the attempts belong to. The session is the reference to ask
+    // about when no attempt exists yet: it is the payment from the moment the
+    // checkout was made, and the attempts of that session are its attempts.
+    const { transaction, orderRef } =
+      keyType === 'sessionRef'
+        ? await this.readSession(key)
+        : await this.readTransaction(key)
 
     const result = textValue(transaction.result)
     const status = mapUpaymentsResult(result)
@@ -605,12 +728,15 @@ class UpaymentsGateway implements PaymentGateway {
       amountMinor,
       currency,
       baseCurrency: this.connection.baseCurrency,
-      providerRef: textValue(transaction.track_id) ?? trackId,
+      providerRef: textValue(transaction.track_id) ?? key,
       // The reference of our order is the one the provider calls
       // merchant_requested_order_id: its own order_id is its own number.
       orderRef,
       amount: amountText,
       paidAt: readUpaymentsMoment(transaction.transaction_date),
+      // The provider says when nothing will change any more: the payment
+      // link expired and no other attempt can be made.
+      terminal: readBoolean(transaction.isTerminalStatus),
     }
   }
 
@@ -686,12 +812,55 @@ class UpaymentsGateway implements PaymentGateway {
     payload: unknown
     orderRef: string
   }> {
-    const payload = await this.request('GET', 'get-payment-status/' + encodeURIComponent(trackId))
+    return this.readStatus('get-payment-status/' + encodeURIComponent(trackId))
+  }
 
+  /**
+   * Reads the session of a payment of UPayments.
+   *
+   * The provider knows the payment of a session by the session id, and the
+   * session is what a checkout is: the attempts of the customer belong to it.
+   * It is the reference to ask about when the row of the link carries no
+   * attempt yet, and it is the reference that survives a failed attempt.
+   */
+  private async readSession(
+    sessionId: string,
+  ): Promise<{
+    transaction: Record<string, unknown>
+    payload: unknown
+    orderRef: string
+  }> {
+    return this.readStatus(
+      'get-payment-status?session_id=' + encodeURIComponent(sessionId),
+    )
+  }
+
+  /**
+   * Reads a transaction of UPayments from the provider.
+   *
+   * The answer of the provider carries the transaction under data.transaction.
+   */
+  private async readStatus(path: string): Promise<{
+    transaction: Record<string, unknown>
+    payload: unknown
+    orderRef: string
+  }> {
+    const payload = await this.request('GET', path, undefined, 'status')
+
+    // The same rule as the checkout: a refusal the provider states is a
+    // refusal, and an answer that states nothing is an answer nobody can use.
     const status = valueAtPath(payload, 'status')
+    if (status === false) {
+      throw new GatewayError(
+        providerRefusalMessage('UPayments', findProviderCode(payload), 'the status query'),
+        undefined,
+        PROVIDER_REJECTED_CODE,
+      )
+    }
     if (status !== true) {
-      const message = textValue(valueAtPath(payload, 'message')) ?? 'no reason given'
-      throw new GatewayError('UPayments refused the status query: ' + message)
+      throw new GatewayError(
+        'UPayments answered the status query without saying whether it was accepted',
+      )
     }
 
     const transaction = valueAtPath(payload, 'data.transaction')
@@ -725,6 +894,7 @@ class UpaymentsGateway implements PaymentGateway {
     method: 'GET' | 'POST',
     path: string,
     body?: unknown,
+    operation: ProviderOperation = 'checkout',
   ): Promise<unknown> {
     const apiKey = this.connection.credentials.apiKey
     if (!apiKey) {
@@ -770,9 +940,24 @@ class UpaymentsGateway implements PaymentGateway {
     }
 
     if (!response.ok) {
-      throw new GatewayError(
-        'UPayments answered with status ' + String(response.status),
+      // Only the status of the answer and the code of the provider are kept:
+      // the body of a refusal is written by the provider and may carry the
+      // data of the customer of the payment.
+      //
+      // The kind of the failure is decided here, with the provider, the
+      // operation and the code of the answer: a reference the provider does
+      // not know is a 4xx, and a fault of the provider is a 502.
+      const code = await readProviderCode(response)
+      const kind = classifyProviderFailure(
+        'upayments',
+        operation,
         response.status,
+        code,
+      )
+      throw new GatewayError(
+        providerStatusFailureMessage('UPayments', response.status, code),
+        response.status,
+        providerFailureCode(kind),
       )
     }
 

@@ -296,7 +296,15 @@ export const createSalesInvoiceSchema = z.object({
 // The customer pays on the page of the provider. The provider is one of the
 // three the product knows, and the amount is the money of the sale: it is
 // read as text so that no decimal is lost on the way.
+//
+// The email of the customer may travel with the request: a provider that
+// requires it (Tap) refuses a checkout without one, so the member of the
+// company types it for this link. It is written on the customer only when the
+// request says so, and the shape of the address is checked by the route, which
+// answers with a stable code the screen has words for.
 export const createPaymentLinkSchema = z.object({
   provider: z.enum(['myfatoorah', 'tap', 'upayments']),
   amount: z.union([z.string(), z.number()]).optional(),
+  customerEmail: z.string().max(254).optional(),
+  saveCustomerEmail: z.boolean().optional(),
 })
