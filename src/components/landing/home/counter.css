@@ -298,14 +298,23 @@
 /* The wide screen: the copy column is narrow and the screen takes the rest. */
 @media (min-width: 1280px) {
   .lp-root .lp-hero--home .lp-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  /* The copy column is narrower now, so the headline scales with the page to keep two lines. */
+  .lp-root[lang='ar'] .lp-hero--home .lp-hero__copy .lp-hero__headline {
+    font-size: clamp(48px, 4.4vw, 84px);
+  }
+
+  .lp-root[lang='en'] .lp-hero--home .lp-hero__copy .lp-hero__headline {
+    font-size: clamp(34px, 3vw, 56px);
   }
 }
 
 /* On a desktop the English headline is set so that each sentence keeps one line. */
 @media (min-width: 1024px) {
   .lp-root[lang='en'] .lp-hero--home .lp-hero__copy .lp-hero__headline {
-    font-size: clamp(38px, 3.9vw, 66px);
+    font-size: clamp(34px, 3vw, 56px);
   }
 }
 
