@@ -56,6 +56,16 @@ describe('middleware matcher', () => {
     expect(matches.test(path)).toBe(false)
   })
 
+  // 2026-12-13: the image optimizer fetches /landing/*.webp through the
+  // middleware, which redirected it (307) and the optimizer answered 500.
+  it('keeps the landing images out of the middleware', () => {
+    expect(matches.test('/landing/salon-room.webp')).toBe(false)
+  })
+
+  it('still matches the salon landing page', () => {
+    expect(matches.test('/salon')).toBe(true)
+  })
+
   it('still matches a product path', () => {
     expect(matches.test('/pos')).toBe(true)
   })
