@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { compareMoney, compareMoneyExact, currencyDecimals, moneyInputStep, mulMoney, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
+import { compareMoney, compareMoneyExact, currencyDecimals, moneyInputStep, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -31,7 +31,7 @@ import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { buildItemSearchOption, formatItemLabel } from '@/lib/utils/item-display'
-import { workOrderScreenTotals, workOrderPartTotal } from '@/lib/work-orders/screen-totals'
+import { workOrderScreenTotals, workOrderPartTotal, workOrderServiceTotal } from '@/lib/work-orders/screen-totals'
 import { type ResolvedTaxTemplate } from '@/lib/utils/tax-template'
 
 // ============================================
@@ -219,6 +219,7 @@ interface ServiceGridRow {
   technicianId: string
   hours: number
   rate: string
+  amount: string
   isNew?: boolean
   isDeleted?: boolean
   isDirty?: boolean
@@ -269,6 +270,18 @@ const priorityOptions = [
   { value: 'urgent', label: 'Urgent' },
 ]
 
+function toServiceGridRow(service: WorkOrderService): ServiceGridRow {
+  return {
+    id: service.id,
+    serviceTypeId: service.serviceTypeId || '',
+    serviceName: service.serviceType?.name || service.description || 'Custom Service',
+    technicianId: service.technician?.id || '',
+    hours: parseFloat(service.hours) || 0,
+    rate: service.rate ?? '0',
+    amount: service.amount,
+  }
+}
+
 function isValidWorkOrderQuantity(value: unknown): boolean {
   if (typeof value !== 'number') return false
   try {
@@ -296,6 +309,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const formatting = useFormatting()
   const locale = useLocale()
   const tPrint = useTranslations('print')
+  const tValidation = useTranslations('errors.workOrder')
   const isCreateMode = id === 'new'
 
   // ============================================
@@ -514,7 +528,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   // Totals calculation
   const serviceAmount = useCallback((row: ServiceGridRow) =>
-    isValidWorkOrderQuantity(row.hours) ? mulMoney(row.rate || '0', row.hours, currency) : '0',
+    isValidWorkOrderQuantity(row.hours) ? workOrderServiceTotal(row, currency) : '0',
   [currency])
   const partAmount = useCallback((row: PartGridRow) =>
     isValidWorkOrderQuantity(row.quantity) ? workOrderPartTotal(row, currency) : '0',
@@ -870,14 +884,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         setWorkOrderUpdatedAt(data.updatedAt || null)
 
         // Convert services to grid rows
-        setServices(data.services.map((s: WorkOrderService) => ({
-          id: s.id,
-          serviceTypeId: s.serviceTypeId || '',
-          serviceName: s.serviceType?.name || s.description || 'Custom Service',
-          technicianId: s.technician?.id || '',
-          hours: parseFloat(s.hours) || 0,
-          rate: s.rate ?? '0',
-        })))
+        setServices(data.services.map(toServiceGridRow))
 
         // Convert parts to grid rows
         setParts(data.parts.map((p: WorkOrderPart) => ({
@@ -1214,6 +1221,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       technicianId: '',
       hours: 1,
       rate: '0',
+      amount: '0',
       isNew: true,
     }
   }
@@ -1298,6 +1306,19 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     }
     if (costCenters.length > 0 && !formData.costCenterId) {
       setAlertModal({ open: true, title: 'Validation Error', message: 'Cost Center is required', variant: 'error' })
+      return
+    }
+
+    if (
+      services.some(s => !s.isDeleted && !isValidWorkOrderQuantity(s.hours)) ||
+      parts.some(p => !p.isDeleted && !isValidWorkOrderQuantity(p.quantity))
+    ) {
+      setAlertModal({
+        open: true,
+        title: tValidation('validationTitle'),
+        message: tValidation('invalidLineQuantity'),
+        variant: 'error',
+      })
       return
     }
 
@@ -1541,7 +1562,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           // Sync the final updatedAt to React state
           setWorkOrderUpdatedAt(latestUpdatedAt)
           // Clear dirty flags
-          setServices(prev => prev.filter(s => !s.isDeleted).map(s => ({ ...s, isDirty: false, isNew: false })))
+          setServices(prev => prev.filter(s => !s.isDeleted).map(s => ({
+            ...s,
+            amount: serviceAmount(s),
+            isDirty: false,
+            isNew: false,
+          })))
           setParts(prev => prev.filter(p => !p.isDeleted).map(p => ({
             ...p,
             total: partAmount(p),
@@ -1570,14 +1596,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     if (!workOrder || isCreateMode) return
     // Reset to original values
     if (originalFormData) setFormData(originalFormData)
-    setServices(workOrder.services.map(s => ({
-      id: s.id,
-      serviceTypeId: s.serviceTypeId || '',
-      serviceName: s.serviceType?.name || s.description || 'Custom Service',
-      technicianId: s.technician?.id || '',
-      hours: parseFloat(s.hours) || 0,
-      rate: s.rate ?? '0',
-    })))
+    setServices(workOrder.services.map(toServiceGridRow))
     setParts(workOrder.parts.map(p => ({
       id: p.id,
       itemId: p.itemId,

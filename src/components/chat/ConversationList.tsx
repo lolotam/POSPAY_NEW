@@ -5,6 +5,7 @@ import { Users, Search } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { Input } from '@/components/ui/input'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 function getInitials(name: string | null) {
   if (!name) return '?'
@@ -52,6 +53,7 @@ export function ConversationList({
   // measured from the clock of the screen, so the list never shows two
   // different distances.
   const formatting = useFormatting()
+  const referenceTime = useListReferenceTime(conversations)
   const [search, setSearch] = useState('')
 
   const filtered = useMemo(() => {
@@ -136,7 +138,7 @@ export function ConversationList({
                       {convo.lastMessageAt
                         ? formatting.formatRelativeTime(
                             convo.lastMessageAt,
-                            formatting.context.referenceTime,
+                            referenceTime,
                           )
                         : ''}
                     </span>

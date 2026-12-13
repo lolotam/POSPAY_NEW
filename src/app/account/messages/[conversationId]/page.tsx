@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import {
   ArrowLeft,
   Send,
@@ -39,6 +40,8 @@ interface Conversation {
 export default function ConversationPage() {
   const t = useTranslations('account')
   const tCommon = useTranslations('common')
+  const [messages, setMessages] = useState<Message[]>([])
+  const referenceTime = useListReferenceTime(messages)
   // The formatting of the screen: the instant of a message is read in the
   // effective zone, and every message is measured from the clock of the
   // screen.
@@ -52,7 +55,7 @@ export default function ConversationPage() {
    */
   const formatTime = useCallback(
     (date: string): string => {
-      const reference = formatting.context.referenceTime
+      const reference = referenceTime ?? formatting.context.referenceTime
       const diff = reference.getTime() - new Date(date).getTime()
 
       if (diff < 86_400_000) return formatting.formatWallTime(date)
@@ -61,13 +64,12 @@ export default function ConversationPage() {
       }
       return formatting.formatDateTime(date)
     },
-    [formatting],
+    [formatting, referenceTime],
   )
   const params = useParams()
   const router = useRouter()
   const conversationId = params.conversationId as string
   const [conversation, setConversation] = useState<Conversation | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
   const [loading, setLoading] = useState(true)
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)

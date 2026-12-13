@@ -8,14 +8,27 @@
  */
 
 import * as React from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { IntlTestProvider, renderWithIntl } from '@/test-utils/intl'
 import { ConversationList } from '@/components/chat/ConversationList'
 import { MessageList } from '@/components/chat/MessageList'
 import type { ChatConversation, ChatMessage } from '@/lib/stores/chat-store'
+import AdminMessagesPage from '@/app/sys-control/(protected)/messages/MessagesClient'
+import AccountMessagesPage from '@/app/account/messages/page'
+import AccountConversationPage from '@/app/account/messages/[conversationId]/page'
+
+const mockUseRealtimeData = jest.fn()
+jest.mock('@/hooks', () => ({
+  useRealtimeData: (...args: unknown[]) => mockUseRealtimeData(...args),
+}))
+jest.mock('next/navigation', () => ({
+  useParams: () => ({ conversationId: 'thread-1' }),
+  useRouter: () => ({ push: jest.fn() }),
+}))
 
 const NOW = new Date('2024-01-15T12:00:00Z')
+const originalFetch = global.fetch
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
@@ -41,6 +54,90 @@ describe('the chat through the shared formatting layer', () => {
 
   afterEach(() => {
     jest.useRealTimers()
+    global.fetch = originalFetch
+    mockUseRealtimeData.mockClear()
+  })
+
+  it('uses a fresh clock for new staff conversation data', () => {
+    const conversation = {
+      id: 'c1', type: 'direct', name: 'Ali', participants: [{ userId: 'u2', name: 'Ali' }],
+      lastMessageAt: '2024-01-15T11:55:00Z', unreadCount: 0,
+    } as ChatConversation
+    const props = { activeId: null, currentUserId: 'u1', onSelect: jest.fn() }
+    const { rerender } = renderWithIntl(<ConversationList {...props} conversations={[conversation]} />)
+    expect(screen.getByText('5 minutes ago')).toBeVisible()
+
+    jest.setSystemTime(new Date('2024-01-15T12:02:00Z'))
+    rerender(<ConversationList {...props} conversations={[{ ...conversation, lastMessageAt: new Date().toISOString() }]} />)
+    expect(screen.getByText('now')).toBeVisible()
+  })
+
+  it('moves the previous day separator to Yesterday on a refresh after Kuwait midnight', () => {
+    jest.setSystemTime(new Date('2024-01-14T20:58:00Z'))
+    const previous = {
+      id: 'm1', senderId: 'u2', senderName: 'Ali', content: 'before midnight',
+      createdAt: new Date().toISOString(), messageType: 'text',
+    } as ChatMessage
+    const { rerender } = renderWithIntl(<MessageList messages={[previous]} currentUserId="u1" />)
+    expect(screen.getByText('Today')).toBeVisible()
+
+    jest.setSystemTime(new Date('2024-01-14T21:02:00Z'))
+    const current = { ...previous, id: 'm2', content: 'after midnight', createdAt: new Date().toISOString() }
+    rerender(<MessageList messages={[previous, current]} currentUserId="u1" />)
+    expect(screen.getByText('Yesterday')).toBeVisible()
+    expect(screen.getByText('Today')).toBeVisible()
+  })
+
+  it('uses the polling time for newly loaded admin conversations', async () => {
+    const conversation = {
+      id: 'thread-1', subject: 'Support thread', status: 'open', priority: 'normal',
+      createdAt: NOW.toISOString(), account: { id: 'a1', email: 'ali@example.test' },
+    }
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [{ ...conversation, lastMessageAt: new Date().toISOString() }] }),
+    } as Response))
+    await act(async () => { renderWithIntl(<AdminMessagesPage />) })
+    expect(screen.getByText('now')).toBeVisible()
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(120_000) })
+    expect(screen.getByText('now')).toBeVisible()
+  })
+
+  it('updates the account conversation age after changing the filter', async () => {
+    const conversation = {
+      id: 'thread-1', subject: 'Support thread', status: 'open', priority: 'normal', createdAt: NOW.toISOString(),
+    }
+    global.fetch = jest.fn(async () => ({
+      ok: true, json: async () => ({ data: [{ ...conversation }] }),
+    } as Response))
+    await act(async () => { renderWithIntl(<AccountMessagesPage />) })
+    expect(screen.getByText('Just now')).toBeVisible()
+
+    jest.setSystemTime(new Date('2024-01-15T12:02:00Z'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })) })
+    expect(screen.getByText('2m ago')).toBeVisible()
+  })
+
+  it('updates the age-based timestamp in the account thread after a realtime reload', async () => {
+    const conversation = {
+      id: 'thread-1', subject: 'Support thread', status: 'open', priority: 'normal', createdAt: NOW.toISOString(),
+    }
+    const message = {
+      id: 'm1', senderType: 'admin', senderName: 'Ali', content: 'Hello',
+      createdAt: '2024-01-14T12:01:00Z', isSystemMessage: false,
+    }
+    global.fetch = jest.fn(async () => ({
+      ok: true, json: async () => ({ conversation, messages: [{ ...message }] }),
+    } as Response))
+    renderWithIntl(<AccountConversationPage />)
+    const reload = mockUseRealtimeData.mock.lastCall?.[0]
+    await act(reload)
+    expect(screen.getByText('3:01 PM')).toBeVisible()
+
+    jest.setSystemTime(new Date('2024-01-15T12:02:00Z'))
+    await act(reload)
+    expect(screen.getByText(/^Sun.*3:01 PM$/)).toBeVisible()
   })
 
   it('names the distance to a conversation in the language of the screen', () => {

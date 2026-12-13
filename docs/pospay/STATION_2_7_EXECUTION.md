@@ -1317,6 +1317,52 @@ evidence is the output of those runs.
 
 ### The gates of the round
 
+| Gate | Command | Result |
+|---|---|---|
+| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
+| Lint | `npx eslint` on the 17 changed files and the 5 new ones | PASS, 0 errors; 5 warnings, none of them in the diff of the round (the unused `isNull` and `notInArray` of the route of the sale, the dependency `t` of an effect of the register, the unused `History` of the work order and the dependency `businessType` of a memo) |
+| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
+| The whole suite | `npx jest --ci --maxWorkers=2 --testTimeout=60000` | NOT RUN in this round: the orchestrator runs the whole suite (the machine ran out of memory twice during the round). The 14 suites of the round pass together: `Test Suites: 14 passed, 14 total`, `Tests: 98 passed, 98 total`. The list is in the table below. |
+
+No schema file and no journal file changed: `src/lib/db/schema.ts` and
+`drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`,
+`db:seed*` and `drizzle-kit` were never run.
+
+### The record of T045
+
+The record of T045 stays `partial`: the journeys of Playwright were not run in
+this round either, and the browser QA of the journeys is run separately. The
+project of Playwright starts `npm run dev`, which the owner forbade against
+any database that is not a throwaway, and the configuration of Playwright was
+not touched by this round.
+
+### The deviations of the round from `tasks.md`
+
+| # | Deviation | Why |
+|---|---|---|
+| 34 | The tax templates of the company are read by a new route with pricing permissions (`GET /api/sales/tax-context`), and not by the accounting module. | The boundary of round 1 (`a branch-limited person reads neither the templates of the register nor the ones of the invoice`) made the invoice of a cashier impossible to save. The route reads the price rules of the company and no amount and no ledger, and it names the tenant in its query. |
+| 35 | Round 2 allowed `taxComputedOnServer` when the screen could not read the templates. Round 4 removed that fallback and requires readable tax context before payment or invoice creation. | The saved sale must match the amount collected, and partial returns must carry the tax of the returned lines. |
+| 36 | The totals of the screen of the work order live in a module (`src/lib/work-orders/screen-totals.ts`) and not in the screen. | The screen of the work order is too large to be tested as a unit, and the totals of the screen are the money rule of the station. A module is the only place where the screen and the test can meet. |
+| 37 | The share of the ingredient of a recipe is an exact decimal (`costPrice × quantity × 100 / (100 − waste)`) and never the float `1 − waste/100`. | The money module refuses a value with more than 15 significant digits, and `0.9990000000000001` is one. The module of the money is not touched. |
+| 38 | The number of the selection of the daily summary is kept in the state of the screen and not only in a ref. | The render compares the answer with the selection it waits for, and a ref read during a render is an error of the lint gate (`react-hooks/refs`). The behaviour is the same: the answer of a superseded read never reaches the screen. |
+| 39 | The isolation of the update and of the delete of a recipe and of its line was closed in the routes of the recipe: every query names the tenant, and the update of a line checks the company of the item it writes. | The review of round 2 found the read and the add of a line isolated, and the update and the delete of the recipe and of its line isolated by RLS alone, which the principle I does not accept. | The `PUT` and the `DELETE` of `/api/recipes/[id]` and of `/api/recipes/[id]/ingredients/[ingredientId]` name the tenant in every query, and the update of a line refuses the item of another company. `src/app/api/__tests__/recipes-tenant-isolation.pglite.test.ts` carries the two companies. |
+| 40 | The guard of the screen of the estimate compares the new approval with the approval that is saved now, and not with the original amount. | A markdown of `0%` after a saved markdown is the approval of the original, and the guard that compared with the original dropped it. | The guard of `handleSaveItemReview` and the guard of the field of the markdown compare with the approval that is saved, so leaving the field alone changes nothing and a markdown of `0%` clears the discount. |
+
+The seven deviations are written in the Complexity Tracking of `plan.md` now
+(the findings P3-11 of the round 1 ask for it).
+
+## Review round 4 (2.7c+d)
+
+- Both POS screens and sales invoice creation block payment or saving when
+  `/api/sales/tax-context` fails and offer a retry. The sale request no longer
+  supports `taxComputedOnServer`. The server verifies the submitted total and
+  derives tax exemption from the customer's record.
+- `repriceLegacySaleTax` supports older clients that submit legacy tax
+  components when no templates resolve. It prices those components on discounted
+  line amounts before the route checks the sale total.
+- `/api/branches/options?includeInactive=true` accepts `createSales` for receipt
+  time-zone lookup. Tenant and branch scope still apply.
+
 ## Phase 8 — US6: shared and remaining live screens (2.7g)
 
 > The part covers the tasks T064–T076. The review, the commit and the pull request are the orchestrator's steps and are not run here.
@@ -1496,50 +1542,6 @@ The consumers of the register of T003 (`docs/pospay/STATION_2_7_CALL_SITES.md`) 
 
 | Gate | Command | Result |
 |---|---|---|
-| Type check | `npx tsc --noEmit --incremental false -p .` | PASS, no error |
-| Lint | `npx eslint` on the 17 changed files and the 5 new ones | PASS, 0 errors; 5 warnings, none of them in the diff of the round (the unused `isNull` and `notInArray` of the route of the sale, the dependency `t` of an effect of the register, the unused `History` of the work order and the dependency `businessType` of a memo) |
-| Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
-| The whole suite | `npx jest --ci --maxWorkers=2 --testTimeout=60000` | NOT RUN in this round: the orchestrator runs the whole suite (the machine ran out of memory twice during the round). The 14 suites of the round pass together: `Test Suites: 14 passed, 14 total`, `Tests: 98 passed, 98 total`. The list is in the table below. |
-
-No schema file and no journal file changed: `src/lib/db/schema.ts` and
-`drizzle/meta/_journal.json` carry no diff, and `db:migrate`, `db:push`,
-`db:seed*` and `drizzle-kit` were never run.
-
-### The record of T045
-
-The record of T045 stays `partial`: the journeys of Playwright were not run in
-this round either, and the browser QA of the journeys is run separately. The
-project of Playwright starts `npm run dev`, which the owner forbade against
-any database that is not a throwaway, and the configuration of Playwright was
-not touched by this round.
-
-### The deviations of the round from `tasks.md`
-
-| # | Deviation | Why |
-|---|---|---|
-| 34 | The tax templates of the company are read by a new route with pricing permissions (`GET /api/sales/tax-context`), and not by the accounting module. | The boundary of round 1 (`a branch-limited person reads neither the templates of the register nor the ones of the invoice`) made the invoice of a cashier impossible to save. The route reads the price rules of the company and no amount and no ledger, and it names the tenant in its query. |
-| 35 | Round 2 allowed `taxComputedOnServer` when the screen could not read the templates. Round 4 removed that fallback and requires readable tax context before payment or invoice creation. | The saved sale must match the amount collected, and partial returns must carry the tax of the returned lines. |
-| 36 | The totals of the screen of the work order live in a module (`src/lib/work-orders/screen-totals.ts`) and not in the screen. | The screen of the work order is too large to be tested as a unit, and the totals of the screen are the money rule of the station. A module is the only place where the screen and the test can meet. |
-| 37 | The share of the ingredient of a recipe is an exact decimal (`costPrice × quantity × 100 / (100 − waste)`) and never the float `1 − waste/100`. | The money module refuses a value with more than 15 significant digits, and `0.9990000000000001` is one. The module of the money is not touched. |
-| 38 | The number of the selection of the daily summary is kept in the state of the screen and not only in a ref. | The render compares the answer with the selection it waits for, and a ref read during a render is an error of the lint gate (`react-hooks/refs`). The behaviour is the same: the answer of a superseded read never reaches the screen. |
-| 39 | The isolation of the update and of the delete of a recipe and of its line was closed in the routes of the recipe: every query names the tenant, and the update of a line checks the company of the item it writes. | The review of round 2 found the read and the add of a line isolated, and the update and the delete of the recipe and of its line isolated by RLS alone, which the principle I does not accept. | The `PUT` and the `DELETE` of `/api/recipes/[id]` and of `/api/recipes/[id]/ingredients/[ingredientId]` name the tenant in every query, and the update of a line refuses the item of another company. `src/app/api/__tests__/recipes-tenant-isolation.pglite.test.ts` carries the two companies. |
-| 40 | The guard of the screen of the estimate compares the new approval with the approval that is saved now, and not with the original amount. | A markdown of `0%` after a saved markdown is the approval of the original, and the guard that compared with the original dropped it. | The guard of `handleSaveItemReview` and the guard of the field of the markdown compare with the approval that is saved, so leaving the field alone changes nothing and a markdown of `0%` clears the discount. |
-
-The seven deviations are written in the Complexity Tracking of `plan.md` now
-(the findings P3-11 of the round 1 ask for it).
-
-## Review round 4 (2.7c+d)
-
-- Both POS screens and sales invoice creation block payment or saving when
-  `/api/sales/tax-context` fails and offer a retry. The sale request no longer
-  supports `taxComputedOnServer`. The server verifies the submitted total and
-  derives tax exemption from the customer's record.
-- `repriceLegacySaleTax` supports older clients that submit legacy tax
-  components when no templates resolve. It prices those components on discounted
-  line amounts before the route checks the sale total.
-- `/api/branches/options?includeInactive=true` accepts `createSales` for receipt
-  time-zone lookup. Tenant and branch scope still apply.
-
 | Lint | `npx eslint` on the 37 changed and added TypeScript files (one batch of 60) | PASS, 0 errors and 0 warnings |
 | Migrations | `npm run validate:migrations` | PASS, 160 files, 0000 to 0159, no duplicate |
 | The new and the extended suites of the part | the ten suites of T064–T068 | PASS, 10 suites, 75 tests |
@@ -1555,7 +1557,7 @@ No schema file and no journal file changed: `src/lib/db/schema.ts` and `drizzle/
 |---|---|---|
 | 32 | The evidence of the failure of the part was taken with a harness (the files of `HEAD` extracted into `jest-cache/failbefore/` and mapped through `moduleNameMapper`) and not by putting the implementation back in the working tree. | The owner asked for the evidence of the failure to be a real assertion failure, and the commands that change the working tree are not allowed in this session. The harness reads the same files of the base, and the working tree keeps the migration of the part and nothing else. The one assertion that the harness breaks (`expect(BarrelPagination).toBe(Pagination)`) is an artefact of the mapping and not a signal of the formatting: it passes in the ordinary run. |
 | 33 | The money of the dealership import is untouched: `src/lib/dealership/import-currencies.ts`, `formatImportMoney`, `sumImportMoney`, `toImportDbAmount` and the money of the rows of the imports are byte-identical to the base, and the four files of T073 carry the dates and the mileage only. | PM3 excludes every pre-existing non-GCC dealership import currency path, and T073 asks for the exclusion and the reference of the backlog ticket to be recorded. The exclusion was recorded by T025 with its ticket, and T073 reconciles the diff with it; the migration of the money of those paths is not part of this station. |
-| 34 | The cell of the grid that is calculated and that has no `render` of its own keeps the legacy branch (`String(displayValue ?? '')`); the cells that are calculated and that have a `render` read their value through the shared layer. | The branch that writes the calculated value as it was is the contract of the existing suite of the grid (`'3086.25'`); changing it would change the behaviour of a cell that the phase does not migrate. |
+| 34 | Calculated currency cells without a custom `render` use `formatting.formatMoney` with the column precision. | The shared formatter applies the screen language and preserves the decimal value in calculated currency cells. |
 | 35 | The answer of the route of the chart data takes the language of the screen from the cookie `pp_locale` and then from the parameter `locale`, and falls back to `en` (the legacy English words) when neither is there. | The route carries no layout of its own, so it has no language of the screen; the cookie is the language the browser carries, the client of the screen sends its own language in the query, and the legacy answer stays the legacy answer. The route holds no cache of its own: the settings of the tenant are read once per answer, the formatters are built once per answer, and the answer of the route is never kept between two requests. |
 | 36 | The suite `src/app/c/[slug]/dealership/imports/__tests__/legacy-lkr-display.test.tsx` was changed: it renders the screens with `renderWithIntl` and its mock of the company now carries `useCompanyOptional`. | The screens of the imports read the shared layer, and the shared layer reads the language of the screen (the provider of the tenant) and the settings of the company. The suite rendered the screens without the provider and without the optional company, so it fell over after the migration. The behaviour of the screens is unchanged, and the assertions of the suite (the badge of the legacy LKR, the formula of the import and the figures that are not calculated) still hold. |
 | 37 | The journeys of the browser of the part are not run. | There is no `E2E_*` variable in this session, and the project of Playwright starts `npm run dev`, which the owner forbade against any database that is not a throwaway. |

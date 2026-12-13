@@ -17,6 +17,7 @@ import { Badge, type BadgeTone } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
 import { cn } from '@/lib/utils'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 interface Conversation {
   id: string
@@ -54,6 +55,7 @@ export default function AdminMessagesPage() {
   // company, so the language of the screen decides the words.
   const formatting = useFormatting()
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const referenceTime = useListReferenceTime(conversations)
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('all')
   const [priorityFilter, setPriorityFilter] = useState('all')
@@ -250,7 +252,7 @@ export default function AdminMessagesPage() {
                     <span className="whitespace-nowrap text-pp-xs text-pp-fg-muted md:text-pp-sm">
                       {formatting.formatRelativeTime(
                         conv.lastMessageAt ?? conv.createdAt,
-                        formatting.context.referenceTime,
+                        referenceTime,
                       )}
                     </span>
                   </td>

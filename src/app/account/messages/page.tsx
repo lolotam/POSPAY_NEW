@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { NewConversationModal } from '@/components/account/NewConversationModal'
 import { useRelativeTime } from '@/components/account/relative-time'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 interface Conversation {
   id: string
@@ -73,6 +74,7 @@ export default function MessagesPage() {
   // the ladder is the one the account always used, and every row of the
   // list is measured from the clock of the screen.
   const formatRelativeTime = useRelativeTime()
+  const referenceTime = useListReferenceTime(conversations)
 
   // The status, the category and the priority arrive as codes; the caption is
   // translated, and an unknown code keeps its raw value.
@@ -197,7 +199,7 @@ export default function MessagesPage() {
                       </div>
                     </div>
                     <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
-                      {conv.lastMessageAt ? formatRelativeTime(conv.lastMessageAt) : formatRelativeTime(conv.createdAt)}
+                      {formatRelativeTime(conv.lastMessageAt || conv.createdAt, referenceTime)}
                     </span>
                   </div>
                 </Link>

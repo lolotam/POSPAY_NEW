@@ -43,7 +43,7 @@ export async function getTenantPresentationSettings(
   return {
     currency: tenant?.currency || DEFAULT_CURRENCY_CODE,
     timezone: tenant?.timezone || 'Asia/Kuwait',
-    dateFormat: tenant?.dateFormat || 'DD/MM/YYYY',
-    timeFormat: tenant?.timeFormat || '12h',
+    dateFormat: tenant?.dateFormat ?? 'DD/MM/YYYY',
+    timeFormat: tenant?.timeFormat ?? '12h',
   }
 }

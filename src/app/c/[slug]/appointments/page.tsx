@@ -447,7 +447,7 @@ export default function AppointmentsPage() {
                   <div className="px-4 py-3 bg-pp-surface-2 border-b border-pp-border flex flex-wrap items-center gap-2">
                     <Calendar size={18} className="text-pp-fg-muted" />
                     <span className="font-medium text-pp-fg">
-                      {`${formatting.formatWeekday(date, { style: 'long' })}, ${formatting.formatCivilDate(date, { style: 'long' })}`}
+                      {formatting.formatCivilDate(date, { style: 'full' })}
                     </span>
                     <span className="text-sm text-pp-fg-muted">
                       ({groupedAppointments[date].length} appointment{groupedAppointments[date].length !== 1 ? 's' : ''})

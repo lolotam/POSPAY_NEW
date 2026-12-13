@@ -6,6 +6,7 @@ import { ChatMessage } from '@/lib/stores/chat-store'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 function getInitials(name: string) {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
@@ -30,6 +31,7 @@ export function MessageList({
   // The formatting of the screen: the instant of a message is read in the
   // effective zone, and every message of the list is measured from the
   // clock of the screen.
+  const referenceTime = useListReferenceTime(messages)
   const formatting = useFormatting()
 
   /**
@@ -43,7 +45,7 @@ export function MessageList({
    * The day of a message is the day it falls on in the effective zone, so
    * the separator of the list and the moment of the message never disagree.
    */
-  const today = formatting.formatDayNumber(formatting.context.referenceTime)
+  const today = formatting.formatDayNumber(referenceTime ?? formatting.context.referenceTime)
   const messageDays = messages.map(({ createdAt }) => formatting.formatDayNumber(createdAt))
   const formatDateLabel = (date: string, day: number | null) => {
     if (day === null || today === null) return ''

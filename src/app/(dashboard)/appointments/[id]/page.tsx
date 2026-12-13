@@ -764,7 +764,7 @@ export default function AppointmentDetailPage() {
           <div>
             <h1 className="text-2xl font-bold text-pp-fg">Appointment Details</h1>
             <p className="text-pp-fg-muted">
-              {`${formatting.formatWeekday(appointment.scheduledDate, { style: 'long' })}, ${formatting.formatCivilDate(appointment.scheduledDate, { style: 'long' })}`}
+              {formatting.formatCivilDate(appointment.scheduledDate, { style: 'full' })}
             </p>
           </div>
         </div>

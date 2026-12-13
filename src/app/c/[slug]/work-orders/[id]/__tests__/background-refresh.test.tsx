@@ -455,6 +455,15 @@ describe('WorkOrderDetailPage background refresh', () => {
 
     expect(row.getByText('0.000')).toBeInTheDocument()
     expect(diagnosis).toHaveValue('Unsaved diagnosis')
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+
+    const writes = jest.mocked(global.fetch).mock.calls.filter(([, options]) =>
+      options?.method && options.method !== 'GET',
+    )
+    expect(writes).toEqual([])
+    expect(await screen.findByText('Enter valid hours and quantities greater than zero before saving.')).toBeVisible()
+    expect(diagnosis).toHaveValue('Unsaved diagnosis')
   })
 
   it.each([

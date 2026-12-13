@@ -39,7 +39,7 @@ const mockAppointments = [
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  useParams: () => ({ slug: 'test-shop' }),
+  useParams: () => ({ slug: 'test-shop', id: 'a1' }),
 }))
 
 jest.mock('@/hooks/useRealtimeData', () => ({
@@ -76,11 +76,16 @@ jest.mock('@/components/modals', () => ({
   CancellationReasonModal: () => null,
 }))
 
+jest.mock('@/components/ui/document-comments', () => ({
+  DocumentCommentsAndActivity: () => null,
+}))
+
 jest.mock('@/components/layout/ListPageLayout', () => ({
   ListPageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
 
 import AppointmentsPage from '@/app/c/[slug]/appointments/page'
+import AppointmentDetailPage from '@/app/c/[slug]/appointments/[id]/page'
 
 const COMPANY: CompanyContext = {
   tenantId: 'tenant-1',
@@ -117,6 +122,9 @@ describe('the appointments through the shared formatting layer', () => {
   beforeEach(() => {
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
+      if (url === '/api/appointments/a1') {
+        return { ok: true, status: 200, json: async () => mockAppointments[0] } as Response
+      }
       if (url.startsWith('/api/tenant')) {
         return {
           ok: true,
@@ -132,18 +140,20 @@ describe('the appointments through the shared formatting layer', () => {
     global.fetch = originalFetch
   })
 
-  it('names the day of an appointment in the language of the screen', async () => {
+  it.each([
+    ['list', AppointmentsPage],
+    ['detail', AppointmentDetailPage],
+  ])('names the full appointment date in Arabic on the %s page', async (_page, Page) => {
     renderWithIntl(
       <CompanyContextProvider value={COMPANY}>
-        <AppointmentsPage />
+        <Page />
       </CompanyContextProvider>,
       { locale: 'ar' },
     )
 
     // The day of an appointment is the day it names, in the words of the
     // language of the screen.
-    expect(await screen.findByText(/5 يناير 2024/)).toBeInTheDocument()
-    expect(screen.queryByText(/January 5, 2024/)).toBeNull()
+    expect(await screen.findByText('الاثنين، 15 يناير 2024')).toBeInTheDocument()
   })
 
   it('writes the time of an appointment in the clock of the tenant', async () => {

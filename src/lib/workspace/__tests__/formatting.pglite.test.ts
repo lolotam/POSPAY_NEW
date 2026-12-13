@@ -22,7 +22,7 @@ import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { COMPANY_SCOPE, type BranchScope } from '@/lib/branches/scope'
 import { fetchChartData } from '@/lib/workspace/metrics'
-import { createFormatting } from '@/i18n/formatting'
+import { createFormatting, resolveDateFormat, resolveTimeFormat } from '@/i18n/formatting'
 import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -165,8 +165,8 @@ describe('the labels of the workspace charts (PGlite)', () => {
         email: 'owner@dubai.test',
         businessType: 'retail',
         currency: 'AED',
-        dateFormat: 'YYYY-MM-DD',
-        timeFormat: '24h',
+        dateFormat: '',
+        timeFormat: '',
         timezone: 'Asia/Dubai',
       },
     ])
@@ -367,6 +367,13 @@ describe('the labels of the workspace charts (PGlite)', () => {
     expect(kuwait.currency).toBe('KWD')
     expect(dubai.timezone).toBe('Asia/Dubai')
     expect(dubai.currency).toBe('AED')
+  })
+
+  it('preserves empty stored date and time formats for the locale fallback', async () => {
+    const settings = await getTenantPresentationSettings(db, TENANT_DUBAI)
+    expect(settings).toMatchObject({ dateFormat: '', timeFormat: '' })
+    expect(resolveDateFormat(settings.dateFormat, 'en')).toBe('MM/DD/YYYY')
+    expect(resolveTimeFormat(settings.timeFormat)).toBeNull()
   })
 
   it('does not read the settings of the tenant once per row of the chart', async () => {
