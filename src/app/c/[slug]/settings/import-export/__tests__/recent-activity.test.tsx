@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cleanup, screen, waitFor } from '@testing-library/react'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { renderWithIntl } from '@/test-utils/intl'
 
 jest.setTimeout(20000)
@@ -39,20 +40,6 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-jest.mock('@/components/providers/CompanyContextProvider', () => ({
-  useCompany: () => ({
-    tenantId: 'tenant-1',
-    tenantSlug: 'acme',
-    tenantName: 'Acme Corp',
-    businessType: 'retail',
-    role: 'owner',
-    isOwner: true,
-    currency: 'KWD',
-    dateFormat: 'DD/MM/YYYY',
-    timeFormat: '12h',
-  }),
-}))
-
 jest.mock('@/hooks', () => ({
   useRealtimeData: jest.fn(() => ({ refresh: jest.fn(), isRealtime: false, isConnected: false })),
 }))
@@ -66,6 +53,26 @@ jest.mock('@/components/import-export/ImportWizard', () => ({
 }))
 
 import ImportExportSettingsPage from '@/app/c/[slug]/settings/import-export/page'
+
+const company: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'acme',
+  tenantName: 'Acme Corp',
+  businessType: 'retail',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+function renderPage() {
+  return renderWithIntl(
+    <CompanyContextProvider value={company}>
+      <ImportExportSettingsPage />
+    </CompanyContextProvider>,
+  )
+}
 
 const importRow = {
   id: 'log-1',
@@ -110,7 +117,7 @@ describe('ImportExportSettingsPage recent activity', () => {
       pagination: { page: 1, limit: 20, total: 2, totalPages: 1 },
     })
 
-    renderWithIntl(<ImportExportSettingsPage />)
+    renderPage()
 
     await waitFor(() => {
       expect(screen.getByText('Imported 12 items records (3 skipped)')).toBeInTheDocument()
@@ -127,7 +134,7 @@ describe('ImportExportSettingsPage recent activity', () => {
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     })
 
-    renderWithIntl(<ImportExportSettingsPage />)
+    renderPage()
 
     await waitFor(() => {
       expect(screen.getByText('No import/export activity yet')).toBeInTheDocument()
@@ -140,7 +147,7 @@ describe('ImportExportSettingsPage recent activity', () => {
   ])('renders empty state without throwing on unexpected body (%s) (A3)', async (_label, body) => {
     mockActivityFetch(body)
 
-    renderWithIntl(<ImportExportSettingsPage />)
+    renderPage()
 
     await waitFor(() => {
       expect(screen.getByText('No import/export activity yet')).toBeInTheDocument()
@@ -154,7 +161,7 @@ describe('ImportExportSettingsPage recent activity', () => {
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     })
 
-    renderWithIntl(<ImportExportSettingsPage />)
+    renderPage()
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/api/activity-logs?action=import,export&limit=20')
