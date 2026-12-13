@@ -16,8 +16,11 @@ cmds = [
 ]
 
 [phases.build]
+# The type-check step of `next build` needs more than Node's default ~4 GB
+# heap (the 2026-12-13 deploy of #167 died with "JavaScript heap out of
+# memory"). Raise the heap for the build only; the runtime keeps the default.
 cmds = [
-    "npm run build"
+    "NODE_OPTIONS=--max-old-space-size=6144 npm run build"
 ]
 
 [start]
