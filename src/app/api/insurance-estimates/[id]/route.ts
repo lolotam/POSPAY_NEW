@@ -2,7 +2,7 @@ import { assertUniqueClaimNumber, ClaimNumberConflict } from '@/lib/insurance/cl
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses, files } from '@/lib/db/schema'
+import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses, files, insuranceEstimateRevisions } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteEstimateAttachmentFiles } from '@/lib/utils/file-cleanup'
@@ -137,6 +137,7 @@ export async function GET(
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           submittedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           items: {
+            where: eq(insuranceEstimateItems.tenantId, tenantId),
             with: {
               serviceType: true,
               item: true,
@@ -144,6 +145,7 @@ export async function GET(
             orderBy: (items, { asc }) => [asc(items.sortOrder)],
           },
           revisions: {
+            where: eq(insuranceEstimateRevisions.tenantId, tenantId),
             orderBy: (revisions, { desc }) => [desc(revisions.revisionNumber)],
           },
         },
@@ -182,8 +184,9 @@ export async function GET(
             currentStock: warehouseStock.currentStock,
           })
           .from(warehouseStock)
-          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+          .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
           .where(and(
+            eq(warehouseStock.tenantId, tenantId),
             eq(warehouseStock.warehouseId, warehouseId),
             inArray(warehouseStock.itemId, stockItemIds),
             warehouseBranchFilter(scopeOf(session), warehouses.branchId)
@@ -198,8 +201,9 @@ export async function GET(
             totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
           })
           .from(warehouseStock)
-          .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+          .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
           .where(and(
+            eq(warehouseStock.tenantId, tenantId),
             inArray(warehouseStock.itemId, stockItemIds),
             warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           ))
@@ -225,8 +229,8 @@ export async function GET(
           reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
         })
         .from(workOrderParts)
-        .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-        .where(woReservedWhere)
+        .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
+        .where(and(eq(workOrderParts.tenantId, tenantId), woReservedWhere))
         .groupBy(workOrderParts.itemId)
       for (const r of woReserved) {
         reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
@@ -234,6 +238,7 @@ export async function GET(
 
       // 3. Reservations from held sales
       const heldSalesWhere = and(
+        eq(heldSales.tenantId, tenantId),
         warehouseId ? eq(heldSales.warehouseId, warehouseId) : undefined,
         sql`${heldSales.expiresAt} > NOW()`,
         branchFilter(scopeOf(session), heldSales.branchId)
@@ -263,8 +268,8 @@ export async function GET(
               insuranceEstimates.id,
               db.select({ id: insuranceEstimates.id })
                 .from(insuranceEstimates)
-                .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
-                .where(scoped)
+                .leftJoin(warehouses, and(eq(insuranceEstimates.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+                .where(and(scoped, eq(insuranceEstimates.tenantId, tenantId)))
             )
           : undefined
       )
@@ -274,8 +279,8 @@ export async function GET(
           reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
         })
         .from(insuranceEstimateItems)
-        .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-        .where(estReservedWhere)
+        .innerJoin(insuranceEstimates, and(eq(insuranceEstimateItems.estimateId, insuranceEstimates.id), eq(insuranceEstimates.tenantId, tenantId)))
+        .where(and(eq(insuranceEstimateItems.tenantId, tenantId), estReservedWhere))
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
         if (r.itemId) {
@@ -291,8 +296,9 @@ export async function GET(
             reservedQty: sql<string>`COALESCE(SUM(CAST(${stockTransferItems.quantity} AS DECIMAL)), 0)`,
           })
           .from(stockTransferItems)
-          .innerJoin(stockTransfers, eq(stockTransferItems.transferId, stockTransfers.id))
+          .innerJoin(stockTransfers, and(eq(stockTransferItems.transferId, stockTransfers.id), eq(stockTransfers.tenantId, tenantId)))
           .where(and(
+            eq(stockTransferItems.tenantId, tenantId),
             inArray(stockTransferItems.itemId, stockItemIds),
             eq(stockTransfers.fromWarehouseId, warehouseId),
             sql`${stockTransfers.status} IN ('approved', 'in_transit')`

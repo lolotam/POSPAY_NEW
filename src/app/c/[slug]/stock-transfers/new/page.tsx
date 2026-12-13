@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
@@ -32,6 +33,7 @@ interface Item {
 }
 
 export default function NewStockTransferPage() {
+  const formatting = useFormatting()
   const t = useTranslations('inventory')
   const { describe, describeNetwork } = useErrorDisplay()
   const tCommon = useTranslations('common')
@@ -309,7 +311,7 @@ export default function NewStockTransferPage() {
                     <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : t('stockTransfers.new.noSku')}</div>
                   </div>
                   <div className="text-sm text-pp-fg-muted">
-                    {t('stockTransfers.new.availableQty', { qty: parseFloat(item.availableStock).toFixed(0) })}
+                    {t('stockTransfers.new.availableQty', { qty: formatting.formatQuantity(item.availableStock) })}
                   </div>
                 </Button>
               ))}
@@ -338,7 +340,7 @@ export default function NewStockTransferPage() {
                       <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : t('stockTransfers.new.noSku')}</div>
                     </td>
                     <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
-                      {item.availableStock.toFixed(0)}
+                      {formatting.formatQuantity(item.availableStock)}
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="flex items-center justify-center gap-2">

@@ -109,7 +109,7 @@ describe('Pagination on ui-sdk', () => {
     await user.tab()
     expect(document.activeElement).toBe(page1Btn)
     await user.tab()
-    expect(document.activeElement).toBe(screen.getByLabelText('Per page:'))
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Per page:' }))
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }))
 
@@ -407,11 +407,14 @@ describe('Pagination on ui-sdk', () => {
       />,
     )
 
-    const select = screen.getByLabelText('Per page:') as HTMLSelectElement
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['25', '50', '100'])
-    expect(select.value).toBe('25')
+    const select = screen.getByRole('combobox', { name: 'Per page:' })
+    expect(select).toHaveTextContent('25')
+    select.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['25', '50', '100'])
 
-    await user.selectOptions(select, '50')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(select).toHaveFocus()
     expect(onPageSizeChange).toHaveBeenCalledTimes(1)
     expect(onPageSizeChange.mock.calls[0]).toEqual([50])
     expect(onPageChange).not.toHaveBeenCalled()
@@ -427,7 +430,12 @@ describe('Pagination on ui-sdk', () => {
         onPageSizeChange={onPageSizeChange}
       />,
     )
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['10', '20', '40'])
+    expect(select).toHaveTextContent('20')
+    await user.click(select)
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['10', '20', '40'])
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(select).toHaveFocus()
 
     rerender(
       <Pagination
@@ -483,9 +491,10 @@ describe('Pagination on ui-sdk', () => {
     expect(selects[1].id).toBeTruthy()
     expect(selects[0].id).not.toBe(selects[1].id)
 
-    const labels = screen.getAllByText('Per page:') as HTMLLabelElement[]
-    expect(labels[0].htmlFor).toBe(selects[0].id)
-    expect(labels[1].htmlFor).toBe(selects[1].id)
+    const labels = screen.getAllByText('Per page:')
+    expect(labels[0].id).not.toBe(labels[1].id)
+    expect(selects[0]).toHaveAttribute('aria-labelledby', labels[0].id)
+    expect(selects[1]).toHaveAttribute('aria-labelledby', labels[1].id)
   })
 
   it('does not submit a surrounding <form> when clicking any pager button and sets type="button"', async () => {

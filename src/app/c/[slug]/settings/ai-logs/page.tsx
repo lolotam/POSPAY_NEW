@@ -1,5 +1,6 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslations } from 'next-intl'
@@ -80,6 +81,7 @@ const SOURCE_STYLES: Record<string, { icon: typeof Monitor; color: string; bg: s
 
 function AILogsPageInner() {
   const t = useTranslations('settings')
+  const formatting = useFormatting()
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -242,7 +244,7 @@ function AILogsPageInner() {
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleString()
+    return formatting.formatInstant(dateStr)
   }
 
   return (

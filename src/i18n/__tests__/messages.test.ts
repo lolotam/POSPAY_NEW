@@ -2,6 +2,8 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser'
+import { IntlMessageFormat } from 'intl-messageformat'
 import { navLabelKey } from '../nav-label'
 import { NAMESPACES, loadMessages } from '../messages'
 
@@ -16,6 +18,30 @@ function readNamespace(locale: string, file: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(path.join(MESSAGES_DIR, locale, file), 'utf8'))
 }
 
+function leafAt(namespace: unknown, key: string): string {
+  return key.split('.').reduce<unknown>(
+    (node, part) => (node as Record<string, unknown>)[part],
+    namespace,
+  ) as string
+}
+
+function argumentKinds(elements: MessageFormatElement[]): string[] {
+  const kinds = new Set<string>()
+  function visit(nodes: MessageFormatElement[]) {
+    for (const node of nodes) {
+      if (node.type === TYPE.literal || node.type === TYPE.pound) continue
+      const kind = node.type === TYPE.plural ? node.pluralType : TYPE[node.type]
+      kinds.add(`${node.value}:${kind}`)
+      if (node.type === TYPE.plural || node.type === TYPE.select) {
+        for (const option of Object.values(node.options)) visit(option.value)
+      }
+      if (node.type === TYPE.tag) visit(node.children)
+    }
+  }
+  visit(elements)
+  return [...kinds].sort()
+}
+
 describe('message files', () => {
   const files = fs.readdirSync(path.join(MESSAGES_DIR, 'en')).sort()
 
@@ -27,10 +53,28 @@ describe('message files', () => {
     const en = readNamespace('en', file)
     const ar = readNamespace('ar', file)
     expect(keyPaths(ar).sort()).toEqual(keyPaths(en).sort())
-    for (const key of keyPaths(ar)) {
-      const value = key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ar)
-      expect(typeof value === 'string' && value.trim().length > 0).toBe(true)
+    for (const locale of [en, ar]) {
+      for (const key of keyPaths(locale)) {
+        const value = leafAt(locale, key)
+        expect(typeof value === 'string' && value.trim().length > 0).toBe(true)
+      }
     }
+  })
+
+  it.each(['ui.json', 'workspace.json', 'print.json', 'communications.json'])(
+    '%s preserves ICU argument names and kinds even inside plural branches',
+    (file) => {
+      const en = readNamespace('en', file)
+      const ar = readNamespace('ar', file)
+      const signature = (locale: Record<string, unknown>, key: string) => argumentKinds(parse(leafAt(locale, key)))
+      expect(keyPaths(ar).map((key) => [key, signature(ar, key)]).sort())
+        .toEqual(keyPaths(en).map((key) => [key, signature(en, key)]).sort())
+    },
+  )
+
+  it.each(['en', 'ar'])('renders the literal CSS placeholder in %s', (locale) => {
+    const placeholder = leafAt(readNamespace(locale, 'print.json'), 'printTemplates.customCssPlaceholder')
+    expect(new IntlMessageFormat(placeholder, locale).format()).toBe('.print-content { font-size: 10px; }')
   })
 
   it('translate every sidebar, module-tab and admin label', () => {

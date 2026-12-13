@@ -3,42 +3,16 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
-import { branches, posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
+import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
 import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
-import type { TenantDb } from '@/lib/db/tenant-context'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
 import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { isValidTimeZone } from '@/lib/branches/timezone'
-
-/**
- * The zone of one branch, read with an explicit tenant predicate.
- *
- * The zone is the zone the column holds, or null when the column is empty or
- * when the runtime does not know the value: an invalid zone is no zone, and
- * the page inherits the zone of the tenant in its place (PM5).
- */
-async function readBranchTimeZone(
-  db: TenantDb,
-  tenantId: string,
-  branchId: string,
-): Promise<string | null> {
-  const rows = await db
-    .select({ timezone: branches.timezone })
-    .from(branches)
-    .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId)))
-    .limit(1)
-
-  const value = rows[0]?.timezone
-  if (typeof value !== 'string' || value.trim() === '') return null
-  if (!isValidTimeZone(value)) return null
-
-  return value
-}
+import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 
 // GET daily summary - aggregate all shifts for a given date
 export async function GET(request: NextRequest) {

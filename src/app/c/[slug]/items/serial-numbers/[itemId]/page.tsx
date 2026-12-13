@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback, use } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -161,6 +162,7 @@ export default function ItemSerialNumbersPage({
 }) {
   const { slug, itemId } = use(params)
   const t = useTranslations('inventory')
+  const formatting = useFormatting()
   const tCommon = useTranslations('common')
   void slug // Used by layout for tenant validation
   const router = useRouter()
@@ -385,19 +387,6 @@ export default function ItemSerialNumbersPage({
   // ============================================
   // HELPERS
   // ============================================
-
-  function formatDate(dateStr: string | null) {
-    if (!dateStr) return '-'
-    try {
-      return new Date(dateStr).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      })
-    } catch {
-      return dateStr
-    }
-  }
 
   function isWarrantyExpired(endDate: string | null) {
     if (!endDate) return false
@@ -744,15 +733,15 @@ export default function ItemSerialNumbersPage({
                       <div className="flex items-center gap-1.5 text-sm">
                         {isWarrantyExpired(serial.warrantyEndDate) ? (
                           <span className="text-pp-danger font-medium">
-                            {t('serialNumbers.expiredOn', { date: formatDate(serial.warrantyEndDate) })}
+                            {t('serialNumbers.expiredOn', { date: formatting.formatCivilDate(serial.warrantyEndDate) })}
                           </span>
                         ) : isWarrantyExpiringSoon(serial.warrantyEndDate) ? (
                           <span className="text-pp-warning font-medium">
-                            {formatDate(serial.warrantyEndDate)}
+                            {formatting.formatCivilDate(serial.warrantyEndDate)}
                           </span>
                         ) : (
                           <span className="text-pp-fg-soft">
-                            {formatDate(serial.warrantyEndDate)}
+                            {formatting.formatCivilDate(serial.warrantyEndDate)}
                           </span>
                         )}
                       </div>
@@ -768,7 +757,7 @@ export default function ItemSerialNumbersPage({
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-muted whitespace-nowrap">
-                    {formatDate(serial.createdAt)}
+                    {formatting.formatCivilDate(serial.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-end">
                     <Button

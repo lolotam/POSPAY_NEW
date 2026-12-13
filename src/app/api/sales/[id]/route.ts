@@ -39,6 +39,7 @@ import {
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { errorResponse } from '@/lib/errors/response'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 
 /**
  * The movements of the history of a gift card that are its own issuance: they
@@ -106,6 +107,11 @@ export async function GET(
           { status: 404, issue: { code: 'SALE_NOT_FOUND' } }
         )
       }
+
+      const branchTimeZone = await readBranchTimeZone(db, session.user.tenantId, sale.branchId)
+      const printMetadata = branchTimeZone
+        ? { headers: { 'X-PosPay-Branch-Timezone': branchTimeZone } }
+        : undefined
 
       // The currency of the tenant decides the decimals of every amount of the
       // answer, the receipts of the sale included (QA-049).
@@ -374,7 +380,7 @@ export async function GET(
           totalPaid: moneyText(totalPaid, currency),
           balanceDue: moneyText(outstanding, currency),
           returns: publicReturns,
-        })
+        }, printMetadata)
       }
 
       // Station 1.9c.ii (R-B4): a scoped person reads the money of their own
@@ -445,7 +451,7 @@ export async function GET(
         // screen has to know it, so the answer says it without the details.
         hasActiveReturn: earlierReturns.length > 0,
         scope: { mode: 'scoped', partial: true },
-      })
+      }, printMetadata)
     })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.

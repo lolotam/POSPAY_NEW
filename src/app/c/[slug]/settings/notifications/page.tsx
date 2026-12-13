@@ -1,5 +1,6 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
@@ -25,6 +26,7 @@ interface UsageStats {
 }
 
 function NotificationsPageInner() {
+  const formatting = useFormatting()
   const t = useTranslations('notificationSettings')
   const params = useParams()
   const basePath = `/c/${params.slug}`
@@ -187,8 +189,8 @@ function NotificationsPageInner() {
             <div className="space-y-4">
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>{t('center.usage.monthly', { used: usage.sms.sentThisMonth.toLocaleString(), limit: usage.sms.monthlyLimit.toLocaleString() })}</span>
-                  <span>{getUsagePercentage(usage.sms.sentThisMonth, usage.sms.monthlyLimit).toFixed(0)}%</span>
+                  <span>{t('center.usage.monthly', { used: formatting.formatCount(usage.sms.sentThisMonth), limit: formatting.formatCount(usage.sms.monthlyLimit) })}</span>
+                  <span>{formatting.formatPercent(getUsagePercentage(usage.sms.sentThisMonth, usage.sms.monthlyLimit), { maximumFractionDigits: 0 })}</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
@@ -199,8 +201,8 @@ function NotificationsPageInner() {
               </div>
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>{t('center.usage.daily', { used: usage.sms.sentToday.toLocaleString(), limit: usage.sms.dailyLimit.toLocaleString() })}</span>
-                  <span>{getUsagePercentage(usage.sms.sentToday, usage.sms.dailyLimit).toFixed(0)}%</span>
+                  <span>{t('center.usage.daily', { used: formatting.formatCount(usage.sms.sentToday), limit: formatting.formatCount(usage.sms.dailyLimit) })}</span>
+                  <span>{formatting.formatPercent(getUsagePercentage(usage.sms.sentToday, usage.sms.dailyLimit), { maximumFractionDigits: 0 })}</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
@@ -218,8 +220,8 @@ function NotificationsPageInner() {
             <div className="space-y-4">
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>{t('center.usage.monthly', { used: usage.email.sentThisMonth.toLocaleString(), limit: usage.email.monthlyLimit.toLocaleString() })}</span>
-                  <span>{getUsagePercentage(usage.email.sentThisMonth, usage.email.monthlyLimit).toFixed(0)}%</span>
+                  <span>{t('center.usage.monthly', { used: formatting.formatCount(usage.email.sentThisMonth), limit: formatting.formatCount(usage.email.monthlyLimit) })}</span>
+                  <span>{formatting.formatPercent(getUsagePercentage(usage.email.sentThisMonth, usage.email.monthlyLimit), { maximumFractionDigits: 0 })}</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
@@ -230,8 +232,8 @@ function NotificationsPageInner() {
               </div>
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>{t('center.usage.daily', { used: usage.email.sentToday.toLocaleString(), limit: usage.email.dailyLimit.toLocaleString() })}</span>
-                  <span>{getUsagePercentage(usage.email.sentToday, usage.email.dailyLimit).toFixed(0)}%</span>
+                  <span>{t('center.usage.daily', { used: formatting.formatCount(usage.email.sentToday), limit: formatting.formatCount(usage.email.dailyLimit) })}</span>
+                  <span>{formatting.formatPercent(getUsagePercentage(usage.email.sentToday, usage.email.dailyLimit), { maximumFractionDigits: 0 })}</span>
                 </div>
                 <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div

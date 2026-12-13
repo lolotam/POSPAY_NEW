@@ -11,6 +11,8 @@ import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
 import type { ExportColumn } from '@/lib/reports/export'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { reportVariance } from '@/lib/reports/variance'
 
 interface AccountRow {
   accountNumber: string
@@ -36,14 +38,6 @@ interface ProfitAndLossData {
   comparison?: ComparisonData
 }
 
-function formatVariancePercent(current: number, comparison: number): string {
-  if (comparison === 0) return '-'
-  const pct = ((current - comparison) / Math.abs(comparison)) * 100
-  if (!isFinite(pct)) return '-'
-  const sign = pct > 0 ? '+' : ''
-  return `${sign}${pct.toFixed(1)}%`
-}
-
 function getComparisonAmount(rows: AccountRow[], accountName: string, accountNumber: string): number {
   const match = rows.find(
     r => r.accountName === accountName || r.accountNumber === accountNumber
@@ -57,6 +51,7 @@ function ProfitAndLossPageInner() {
   const ts = useTranslations('reports.shell')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
+  const formatting = useFormatting()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [costCenterId, setCostCenterId] = useState('')
@@ -151,10 +146,10 @@ function ProfitAndLossPageInner() {
   const colSpanAll = hasComparison ? 5 : 2
 
   function renderVariance(current: number, comparison: number, favorableWhenPositive: boolean) {
-    const variance = current - comparison
+    const variance = reportVariance(current, comparison, currency, formatting)
     // For income: increase is favorable. For expenses: decrease is favorable.
-    const isFavorable = favorableWhenPositive ? variance >= 0 : variance <= 0
-    const colorClass = variance === 0
+    const isFavorable = favorableWhenPositive ? variance.direction >= 0 : variance.direction <= 0
+    const colorClass = variance.direction === 0
       ? 'text-pp-fg-muted'
       : isFavorable
         ? 'text-pp-success'
@@ -163,10 +158,10 @@ function ProfitAndLossPageInner() {
     return (
       <>
         <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${colorClass}`}>
-          {variance > 0 ? '+' : ''}{displayMoney(variance, currency, { symbol: true })}
+          <bdi dir="ltr">{variance.amount}</bdi>
         </td>
         <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${colorClass}`}>
-          {formatVariancePercent(current, comparison)}
+          <bdi dir="ltr">{variance.percent}</bdi>
         </td>
       </>
     )
@@ -520,18 +515,17 @@ function ProfitAndLossPageInner() {
                       {t('summary.vs', { amount: displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true }) })}
                     </span>
                     {(() => {
-                      const variance = data.netProfitLoss - data.comparison!.netProfitLoss
-                      const isFavorable = variance >= 0
-                      const colorClass = variance === 0
+                      const variance = reportVariance(data.netProfitLoss, data.comparison!.netProfitLoss, currency, formatting)
+                      const colorClass = variance.direction === 0
                         ? 'text-pp-fg-muted'
-                        : isFavorable
+                        : variance.direction > 0
                           ? 'text-pp-success'
                           : 'text-pp-danger'
                       return (
                         <span className={`text-sm font-mono tabular-nums font-semibold ${colorClass}`}>
-                          {variance > 0 ? '+' : ''}{displayMoney(variance, currency, { symbol: true })}
+                          <bdi dir="ltr">{variance.amount}</bdi>
                           {' '}
-                          ({formatVariancePercent(data.netProfitLoss, data.comparison!.netProfitLoss)})
+                          <bdi dir="ltr">({variance.percent})</bdi>
                         </span>
                       )
                     })()}

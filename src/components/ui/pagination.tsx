@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, type ComponentPropsWithoutRef } from 'react'
+import { type ComponentPropsWithoutRef } from 'react'
 import { useTranslations } from 'next-intl'
 import {
   Pagination as SdkPagination,
@@ -14,6 +14,7 @@ import {
   PaginationPrevious,
   type PaginationStepState,
 } from '@ui-sdk/react/pagination'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -103,7 +104,6 @@ export function Pagination({
   // language of the screen, while the page numbers stay the indexes they
   // are.
   const formatting = useFormatting()
-  const pageSizeId = useId()
 
   if (!total || total === 0) {
     return null
@@ -112,6 +112,7 @@ export function Pagination({
   const startItem = (page - 1) * pageSize + 1
   const endItem = Math.min(page * pageSize, total)
   const pageNumbers = getPageNumbers(page, totalPages)
+  const sizeOptions = pageSizeOptions.map(String)
 
   return (
     <div className={cn('flex flex-col sm:flex-row sm:flex-wrap items-center justify-between gap-2 py-2', className)}>
@@ -220,21 +221,21 @@ export function Pagination({
       {/* Page size selector */}
       {showPageSize && onPageSizeChange && (
         <div className="flex items-center gap-1.5 order-3">
-          <label htmlFor={pageSizeId} className="text-xs text-pp-fg-soft">
-            {t('pagination.perPage')}
-          </label>
-          <select
-            id={pageSizeId}
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-1.5 py-0.5 border border-pp-border-strong rounded text-xs bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-ring"
+          <Select
+            items={sizeOptions}
+            value={sizeOptions.includes(String(pageSize)) ? String(pageSize) : null}
+            onValueChange={(value) => { if (value !== null) onPageSizeChange(Number(value)) }}
           >
-            {pageSizeOptions.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
+            <SelectLabel className="text-xs text-pp-fg-soft">{t('pagination.perPage')}</SelectLabel>
+            <SelectTrigger className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-1.5 py-0.5 border border-pp-border-strong rounded text-xs bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-ring">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="z-50 max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-auto rounded border border-pp-border bg-pp-surface shadow-pp-lg">
+              {sizeOptions.map((size) => (
+                <SelectItem key={size} value={size} className="flex min-h-[44px] xl:min-h-0 cursor-pointer items-center px-2 py-1 text-xs data-highlighted:bg-pp-surface-2">{size}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       )}
     </div>

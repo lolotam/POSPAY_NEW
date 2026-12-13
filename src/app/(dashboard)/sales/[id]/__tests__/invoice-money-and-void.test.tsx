@@ -178,6 +178,7 @@ beforeAll(() => {
   if (typeof performance !== 'undefined' && !performance.getEntriesByType) {
     performance.getEntriesByType = () => []
   }
+  if (typeof CSS.supports !== 'function') CSS.supports = () => false
 })
 
 afterEach(() => {
@@ -186,6 +187,33 @@ afterEach(() => {
 })
 
 describe('The invoice of a sale (RTL)', () => {
+  it('opens the shared receipt for a return with its signed total', async () => {
+    const user = userEvent.setup()
+    mockFetch({ sale: { ...SALE, isReturn: true, total: '1234.567', payments: [] } })
+    renderWithIntl(<SalesInvoiceDetailPage />)
+
+    const trigger = await screen.findByRole('button', { name: 'Preview receipt' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('dialog', { name: /INV-000017/ })
+    await waitFor(() => expect(dialog).toHaveTextContent('-1,234.567'))
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    })
+  })
+
+  it.each(['en', 'ar'] as const)('groups fractional line quantities and preserves exact money in %s', async (locale) => {
+    mockFetch({ sale: {
+      ...SALE,
+      items: [{ ...SALE.items[0], quantity: '1234.567', unitPrice: '99999999999.999', total: '-99999999999.999' }],
+    } })
+    renderWithIntl(<SalesInvoiceDetailPage />, { locale })
+    const row = await screen.findByRole('row', { name: /Coffee/ })
+    expect(row).toHaveTextContent('1,234.567')
+    expect(row).toHaveTextContent('-99,999,999,999.999')
+  })
+
   it('shows what paid the invoice, the money handed over and the change', async () => {
     mockFetch()
     renderWithIntl(<SalesInvoiceDetailPage />)

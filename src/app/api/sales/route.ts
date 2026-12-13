@@ -1443,7 +1443,7 @@ export async function POST(request: NextRequest) {
           // Get vehicle info if not provided (RLS scopes the query)
           if (vehicleId && (!resolvedVehiclePlate || !resolvedVehicleDescription)) {
             const vehicle = await db.query.vehicles.findFirst({
-              where: eq(vehicles.id, vehicleId),
+              where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
             })
             if (vehicle) {
               if (!resolvedVehiclePlate) {
@@ -1458,7 +1458,7 @@ export async function POST(request: NextRequest) {
           // Issue #10: Validate vehicle belongs to customer (if both provided)
           if (customerId && vehicleId) {
             const vehicle = await db.query.vehicles.findFirst({
-              where: eq(vehicles.id, vehicleId),
+              where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
             })
             if (vehicle && vehicle.customerId && vehicle.customerId !== customerId) {
               return NextResponse.json({
@@ -1809,7 +1809,7 @@ export async function POST(request: NextRequest) {
           const insufficientStockItems: string[] = []
           for (const cartItem of expandedCartItems) {
             const item = await db.query.items.findFirst({
-              where: eq(items.id, cartItem.itemId),
+              where: and(eq(items.id, cartItem.itemId), eq(items.tenantId, session.user.tenantId)),
             })
             if (item && item.trackStock) {
               // Get stock from warehouseStock table (RLS scopes)
@@ -1935,7 +1935,7 @@ export async function POST(request: NextRequest) {
           // If using customer credit balance, verify customer has enough balance (RLS scopes)
           if (creditUsed > 0 && customerId) {
             const customer = await db.query.customers.findFirst({
-              where: eq(customers.id, customerId),
+              where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)),
             })
             if (!customer || compareMoney(customer.balance, creditUsed, currency) < 0) {
               return NextResponse.json({ error: 'Insufficient customer credit balance' }, { status: 400 })
@@ -2793,7 +2793,7 @@ export async function POST(request: NextRequest) {
                 if (expiryDate < today) {
                   await tx.update(giftCards)
                     .set({ status: 'expired' })
-                    .where(eq(giftCards.id, giftCardId))
+                    .where(and(eq(giftCards.id, giftCardId), eq(giftCards.tenantId, session.user.tenantId)))
                   throw new Error('GIFT_CARD_EXPIRED')
                 }
               }
@@ -3136,7 +3136,7 @@ export async function POST(request: NextRequest) {
           for (const redemption of giftCardRedemptions) {
             await tx.update(giftCards)
               .set({ currentBalance: toDbAmount(redemption.newBalance, currency, { integerDigits: 11 }), status: redemption.newStatus })
-              .where(eq(giftCards.id, redemption.giftCardId))
+              .where(and(eq(giftCards.id, redemption.giftCardId), eq(giftCards.tenantId, session.user.tenantId)))
 
             // One row of the transaction per tender of the card: the balance
             // that is left after the tender is the balance of the row, so the
@@ -3220,7 +3220,7 @@ export async function POST(request: NextRequest) {
                     balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                     updatedAt: new Date(),
                   })
-                  .where(eq(customers.id, customerId))
+                  .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
               }
             }
           }
@@ -3593,7 +3593,7 @@ export async function POST(request: NextRequest) {
                   const [refundCustomer] = await tx
                     .select()
                     .from(customers)
-                    .where(eq(customers.id, customerId))
+                    .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                     .for('update')
 
                   if (refundCustomer) {
@@ -3618,7 +3618,7 @@ export async function POST(request: NextRequest) {
                         balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                         updatedAt: new Date(),
                       })
-                      .where(eq(customers.id, customerId))
+                      .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                   }
                 } else {
                   // Issue 7: Create payment record for cash/card refunds (negative amount for audit trail)
@@ -3676,7 +3676,7 @@ export async function POST(request: NextRequest) {
                 const [creditCustomer] = await tx
                   .select()
                   .from(customers)
-                  .where(eq(customers.id, customerId))
+                  .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                   .for('update')
 
                 if (creditCustomer) {
@@ -3701,7 +3701,7 @@ export async function POST(request: NextRequest) {
                       balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                       updatedAt: new Date(),
                     })
-                    .where(eq(customers.id, customerId))
+                    .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                 }
 
                 // The audit row of the part that went to the credit of the

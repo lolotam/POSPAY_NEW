@@ -47,7 +47,7 @@ export async function getStockBalance(
     // join is a left join, so a company-wide person keeps every item; the
     // helper turns it into an inner join for a scoped person (B1a).
     .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
-    .leftJoin(categories, eq(items.categoryId, categories.id))
+    .leftJoin(categories, and(eq(items.categoryId, categories.id), eq(categories.tenantId, tenantId)))
     .where(and(...conditions))
     .groupBy(items.id, items.name, items.sku, categories.name, items.costPrice, items.sellingPrice)
     .orderBy(items.name)
@@ -120,7 +120,7 @@ export async function getStockMovement(
     notes: stockMovements.notes,
   })
     .from(stockMovements)
-    .leftJoin(items, eq(stockMovements.itemId, items.id))
+    .leftJoin(items, and(eq(stockMovements.itemId, items.id), eq(items.tenantId, tenantId)))
     .where(and(...conditions))
     .orderBy(desc(stockMovements.createdAt))
     .limit(500)
@@ -172,7 +172,7 @@ export async function getPurchaseSummary(
   let groupLabel: string
 
   if (groupBy === 'supplier') {
-    groupExpr = sql`COALESCE((SELECT name FROM suppliers WHERE id = ${purchases.supplierId}), 'Unknown')`
+    groupExpr = sql`COALESCE(${suppliers.name}, 'Unknown')`
     groupLabel = 'Supplier'
   } else {
     groupExpr = sql`TO_CHAR(${purchases.createdAt}, 'YYYY-MM')`
@@ -186,6 +186,7 @@ export async function getPurchaseSummary(
     orderCount: sql<number>`COUNT(CASE WHEN ${purchases.isReturn} = false THEN 1 END)::int`,
   })
     .from(purchases)
+    .leftJoin(suppliers, and(eq(purchases.supplierId, suppliers.id), eq(suppliers.tenantId, tenantId)))
     .where(and(
       eq(purchases.tenantId, tenantId),
       gte(purchases.createdAt, new Date(fromDate)),
@@ -226,13 +227,14 @@ export async function getPurchaseBySupplier(
 ) {
   const data = await db.select({
     supplierId: purchases.supplierId,
-    supplierName: sql<string>`COALESCE((SELECT name FROM suppliers WHERE id = ${purchases.supplierId}), 'Unknown')`,
+    supplierName: sql<string>`COALESCE(${suppliers.name}, 'Unknown')`,
     orderCount: sql<number>`COUNT(CASE WHEN ${purchases.isReturn} = false THEN 1 END)::int`,
     totalAmount: sql<string>`COALESCE(SUM(CASE WHEN ${purchases.isReturn} = false THEN CAST(${purchases.total} AS numeric) ELSE 0 END), 0)`,
     outstanding: sql<string>`COALESCE(SUM(CASE WHEN ${purchases.isReturn} = false THEN CAST(${purchases.total} AS numeric) - CAST(${purchases.paidAmount} AS numeric) ELSE 0 END), 0)`,
     lastPurchaseDate: sql<string>`MAX(${purchases.createdAt})`,
   })
     .from(purchases)
+    .leftJoin(suppliers, and(eq(purchases.supplierId, suppliers.id), eq(suppliers.tenantId, tenantId)))
     .where(and(
       eq(purchases.tenantId, tenantId),
       gte(purchases.createdAt, new Date(filters.fromDate)),
@@ -242,7 +244,7 @@ export async function getPurchaseBySupplier(
       // person is the filter of the rows (station 1.9b, B2).
       branchFilter(scope, purchases.branchId),
     ))
-    .groupBy(purchases.supplierId)
+    .groupBy(purchases.supplierId, suppliers.name)
     .orderBy(sql`SUM(CASE WHEN ${purchases.isReturn} = false THEN CAST(${purchases.total} AS numeric) ELSE 0 END) DESC`)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -287,8 +289,8 @@ export async function getItemProfitability(
     totalRevenue: sql<string>`SUM(CAST(${saleItems.total} AS numeric))`,
   })
     .from(saleItems)
-    .innerJoin(sales, eq(saleItems.saleId, sales.id))
-    .leftJoin(items, eq(saleItems.itemId, items.id))
+    .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
+    .leftJoin(items, and(eq(saleItems.itemId, items.id), eq(items.tenantId, tenantId)))
     .where(and(...conditions))
     .groupBy(saleItems.itemId, saleItems.itemName, items.sku, items.costPrice, items.sellingPrice)
     .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)
@@ -361,7 +363,7 @@ export async function getAgedPayables(
     createdAt: purchases.createdAt,
   })
     .from(purchases)
-    .leftJoin(suppliers, eq(purchases.supplierId, suppliers.id))
+    .leftJoin(suppliers, and(eq(purchases.supplierId, suppliers.id), eq(suppliers.tenantId, tenantId)))
     .where(and(
       eq(purchases.tenantId, tenantId),
       eq(purchases.isReturn, false),
@@ -425,7 +427,7 @@ export async function getAgedPayables(
         postingDate: journalEntries.postingDate,
       })
       .from(journalEntryItems)
-      .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+      .innerJoin(journalEntries, and(eq(journalEntryItems.journalEntryId, journalEntries.id), eq(journalEntries.tenantId, tenantId)))
       .where(and(
         eq(journalEntryItems.tenantId, tenantId),
         eq(journalEntryItems.partyType, 'supplier'),
@@ -444,6 +446,7 @@ export async function getAgedPayables(
     })
       .from(paymentEntryReferences)
       .where(and(
+        eq(paymentEntryReferences.tenantId, tenantId),
         eq(paymentEntryReferences.referenceType, 'journal_entry'),
         eq(paymentEntryReferences.referenceId, je.jeItemId),
       ))
@@ -458,7 +461,7 @@ export async function getAgedPayables(
     const suppId = je.partyId
     if (!supplierMap.has(suppId)) {
       // Fetch supplier name
-      const [sup] = await db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.id, suppId))
+      const [sup] = await db.select({ name: suppliers.name }).from(suppliers).where(and(eq(suppliers.id, suppId), eq(suppliers.tenantId, tenantId)))
       supplierMap.set(suppId, emptyBucket(sup?.name || 'Unknown'))
     }
 
@@ -541,12 +544,12 @@ export async function getReorderSuggestions(
     leadTimeDays: items.leadTimeDays,
   })
     .from(warehouseStock)
-    .innerJoin(items, eq(warehouseStock.itemId, items.id))
+    .innerJoin(items, and(eq(warehouseStock.itemId, items.id), eq(items.tenantId, tenantId)))
     // The stock location of the stock row carries its branch, so the join is
     // the way to the branch of the row (station 1.9b, B1a).
     .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
-    .leftJoin(categories, eq(items.categoryId, categories.id))
-    .leftJoin(suppliers, eq(items.supplierId, suppliers.id))
+    .leftJoin(categories, and(eq(items.categoryId, categories.id), eq(categories.tenantId, tenantId)))
+    .leftJoin(suppliers, and(eq(items.supplierId, suppliers.id), eq(suppliers.tenantId, tenantId)))
     .where(and(...conditions))
     .orderBy(sql`CAST(${warehouseStock.currentStock} AS numeric) - CAST(${warehouseStock.minStock} AS numeric)`)
 

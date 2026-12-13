@@ -5909,7 +5909,7 @@ export const vehicleTypeDiagramViewsRelations = relations(vehicleTypeDiagramView
 // Vehicle relations
 export const vehiclesRelations = relations(vehicles, ({ one, many }) => ({
   tenant: one(tenants, { fields: [vehicles.tenantId], references: [tenants.id] }),
-  customer: one(customers, { fields: [vehicles.customerId], references: [customers.id] }),
+  customer: one(customers, { fields: [vehicles.tenantId, vehicles.customerId], references: [customers.tenantId, customers.id] }),
   vehicleType: one(vehicleTypes, { fields: [vehicles.vehicleTypeId], references: [vehicleTypes.id] }),
   workOrders: many(workOrders),
   appointments: many(appointments),
@@ -5952,15 +5952,15 @@ export const laborGuidesRelations = relations(laborGuides, ({ one }) => ({
 // Work Order relations
 export const workOrdersRelations = relations(workOrders, ({ one, many }) => ({
   tenant: one(tenants, { fields: [workOrders.tenantId], references: [tenants.id] }),
-  customer: one(customers, { fields: [workOrders.customerId], references: [customers.id] }),
-  vehicle: one(vehicles, { fields: [workOrders.vehicleId], references: [vehicles.id] }),
-  warehouse: one(warehouses, { fields: [workOrders.warehouseId], references: [warehouses.id] }),
+  customer: one(customers, { fields: [workOrders.tenantId, workOrders.customerId], references: [customers.tenantId, customers.id] }),
+  vehicle: one(vehicles, { fields: [workOrders.tenantId, workOrders.vehicleId], references: [vehicles.tenantId, vehicles.id] }),
+  warehouse: one(warehouses, { fields: [workOrders.tenantId, workOrders.warehouseId], references: [warehouses.tenantId, warehouses.id] }),
   branch: one(branches, {
     fields: [workOrders.tenantId, workOrders.branchId],
     references: [branches.tenantId, branches.id],
   }),
-  assignedUser: one(users, { fields: [workOrders.assignedTo], references: [users.id] }),
-  createdByUser: one(users, { fields: [workOrders.createdBy], references: [users.id] }),
+  assignedUser: one(users, { fields: [workOrders.tenantId, workOrders.assignedTo], references: [users.tenantId, users.id] }),
+  createdByUser: one(users, { fields: [workOrders.tenantId, workOrders.createdBy], references: [users.tenantId, users.id] }),
   services: many(workOrderServices),
   parts: many(workOrderParts),
   appointments: many(appointments),
@@ -5982,16 +5982,16 @@ export const workOrderAssignmentHistoryRelations = relations(workOrderAssignment
 // Work Order Service relations
 export const workOrderServicesRelations = relations(workOrderServices, ({ one }) => ({
   tenant: one(tenants, { fields: [workOrderServices.tenantId], references: [tenants.id] }),
-  workOrder: one(workOrders, { fields: [workOrderServices.workOrderId], references: [workOrders.id] }),
-  serviceType: one(serviceTypes, { fields: [workOrderServices.serviceTypeId], references: [serviceTypes.id] }),
-  technician: one(users, { fields: [workOrderServices.technicianId], references: [users.id] }),
+  workOrder: one(workOrders, { fields: [workOrderServices.tenantId, workOrderServices.workOrderId], references: [workOrders.tenantId, workOrders.id] }),
+  serviceType: one(serviceTypes, { fields: [workOrderServices.tenantId, workOrderServices.serviceTypeId], references: [serviceTypes.tenantId, serviceTypes.id] }),
+  technician: one(users, { fields: [workOrderServices.tenantId, workOrderServices.technicianId], references: [users.tenantId, users.id] }),
 }))
 
 // Work Order Parts relations
 export const workOrderPartsRelations = relations(workOrderParts, ({ one }) => ({
   tenant: one(tenants, { fields: [workOrderParts.tenantId], references: [tenants.id] }),
-  workOrder: one(workOrders, { fields: [workOrderParts.workOrderId], references: [workOrders.id] }),
-  item: one(items, { fields: [workOrderParts.itemId], references: [items.id] }),
+  workOrder: one(workOrders, { fields: [workOrderParts.tenantId, workOrderParts.workOrderId], references: [workOrders.tenantId, workOrders.id] }),
+  item: one(items, { fields: [workOrderParts.tenantId, workOrderParts.itemId], references: [items.tenantId, items.id] }),
 }))
 
 // Appointment relations
@@ -6024,14 +6024,14 @@ export const insuranceAssessorsRelations = relations(insuranceAssessors, ({ one,
 // Insurance Estimate relations
 export const insuranceEstimatesRelations = relations(insuranceEstimates, ({ one, many }) => ({
   tenant: one(tenants, { fields: [insuranceEstimates.tenantId], references: [tenants.id] }),
-  customer: one(customers, { fields: [insuranceEstimates.customerId], references: [customers.id] }),
-  vehicle: one(vehicles, { fields: [insuranceEstimates.vehicleId], references: [vehicles.id] }),
-  warehouse: one(warehouses, { fields: [insuranceEstimates.warehouseId], references: [warehouses.id] }),
-  insuranceCompany: one(insuranceCompanies, { fields: [insuranceEstimates.insuranceCompanyId], references: [insuranceCompanies.id] }),
-  assessor: one(insuranceAssessors, { fields: [insuranceEstimates.assessorId], references: [insuranceAssessors.id] }),
-  workOrder: one(workOrders, { fields: [insuranceEstimates.workOrderId], references: [workOrders.id] }),
-  createdByUser: one(users, { fields: [insuranceEstimates.createdBy], references: [users.id] }),
-  submittedByUser: one(users, { fields: [insuranceEstimates.submittedBy], references: [users.id] }),
+  customer: one(customers, { fields: [insuranceEstimates.tenantId, insuranceEstimates.customerId], references: [customers.tenantId, customers.id] }),
+  vehicle: one(vehicles, { fields: [insuranceEstimates.tenantId, insuranceEstimates.vehicleId], references: [vehicles.tenantId, vehicles.id] }),
+  warehouse: one(warehouses, { fields: [insuranceEstimates.tenantId, insuranceEstimates.warehouseId], references: [warehouses.tenantId, warehouses.id] }),
+  insuranceCompany: one(insuranceCompanies, { fields: [insuranceEstimates.tenantId, insuranceEstimates.insuranceCompanyId], references: [insuranceCompanies.tenantId, insuranceCompanies.id] }),
+  assessor: one(insuranceAssessors, { fields: [insuranceEstimates.tenantId, insuranceEstimates.assessorId], references: [insuranceAssessors.tenantId, insuranceAssessors.id] }),
+  workOrder: one(workOrders, { fields: [insuranceEstimates.tenantId, insuranceEstimates.workOrderId], references: [workOrders.tenantId, workOrders.id] }),
+  createdByUser: one(users, { fields: [insuranceEstimates.tenantId, insuranceEstimates.createdBy], references: [users.tenantId, users.id] }),
+  submittedByUser: one(users, { fields: [insuranceEstimates.tenantId, insuranceEstimates.submittedBy], references: [users.tenantId, users.id] }),
   items: many(insuranceEstimateItems),
   revisions: many(insuranceEstimateRevisions),
   attachments: many(insuranceEstimateAttachments), // E23
@@ -6040,9 +6040,9 @@ export const insuranceEstimatesRelations = relations(insuranceEstimates, ({ one,
 // Insurance Estimate Item relations
 export const insuranceEstimateItemsRelations = relations(insuranceEstimateItems, ({ one }) => ({
   tenant: one(tenants, { fields: [insuranceEstimateItems.tenantId], references: [tenants.id] }),
-  estimate: one(insuranceEstimates, { fields: [insuranceEstimateItems.estimateId], references: [insuranceEstimates.id] }),
-  serviceType: one(serviceTypes, { fields: [insuranceEstimateItems.serviceTypeId], references: [serviceTypes.id] }),
-  item: one(items, { fields: [insuranceEstimateItems.itemId], references: [items.id] }),
+  estimate: one(insuranceEstimates, { fields: [insuranceEstimateItems.tenantId, insuranceEstimateItems.estimateId], references: [insuranceEstimates.tenantId, insuranceEstimates.id] }),
+  serviceType: one(serviceTypes, { fields: [insuranceEstimateItems.tenantId, insuranceEstimateItems.serviceTypeId], references: [serviceTypes.tenantId, serviceTypes.id] }),
+  item: one(items, { fields: [insuranceEstimateItems.tenantId, insuranceEstimateItems.itemId], references: [items.tenantId, items.id] }),
 }))
 
 // E23: Insurance Estimate Attachment relations
@@ -6079,7 +6079,7 @@ export const insuranceEstimateRevisionsRelations = relations(insuranceEstimateRe
 // Sale relations
 export const salesRelations = relations(sales, ({ one, many }) => ({
   tenant: one(tenants, { fields: [sales.tenantId], references: [tenants.id] }),
-  customer: one(customers, { fields: [sales.customerId], references: [customers.id] }),
+  customer: one(customers, { fields: [sales.tenantId, sales.customerId], references: [customers.tenantId, customers.id] }),
   vehicle: one(vehicles, { fields: [sales.vehicleId], references: [vehicles.id] }),
   warehouse: one(warehouses, { fields: [sales.warehouseId], references: [warehouses.id] }),
   branch: one(branches, {
@@ -6093,7 +6093,7 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
     relationName: 'saleOriginalBranch',
   }),
   posOpeningEntry: one(posOpeningEntries, { fields: [sales.posOpeningEntryId], references: [posOpeningEntries.id] }),
-  user: one(users, { fields: [sales.createdBy], references: [users.id] }),
+  user: one(users, { fields: [sales.tenantId, sales.createdBy], references: [users.tenantId, users.id] }),
   workOrder: one(workOrders, { fields: [sales.workOrderId], references: [workOrders.id] }),
   restaurantOrder: one(restaurantOrders, { fields: [sales.restaurantOrderId], references: [restaurantOrders.id] }),
   items: many(saleItems),
@@ -6108,8 +6108,8 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
 // Sale Items relations
 export const saleItemsRelations = relations(saleItems, ({ one, many }) => ({
   tenant: one(tenants, { fields: [saleItems.tenantId], references: [tenants.id] }),
-  sale: one(sales, { fields: [saleItems.saleId], references: [sales.id] }),
-  item: one(items, { fields: [saleItems.itemId], references: [items.id] }),
+  sale: one(sales, { fields: [saleItems.tenantId, saleItems.saleId], references: [sales.tenantId, sales.id] }),
+  item: one(items, { fields: [saleItems.tenantId, saleItems.itemId], references: [items.tenantId, items.id] }),
   // Station 4.3: the people who served this line.
   performers: many(saleItemPerformers),
 }))

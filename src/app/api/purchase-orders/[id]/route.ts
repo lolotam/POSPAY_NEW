@@ -70,9 +70,9 @@ export async function GET(
       })
       .from(purchaseOrders)
       .leftJoin(branches, and(eq(purchaseOrders.branchId, branches.id), eq(branches.tenantId, tenantId)))
-      .leftJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
-      .leftJoin(warehouses, eq(purchaseOrders.warehouseId, warehouses.id))
-      .leftJoin(users, eq(purchaseOrders.createdBy, users.id))
+      .leftJoin(suppliers, and(eq(purchaseOrders.supplierId, suppliers.id), eq(suppliers.tenantId, tenantId)))
+      .leftJoin(warehouses, and(eq(purchaseOrders.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+      .leftJoin(users, and(eq(purchaseOrders.createdBy, users.id), eq(users.tenantId, tenantId)))
       .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, tenantId)))
 
     // Station 1.9b, disposition D: an order of a branch outside the scope of
@@ -98,8 +98,8 @@ export async function GET(
         total: purchaseOrderItems.total,
       })
       .from(purchaseOrderItems)
-      .leftJoin(itemsTable, eq(purchaseOrderItems.itemId, itemsTable.id))
-      .where(eq(purchaseOrderItems.purchaseOrderId, id))
+      .leftJoin(itemsTable, and(eq(purchaseOrderItems.itemId, itemsTable.id), eq(itemsTable.tenantId, tenantId)))
+      .where(and(eq(purchaseOrderItems.purchaseOrderId, id), eq(purchaseOrderItems.tenantId, tenantId)))
 
     // Get linked purchase invoices
     const linkedInvoices = await db
@@ -110,7 +110,7 @@ export async function GET(
         total: purchases.total,
       })
       .from(purchases)
-      .where(eq(purchases.purchaseOrderId, id))
+      .where(and(eq(purchases.purchaseOrderId, id), eq(purchases.tenantId, tenantId)))
 
     const currencyCode = await getTenantCurrency(db, tenantId)
     return { data: { ...order, items, linkedInvoices, currencyCode } }
@@ -163,7 +163,7 @@ export async function PUT(
     const [currentOrder] = await tx
       .select()
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
       .for('update')
 
     // Station 1.9b, B27: fail when RLS hides the purchase order.
@@ -195,7 +195,7 @@ export async function PUT(
         const itemCount = await tx
           .select({ count: sql<number>`count(*)` })
           .from(purchaseOrderItems)
-          .where(eq(purchaseOrderItems.purchaseOrderId, id))
+          .where(and(eq(purchaseOrderItems.purchaseOrderId, id), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
 
         if (Number(itemCount[0].count) === 0) {
           return { error: NextResponse.json({
@@ -263,7 +263,7 @@ export async function PUT(
 
     const [updated] = await tx.update(purchaseOrders)
       .set(updateData)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
       .returning()
 
     if (!updated) {
@@ -343,7 +343,7 @@ export async function DELETE(
     const [currentOrder] = await tx
       .select()
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
 
     // Station 1.9b, B27: fail when RLS hides the purchase order.
     assertRowFoundInScope(scopeOf(session), currentOrder)
@@ -355,11 +355,11 @@ export async function DELETE(
 
     // Delete items first
     await tx.delete(purchaseOrderItems)
-      .where(eq(purchaseOrderItems.purchaseOrderId, id))
+      .where(and(eq(purchaseOrderItems.purchaseOrderId, id), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
 
     // Delete order
     await tx.delete(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
 
     logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', id, { branchIds: [currentOrder.branchId] })
 

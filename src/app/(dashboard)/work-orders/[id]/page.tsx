@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import React, { useState, useEffect, use, useMemo, useCallback } from 'react'
 import { moneyInputStep } from '@/lib/money'
@@ -273,6 +274,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
+  const formatting = useFormatting()
   const isCreateMode = id === 'new'
 
   // ============================================
@@ -460,8 +462,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
     const res = await fetch(`/api/items?${params}`)
     const result = await res.json()
     const data: Item[] = result.data || result
-    return data.map((i) => buildItemSearchOption(i, businessType, { showStock: true }))
-  }, [businessType])
+    return data.map((i) => buildItemSearchOption(i, businessType, { showStock: true, formatStock: formatting.formatQuantity }))
+  }, [businessType, formatting])
 
   const serviceColumns = useMemo((): ColumnDef<ServiceGridRow>[] => [
     {

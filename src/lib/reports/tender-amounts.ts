@@ -150,7 +150,7 @@ export async function getTenderAmountsByMethod(
     orderCount: sql<number>`COUNT(DISTINCT ${payments.saleId})::int`,
   })
     .from(payments)
-    .innerJoin(sales, eq(payments.saleId, sales.id))
+    .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
     .where(and(
       eq(payments.tenantId, tenantId),
       filters.fromDate ? gte(sales.createdAt, new Date(filters.fromDate)) : undefined,

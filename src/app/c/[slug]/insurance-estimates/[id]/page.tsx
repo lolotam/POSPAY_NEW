@@ -18,6 +18,7 @@ import type { StockIssueItem, ItemAdjustment } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { useDocumentViewer } from '@/components/ui/document-viewer-context'
 import { RevisionComparisonModal, AttachmentBrowserModal } from '@/components/estimates'
@@ -708,7 +709,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       if (res.ok) {
         const result = await res.json()
         const data: Item[] = result.data || result
-        return data.map((item) => buildItemSearchOption(item, businessType, { showStock: true }))
+        return data.map((item) => buildItemSearchOption(item, businessType, { showStock: true, formatStock: formatting.formatQuantity }))
       }
       return []
     } catch (error) {
@@ -2670,15 +2671,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         </td>
                         <td className="px-4 py-2 text-end">
                           {canEdit ? (
-                            <input
+                            <Input
                               key={`qty-${item.id}-${item.quantity}`}
                               type="number"
-                              step="1"
-                              min="1"
-                              defaultValue={parseFloat(item.quantity || '0').toFixed(0)}
+                              step="0.001"
+                              min="0.001"
+                              defaultValue={item.quantity ?? '0'}
                               onBlur={(e) => {
                                 if (!isValidQuantity(e.target.value)) {
-                                  e.target.value = parseFloat(item.quantity || '0').toFixed(0)
+                                  e.target.value = item.quantity ?? '0'
                                   return
                                 }
                                 const newQty = parseFloat(e.target.value)
@@ -2686,10 +2687,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   handleUpdateItem(item.id, { quantity: newQty, unitPrice: parseFloat(item.unitPrice || '0') })
                                 }
                               }}
-                              className="w-16 px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-end text-sm"
+                              className="w-24 min-h-[44px] xl:min-h-0 px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-end text-sm"
                             />
                           ) : (
-                            <bdi>{parseFloat(item.quantity || '0').toFixed(0)}</bdi>
+                            <bdi dir="ltr">{formatting.formatQuantity(item.quantity ?? '0')}</bdi>
                           )}
                         </td>
                         <td className="px-4 py-2 text-end">

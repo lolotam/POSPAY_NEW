@@ -10,6 +10,7 @@ import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Input } from '@/components/ui/input'
+import { Button } from '@ui-sdk/react/button'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useTranslations } from 'next-intl'
 
@@ -306,13 +307,14 @@ export default function DailySummaryPage() {
         </div>
         {/* The print waits for the summary of the day in the picker: the
             numbers it prints are never the ones of another day. */}
-        <button
+        <Button
+          type="button"
           onClick={() => window.print()}
           disabled={visibleData === null}
           className="flex items-center gap-2 min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed print:hidden"
         >
-          <Printer size={14} /> {t('dailySummary.printSummary')}
-        </button>
+          <Printer size={14} aria-hidden="true" /> {t('dailySummary.printSummary')}
+        </Button>
       </div>
 
       <div>
@@ -465,9 +467,11 @@ export default function DailySummaryPage() {
 
                 return (
                   <div key={shift.id}>
-                    <button
+                    <Button
+                      type="button"
                       onClick={() => toggleShift(shift.id)}
-                      className="w-full flex items-center justify-between p-4 text-start hover:bg-pp-surface-2 transition-colors"
+                      aria-expanded={isExpanded}
+                      className="w-full flex items-center justify-between p-4 text-start hover:bg-pp-surface-2 transition-colors min-h-[44px] xl:min-h-0"
                     >
                       <div className="flex items-center gap-4">
                         {isExpanded ? <ChevronDown size={16} className="text-pp-fg-muted" /> : <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />}
@@ -508,7 +512,7 @@ export default function DailySummaryPage() {
                           </div>
                         </div>
                       </div>
-                    </button>
+                    </Button>
 
                     {/* Expanded reconciliation */}
                     {isExpanded && shift.reconciliation.length > 0 && (

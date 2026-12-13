@@ -498,7 +498,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
       expect(hitArea).toHaveClass('min-h-[44px]', 'xl:min-h-0')
     })
 
-    it('native select commits option string or "" immediately and blur does not emit again', async () => {
+    it('commits select strings including "" immediately and blur does not emit again', async () => {
       const user = userEvent.setup({ delay: null })
       const onDataChange = jest.fn()
       const onRowChange = jest.fn()
@@ -527,15 +527,17 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         </>,
       )
 
-      const select = screen.getByRole('combobox') as HTMLSelectElement
-      expect(within(select).getByRole('option', { name: 'Pick one' })).toHaveValue('')
-
-      await user.selectOptions(select, 'parts')
+      const select = screen.getByRole('combobox', { name: 'Category' })
+      expect(select).toHaveTextContent('Pick one')
+      await user.click(select)
+      await user.click(screen.getByRole('option', { name: 'Parts' }))
+      expect(select).toHaveFocus()
       expect(onDataChange).toHaveBeenCalledTimes(1)
       expect(onRowChange).toHaveBeenCalledTimes(1)
       expect(onRowChange.mock.calls[0][3]).toBe('parts')
 
-      await user.selectOptions(select, '')
+      await user.keyboard('{Enter}')
+      await user.click(screen.getByRole('option', { name: 'Pick one' }))
       expect(onDataChange).toHaveBeenCalledTimes(2)
       expect(onRowChange).toHaveBeenCalledTimes(2)
       expect(onRowChange.mock.calls[1][3]).toBe('')

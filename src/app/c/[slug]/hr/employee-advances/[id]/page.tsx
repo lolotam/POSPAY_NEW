@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, use } from 'react'
@@ -69,6 +70,7 @@ function fmt(val: string | number | null, currency: string) {
 
 function AdvanceDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const t = useTranslations('staff')
+  const formatting = useFormatting()
   const statusLabel = useStaffStatusLabel()
   const { currency } = useCurrency()
   const { slug, id } = use(params)
@@ -288,7 +290,7 @@ function AdvanceDetailPageInner({ params }: { params: Promise<{ slug: string; id
                   {advance.recoveryRecords.map((r) => (
                     <tr key={r.id}>
                       <td className="px-4 py-2 text-sm">
-                        <bdi dir="ltr">{new Date(r.createdAt).toLocaleDateString()}</bdi>
+                        <bdi dir="ltr">{formatting.formatCivilDate(r.createdAt)}</bdi>
                       </td>
                       <td className="px-4 py-2 text-sm text-end">{fmt(r.amount, currency)}</td>
                       <td className="px-4 py-2 text-sm text-end">{fmt(r.balanceAfter, currency)}</td>

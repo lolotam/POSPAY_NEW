@@ -79,6 +79,7 @@ import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type Res
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
 import { computeReturnAmount } from '@/lib/sales/return-amount'
+import { salePresentationTotal } from '@/lib/sales/presentation-total'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
@@ -2962,7 +2963,8 @@ export default function POSPage() {
       // that asked for it; only the zone of the branch of the sale is added.
       const saleBranchId =
         typeof saleData.branchId === 'string' && saleData.branchId ? saleData.branchId : null
-      const branchZone = saleBranchId ? branchZonesRef.current[saleBranchId] ?? null : null
+      const branchZone = res.headers?.get('X-PosPay-Branch-Timezone')
+        ?? (saleBranchId ? branchZonesRef.current[saleBranchId] ?? null : null)
       const receiptFormatting = branchZone
         ? createFormatting({ ...formatting.context, timeZone: branchZone })
         : formatting
@@ -3046,10 +3048,7 @@ export default function POSPage() {
       // negative, so the total has to be negative too (RCPT). The label says
       // what the line is.
       const isReturnReceipt = Boolean(saleData.isReturn)
-      const receiptTotalText = moneyText(saleData.total, currencyCode)
-      const signedTotalText = isReturnReceipt && compareMoney(receiptTotalText, '0', currencyCode) > 0
-        ? subMoney('0', receiptTotalText, currencyCode)
-        : receiptTotalText
+      const signedTotalText = salePresentationTotal(saleData.total, isReturnReceipt, currencyCode)
       const receiptTotalLabel = isReturnReceipt
         ? t('receipt.refundTotalLabel')
         : t('receipt.totalLabel')

@@ -74,7 +74,7 @@ export async function GET(
       .from(salesOrders)
       .leftJoin(warehouses, and(eq(salesOrders.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
       .leftJoin(branches, and(eq(warehouses.branchId, branches.id), eq(branches.tenantId, tenantId)))
-      .leftJoin(users, eq(salesOrders.createdBy, users.id))
+      .leftJoin(users, and(eq(salesOrders.createdBy, users.id), eq(users.tenantId, tenantId)))
       .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, tenantId), scoped ?? undefined))
 
     if (!order) {
@@ -102,8 +102,8 @@ export async function GET(
         total: salesOrderItems.total,
       })
       .from(salesOrderItems)
-      .leftJoin(itemsTable, eq(salesOrderItems.itemId, itemsTable.id))
-      .where(eq(salesOrderItems.salesOrderId, id))
+      .leftJoin(itemsTable, and(eq(salesOrderItems.itemId, itemsTable.id), eq(itemsTable.tenantId, tenantId)))
+      .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, tenantId)))
 
     // Get linked invoices (sales with salesOrderId)
     const linkedInvoices = await db
@@ -116,7 +116,7 @@ export async function GET(
         voidReason: sales.voidReason,
       })
       .from(sales)
-      .where(eq(sales.salesOrderId, id))
+      .where(and(eq(sales.salesOrderId, id), eq(sales.tenantId, tenantId)))
 
     const currencyCode = await getTenantCurrency(db, tenantId)
     return { data: { ...order, items, linkedInvoices, currencyCode } }
@@ -179,7 +179,7 @@ export async function PUT(
     const [currentOrder] = await tx
       .select()
       .from(salesOrders)
-      .where(eq(salesOrders.id, id))
+      .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, session.user.tenantId)))
       .for('update')
 
     if (!currentOrder) {
@@ -193,7 +193,7 @@ export async function PUT(
     const [orderWarehouse] = await tx
       .select({ branchId: warehouses.branchId })
       .from(warehouses)
-      .where(eq(warehouses.id, currentOrder.warehouseId))
+      .where(and(eq(warehouses.id, currentOrder.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
 
     requireBranchAccess(scope, orderWarehouse?.branchId)
 
@@ -203,7 +203,7 @@ export async function PUT(
       const [newWarehouse] = await tx
         .select({ branchId: warehouses.branchId })
         .from(warehouses)
-        .where(eq(warehouses.id, warehouseId))
+        .where(and(eq(warehouses.id, warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
 
       requireBranchAccess(scope, newWarehouse?.branchId)
     }
@@ -234,7 +234,7 @@ export async function PUT(
         const itemCount = await tx
           .select({ count: sql<number>`count(*)` })
           .from(salesOrderItems)
-          .where(eq(salesOrderItems.salesOrderId, id))
+          .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
 
         if (Number(itemCount[0].count) === 0) {
           return { error: NextResponse.json({
@@ -289,7 +289,7 @@ export async function PUT(
         const orderItems = await tx
           .select()
           .from(salesOrderItems)
-          .where(eq(salesOrderItems.salesOrderId, id))
+          .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
 
         for (const item of orderItems) {
           if (!item.itemId) continue
@@ -298,7 +298,7 @@ export async function PUT(
           const [itemRecord] = await tx
             .select({ trackStock: itemsTable.trackStock })
             .from(itemsTable)
-            .where(eq(itemsTable.id, item.itemId))
+            .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
 
           if (!itemRecord?.trackStock) continue
 
@@ -327,7 +327,7 @@ export async function PUT(
                 reservedStock: sql`${warehouseStock.reservedStock} + ${qty}`,
                 updatedAt: new Date(),
               })
-              .where(eq(warehouseStock.id, stock.id))
+              .where(and(eq(warehouseStock.id, stock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
           } else {
             return { error: NextResponse.json({
               error: `No stock found for ${item.itemName} in selected warehouse`
@@ -350,7 +350,7 @@ export async function PUT(
           const orderItems = await tx
             .select()
             .from(salesOrderItems)
-            .where(eq(salesOrderItems.salesOrderId, id))
+            .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
 
           for (const item of orderItems) {
             if (!item.itemId) continue
@@ -358,7 +358,7 @@ export async function PUT(
             const [itemRecord] = await tx
               .select({ trackStock: itemsTable.trackStock })
               .from(itemsTable)
-              .where(eq(itemsTable.id, item.itemId))
+              .where(and(eq(itemsTable.id, item.itemId), eq(itemsTable.tenantId, session.user.tenantId)))
 
             if (!itemRecord?.trackStock) continue
 
@@ -388,7 +388,7 @@ export async function PUT(
     if (items !== undefined && currentOrder.status === 'draft') {
       // Delete existing items
       await tx.delete(salesOrderItems)
-        .where(eq(salesOrderItems.salesOrderId, id))
+        .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
 
       if (items.length > 0) {
         const lineSubtotals: string[] = []
@@ -442,7 +442,7 @@ export async function PUT(
 
     const [updated] = await tx.update(salesOrders)
       .set(updateData)
-      .where(eq(salesOrders.id, id))
+      .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, session.user.tenantId)))
       .returning()
 
     if (!updated) {
@@ -523,7 +523,7 @@ export async function DELETE(
     const [currentOrder] = await tx
       .select()
       .from(salesOrders)
-      .where(eq(salesOrders.id, id))
+      .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, session.user.tenantId)))
 
     if (!currentOrder) {
       return { error: NextResponse.json({ error: 'Sales order not found' }, { status: 404 }) }
@@ -535,7 +535,7 @@ export async function DELETE(
     const [orderWarehouse] = await tx
       .select({ branchId: warehouses.branchId })
       .from(warehouses)
-      .where(eq(warehouses.id, currentOrder.warehouseId))
+      .where(and(eq(warehouses.id, currentOrder.warehouseId), eq(warehouses.tenantId, session.user.tenantId)))
 
     requireBranchAccess(scopeOf(session), orderWarehouse?.branchId)
 
@@ -546,11 +546,11 @@ export async function DELETE(
 
     // Delete items first
     await tx.delete(salesOrderItems)
-      .where(eq(salesOrderItems.salesOrderId, id))
+      .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
 
     // Delete order
     await tx.delete(salesOrders)
-      .where(eq(salesOrders.id, id))
+      .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, session.user.tenantId)))
 
     logAndBroadcast(session.user.tenantId, 'sales-order', 'deleted', id)
 

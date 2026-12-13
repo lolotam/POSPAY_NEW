@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -38,6 +39,7 @@ function formatCurrency(amount: number, currency: string): string {
 const FUNNEL_COLORS = ['#3b82f6', '#f59e0b', '#22c55e']
 
 export default function SalesPipelinePage() {
+  const formatting = useFormatting()
   const { currency } = useCurrency()
   const t = useTranslations('reports.salesPipeline')
   const tc = useTranslations('reports.common')
@@ -160,12 +162,12 @@ export default function SalesPipelinePage() {
                 <tbody>
                   {data.funnel.map((stage, i) => {
                     const prevCount = i > 0 ? data.funnel[i - 1].count : stage.count
-                    const rate = prevCount > 0 && i > 0 ? ((stage.count / prevCount) * 100).toFixed(1) : '-'
+                    const rate = prevCount > 0 && i > 0 ? formatting.formatPercent(stage.count / prevCount, { ratio: true, minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '-'
                     return (
                       <tr key={stage.stage} className="border-t border-pp-border">
                         <td className="px-4 py-2.5 text-sm font-medium text-pp-fg">{stageLabel(stage.stage)}</td>
-                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{stage.count}</td>
-                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-primary">{rate === '-' ? '-' : `${rate}%`}</td>
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatting.formatCount(stage.count)}</td>
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-primary">{rate}</td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{stage.value !== null ? formatCurrency(stage.value, currency) : '-'}</td>
                       </tr>
                     )

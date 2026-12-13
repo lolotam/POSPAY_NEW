@@ -233,6 +233,7 @@
     "walkInCustomer": "عميل عابر"
   },
   "salesInvoice": {
+    "previewReceipt": "معاينة الإيصال",
     "loading": "جارٍ تحميل فاتورة البيع...",
     "failedToLoad": "تعذّر تحميل فاتورة البيع",
     "breadcrumbSelling": "المبيعات",

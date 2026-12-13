@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -44,6 +45,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function VehicleSalesPage() {
+  const formatting = useFormatting()
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
@@ -206,7 +208,7 @@ export default function VehicleSalesPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted">
-                    {new Date(sale.saleDate).toLocaleDateString()}
+                    {formatting.formatCivilDate(sale.saleDate)}
                   </td>
                   <td className="px-4 py-3 font-medium text-pp-fg">
                     {sale.customerName || '-'}

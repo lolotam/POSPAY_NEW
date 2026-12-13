@@ -1,4 +1,41 @@
 {
+  "deliveries": {
+    "dispatch": "Dispatch",
+    "markInTransit": "Mark In Transit",
+    "markDelivered": "Mark Delivered",
+    "markFailed": "Mark Failed",
+    "title": "Deliveries",
+    "loading": "Loading deliveries...",
+    "search": "Search orders...",
+    "emptyTitle": "No delivery orders",
+    "emptyHint": "Delivery orders will appear here",
+    "dispatchTitle": "Dispatch Delivery",
+    "driverName": "Driver Name",
+    "driverPhone": "Driver Phone",
+    "estimatedDeliveryTime": "Estimated Delivery Time",
+    "dispatching": "Dispatching...",
+    "statusUpdated": "Delivery status updated to {status}",
+    "failed": "Delivery Failed",
+    "eta": "ETA: {time}",
+    "actual": "Delivered: {time}",
+    "status": {
+      "pending": "Pending",
+      "dispatched": "Dispatched",
+      "in_transit": "In Transit",
+      "delivered": "Delivered",
+      "failed": "Failed"
+    }
+  },
+  "reservations": {
+    "caption": "List of reservations",
+    "dateTime": "Date & Time",
+    "customer": "Customer",
+    "party": "Party",
+    "table": "Table",
+    "source": "Source",
+    "status": "Status",
+    "actions": "Actions"
+  },
   "recipeWasteOutOfRange": "Waste must be between 0% and 100%.",
   "recipeIngredient": {
     "unknownItem": "Unknown item",

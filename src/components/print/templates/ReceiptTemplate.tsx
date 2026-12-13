@@ -6,7 +6,7 @@ import { isPositiveAmount, quantityText, usePrintDocument } from './document-lab
 
 interface SaleItem {
   id: string
-  quantity: number
+  quantity: number | string
   unitPrice: string
   totalPrice: string
   discount: string

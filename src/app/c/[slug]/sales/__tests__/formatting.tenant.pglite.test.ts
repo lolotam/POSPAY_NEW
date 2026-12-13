@@ -286,6 +286,7 @@ describe('Station 2.7d: the money of a sale of two tenants (PGlite)', () => {
     expect(body.total).toBe(MAX_TOTAL)
     expect(body.invoiceNo).toBe('INV-A1')
     expect(body.branchId).toBe(BRANCH_A)
+    expect(res.headers.get('X-PosPay-Branch-Timezone')).toBe('Asia/Kuwait')
   })
 
   it('keeps the stored amount exactly as it was written', async () => {
@@ -321,6 +322,7 @@ describe('Station 2.7d: the money of a sale of two tenants (PGlite)', () => {
     const res = await readSale(SALE_A)
 
     expect(res.status).toBe(404)
+    expect(res.headers.get('X-PosPay-Branch-Timezone')).toBeNull()
   })
 
   it('hides the invoice of a branch outside the scope of the person', async () => {
@@ -331,6 +333,7 @@ describe('Station 2.7d: the money of a sale of two tenants (PGlite)', () => {
 
     const outOfScope = await readSale(SALE_A_OTHER)
     expect(outOfScope.status).toBe(404)
+    expect(outOfScope.headers.get('X-PosPay-Branch-Timezone')).toBeNull()
   })
 
   it('answers the invoice of the other tenant to its own person', async () => {

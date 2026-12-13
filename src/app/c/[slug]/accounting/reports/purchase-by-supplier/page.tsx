@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -24,6 +25,7 @@ function formatCurrency(amount: number, currency: string): string {
 
 export default function PurchaseBySupplierPage() {
   const t = useTranslations('reports.purchaseBySupplier')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
@@ -103,7 +105,7 @@ export default function PurchaseBySupplierPage() {
                     <td className="px-4 py-2.5 text-xs sm:text-sm text-end text-pp-fg-soft">{row.orderCount}</td>
                     <td className="px-4 py-2.5 text-xs sm:text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalAmount, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${row.outstanding > 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}`}>{formatCurrency(row.outstanding, currency)}</td>
-                    <td className="px-4 py-2.5 text-xs sm:text-sm text-end text-pp-fg-muted">{row.lastPurchaseDate ? new Date(row.lastPurchaseDate).toLocaleDateString() : '-'}</td>
+                    <td className="px-4 py-2.5 text-xs sm:text-sm text-end text-pp-fg-muted">{row.lastPurchaseDate ? formatting.formatCivilDate(row.lastPurchaseDate) : '-'}</td>
                   </tr>
                 ))}
               </tbody>

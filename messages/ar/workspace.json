@@ -26,7 +26,7 @@
     "addBlock": "إضافة كتلة",
     "settingsSection": "الإعدادات: {section}",
     "blockLabels": {
-      "shortcuts": "{count, plural, zero {لا توجد اختصارات} one {اختصار واحد} two {اختصاران} few {{countText} اختصارات} many {{countText} اختصاراً} other {{countText} اختصار}}",
+      "shortcuts": "{count, plural, =0 {لا توجد اختصارات} one {اختصار واحد} two {اختصاران} few {{countText} اختصارات} many {{countText} اختصاراً} other {{countText} اختصار}}",
       "spacer": "فاصل ({height}px)"
     },
     "addPanel": {

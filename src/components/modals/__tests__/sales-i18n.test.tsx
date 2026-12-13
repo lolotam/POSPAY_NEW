@@ -295,7 +295,7 @@ describe('A1 — item search stock label', () => {
 
   it('keeps the English stock label for callers without a formatter', () => {
     expect(buildItemSearchOption(item, 'retail', { showStock: true }).label).toBe(
-      '123 | Engine Oil | SKU-1 (3 avail)',
+      '123 | Engine Oil | SKU-1 (3.4 avail)',
     )
   })
 
@@ -305,7 +305,7 @@ describe('A1 — item search stock label', () => {
         showStock: true,
         stockLabel: () => 'avail',
       }).label,
-    ).toBe('123 | Engine Oil | SKU-1 (3 avail)')
+    ).toBe('123 | Engine Oil | SKU-1 (3.4 avail)')
   })
 
   it('uses the translated stock label when a formatter is supplied', () => {
@@ -314,7 +314,7 @@ describe('A1 — item search stock label', () => {
         showStock: true,
         stockLabel: () => 'متوفر',
       }).label,
-    ).toBe('123 | Engine Oil | SKU-1 (3 متوفر)')
+    ).toBe('123 | Engine Oil | SKU-1 (3.4 متوفر)')
   })
 
   it('omits the stock suffix when stock is not requested', () => {

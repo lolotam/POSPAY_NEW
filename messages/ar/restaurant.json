@@ -1,4 +1,41 @@
 {
+  "deliveries": {
+    "dispatch": "إرسال للتوصيل",
+    "markInTransit": "تحديد كقيد التوصيل",
+    "markDelivered": "تأكيد التسليم",
+    "markFailed": "تحديد كفشل التوصيل",
+    "title": "التوصيل",
+    "loading": "جارٍ تحميل طلبات التوصيل…",
+    "search": "ابحث في الطلبات…",
+    "emptyTitle": "لا توجد طلبات توصيل",
+    "emptyHint": "ستظهر طلبات التوصيل هنا",
+    "dispatchTitle": "إرسال الطلب للتوصيل",
+    "driverName": "اسم السائق",
+    "driverPhone": "هاتف السائق",
+    "estimatedDeliveryTime": "وقت التوصيل المتوقع",
+    "dispatching": "جارٍ الإرسال…",
+    "statusUpdated": "تم تحديث حالة التوصيل إلى {status}",
+    "failed": "فشل التوصيل",
+    "eta": "الوقت المتوقع: {time}",
+    "actual": "وقت التسليم: {time}",
+    "status": {
+      "pending": "قيد الانتظار",
+      "dispatched": "تم الإرسال",
+      "in_transit": "قيد التوصيل",
+      "delivered": "تم التسليم",
+      "failed": "فشل"
+    }
+  },
+  "reservations": {
+    "caption": "قائمة الحجوزات",
+    "dateTime": "التاريخ والوقت",
+    "customer": "العميل",
+    "party": "عدد الضيوف",
+    "table": "الطاولة",
+    "source": "المصدر",
+    "status": "الحالة",
+    "actions": "الإجراءات"
+  },
   "recipeWasteOutOfRange": "يجب أن تكون نسبة الهدر بين 0% و100%.",
   "recipeIngredient": {
     "unknownItem": "عنصر غير معروف",

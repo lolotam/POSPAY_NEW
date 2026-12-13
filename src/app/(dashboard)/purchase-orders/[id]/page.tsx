@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -143,6 +144,7 @@ interface ReceiptRecord {
 export default function PurchaseOrderDetailPage() {
   const params = useParams()
   const t = useTranslations('purchasing')
+  const formatting = useFormatting()
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
   const id = params.id as string
@@ -1702,7 +1704,7 @@ export default function PurchaseOrderDetailPage() {
                           </div>
                           <div className="flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
                             <span>{t('purchaseOrders.detail.receiptItems', { count: receipt.totalItems, countText: String(receipt.totalItems) })}</span>
-                            <span>{t('purchaseOrders.detail.receiptQty', { qty: receipt.totalQtyReceived })}</span>
+                            <span>{t('purchaseOrders.detail.receiptQty', { qty: formatting.formatQuantity(receipt.totalQtyReceived) })}</span>
                             {receipt.receivedByName && <span>{t('purchaseOrders.detail.receiptBy', { name: receipt.receivedByName })}</span>}
                             {receipt.supplierInvoiceNo && <span>{t('purchaseOrders.detail.receiptInvoicePrefix')} <bdi dir="ltr">{receipt.supplierInvoiceNo}</bdi></span>}
                           </div>
@@ -1715,9 +1717,9 @@ export default function PurchaseOrderDetailPage() {
                                 <div key={item.id} className="flex items-center justify-between text-xs text-pp-fg-soft ps-2 border-s-2 border-pp-border">
                                   <span>{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</span>
                                   <span className="font-medium">
-                                    {t('purchaseOrders.detail.receiptReceived', { count: parseFloat(item.quantityReceived).toFixed(0), countText: parseFloat(item.quantityReceived).toFixed(0) })}
+                                    {t('purchaseOrders.detail.receiptReceived', { countText: formatting.formatQuantity(item.quantityReceived) })}
                                     {parseFloat(item.quantityRejected) > 0 && (
-                                      <span className="text-pp-danger ms-1">{t('purchaseOrders.detail.receiptRejected', { count: parseFloat(item.quantityRejected).toFixed(0), countText: parseFloat(item.quantityRejected).toFixed(0) })}</span>
+                                      <span className="text-pp-danger ms-1">{t('purchaseOrders.detail.receiptRejected', { countText: formatting.formatQuantity(item.quantityRejected) })}</span>
                                     )}
                                   </span>
                                 </div>

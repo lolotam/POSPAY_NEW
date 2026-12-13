@@ -258,7 +258,7 @@
     "showFooter": "إظهار التذييل",
     "setDefaultForType": "تعيينه افتراضيًا لهذا النوع من المستندات",
     "fieldCustomCss": "تنسيق CSS مخصص (للمستخدمين المتقدمين)",
-    "customCssPlaceholder": ".print-content { font-size: 10px; }",
+    "customCssPlaceholder": ".print-content '{' font-size: 10px; '}'",
     "create": "إنشاء",
     "update": "تحديث",
     "errorNameRequired": "الاسم مطلوب",

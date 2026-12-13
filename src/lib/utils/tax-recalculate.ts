@@ -104,7 +104,7 @@ export async function recalculateDocumentTax(
   const currency = await getTenantCurrency(db, tenantId)
 
   // 1. Resolve transaction-level template (if specified)
-  const txTemplate = await resolveTransactionTaxTemplate(db, transactionTaxTemplateId)
+  const txTemplate = await resolveTransactionTaxTemplate(db, transactionTaxTemplateId, tenantId)
 
   // 2. Resolve default template based on document type
   const defaultTemplate = txTemplate

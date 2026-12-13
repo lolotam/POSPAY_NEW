@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { Plus, FileSpreadsheet } from 'lucide-react'
@@ -27,6 +28,7 @@ interface Budget {
 
 function BudgetsPageInner() {
   const t = useTranslations('accounting')
+  const formatting = useFormatting()
   const params = useParams()
   const slug = params.slug as string
   const router = useRouter()
@@ -45,15 +47,6 @@ function BudgetsPageInner() {
     entityType: 'budget',
     storageKey: 'budgets-page-size',
   })
-
-  function formatDate(dateStr: string) {
-    if (!dateStr) return '-'
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    })
-  }
 
   if (loading && budgets.length === 0) {
     return <PageLoading text={t('budgets.loading')} />
@@ -132,7 +125,7 @@ function BudgetsPageInner() {
                     <StatusBadge status={budget.status} size="sm" />
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft">
-                    <bdi dir="ltr">{formatDate(budget.createdAt)}</bdi>
+                    <bdi dir="ltr">{formatting.formatCivilDate(budget.createdAt)}</bdi>
                   </td>
                 </tr>
               ))

@@ -1,17 +1,12 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test'
 import {
   BUSINESS_TYPES,
-  BusinessType,
   getTestConfig,
   saveUIState,
   loadUIState,
   updateUICompanyState,
-  loginViaUI,
-  loginToCompanyViaUI,
   loginViaAPI,
-  waitForPageReady,
   setLocaleCookie,
-  TestState,
 } from './ui-helpers'
 
 test.describe('UI — Register & Login (All Business Types)', () => {
@@ -62,8 +57,8 @@ test.describe('UI — Register & Login (All Business Types)', () => {
             fullName: config.fullName,
             email: config.email,
             password: config.password,
-            phone: config.phone,
-            country: 'LK',
+            phone: `+9655${config.phone.slice(-7)}`,
+            country: 'KW',
             tosAcceptedAt: new Date().toISOString(),
           },
         })
@@ -77,7 +72,7 @@ test.describe('UI — Register & Login (All Business Types)', () => {
         }
 
         // Should be 200 or 201 (or 409 if exists, 429 = rate limited)
-        expect([200, 201, 409, 429]).toContain(res.status())
+        expect(res.ok(), `Registration failed for ${type} (HTTP ${res.status()})`).toBe(true)
 
         const state = loadUIState()
         if (!state.companies[type]) {
@@ -125,9 +120,9 @@ test.describe('UI — Register & Login (All Business Types)', () => {
             name: config.companyName,
             slug: config.slug,
             businessType: type,
-            country: 'LK',
+            country: 'KW',
             dateFormat: 'DD/MM/YYYY',
-            timeFormat: 'HH:mm',
+            timeFormat: '24h',
           },
         })
 

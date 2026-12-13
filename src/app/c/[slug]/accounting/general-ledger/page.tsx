@@ -3,14 +3,17 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
-import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
+import { compareMoneyExact } from '@/lib/money'
 import { useSearchParams } from 'next/navigation'
-import { X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { usePaginatedData, useRealtimeData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination } from '@/components/ui'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface Account {
   id: string
@@ -35,7 +38,7 @@ interface GLEntry {
 
 function GeneralLedgerPageInner() {
   const t = useTranslations('accountingDocs')
-  const { currency } = useCurrency()
+  const formatting = useFormatting()
   const searchParams = useSearchParams()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [costCenterId, setCostCenterId] = useState('')
@@ -130,7 +133,6 @@ function GeneralLedgerPageInner() {
   }
 
   const voucherTypeOptions = [
-    { value: '', label: t('common.allTypes') },
     { value: 'sale', label: t('voucherTypes.sale') },
     { value: 'purchase', label: t('voucherTypes.purchase') },
     { value: 'payment', label: t('voucherTypes.payment') },
@@ -145,10 +147,52 @@ function GeneralLedgerPageInner() {
     { value: 'period_closing', label: t('voucherTypes.period_closing') },
     { value: 'payroll', label: t('voucherTypes.payroll') },
   ]
+  const filters = [
+    {
+      label: t('generalLedger.allAccounts'),
+      value: accountFilter,
+      setValue: setAccountFilter,
+      options: accounts.map(a => ({ value: a.id, label: `${a.accountNumber} - ${a.name}` })),
+    },
+    {
+      label: t('common.allTypes'),
+      value: voucherType,
+      setValue: setVoucherType,
+      options: voucherTypeOptions,
+    },
+    {
+      label: t('generalLedger.allCostCenters'),
+      value: costCenterId,
+      setValue: setCostCenterId,
+      options: costCentersList.map(cc => ({ value: cc.id, label: cc.name })),
+    },
+  ]
 
   if (loading && entries.length === 0 && !search && !hasFilters) {
     return <PageLoading text={t('generalLedger.loading')} />
   }
+
+  const [accountSelect, ...otherSelects] = filters.map(({ label, value, setValue, options }) => {
+    const items = [{ value: 'all', label }, ...options]
+    return (
+      <Select key={label} items={items} value={value || 'all'} onValueChange={(next) => {
+        if (typeof next === 'string') setValue(next === 'all' ? '' : next)
+      }}>
+        <SelectLabel className="sr-only">{label}</SelectLabel>
+        <SelectTrigger className="inline-flex max-w-full items-center gap-2 rounded border border-pp-border-strong px-3 py-1.5 text-sm min-h-[44px] xl:min-h-0">
+          <SelectValue />
+          <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+        </SelectTrigger>
+        <SelectContent className="z-50 max-h-64 overflow-auto rounded border border-pp-border bg-pp-surface shadow-lg">
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value} className="flex items-center px-3 py-1.5 text-sm data-highlighted:bg-pp-surface-2 min-h-[44px] xl:min-h-0">
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  })
 
   return (
     <ListPageLayout
@@ -161,64 +205,33 @@ function GeneralLedgerPageInner() {
       searchPlaceholder={t('generalLedger.searchPlaceholder')}
       filterContent={
         <>
-          <select
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring max-w-[200px]"
-          >
-            <option value="">{t('generalLedger.allAccounts')}</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.accountNumber} - {a.name}
-              </option>
-            ))}
-          </select>
-          <input
+          {accountSelect}
+          <Input
             type="date"
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
-            placeholder={t('common.from')}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            aria-label={t('common.from')}
+            className="w-auto min-h-[44px] xl:min-h-0"
           />
-          <input
+          <Input
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
-            placeholder={t('common.to')}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            aria-label={t('common.to')}
+            className="w-auto min-h-[44px] xl:min-h-0"
           />
-          <select
-            value={voucherType}
-            onChange={(e) => setVoucherType(e.target.value)}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
-          >
-            {voucherTypeOptions.map((v) => (
-              <option key={v.value} value={v.value}>
-                {v.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={costCenterId}
-            onChange={(e) => setCostCenterId(e.target.value)}
-            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
-          >
-            <option value="">{t('generalLedger.allCostCenters')}</option>
-            {costCentersList.map((cc) => (
-              <option key={cc.id} value={cc.id}>
-                {cc.name}
-              </option>
-            ))}
-          </select>
+          {otherSelects}
           {hasFilters && (
-            <button
+            <Button
+              type="button"
+              variant="ghost"
               onClick={clearFilters}
               title={t('generalLedger.clearFilters')}
               aria-label={t('generalLedger.clearFilters')}
               className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
-              <X size={14} />
-            </button>
+              <X size={14} aria-hidden="true" />
+            </Button>
           )}
         </>
       }
@@ -262,15 +275,15 @@ function GeneralLedgerPageInner() {
               </tr>
             ) : (
               entries.map((entry) => {
-                const debit = parseFloat(entry.debit || '0')
-                const credit = parseFloat(entry.credit || '0')
+                const debit = entry.debit || '0'
+                const credit = entry.credit || '0'
                 return (
                   <tr
                     key={entry.id}
                     className="border-t border-pp-border hover:bg-pp-surface-2"
                   >
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
-                      <bdi dir="ltr">{new Date(entry.postingDate).toLocaleDateString()}</bdi>
+                      <bdi dir="ltr">{formatting.formatCivilDate(entry.postingDate)}</bdi>
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <div className="font-medium text-pp-fg">
@@ -281,15 +294,15 @@ function GeneralLedgerPageInner() {
                       </div>
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
-                      {debit > 0 ? (
-                        <span className="text-pp-fg">{displayMoney(debit, currency)}</span>
+                      {compareMoneyExact(debit, '0') !== 0 ? (
+                        <bdi dir="ltr" className="text-pp-fg">{formatting.formatMoney(debit, { symbol: false })}</bdi>
                       ) : (
                         <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
-                      {credit > 0 ? (
-                        <span className="text-pp-fg">{displayMoney(credit, currency)}</span>
+                      {compareMoneyExact(credit, '0') !== 0 ? (
+                        <bdi dir="ltr" className="text-pp-fg">{formatting.formatMoney(credit, { symbol: false })}</bdi>
                       ) : (
                         <span className="text-pp-fg-muted">-</span>
                       )}

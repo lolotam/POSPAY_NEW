@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
@@ -893,6 +894,7 @@ function CommissionRatesTab() {
 // ==================== COMMISSIONS TAB ====================
 
 function CommissionsTab() {
+  const formatting = useFormatting()
   const { currency } = useCompany()
   const t = useTranslations('settings')
   const { messageFor, describeNetwork } = useApiError()
@@ -1041,14 +1043,6 @@ function CommissionsTab() {
       setProcessing(null)
       setCancellingId(null)
     }
-  }
-
-  function formatDate(dateString: string) {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    })
   }
 
   function formatAmount(amount: string | number) {
@@ -1215,7 +1209,7 @@ function CommissionsTab() {
                   {commissions.map((commission) => (
                     <tr key={commission.id}>
                       <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
-                        <bdi dir="ltr">{formatDate(commission.createdAt)}</bdi>
+                        <bdi dir="ltr">{formatting.formatCivilDate(commission.createdAt)}</bdi>
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-medium text-pp-fg">{commission.userName || '-'}</span>
@@ -1322,6 +1316,7 @@ function CommissionsTab() {
 // ==================== PAYOUTS TAB ====================
 
 function PayoutsTab() {
+  const formatting = useFormatting()
   const { currency } = useCompany()
   const t = useTranslations('settings')
   const { messageFor, describeNetwork } = useApiError()
@@ -1629,15 +1624,6 @@ function PayoutsTab() {
     }
   }
 
-  function formatDate(dateString: string | null) {
-    if (!dateString) return '-'
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    })
-  }
-
   function formatAmount(amount: string | number) {
     return displayMoney(amount, currency, { symbol: 'code' })
   }
@@ -1739,14 +1725,14 @@ function PayoutsTab() {
                       </td>
                       <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
                         <bdi dir="ltr">
-                          {formatDate(payout.periodStart)} - {formatDate(payout.periodEnd)}
+                          {formatting.formatCivilDate(payout.periodStart)} - {formatting.formatCivilDate(payout.periodEnd)}
                         </bdi>
                       </td>
                       <td className="px-4 py-3 text-end tabular-nums">
                         <span className="font-medium text-pp-fg"><bdi>{formatAmount(payout.totalAmount)}</bdi></span>
                       </td>
                       <td className="px-4 py-3 text-center text-pp-fg-soft tabular-nums">
-                        <bdi dir="ltr">{payout.commissionsCount}</bdi>
+                        <bdi dir="ltr">{formatting.formatCount(payout.commissionsCount)}</bdi>
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn('px-2 py-1 rounded text-xs font-medium capitalize', statusColors[payout.status])}>
@@ -1759,7 +1745,7 @@ function PayoutsTab() {
                             <div className="capitalize">{paymentMethodLabel(payout.paymentMethod, t)}</div>
                             {payout.paidAt && (
                               <div className="text-xs text-pp-fg-muted">
-                                <bdi dir="ltr">{formatDate(payout.paidAt)}</bdi>
+                                <bdi dir="ltr">{formatting.formatCivilDate(payout.paidAt)}</bdi>
                               </div>
                             )}
                           </div>
@@ -2018,7 +2004,7 @@ function PayoutsTab() {
                 <span className="text-pp-fg-muted">{t('commissionsPayouts.detail.fields.period')}</span>
                 <span className="ms-2 text-pp-fg">
                   <bdi dir="ltr">
-                    {formatDate(selectedPayout.periodStart)} - {formatDate(selectedPayout.periodEnd)}
+                    {formatting.formatCivilDate(selectedPayout.periodStart)} - {formatting.formatCivilDate(selectedPayout.periodEnd)}
                   </bdi>
                 </span>
               </div>
@@ -2046,7 +2032,7 @@ function PayoutsTab() {
             <div className="border-t border-pp-border pt-4">
               <h4 className="font-medium mb-3 text-pp-fg">
                 {t.rich('commissionsPayouts.detail.includedCommissions', {
-                  count: String(selectedPayout.commissionsCount),
+                  count: formatting.formatCount(selectedPayout.commissionsCount),
                   bdi: (chunks: React.ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
                 })}
               </h4>
@@ -2078,7 +2064,7 @@ function PayoutsTab() {
                     {selectedPayout.commissions?.map((commission) => (
                       <tr key={commission.id}>
                         <td className="px-3 py-2 text-pp-fg-soft whitespace-nowrap">
-                          <bdi dir="ltr">{formatDate(commission.createdAt)}</bdi>
+                          <bdi dir="ltr">{formatting.formatCivilDate(commission.createdAt)}</bdi>
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           {commission.saleInvoiceNo ? (

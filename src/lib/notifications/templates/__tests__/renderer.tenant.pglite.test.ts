@@ -59,6 +59,8 @@ const SALE_B = '00000000-0000-4000-8000-000000000002'
 const APPOINTMENT_A = '00000000-0000-4000-8000-000000000003'
 const APPOINTMENT_B = '00000000-0000-4000-8000-000000000004'
 const VEHICLE_A = '00000000-0000-4000-8000-000000000005'
+const ORIGINAL_A = '00000000-0000-4000-8000-000000000006'
+const RETURN_A = '00000000-0000-4000-8000-000000000007'
 
 describe('the renderer of the templates reads the rows of its own company only', () => {
   beforeAll(async () => {
@@ -160,6 +162,8 @@ describe('the renderer of the templates reads the rows of its own company only',
     await testDb.insert(schema.sales).values([
       { id: SALE_A, tenantId: TENANT_A, branchId: BRANCH_A, invoiceNo: 'INV-A', total: '1234.567', paidAmount: '0.001' },
       { id: SALE_B, tenantId: TENANT_B, branchId: BRANCH_B, invoiceNo: 'INV-B', total: '99.975', paidAmount: '0.001' },
+      { id: ORIGINAL_A, tenantId: TENANT_A, branchId: BRANCH_A, invoiceNo: 'INV-ORIGINAL', total: '1234.567' },
+      { id: RETURN_A, tenantId: TENANT_A, branchId: BRANCH_A, originalBranchId: BRANCH_A, invoiceNo: 'INV-RETURN', total: '1234.567', isReturn: true, returnAgainst: ORIGINAL_A },
     ])
     await testDb.insert(schema.payments).values({
       tenantId: TENANT_A, branchId: BRANCH_A, saleId: SALE_A, amount: '34.001', method: 'cash',
@@ -189,6 +193,13 @@ describe('the renderer of the templates reads the rows of its own company only',
 
     expect(text).toBe('Hi {{customer_name}}')
     expect(text).not.toContain('Customer of B')
+  })
+
+  it.each(['ar', 'en'] as const)('presents the signed return total for a %s recipient', async (locale) => {
+    const template = '{{invoice_no}} | {{sale_total}}'
+    const context = { tenantId: TENANT_A, saleId: RETURN_A, locale }
+    expect(await renderTemplate(COMPANY_SCOPE, template, context)).toBe('INV-RETURN | د.ك -1,234.567')
+    expect(await renderTemplate(COMPANY_SCOPE, template, { ...context, tenantId: TENANT_B })).toBe(template)
   })
 
   it('keeps the tag when the vehicle belongs to another company', async () => {

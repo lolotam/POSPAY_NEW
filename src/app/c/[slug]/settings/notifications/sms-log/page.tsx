@@ -1,10 +1,11 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { useLocale, useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import { X } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -28,12 +29,6 @@ interface SmsLog {
   senderName: string | null
 }
 
-/** The date formats of the log, by the language of the screen. */
-const DATE_TAGS: Record<string, string> = {
-  ar: 'ar-KW-u-nu-latn',
-  en: 'en-GB',
-}
-
 interface PaginationInfo {
   page: number
   pageSize: number
@@ -42,9 +37,9 @@ interface PaginationInfo {
 }
 
 function SmsLogPageInner() {
+  const formatting = useFormatting()
   const t = useTranslations('notificationSettings')
   const tNav = useTranslations('nav')
-  const locale = useLocale()
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
   const [logs, setLogs] = useState<SmsLog[]>([])
@@ -94,18 +89,7 @@ function SmsLogPageInner() {
     setPagination(prev => ({ ...prev, page: 1 }))
   }
 
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return '-'
-    // The English date keeps the order of the day and the month that the log
-    // always used.
-    return new Date(dateStr).toLocaleString(DATE_TAGS[locale] ?? DATE_TAGS.en, {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
+  const formatDate = formatting.formatInstant
 
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {

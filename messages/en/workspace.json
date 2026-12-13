@@ -26,7 +26,7 @@
     "addBlock": "Add Block",
     "settingsSection": "Settings: {section}",
     "blockLabels": {
-      "shortcuts": "{countText} shortcuts",
+      "shortcuts": "{count, plural, =0 {No shortcuts} one {{countText} shortcut} other {{countText} shortcuts}}",
       "spacer": "Spacer ({height}px)"
     },
     "addPanel": {

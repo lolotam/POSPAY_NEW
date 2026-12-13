@@ -322,7 +322,7 @@ afterEach(() => {
 })
 
 /** Renders the estimate and waits for its lines. */
-async function renderEstimate(id = 'est-1'): Promise<HTMLElement> {
+async function renderEstimate(id = 'est-1', locale: 'en' | 'ar' = 'en'): Promise<HTMLElement> {
   const params = Promise.resolve({ slug: 'acme', id })
   let container!: HTMLElement
   await act(async () => {
@@ -332,7 +332,7 @@ async function renderEstimate(id = 'est-1'): Promise<HTMLElement> {
           <InsuranceEstimateDetailPage params={params} />
         </React.Suspense>
       </CompanyContextProvider>,
-      { locale: 'en' },
+      { locale },
     )
     container = result.container
   })
@@ -491,6 +491,23 @@ describe('The markdown of a line that carries a saved approval (review round 2, 
 })
 
 describe('The digits of the amounts of an insurance estimate (review round 1, P2-9)', () => {
+  it.each(['en', 'ar'] as const)('keeps a fractional part quantity in %s', async (locale) => {
+    const fallback = fetchMock.getMockImplementation()!
+    const estimate = {
+      ...ESTIMATE,
+      items: ESTIMATE.items.map(item => item.id === 'item-part' ? { ...item, quantity: '1234.567' } : item),
+    }
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      input === '/api/insurance-estimates/est-1'
+        ? Promise.resolve({ ok: true, status: 200, json: async () => estimate })
+        : fallback(input, init),
+    )
+
+    await renderEstimate('est-1', locale)
+    const part = screen.getByRole('row', { name: /Brake pad/ })
+    expect(part).toHaveTextContent('1,234.567')
+  })
+
   it('writes the amounts with the formatting layer, whatever the digits of the device', async () => {
     // A device whose language writes Arabic-Indic digits: a bare
     // toLocaleString() follows the device, the formatting layer does not.

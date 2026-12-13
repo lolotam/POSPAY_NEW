@@ -1,5 +1,7 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -42,15 +44,14 @@ const deliveryStatusColors: Record<string, string> = {
   failed: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const deliveryStatusLabels: Record<string, string> = {
-  pending: 'Pending',
-  dispatched: 'Dispatched',
-  in_transit: 'In Transit',
-  delivered: 'Delivered',
-  failed: 'Failed',
-}
+const deliveryStatuses = ['pending', 'dispatched', 'in_transit', 'delivered', 'failed'] as const
+type DeliveryStatus = (typeof deliveryStatuses)[number]
 
 export default function DeliveriesPage() {
+  const formatting = useFormatting()
+  const t = useTranslations('restaurant.deliveries')
+  const tOrders = useTranslations('restaurant.orders')
+  const tCommon = useTranslations('common')
   const { currency } = useCurrency()
   const params = useParams()
   const _slug = params.slug as string
@@ -84,7 +85,7 @@ export default function DeliveriesPage() {
     },
   })
 
-  async function updateDeliveryStatus(orderId: string, newStatus: string, extraData?: Record<string, string>) {
+  async function updateDeliveryStatus(orderId: string, newStatus: DeliveryStatus, extraData?: Record<string, string>) {
     setUpdating(true)
     try {
       const body: Record<string, string> = { deliveryStatus: newStatus, ...extraData }
@@ -97,7 +98,7 @@ export default function DeliveriesPage() {
         const err = await res.json()
         throw new Error(err.error || 'Failed to update')
       }
-      toast.success(`Delivery status updated to ${deliveryStatusLabels[newStatus]}`)
+      toast.success(t('statusUpdated', { status: t(`status.${newStatus}`) }))
       refresh()
       setSelectedOrder(null)
       setShowDispatchModal(false)
@@ -119,7 +120,7 @@ export default function DeliveriesPage() {
   }
 
   if (loading && orders.length === 0) {
-    return <PageLoading text="Loading deliveries..." />
+    return <PageLoading text={t('loading')} />
   }
 
   return (
@@ -127,11 +128,11 @@ export default function DeliveriesPage() {
       <ListPageLayout
         module="Restaurant"
         moduleHref="/restaurant"
-        title="Deliveries"
+        title={t('title')}
         search={search}
         setSearch={setSearch}
         onRefresh={refresh}
-        searchPlaceholder="Search orders..."
+        searchPlaceholder={t('search')}
         filterContent={
           <>
             <select
@@ -139,9 +140,9 @@ export default function DeliveriesPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="">All Statuses</option>
-              {Object.entries(deliveryStatusLabels).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
+              <option value="">{tOrders('allStatuses')}</option>
+              {deliveryStatuses.map(value => (
+                <option key={value} value={value}>{t(`status.${value}`)}</option>
               ))}
             </select>
             {statusFilter && (
@@ -156,8 +157,8 @@ export default function DeliveriesPage() {
           {orders.length === 0 ? (
             <div className="bg-pp-surface border border-pp-border rounded p-12 text-center">
               <Truck size={48} className="mx-auto text-pp-fg-muted mb-4" />
-              <h3 className="text-lg font-medium text-pp-fg-muted">No delivery orders</h3>
-              <p className="text-sm text-pp-fg-muted mt-1">Delivery orders will appear here</p>
+              <h3 className="text-lg font-medium text-pp-fg-muted">{t('emptyTitle')}</h3>
+              <p className="text-sm text-pp-fg-muted mt-1">{t('emptyHint')}</p>
             </div>
           ) : (
             orders.map(order => (
@@ -167,7 +168,7 @@ export default function DeliveriesPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-pp-fg">#<bdi dir="ltr">{order.orderNo}</bdi></span>
                       <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${deliveryStatusColors[order.deliveryStatus] || deliveryStatusColors.pending}`}>
-                        {deliveryStatusLabels[order.deliveryStatus] || 'Pending'}
+                        {t(`status.${deliveryStatuses.find(status => status === order.deliveryStatus) ?? 'pending'}`)}
                       </span>
                     </div>
                     {order.customer && (
@@ -179,7 +180,7 @@ export default function DeliveriesPage() {
                       <bdi dir="ltr">{displayMoney(parseFloat(order.total), currency)}</bdi>
                     </div>
                     <div className="text-xs text-pp-fg-muted">
-                      {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <bdi>{formatting.formatWallTime(order.createdAt)}</bdi>
                     </div>
                   </div>
                 </div>
@@ -216,7 +217,7 @@ export default function DeliveriesPage() {
                       disabled={updating}
                       className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
                     >
-                      Dispatch
+                      {t('dispatch')}
                     </button>
                   )}
                   {order.deliveryStatus === 'dispatched' && (
@@ -225,7 +226,7 @@ export default function DeliveriesPage() {
                       disabled={updating}
                       className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-info text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
                     >
-                      Mark In Transit
+                      {t('markInTransit')}
                     </button>
                   )}
                   {order.deliveryStatus === 'in_transit' && (
@@ -235,14 +236,14 @@ export default function DeliveriesPage() {
                         disabled={updating}
                         className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
                       >
-                        Mark Delivered
+                        {t('markDelivered')}
                       </button>
                       <button
                         onClick={() => updateDeliveryStatus(order.id, 'failed')}
                         disabled={updating}
                         className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-danger text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
                       >
-                        Mark Failed
+                        {t('markFailed')}
                       </button>
                     </>
                   )}
@@ -269,7 +270,7 @@ export default function DeliveriesPage() {
       <Modal
         isOpen={showDispatchModal}
         onClose={() => setShowDispatchModal(false)}
-        title="Dispatch Delivery"
+        title={t('dispatchTitle')}
         size="sm"
         footer={
           <ModalFooter>
@@ -279,7 +280,7 @@ export default function DeliveriesPage() {
               onClick={() => setShowDispatchModal(false)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
-              Cancel
+              {tCommon('cancel')}
             </Button>
             <Button
               type="button"
@@ -296,14 +297,14 @@ export default function DeliveriesPage() {
               disabled={!dispatchForm.driverName || updating}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {updating ? 'Dispatching...' : 'Dispatch'}
+              {updating ? t('dispatching') : t('dispatch')}
             </Button>
           </ModalFooter>
         }
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Driver Name *</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('driverName')} *</label>
             <Input
               value={dispatchForm.driverName}
               onChange={e => setDispatchForm(f => ({ ...f, driverName: e.target.value }))}
@@ -313,7 +314,7 @@ export default function DeliveriesPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Driver Phone</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('driverPhone')}</label>
             <Input
               value={dispatchForm.driverPhone}
               onChange={e => setDispatchForm(f => ({ ...f, driverPhone: e.target.value }))}
@@ -322,7 +323,7 @@ export default function DeliveriesPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Estimated Delivery Time</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('estimatedDeliveryTime')}</label>
             <Input
               type="datetime-local"
               value={dispatchForm.estimatedDeliveryTime}

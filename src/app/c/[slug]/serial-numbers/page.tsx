@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { Fragment, useState, useCallback, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import {
   Search,
@@ -17,6 +17,8 @@ import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -102,37 +104,13 @@ function getStatusBadge(status: string, label: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function formatDate(dateString: string | null | undefined) {
-  if (!dateString) return '-'
-  return new Date(dateString).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
-function formatDateTime(dateString: string | null | undefined) {
-  if (!dateString) return '-'
-  return new Date(dateString).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-
-// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
 export default function SerialNumbersPage() {
   const { slug } = useParams()
   const t = useTranslations('inventory')
+  const formatting = useFormatting()
 
   /** Known status codes get a translated caption; an unknown code keeps its raw value. */
   function statusLabel(status: string): string {
@@ -167,6 +145,10 @@ export default function SerialNumbersPage() {
   // Search & filter state
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const statusOptions = [
+    { value: '', label: t('serialNumbers.allStatuses') },
+    ...STATUS_VALUES.map(value => ({ value, label: statusLabel(value) })),
+  ]
   const debouncedSearch = useDebouncedValue(search, 300)
 
   // Data state
@@ -330,6 +312,7 @@ export default function SerialNumbersPage() {
           <Input
             type="text"
             placeholder={t('serialNumbers.searchPlaceholder')}
+            aria-label={t('serialNumbers.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
@@ -337,18 +320,19 @@ export default function SerialNumbersPage() {
         </div>
 
         {/* Status Filter */}
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="min-h-[44px] xl:min-h-0 w-full sm:w-44 px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface text-pp-fg"
-        >
-          <option value="">{t('serialNumbers.allStatuses')}</option>
-          {STATUS_VALUES.map((opt) => (
-            <option key={opt} value={opt}>
-              {statusLabel(opt)}
-            </option>
-          ))}
-        </select>
+        <Select items={statusOptions} value={statusFilter} onValueChange={value => setStatusFilter(value ?? '')}>
+          <SelectTrigger
+            aria-label={t('common.status')}
+            className="min-h-[44px] xl:min-h-0 w-full sm:w-44 px-3 py-2 text-sm text-start border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface text-pp-fg"
+          >
+            <SelectValue placeholder={t('serialNumbers.allStatuses')} />
+          </SelectTrigger>
+          <SelectContent className="z-50 max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-auto rounded border border-pp-border bg-pp-surface shadow-pp-lg">
+            {statusOptions.map(({ value, label }) => (
+              <SelectItem key={value} value={value} className="flex min-h-[44px] xl:min-h-0 cursor-pointer items-center px-3 py-2 data-highlighted:bg-pp-surface-2">{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Results */}
@@ -417,19 +401,29 @@ export default function SerialNumbersPage() {
                   </tr>
                 ) : (
                   results.map((serial) => (
-                    <>
+                    <Fragment key={serial.id}>
                       {/* Main row */}
                       <tr
-                        key={serial.id}
                         onClick={() => toggleRow(serial.id)}
                         className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                       >
                         <td className="px-3 py-3 text-pp-fg-muted">
-                          {expandedId === serial.id ? (
-                            <ChevronDown size={16} />
-                          ) : (
-                            <ChevronRight size={16} className="rtl:-scale-x-100" />
-                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`${t('serialNumbers.movementHistory')} ${serial.serialNumber}`}
+                            aria-expanded={expandedId === serial.id}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              toggleRow(serial.id)
+                            }}
+                            className="size-[44px] xl:size-8"
+                          >
+                            {expandedId === serial.id
+                              ? <ChevronDown size={16} aria-hidden="true" />
+                              : <ChevronRight size={16} className="rtl:-scale-x-100" aria-hidden="true" />}
+                          </Button>
                         </td>
                         <td className="px-4 py-3">
                           <span className="text-sm font-mono font-medium text-pp-fg">
@@ -453,10 +447,10 @@ export default function SerialNumbersPage() {
                           {getStatusBadge(serial.status, statusLabel(serial.status))}
                         </td>
                         <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
-                          {formatDate(serial.warrantyEndDate)}
+                          {formatting.formatCivilDate(serial.warrantyEndDate)}
                         </td>
                         <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
-                          {formatDate(serial.createdAt)}
+                          {formatting.formatCivilDate(serial.createdAt)}
                         </td>
                       </tr>
 
@@ -493,7 +487,7 @@ export default function SerialNumbersPage() {
                                       >
                                         {/* Timestamp */}
                                         <span className="text-xs text-pp-fg-muted whitespace-nowrap min-w-[140px]">
-                                          {formatDateTime(movement.createdAt)}
+                                          {formatting.formatInstant(movement.createdAt)}
                                         </span>
 
                                         {/* Status transition */}
@@ -554,7 +548,7 @@ export default function SerialNumbersPage() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   ))
                 )}
               </tbody>

@@ -116,7 +116,7 @@ async function recalculateOrderTotals(
     .map((oi: { itemId: string | null }) => oi.itemId)
     .filter(Boolean) as string[]
   const itemTemplateMap = itemIds.length > 0
-    ? await resolveTaxTemplatesForItems(db, itemIds)
+    ? await resolveTaxTemplatesForItems(db, itemIds, tenantId)
     : new Map()
 
   const allBreakdowns: TaxBreakdownItem[][] = []

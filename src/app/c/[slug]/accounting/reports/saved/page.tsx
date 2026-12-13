@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback } from 'react'
 import { Bookmark, Trash2, ExternalLink, Loader2 } from 'lucide-react'
 import Link from 'next/link'
@@ -75,6 +76,7 @@ const REPORT_TYPE_LABEL_KEYS: Record<string, string> = {
 
 export default function SavedReportsPage() {
   const t = useTranslations('reports.savedReports')
+  const formatting = useFormatting()
   const { tenantSlug } = useCompany()
   const [reports, setReports] = useState<SavedReport[]>([])
   const [loading, setLoading] = useState(true)
@@ -167,7 +169,7 @@ export default function SavedReportsPage() {
                 <div>
                   <p className="text-sm font-medium text-pp-fg">{report.name}</p>
                   <p className="text-xs text-pp-fg-muted mt-0.5">
-                    {t('messages.savedOn', { date: new Date(report.createdAt).toLocaleDateString() })}
+                    {t('messages.savedOn', { date: formatting.formatCivilDate(report.createdAt) })}
                     {report.filters && Object.keys(report.filters).length > 0 && (
                       <span className="ms-2">
                         {Object.entries(report.filters)

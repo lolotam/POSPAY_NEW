@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useEffect, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
@@ -56,6 +57,7 @@ interface PageProps {
 
 export default function WarehouseStockPage({ params }: PageProps) {
   const t = useTranslations('inventory')
+  const formatting = useFormatting()
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
   const resolvedParams = use(params)
@@ -362,14 +364,14 @@ export default function WarehouseStockPage({ params }: PageProps) {
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{stock.binLocation || '-'}</td>
                     <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
                       <span className={`font-medium ${isLowStock ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                        {parseFloat(stock.currentStock).toFixed(0)}
+                        {formatting.formatQuantity(stock.currentStock)}
                       </span>
                       {isLowStock && (
                         <AlertTriangle size={14} className="inline ms-1 text-pp-danger" />
                       )}
                     </td>
                     <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
-                      {parseFloat(stock.minStock) > 0 ? parseFloat(stock.minStock).toFixed(0) : '-'}
+                      {parseFloat(stock.minStock) > 0 ? formatting.formatQuantity(stock.minStock) : '-'}
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1">
@@ -457,7 +459,7 @@ export default function WarehouseStockPage({ params }: PageProps) {
             <div className="bg-pp-surface-2 p-3 rounded">
               <div className="font-medium text-pp-fg">{selectedItem.item.name}</div>
               <div className="text-sm text-pp-fg-muted">
-                {t('warehouseStock.currentStockLabel', { qty: parseFloat(selectedItem.currentStock).toFixed(0), unit: selectedItem.item.unit })}
+                {t('warehouseStock.currentStockLabel', { qty: formatting.formatQuantity(selectedItem.currentStock), unit: selectedItem.item.unit })}
               </div>
             </div>
 
@@ -480,8 +482,8 @@ export default function WarehouseStockPage({ params }: PageProps) {
                   {t('warehouseStock.newStockWillBe')}{' '}
                   <span className="font-medium text-pp-fg">
                     {adjustmentType === 'add'
-                      ? (parseFloat(selectedItem.currentStock) + parseFloat(adjustmentQty || '0')).toFixed(0)
-                      : (parseFloat(selectedItem.currentStock) - parseFloat(adjustmentQty || '0')).toFixed(0)
+                      ? formatting.formatQuantity(parseFloat(selectedItem.currentStock) + parseFloat(adjustmentQty || '0'), { maximumFractionDigits: 3 })
+                      : formatting.formatQuantity(parseFloat(selectedItem.currentStock) - parseFloat(adjustmentQty || '0'), { maximumFractionDigits: 3 })
                     }
                   </span>
                 </p>

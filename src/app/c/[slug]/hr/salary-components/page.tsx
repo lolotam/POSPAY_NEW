@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
@@ -51,6 +52,7 @@ const emptyForm = {
 }
 
 function SalaryComponentsPageInner() {
+  const formatting = useFormatting()
   const t = useTranslations('staff')
   const { currency } = useCurrency()
   const [typeFilter, setTypeFilter] = useState('')
@@ -789,7 +791,7 @@ function SalaryComponentsPageInner() {
                   <span className="text-pp-fg-muted block text-xs mb-0.5">
                     {t('salaryComponents.detailLabels.created')}
                   </span>
-                  <span>{new Date(viewComponent.createdAt).toLocaleDateString()}</span>
+                  <span>{formatting.formatCivilDate(viewComponent.createdAt)}</span>
                 </div>
               </div>
             </div>

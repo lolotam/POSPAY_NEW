@@ -1,6 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { usePaginatedData } from '@/hooks'
 import { displayMoney } from '@/lib/utils/money-values'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -34,6 +35,7 @@ const statusColors: Record<string, string> = {
 
 export default function MyCommissionsPage() {
   const t = useTranslations('staff')
+  const formatting = useFormatting()
   const statusLabel = useStaffStatusLabel()
   const { tenantSlug: slug, currency } = useCompany()
 
@@ -88,7 +90,7 @@ export default function MyCommissionsPage() {
                     {commissions.map((c) => (
                       <tr key={c.id} className="hover:bg-pp-surface-2">
                         <td className="px-4 py-3 text-sm">
-                          <bdi dir="ltr">{new Date(c.createdAt).toLocaleDateString()}</bdi>
+                          <bdi dir="ltr">{formatting.formatCivilDate(c.createdAt)}</bdi>
                         </td>
                         <td className="px-4 py-3 text-sm">
                           {c.description ||

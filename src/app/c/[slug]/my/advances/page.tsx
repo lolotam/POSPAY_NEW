@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
@@ -44,6 +45,7 @@ function fmt(val: string | number | null, currency: string) {
 
 export default function MyAdvancesPage() {
   const t = useTranslations('staff')
+  const formatting = useFormatting()
   const statusLabel = useStaffStatusLabel()
   const { tenantSlug: slug, currency } = useCompany()
   const [showRequestModal, setShowRequestModal] = useState(false)
@@ -152,7 +154,7 @@ export default function MyAdvancesPage() {
                           <bdi dir="ltr">{adv.advanceNo}</bdi>
                         </td>
                         <td className="px-4 py-3 text-sm">
-                          <bdi dir="ltr">{new Date(adv.createdAt).toLocaleDateString()}</bdi>
+                          <bdi dir="ltr">{formatting.formatCivilDate(adv.createdAt)}</bdi>
                         </td>
                         <td className="px-4 py-3 text-sm text-end">{fmt(adv.requestedAmount, currency)}</td>
                         <td className="px-4 py-3 text-sm text-end font-medium">

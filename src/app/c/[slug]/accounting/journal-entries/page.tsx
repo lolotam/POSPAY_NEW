@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -27,6 +28,7 @@ interface JournalEntry {
 
 function JournalEntriesPageInner() {
   const t = useTranslations('accountingDocs')
+  const formatting = useFormatting()
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const router = useRouter()
@@ -211,7 +213,7 @@ function JournalEntriesPageInner() {
                       </Link>
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
-                      <bdi dir="ltr">{new Date(entry.postingDate).toLocaleDateString()}</bdi>
+                      <bdi dir="ltr">{formatting.formatCivilDate(entry.postingDate)}</bdi>
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                       {typeLabels[entry.entryType] ?? entry.entryType}

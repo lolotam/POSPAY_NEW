@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -29,6 +30,7 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 export default function StockBalancePage() {
+  const formatting = useFormatting()
   const t = useTranslations('reports.stockBalance')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -135,8 +137,8 @@ export default function StockBalancePage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg-muted font-mono"><bdi dir="ltr">{row.sku}</bdi></td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.categoryName}</td>
-                    <td className={`px-4 py-2.5 text-sm text-end font-semibold ${row.belowReorder ? 'text-pp-danger' : 'text-pp-fg'}`}>{row.currentStock}</td>
-                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{row.minStock}</td>
+                    <td className={`px-4 py-2.5 text-sm text-end font-semibold ${row.belowReorder ? 'text-pp-danger' : 'text-pp-fg'}`}>{formatting.formatQuantity(row.currentStock)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{formatting.formatQuantity(row.minStock)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.costPrice, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.stockValue, currency)}</td>
                   </tr>

@@ -71,7 +71,7 @@
     "toggleOptions": "عرض الخيارات",
     "searching": "جارٍ البحث...",
     "loading": "جارٍ التحميل...",
-    "resultsCount": "{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {{countText} نتائج} many {{countText} نتيجة} other {{countText} نتيجة}}",
+    "resultsCount": "{count, plural, =0 {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {{countText} نتائج} many {{countText} نتيجة} other {{countText} نتيجة}}",
     "noResults": "لم يتم العثور على نتائج",
     "noItems": "لم يتم العثور على أصناف",
     "typeToSearch": "اكتب للبحث..."
@@ -140,7 +140,7 @@
   "grid": {
     "addRow": "إضافة صف",
     "emptyMessage": "لا توجد أصناف. اضغط «إضافة صف» لإضافة صنف.",
-    "groupItemCount": "{count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
+    "groupItemCount": "{count, plural, =0 {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
     "deleteRow": "حذف الصف",
     "unsavedChanges": "{count, plural, zero {لا توجد تعديلات غير محفوظة} one {تعديل واحد غير محفوظ} two {تعديلان غير محفوظين} few {{countText} تعديلات غير محفوظة} many {{countText} تعديلاً غير محفوظ} other {{countText} تعديل غير محفوظ}}",
     "pendingDeletions": "{count, plural, zero {لا توجد عمليات حذف معلّقة} one {عملية حذف معلّقة واحدة} two {عمليتا حذف معلّقتان} few {{countText} عمليات حذف معلّقة} many {{countText} عملية حذف معلّقة} other {{countText} عملية حذف معلّقة}}",
