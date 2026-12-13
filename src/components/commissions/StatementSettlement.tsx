@@ -36,6 +36,13 @@ export interface StatementSettlementStatement {
   payment: StatementSettlementPayment | null
   settlementEligible: boolean
   unavailableReason: string | null
+  /**
+   * The code of the reason a settlement is unavailable, beside the sentence
+   * of the server: the screen reads the sentence of the catalog of its
+   * reader, and the sentence of the server is the fallback of a client that
+   * knows no code.
+   */
+  unavailableReasonCode?: 'CURRENCY_MISMATCH' | 'NOT_PAYABLE' | null
   canPay: boolean
 }
 
@@ -47,6 +54,16 @@ export interface StatementSettlementProps {
 
 const PAID_MESSAGE = 'salonStatements.settlement.paid'
 const ERROR_MESSAGE = 'salonStatements.settlement.error.title'
+
+/**
+ * The key of the sentence of the catalog of every reason a settlement can be
+ * unavailable. The code of the answer names the reason, and the screen shows
+ * the sentence of the language of its reader.
+ */
+const UNAVAILABLE_REASON_KEYS = {
+  CURRENCY_MISMATCH: 'salonStatements.settlement.unavailable.reasons.currencyMismatch',
+  NOT_PAYABLE: 'salonStatements.settlement.unavailable.reasons.notPayable',
+} as const
 
 // Below 1024 px every control of the station is a target of at least 44 px.
 // The root font size of the application is 14 px, so the Tailwind spacing
@@ -137,6 +154,16 @@ export function StatementSettlement({
     recorded !== null ? recorded.autoPosted === true : statement.payment?.autoPosted === true
 
   const canPay = !paid && statement.canPay && statement.settlementEligible
+
+  // The reason of an unavailable settlement is read in the language of the
+  // reader: the code of the answer names it, and the catalog holds the
+  // sentence. A client that knows no code still reads the sentence of the
+  // server.
+  const reasonCode = statement.unavailableReasonCode ?? null
+  const unavailableReason =
+    reasonCode !== null && reasonCode in UNAVAILABLE_REASON_KEYS
+      ? t(UNAVAILABLE_REASON_KEYS[reasonCode])
+      : statement.unavailableReason
 
   const openConfirmation = useCallback(() => {
     // A confirmation is a new attempt: it starts with a key of its own and
@@ -305,7 +332,7 @@ export function StatementSettlement({
               <dt className="text-muted-foreground">
                 {t('salonStatements.settlement.unavailable.reason')}
               </dt>
-              <dd>{statement.unavailableReason}</dd>
+              <dd>{unavailableReason}</dd>
             </div>
           </dl>
         </section>

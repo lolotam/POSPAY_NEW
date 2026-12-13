@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Pagination } from '@/components/ui/pagination'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { StatementApproval } from '@/components/commissions/StatementApproval'
 import {
   StatementEvidence,
@@ -19,6 +20,15 @@ const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
 
 /** The size of a page of the evidence, as the API reads it. */
 const PAGE_SIZE = 25
+
+/**
+ * The scale of the amounts of a statement: every amount of the station is a
+ * decimal at scale three, and the difference of the rounding is one of them.
+ * The settled amount is read at the decimals of the currency of the
+ * statement, and the difference keeps the scale of the statement, so a
+ * difference below the minor unit of the currency is never rounded away.
+ */
+const STATEMENT_SCALE = 3
 
 interface StatementDetail {
   id: string
@@ -50,6 +60,16 @@ interface StatementDetail {
   approvalEligible: boolean
   earliestApprovalAt?: string | null
   approval: { actorId: string; at: string } | null
+  /** The transfer that settled the statement, when it was settled. */
+  payment: {
+    actorId: string
+    at: string
+    method: string | null
+    reference: string | null
+    settledAmount: string | null
+    autoPosted: boolean | null
+    postingNote: string | null
+  } | null
   reviewDigest: string
 }
 
@@ -241,6 +261,14 @@ export function SalonStatementDetailScreen() {
   const eventsTotal = detail?.events.total ?? 0
   const eventsSize = Math.max(1, detail?.events.pageSize ?? eventsPageSize)
 
+  // The settlement of a paid statement: what the transfer settled, what the
+  // rounding difference was, which transfer it was, when it was recorded and
+  // whether the accounting entry was posted.
+  const formatting = useFormatting()
+  const payment = detail?.payment ?? null
+  const settled = detail?.totals.settled ?? payment?.settledAmount ?? null
+  const difference = detail?.totals.difference ?? null
+
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6">
       <Button className={TOUCH_TARGET} render={<a href={`/c/${slug}/settings/salon-statements`} />}>
@@ -343,6 +371,62 @@ export function SalonStatementDetailScreen() {
               </div>
             </dl>
           </section>
+
+          {/* A paid statement shows its settlement: the amount the
+              transfer settled, the difference of the rounding, the transfer
+              itself, the instant it was recorded and the outcome of the
+              accounting entry. */}
+          {detail.status === 'PAID' && (
+            <section className="mt-6">
+              <h2 className="text-lg font-semibold">
+                {t('salonStatements.settlement.title')}
+              </h2>
+              <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                {settled !== null && (
+                  <div className="flex gap-2">
+                    <dt className="text-muted-foreground">
+                      {t('salonStatements.settlement.amount')}
+                    </dt>
+                    <dd>{formatting.formatMoney(settled, { currency: detail.currency })}</dd>
+                  </div>
+                )}
+                {difference !== null && (
+                  <div className="flex gap-2">
+                    <dt className="text-muted-foreground">
+                      {t('salonStatements.settlement.difference')}
+                    </dt>
+                    <dd>
+                      {formatting.formatMoney(difference, {
+                        currency: detail.currency,
+                        decimals: STATEMENT_SCALE,
+                      })}
+                    </dd>
+                  </div>
+                )}
+                {payment?.reference && (
+                  <div className="flex gap-2">
+                    <dt className="text-muted-foreground">
+                      {t('salonStatements.settlement.reference')}
+                    </dt>
+                    <dd>{payment.reference}</dd>
+                  </div>
+                )}
+                {payment?.at && (
+                  <div className="flex gap-2">
+                    <dt className="text-muted-foreground">
+                      {t('salonStatements.settlement.paidAt')}
+                    </dt>
+                    <dd>{formatting.formatInstant(payment.at)}</dd>
+                  </div>
+                )}
+              </dl>
+              <p className="mt-2 text-sm">
+                {payment?.autoPosted
+                  ? t('salonStatements.settlement.posting.on')
+                  : t('salonStatements.settlement.posting.off')}
+              </p>
+            </section>
+          )}
 
           <section className="mt-6">
             <h2 className="text-lg font-semibold">{t('salonStatements.export.title')}</h2>

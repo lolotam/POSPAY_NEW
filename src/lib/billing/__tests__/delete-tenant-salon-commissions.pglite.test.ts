@@ -161,17 +161,32 @@ describe('cascadeDeleteTenant removes the salon commission ledger of the company
         " ('" + STATEMENT_ID + "', '" + TENANT_ID + "', 'salon', 'PAY-000002', '" + USER_ID + "', 'One'," +
         " 'KWD', '2026-11-01', '2026-11-30', 1, 'draft', 1, '-2.990'," +
         " '" + USER_ID + "', '2026-11-01T08:00:00.000Z')",
-      // The lifecycle of the station: a salon statement is CREATED as a draft
-      // and APPROVED afterwards (P2-4 of the third review).
+      // The lifecycle of the station: a salon statement is CREATED as a draft,
+      // its membership is written while it is a draft, and it is APPROVED
+      // afterwards (P2-4 of the third review).
+      //
+      // The membership of a draft is the only one a session may write: the
+      // guard of the line refuses an insert into a statement that is not a
+      // draft, and the claim of a line is written by the approval of its
+      // statement. The fixture therefore writes the lines of the draft,
+      // approves the statements and claims the lines, the way the station
+      // itself does.
+      "INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed) VALUES" +
+        " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', '" + EARN_ID + "', NULL, false)",
       "UPDATE public.commission_payouts SET status = 'approved', approved_by = '" + USER_ID + "'," +
         " approved_at = '2026-11-02T08:00:00.000Z', disposition = 'carry_forward'" +
         " WHERE id = '" + CARRIED_STATEMENT_ID + "'",
+      // The carried source is an approved statement with the carry_forward
+      // disposition: the line that consumes it is written after that
+      // approval, and while its own statement is still a draft.
+      "INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed) VALUES" +
+        " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', NULL, '" + CARRIED_STATEMENT_ID + "', false)",
       "UPDATE public.commission_payouts SET status = 'approved', approved_by = '" + USER_ID + "'," +
         " approved_at = '2026-11-02T08:00:00.000Z', disposition = 'payable'" +
         " WHERE id = '" + STATEMENT_ID + "'",
-      "INSERT INTO public.salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed) VALUES" +
-        " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', '" + EARN_ID + "', NULL, true)," +
-        " ('" + TENANT_ID + "', '" + STATEMENT_ID + "', NULL, '" + CARRIED_STATEMENT_ID + "', true)",
+      // The approval of the statement claims the lines of its draft.
+      "UPDATE public.salon_statement_lines SET claimed = true" +
+        " WHERE tenant_id = '" + TENANT_ID + "' AND payout_id = '" + STATEMENT_ID + "'",
     ]
 
     for (const statement of seed) {

@@ -622,6 +622,15 @@ export async function listSalonStatementStaff(
   }
 }
 
+/**
+ * The reason a settlement is unavailable, named by a code.
+ *
+ * The answer of the API keeps the sentence it always answered, and it names
+ * the reason in a code beside it: the screen reads the sentence of the
+ * catalog of its reader, and the code is the same in every language.
+ */
+export type PayableUnavailableReasonCode = 'CURRENCY_MISMATCH' | 'NOT_PAYABLE'
+
 export interface PayableSalonStatementItem {
   id: string
   number: string
@@ -639,6 +648,12 @@ export interface PayableSalonStatementItem {
   settlementEligible: boolean
   /** The actionable reason a settlement is unavailable, or null. */
   unavailableReason: string | null
+  /**
+   * The code of the reason, beside the sentence of the server. The answer of
+   * the API stays the one it was: a client that knows only the sentence
+   * keeps reading it (the contract of the answer is backward compatible).
+   */
+  unavailableReasonCode: PayableUnavailableReasonCode | null
 }
 
 /** The filters of the settlement queue (contracts/api.md section 8). */
@@ -714,6 +729,7 @@ export async function listPayableSalonStatements(
       // separate question.
       let payableAmount: string | null = null
       let unavailableReason: string | null = null
+      let unavailableReasonCode: PayableUnavailableReasonCode | null = null
 
       try {
         payableAmount = settlementOf(row.total_amount, row.currency).payable
@@ -722,8 +738,10 @@ export async function listPayableSalonStatements(
       }
 
       if (companyCurrency !== row.currency) {
+        unavailableReasonCode = 'CURRENCY_MISMATCH'
         unavailableReason = `The company currency cannot settle ${row.currency}.`
       } else if (payableAmount === null) {
+        unavailableReasonCode = 'NOT_PAYABLE'
         unavailableReason = 'The approved amount does not settle to a payable amount.'
       }
 
@@ -743,6 +761,7 @@ export async function listPayableSalonStatements(
             : null,
         settlementEligible: unavailableReason === null,
         unavailableReason,
+        unavailableReasonCode,
       }
     }),
     page: filters.page,

@@ -36,6 +36,8 @@ interface PayableItem {
   approval: { actorId: string; at: string } | null
   settlementEligible: boolean
   unavailableReason: string | null
+  /** The code of the reason, beside the sentence of the server. */
+  unavailableReasonCode?: 'CURRENCY_MISMATCH' | 'NOT_PAYABLE' | null
 }
 
 /** The queue item, as the settlement component speaks it. */
@@ -55,6 +57,7 @@ function statementOf(item: PayableItem): StatementSettlementStatement {
     payment: null,
     settlementEligible: item.settlementEligible,
     unavailableReason: item.unavailableReason,
+    unavailableReasonCode: item.unavailableReasonCode ?? null,
     // The queue answered, so the person holds Manage Accounting and the company
     // scope; the route refuses anything else.
     canPay: true,

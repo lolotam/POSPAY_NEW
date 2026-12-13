@@ -400,6 +400,7 @@
       "difference": "Rounding difference",
       "approval": "Approved by",
       "reference": "Bank transfer reference",
+      "paidAt": "Settled at",
       "referenceRequired": "The reference of the bank transfer is required.",
       "pay": "Record the bank transfer",
       "confirm": "Confirm the settlement",
@@ -411,7 +412,11 @@
       },
       "unavailable": {
         "title": "This statement cannot be settled",
-        "reason": "Reason"
+        "reason": "Reason",
+        "reasons": {
+          "currencyMismatch": "The currency of the company cannot settle this statement.",
+          "notPayable": "The approved amount does not settle to a payable amount."
+        }
       },
       "denied": {
         "title": "No access to the salon commission settlements",
