@@ -99,6 +99,9 @@ export const NON_RLS_BRANCH_TABLES: Readonly<Record<string, string>> = {
  * rule and the gate agree on the same paths.
  */
 export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
+  // The storage-key re-scan before an object removal reads every branch of the tenant;
+  // tenant pinned by RLS and explicit tenant_id filters; read-only, returns a count only.
+  'src/lib/files/storage-lifecycle.ts',
   // The company is found by its slug, so there is no session of a person yet.
   'src/app/api/c/[slug]/info/route.ts',
   'src/app/api/c/[slug]/setup-status/route.ts',

@@ -148,6 +148,10 @@ export const createInsuranceEstimateSchema = z.object({
 
 // PUT /api/insurance-estimates/[id]
 export const updateInsuranceEstimateSchema = optimisticLockSchema.extend({
+  // Spec 007, review round 1 (R1-11): the update route keeps the explicit
+  // null, so an omitted field and a field that is cleared are two different
+  // things. Every field of this schema therefore accepts null.
+  expectedUpdatedAt: z.string().datetime().nullish(),
   customerId: optionalUuid,
   vehicleId: optionalUuid,
   insuranceCompanyId: optionalUuid,
@@ -160,10 +164,10 @@ export const updateInsuranceEstimateSchema = optimisticLockSchema.extend({
   incidentDate: z.string().nullish(),
   incidentDescription: z.string().max(5000).nullish(),
   odometerIn: z.coerce.number().int().positive().nullish(),
-  status: insuranceEstimateStatusSchema.optional(),
+  status: insuranceEstimateStatusSchema.nullish(),
   insuranceRemarks: z.string().max(5000).nullish(),
   cancellationReason: z.string().max(1000).nullish(),
-  holdStock: z.boolean().optional(),
+  holdStock: z.boolean().nullish(),
 }).refine(
   (data) => {
     if (data.incidentDate) {

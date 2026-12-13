@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers } from '@/lib/db/schema'
+import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { auditWorkOrderInvoiceIntegrity } from '@/lib/audit/realtime-hooks'
@@ -27,6 +27,12 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import {
+  lockReferences,
+  referenceErrorResponse,
+  ReferenceUnavailableError,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // POST convert work order to invoice
 export async function POST(
@@ -46,22 +52,66 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
     if (quotaError) return quotaError
 
-    // Pre-validate accounting config before starting transaction
-    const acctError = await requireAccountingConfig(null, session.user.tenantId, 'work_order_invoice')
-    if (acctError) return acctError
-
     // Resolve valid user ID (session.user.id may be accountId for stale JWTs)
     const userId = await resolveUserIdRequired(session)
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
-    const parsed = await validateBody(request, createWorkOrderInvoiceSchema)
-    if (!parsed.success) return parsed.response
-    const { expectedUpdatedAt, paymentMethod, paidAmount, creditAmount, reference, addOverpaymentToCredit } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
+      // Get work order with services and parts (RLS scopes to tenant)
+      const workOrder = await db.query.workOrders.findFirst({
+        where: and(
+          eq(workOrders.id, workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId),
+        ),
+        with: {
+          services: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
+            with: {
+              serviceType: true,
+            },
+          },
+          parts: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
+            with: {
+              item: true,
+            },
+          },
+        },
+      })
+
+      // Station 1.9b, B27: fail when RLS hides the work order.
+      assertRowFoundInScope(scopeOf(session), workOrder)
+
+      // Spec 007, review round 3, finding CB-R3-03: the work order is locked
+      // FOR UPDATE at the first read of the transaction, BEFORE the customer
+      // and the appointments are locked. The update of a work order locks
+      // the work order first as well, and this invoice locked the customer
+      // first and the work order after five statements of stock and shifts:
+      // two requests that shared a customer met on the two locks in the
+      // opposite order, and PostgreSQL answered one of them with 40P01.
+      const [lockedWorkOrderRow] = await db
+        .select({ id: workOrders.id })
+        .from(workOrders)
+        .where(and(
+          eq(workOrders.id, workOrderId),
+          eq(workOrders.tenantId, session.user.tenantId),
+        ))
+        .for('update')
+      if (!lockedWorkOrderRow) {
+        return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+      }
+
+      const parsed = await validateBody(request, createWorkOrderInvoiceSchema)
+      if (!parsed.success) return parsed.response
+      const { expectedUpdatedAt, paymentMethod, paidAmount, creditAmount, reference, addOverpaymentToCredit } = parsed.data
+
+      // Validate accounting configuration for the authorized order
+      const acctError = await requireAccountingConfig(db, session.user.tenantId, 'work_order_invoice', { readThroughHandle: true })
+      if (acctError) return acctError
+
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -80,29 +130,6 @@ export async function POST(
           { status: 400 },
         )
       }
-
-      // Get work order with services and parts (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: and(
-          eq(workOrders.id, workOrderId),
-          eq(workOrders.tenantId, session.user.tenantId),
-        ),
-        with: {
-          services: {
-            with: {
-              serviceType: true,
-            },
-          },
-          parts: {
-            with: {
-              item: true,
-            },
-          },
-        },
-      })
-
-      // Station 1.9b, B27: fail when RLS hides the work order.
-      assertRowFoundInScope(scopeOf(session), workOrder)
 
       // W2: Optimistic locking - check if work order was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -130,6 +157,88 @@ export async function POST(
       // Validate that there are services or parts
       if (workOrder.services.length === 0 && workOrder.parts.length === 0) {
         return NextResponse.json({ error: 'Work order must have at least one service or part' }, { status: 400 })
+      }
+
+      // Spec 007 (T042): every relationship this invoice consumes — the stored
+      // customer, stock location and cost center of the work order, the service
+      // type and the inventory item of every line, and the linked appointments it
+      // marks — has to be available to this request before a stock query, a
+      // financial effect or a write.
+      // The amounts are money: the total of the work order and the amounts paid.
+      const { customerId } = workOrder
+      const totalAmount = moneyText(workOrder.total, currency)
+      const cashCardAmount = paidAmountText.value
+      const creditUsed = creditAmountText.value
+      const totalPaid = addMoney(cashCardAmount, creditUsed, currency)
+      const overpayment = subMoney(totalPaid, totalAmount, currency)
+      const keepOverpayment = Boolean(
+        addOverpaymentToCredit &&
+          customerId &&
+          compareMoney(cashCardAmount, '0', currency) > 0 &&
+          compareMoney(overpayment, '0', currency) > 0,
+      )
+      const usesCredit = compareMoney(creditUsed, '0', currency) > 0
+      // Review round 1, R1-06: this invoice changes the balance of the
+      // customer when it uses credit or keeps an overpayment, so the customer
+      // is locked FOR UPDATE at its FIRST read. A FOR SHARE followed by the
+      // UPDATE of the balance deadlocks two invoices of the same customer.
+      const customerRowChanges = usesCredit || keepOverpayment
+
+      const consumed: TenantReference[] = []
+      if (workOrder.customerId) {
+        consumed.push({
+          kind: 'customer',
+          id: workOrder.customerId,
+          lock: customerRowChanges ? 'update' : 'share',
+        })
+      }
+      if (workOrder.warehouseId) consumed.push({ kind: 'warehouse', id: workOrder.warehouseId })
+      if (workOrder.costCenterId) consumed.push({ kind: 'costCenter', id: workOrder.costCenterId })
+      for (const service of workOrder.services) {
+        if (service.serviceTypeId) consumed.push({ kind: 'serviceType', id: service.serviceTypeId })
+      }
+      // The item of every part is NOT locked with the other references: the
+      // lock of an item row comes AFTER the INV counter, the order the sale
+      // route follows (the counter, then the items). The item rows are read
+      // without a lock below and locked after the counter.
+      const itemReferences: TenantReference[] = []
+      for (const part of workOrder.parts) {
+        if (part.itemId) itemReferences.push({ kind: 'item', id: part.itemId })
+      }
+      const linkedAppointmentRows = await db
+        .select({ id: appointments.id })
+        .from(appointments)
+        .where(and(eq(appointments.workOrderId, workOrderId), eq(appointments.tenantId, session.user.tenantId)))
+      for (const linked of linkedAppointmentRows) {
+        // The invoice marks the linked appointments as completed.
+        consumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
+      }
+      const locked = await lockReferences(db as unknown as TenantDb, session, consumed)
+
+      // Spec 007 (T042), the item of every part: the row is read WITHOUT a
+      // lock here, because the lock of an item row comes after the INV
+      // counter (the order of the sale route). The refusal of an item that is
+      // not available therefore has to happen HERE, before the counter: a
+      // refused invoice never burns a number (station 1.10, K8).
+      //
+      // The rule is the rule of the reference contract for an item: the row
+      // belongs to the tenant of this request. The rows are read again, under
+      // their lock, after the counter, and the invoice writes from the locked
+      // rows.
+      const itemRowsById = new Map<string, typeof items.$inferSelect>()
+      if (itemReferences.length > 0) {
+        const itemRows = await db
+          .select()
+          .from(items)
+          .where(and(
+            eq(items.tenantId, session.user.tenantId),
+            inArray(items.id, itemReferences.map((reference) => reference.id)),
+          ))
+        for (const row of itemRows) itemRowsById.set(row.id, row)
+        if (itemRowsById.size !== new Set(itemReferences.map((reference) => reference.id)).size) {
+          // An item of a part is not available to this request.
+          throw new ReferenceUnavailableError()
+        }
       }
 
       // Issue 8: Verify stock using available stock (currentStock - reservations from OTHER sources)
@@ -204,7 +313,10 @@ export async function POST(
         })
         .from(insuranceEstimateItems)
         .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-        .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
+        .leftJoin(warehouses, and(
+          eq(insuranceEstimates.warehouseId, warehouses.id),
+          eq(warehouses.tenantId, session.user.tenantId),
+        ))
         .where(estimatesReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
 
@@ -230,7 +342,12 @@ export async function POST(
       }
 
       // C2: Verify stock for all parts before invoicing using available stock (RLS scopes)
-      const partItemIds = workOrder.parts.filter(p => p.item?.trackStock && p.itemId).map(p => p.itemId as string)
+      // The stock of EVERY part is read, tracked or not: the check is made
+      // again on the locked rows after the counter, and an item that turned
+      // to a tracked item after the first read needs its stock then.
+      const partItemIds = workOrder.parts
+        .filter((part) => part.itemId)
+        .map((part) => part.itemId as string)
       const stockMap = new Map<string, number>()
       if (partItemIds.length > 0) {
         if (workOrder.warehouseId) {
@@ -278,20 +395,33 @@ export async function POST(
         }
       }
 
-      const insufficientStockParts: string[] = []
-      for (const part of workOrder.parts) {
-        const item = part.item
-        if (item && item.trackStock) {
+      /**
+       * The parts whose stock is not enough, as the rows of the items say it.
+       *
+       * The rows are the ones the check is made on: the rows that were read
+       * before the counter, and the rows that were locked after it.
+       */
+      const partsWithoutStock = (
+        rows: ReadonlyMap<string, Pick<typeof items.$inferSelect, 'id' | 'name' | 'trackStock'>>,
+      ): string[] => {
+        const insufficient: string[] = []
+        for (const part of workOrder.parts) {
+          if (!part.itemId) continue
+          const item = rows.get(part.itemId)
+          if (!item || !item.trackStock) continue
           const requiredQty = parseFloat(part.quantity)
           const reserved = reservedMap.get(item.id) || 0
           const currentStock = stockMap.get(item.id) || 0
           const availableStock = currentStock - reserved
           if (availableStock < requiredQty) {
             // The available stock is a quantity, not money: it keeps two decimals.
-            insufficientStockParts.push(`${item.name} (need: ${requiredQty}, available: ${availableStock.toFixed(2)})`)
+            insufficient.push(`${item.name} (need: ${requiredQty}, available: ${availableStock.toFixed(2)})`)
           }
         }
+        return insufficient
       }
+
+      const insufficientStockParts = partsWithoutStock(itemRowsById)
 
       if (insufficientStockParts.length > 0) {
         return NextResponse.json({
@@ -418,38 +548,22 @@ export async function POST(
         }
 
         // Calculate payment amounts
-        // The amounts are money: the total of the work order and the amounts paid.
-        const { customerId } = workOrder
-        const totalAmount = moneyText(workOrder.total, currency)
-        const cashCardAmount = paidAmountText.value
-        const creditUsed = creditAmountText.value
-        const totalPaid = addMoney(cashCardAmount, creditUsed, currency)
         const saleStatus = Number(totalPaid) >= Number(totalAmount) ? 'completed' : Number(totalPaid) > 0 ? 'partial' : 'pending'
 
-        const overpayment = subMoney(totalPaid, totalAmount, currency)
-        const keepOverpayment = addOverpaymentToCredit && customerId &&
-          compareMoney(cashCardAmount, '0', currency) > 0 && compareMoney(overpayment, '0', currency) > 0
         if (keepOverpayment) {
           const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
           if (errorResponse) return errorResponse
         }
 
-        // Lock order (station 1.10, F4): work order -> customer -> nextCounterNumber -> the
-        // insert of the sale. The customer row is locked before the counter, so an invoice that
-        // waits for the counter cannot block a return that holds the customer row. The lock
-        // is only as strong as the request needs: a request that changes the balance of the
-        // customer locks the row for update, every other request locks it for key share.
-        const usesCredit = compareMoney(creditUsed, '0', currency) > 0
-        const customerRowChanges = usesCredit || keepOverpayment
-        const [lockedCustomer] = customerId
-          ? await tx.select({ balance: customers.balance })
-            .from(customers)
-            .where(and(
-              eq(customers.id, customerId),
-              eq(customers.tenantId, session.user.tenantId),
-            ))
-            .for(customerRowChanges ? 'update' : 'key share')
-          : []
+        // Lock order (station 1.10, F4): the counter is taken after the customer row is
+        // locked, so an invoice that waits for the counter cannot block a return that holds
+        // the customer row.
+        //
+        // Review round 1, R1-06: the customer is locked at its FIRST read, by the validator,
+        // with the mode this request needs: FOR UPDATE when the balance changes and FOR SHARE
+        // otherwise. The row locked there is the row this invoice reads, so the balance
+        // cannot change between the two.
+        const lockedCustomer = customerId ? locked.row('customer', customerId) : undefined
         let creditBalance = moneyText(lockedCustomer?.balance || '0', currency)
         if (usesCredit && customerId) {
           if (!lockedCustomer) throw new Error('CUSTOMER_NOT_FOUND')
@@ -462,6 +576,44 @@ export async function POST(
         // insert, after every check that returns an error, so a refused invoice never burns a
         // number (station 1.10, K8).
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
+
+        // The rows of the items are locked AFTER the counter: the sale route
+        // takes the INV counter before it locks the items, and two writers
+        // that take the same two locks in the opposite order meet on a
+        // deadlock (PostgreSQL answers one of them with 40P01).
+        //
+        // The order of the locks of this invoice is the order of the
+        // documents: work order -> customer -> appointment -> counter ->
+        // item.
+        //
+        // The rows that were read before the move are verified here: the
+        // invoice writes from the locked rows, and the stock check made
+        // before the counter is confirmed against the row that was locked
+        // (the stock of the item is verified again, under its own lock,
+        // before the movement is written).
+        const lockedItems = await lockReferences(tx as unknown as TenantDb, session, itemReferences)
+        const lockedItemRows = new Map<string, typeof items.$inferSelect>()
+        for (const reference of itemReferences) {
+          const row = lockedItems.row('item', reference.id)
+          if (!row) {
+            // The validator refuses an item that is not available, so a row
+            // that is missing here is a contradiction: the invoice refuses
+            // itself instead of writing a sale without the line of the part.
+            throw new ReferenceUnavailableError()
+          }
+          lockedItemRows.set(reference.id, row)
+        }
+
+        // The stock check above was made on the rows that were read before
+        // the move. It is made again on the locked rows: an item that turned
+        // to a tracked item after that read was never checked, and the
+        // invoice refuses it instead of writing a movement it never
+        // verified. The refusal rolls the transaction back, so the number of
+        // the counter is not burned.
+        const insufficientAfterLock = partsWithoutStock(lockedItemRows)
+        if (insufficientAfterLock.length > 0) {
+          throw new Error(`INSUFFICIENT_STOCK:${insufficientAfterLock.join(', ')}`)
+        }
 
         // Station 1.9, K6: the invoice lands in the branch of the work order,
         // so that branch has to be inside the scope of the person.
@@ -516,7 +668,7 @@ export async function POST(
         // Create sale items from parts and update stock
         // Use row-level locking to prevent race conditions in multi-user scenarios
         for (const part of workOrder.parts) {
-          const item = part.item
+          const item = part.itemId ? lockedItemRows.get(part.itemId) : undefined
           if (!item) continue
 
           // Auto-pick serial numbers for serial-tracked items
@@ -721,8 +873,9 @@ export async function POST(
           // part, summed exactly at the currency's decimals.
           const cogsLines: string[] = []
           for (const part of workOrder.parts) {
-            if (part.item?.costPrice) {
-              cogsLines.push(mulMoney(part.quantity, moneyText(part.item.costPrice, currency), currency))
+            const item = part.itemId ? lockedItemRows.get(part.itemId) : undefined
+            if (item?.costPrice) {
+              cogsLines.push(mulMoney(part.quantity, moneyText(item.costPrice, currency), currency))
             }
           }
           const totalCOGS = sumMoney(cogsLines, currency)
@@ -777,6 +930,11 @@ export async function POST(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Spec 007: an unavailable consumed reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500. The mapping is the first statement of the catch.
     const scopeRefusal = hierarchyErrorResponse(error)

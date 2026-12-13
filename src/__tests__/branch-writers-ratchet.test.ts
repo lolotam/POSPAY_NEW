@@ -400,8 +400,14 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/[id]/invoice/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/work-orders/[id]/parts/route.ts', table: 'workOrderParts', count: 3 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'insuranceEstimateItems', count: 2 },
-  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'insuranceEstimates', count: 4 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'insuranceEstimates', count: 5 },
+  // Spec 007 CB-R3-04: the delete of a draft work order removes its children
+  // after the branch of the locked work order passed requireBranchAccess.
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'vehicleInspections', count: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderAssignmentHistory', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderParts', count: 1 },
+  { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrderServices', count: 2 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'itemSerialNumbers', count: 2 },
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 3 },

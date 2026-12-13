@@ -822,7 +822,11 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
         )
       )
 
-      expect(res.status).toBe(404)
+      // Spec 007, T035: a source that is not available to this request is
+      // refused with the generic 400 of the contract. The non-widening rule
+      // and the no-copy assertion are unchanged.
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({ error: 'Validation failed' })
       const files = await withoutTenant((tx) => tx.select().from(schema.files))
       expect(files).toHaveLength(1)
     })
@@ -929,10 +933,17 @@ describe('Station 1.9b review round 2: the six fixes on the routes (PGlite)', ()
         )
       )
 
+      // Spec 007, review round 1, finding R1-03: a deduplication source of
+      // another branch is not available to this request, and the upload is
+      // not a refusal either: the bytes are stored again, so the object of
+      // the other branch is never handed to the caller. The answer names
+      // nothing of the other branch.
       expect(res.status).toBe(200)
       const body = res.body as Record<string, unknown>
       expect(body.linkedFrom).toBeUndefined()
       expect(JSON.stringify(body)).not.toContain('EST-B-SECRET')
+      const files = await withoutTenant((tx) => tx.select().from(schema.files))
+      expect(files).toHaveLength(2)
     })
 
     it('still names the estimate of the own branch when a file is reused', async () => {

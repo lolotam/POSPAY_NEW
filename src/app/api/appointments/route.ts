@@ -15,6 +15,11 @@ import { branchOfDefault } from '@/lib/branches/writers'
 import { appointmentInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 
 // A-C6: Helper to validate date/time is not in the past
 // 8L: Uses configurable tenant timezone instead of hardcoded offset
@@ -231,6 +236,18 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    // Spec 007 (WSR-012): every client-supplied relationship of this
+    // operation is checked against the authenticated tenant and the effective
+    // scope before any business read, any mismatch disclosure and any insert.
+    // A refusal throws through the transaction boundary, so nothing of the
+    // operation is written.
+    const supplied: TenantReference[] = [
+      { kind: 'customer', id: customerId },
+      { kind: 'vehicle', id: vehicleId },
+      { kind: 'serviceType', id: serviceTypeId },
+    ]
+    await assertReferencesAvailable(tx, session, supplied)
+
     // 8L: Fetch tenant timezone for past-date validation
     const tenant = await tx.query.tenants.findFirst({
       where: eq(tenants.id, session.user.tenantId),
@@ -248,14 +265,14 @@ export async function POST(request: NextRequest) {
 
     // Verify foreign keys (RLS filters by tenant)
     const customer = await tx.query.customers.findFirst({
-      where: eq(customers.id, customerId),
+      where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)),
     })
     if (!customer) {
       return { error: NextResponse.json({ error: 'Invalid customer' }, { status: 400 }) }
     }
 
     const vehicle = await tx.query.vehicles.findFirst({
-      where: eq(vehicles.id, vehicleId),
+      where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)),
     })
     if (!vehicle) {
       return { error: NextResponse.json({ error: 'Invalid vehicle' }, { status: 400 }) }
@@ -263,8 +280,14 @@ export async function POST(request: NextRequest) {
 
     // Check if vehicle belongs to the specified customer
     if (vehicle.customerId && vehicle.customerId !== customerId && !confirmCustomerMismatch) {
+      // Spec 007: the stored owner of the vehicle is a relationship this
+      // operation consumes, and the mismatch answer names it. It is therefore
+      // checked before it is used, so the answer can never disclose a record
+      // of another tenant or of another branch.
+      await assertReferencesAvailable(tx, session, [{ kind: 'customer', id: vehicle.customerId }])
+
       const vehicleOwner = await tx.query.customers.findFirst({
-        where: eq(customers.id, vehicle.customerId),
+        where: and(eq(customers.id, vehicle.customerId), eq(customers.tenantId, session.user.tenantId)),
       })
       return { error: NextResponse.json({
         error: 'CUSTOMER_VEHICLE_MISMATCH',
@@ -275,7 +298,7 @@ export async function POST(request: NextRequest) {
     }
 
     const serviceType = await tx.query.serviceTypes.findFirst({
-      where: eq(serviceTypes.id, serviceTypeId),
+      where: and(eq(serviceTypes.id, serviceTypeId), eq(serviceTypes.tenantId, session.user.tenantId)),
     })
     if (!serviceType) {
       return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
@@ -382,6 +405,12 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler so it can never be
+    // answered as a hierarchy conflict or as a server fault.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

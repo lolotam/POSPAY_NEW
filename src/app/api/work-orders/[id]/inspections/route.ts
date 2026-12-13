@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { vehicleInspections, inspectionTemplates, inspectionResponses, workOrders } from '@/lib/db/schema'
+import { vehicleInspections, inspectionTemplates, inspectionResponses, workOrders, vehicles, vehicleTypes } from '@/lib/db/schema'
 import { eq, and, or, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -12,6 +12,11 @@ import { createInspectionSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import {
   serializeInspectionAnswer,
@@ -37,7 +42,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the inspections of a work order of another branch are
@@ -47,7 +52,7 @@ export async function GET(
       }
 
       const inspections = await db.query.vehicleInspections.findMany({
-        where: eq(vehicleInspections.workOrderId, workOrderId),
+        where: and(eq(vehicleInspections.workOrderId, workOrderId), eq(vehicleInspections.tenantId, session.user.tenantId)),
         with: {
           vehicle: {
             with: {
@@ -110,23 +115,14 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
 
-    const parsed = await validateBody(request, createInspectionSchema)
-    if (!parsed.success) return parsed.response
-    const { inspectionType, templateId, fuelLevel, odometerReading, notes } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Verify work order exists (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
-        with: {
-          vehicle: {
-            with: {
-              vehicleType: true,
-            },
-          },
-        },
-      })
+      // Spec 007, R1-08 and verify pass R4V-04: the work order is read once,
+      // locked FOR SHARE, so the vehicle, the branch and the odometer of the
+      // new inspection all come from the row after any concurrent change.
+      const [workOrder] = await db.select().from(workOrders)
+        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+        .for('share')
 
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
@@ -137,14 +133,37 @@ export async function POST(
       // before the inspection is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const parsed = await validateBody(request, createInspectionSchema)
+      if (!parsed.success) return parsed.response
+      const { inspectionType, templateId, fuelLevel, odometerReading, notes } = parsed.data
+
       if (!workOrder.vehicleId) {
         return NextResponse.json({ error: 'Work order has no vehicle assigned' }, { status: 400 })
       }
 
       // Get the template (either specified or default for vehicle type)
       let selectedTemplateId = templateId
-      const vehicle = Array.isArray(workOrder.vehicle) ? workOrder.vehicle[0] : workOrder.vehicle
-      const vehicleType = vehicle ? (Array.isArray(vehicle.vehicleType) ? vehicle.vehicleType[0] : vehicle.vehicleType) : null
+      // Spec 007, review round 1 (R1-08): the vehicle is locked before its
+      // type is read. A concurrent change of the type of the vehicle cannot
+      // slip between the read of the type and the write of the inspection,
+      // so the checklist that is copied is the checklist of the type the
+      // vehicle has.
+      const [lockedVehicle] = workOrder.vehicleId
+        ? await db
+            .select({ id: vehicles.id, vehicleTypeId: vehicles.vehicleTypeId })
+            .from(vehicles)
+            .where(and(
+              eq(vehicles.id, workOrder.vehicleId),
+              eq(vehicles.tenantId, session.user.tenantId),
+            ))
+            .for('share')
+            .limit(1)
+        : []
+      const vehicleType = lockedVehicle?.vehicleTypeId
+        ? await db.query.vehicleTypes.findFirst({
+            where: eq(vehicleTypes.id, lockedVehicle.vehicleTypeId),
+          })
+        : null
 
       if (!selectedTemplateId && vehicleType) {
         // Find default template for this vehicle type
@@ -167,9 +186,53 @@ export async function POST(
         }
       }
 
+      // Spec 007, T045: the template and the checklist it copies are resolved
+      // before anything is written, so the whole expansion is validated first.
+      let selectedTemplate: { categories: unknown } | null = null
+      if (selectedTemplateId) {
+        selectedTemplate =
+          (await db.query.inspectionTemplates.findFirst({
+          where: and(eq(inspectionTemplates.id, selectedTemplateId), or(isNull(inspectionTemplates.tenantId), eq(inspectionTemplates.tenantId, session.user.tenantId))),
+          with: {
+            categories: {
+              with: {
+                items: true,
+              },
+            },
+          },
+        })) ?? null
+      }
+
+      const templateCategories: Array<{ items: Array<{ id: string }> }> =
+        selectedTemplate && Array.isArray(selectedTemplate.categories)
+          ? (selectedTemplate.categories as Array<{ items: Array<{ id: string }> }>)
+          : []
+      const templateItems = templateCategories.flatMap((category) =>
+        Array.isArray(category.items) ? category.items : [],
+      )
+
+      const supplied: TenantReference[] = [{ kind: 'vehicle', id: workOrder.vehicleId }]
+      if (vehicleType?.id) supplied.push({ kind: 'vehicleType', id: vehicleType.id })
+      if (selectedTemplateId) {
+        supplied.push({ kind: 'inspectionTemplate', id: selectedTemplateId })
+        // Review round 1, R1-08: a template has to apply to the vehicle of
+        // the inspection. A template that names no vehicle type applies to
+        // every vehicle; a template of another vehicle type does not.
+        supplied.push({
+          kind: 'inspectionTemplateForVehicle',
+          id: selectedTemplateId,
+          vehicleTypeId: vehicleType?.id ?? null,
+        })
+        for (const item of templateItems) {
+          supplied.push({ kind: 'checklistItem', id: item.id, templateId: selectedTemplateId })
+        }
+      }
+      await assertReferencesAvailable(db, session, supplied)
+
       // Check if inspection of this type already exists
       const existingInspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.workOrderId, workOrderId),
           eq(vehicleInspections.inspectionType, inspectionType || 'check_in')
         ),
@@ -197,44 +260,28 @@ export async function POST(
         notes: notes || null,
       }).returning()
 
-      // If we have a template, pre-populate responses with null values (batch insert)
-      if (selectedTemplateId) {
-        const template = await db.query.inspectionTemplates.findFirst({
-          where: eq(inspectionTemplates.id, selectedTemplateId),
-          with: {
-            categories: {
-              with: {
-                items: true,
-              },
-            },
-          },
-        })
-
-        if (template) {
-          const categories = Array.isArray(template.categories) ? template.categories : []
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const responsesToCreate = categories.flatMap((category: any) => {
-            const items = Array.isArray(category.items) ? category.items : []
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            return items.map((item: any) => ({
-              tenantId: session.user.tenantId,
-              inspectionId: newInspection.id,
-              checklistItemId: item.id,
-              response: null,
-              value: null,
-              notes: null,
-            }))
-          })
-
-          if (responsesToCreate.length > 0) {
-            await db.insert(inspectionResponses).values(responsesToCreate)
-          }
-        }
+      // Pre-populate responses with null values (batch insert) from the
+      // checklist that was validated above.
+      if (templateItems.length > 0) {
+        await db.insert(inspectionResponses).values(
+          templateItems.map((item) => ({
+            tenantId: session.user.tenantId,
+            inspectionId: newInspection.id,
+            checklistItemId: item.id,
+            response: null,
+            value: null,
+            notes: null,
+          })),
+        )
       }
 
       // Fetch and return the complete inspection
       const createdInspection = await db.query.vehicleInspections.findFirst({
-        where: eq(vehicleInspections.id, newInspection.id),
+        where: and(
+          eq(vehicleInspections.id, newInspection.id),
+          eq(vehicleInspections.workOrderId, workOrderId),
+          eq(vehicleInspections.tenantId, session.user.tenantId),
+        ),
         with: {
           vehicle: {
             with: {
@@ -251,9 +298,9 @@ export async function POST(
             },
           },
           inspectedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
-          responses: true,
-          damageMarks: true,
-          photos: true,
+          responses: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
+          damageMarks: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
+          photos: { where: (row, { eq }) => eq(row.tenantId, session.user.tenantId) },
         },
       })
 
@@ -267,6 +314,10 @@ export async function POST(
       )
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

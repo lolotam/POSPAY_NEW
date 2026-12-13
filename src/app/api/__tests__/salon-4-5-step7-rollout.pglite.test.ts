@@ -85,6 +85,7 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 jest.mock('@/lib/utils/file-cleanup', () => ({
   deleteWorkOrderInspectionFiles: jest.fn(async () => {}),
   deleteFilesByDocument: jest.fn(async () => {}),
+  releaseDocumentFiles: jest.fn(async () => []),
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'

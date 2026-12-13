@@ -15,6 +15,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, COMPANY_SCOPE, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { recalculateWorkOrderTotals } from '@/lib/work-orders/server-totals'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 
 // POST add service to work order
 export async function POST(
@@ -25,11 +26,6 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
 
-  const parsed = await validateBody(request, addWorkOrderServiceSchema)
-  if (!parsed.success) return parsed.response
-  const { serviceTypeId, description, hours: parsedHours, rate: parsedRate, technicianId } = parsed.data
-
-  // Use transaction to ensure service addition + total recalculation are atomic
   const result = await withAuthTenantTransaction(async (session, db) => {
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
@@ -37,6 +33,22 @@ export async function POST(
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
+
+    // Lock work order with FOR UPDATE to prevent concurrent service additions from producing incorrect totals
+    const [workOrder] = await db
+      .select()
+      .from(workOrders)
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+      .for('update')
+
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
+
+    const parsed = await validateBody(request, addWorkOrderServiceSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { serviceTypeId, description, hours: parsedHours, rate: parsedRate, technicianId } = parsed.data
+
+    // Use transaction to ensure service addition + total recalculation are atomic
 
     // The currency of the tenant decides the number of decimals of every amount below.
     const currency = await getTenantCurrency(db, session.user.tenantId)
@@ -50,30 +62,18 @@ export async function POST(
       ) }
     }
 
-    // Lock work order with FOR UPDATE to prevent concurrent service additions from producing incorrect totals
-    const [workOrder] = await db
-      .select()
-      .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
-      .for('update')
-
-    // Station 1.9b, B27: fail when RLS hides the work order.
-    assertRowFoundInScope(scopeOf(session), workOrder)
-
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
-    // W-H5: Validate serviceTypeId belongs to tenant if provided
-    if (serviceTypeId) {
-      const serviceType = await db.query.serviceTypes.findFirst({
-        where: eq(serviceTypes.id, serviceTypeId),
-      })
-      if (!serviceType) {
-        return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
-      }
-    }
+    // Ticket A (T041): the supplied service type and technician. The tenant
+    // check of W-H5 is the availability check of the shared validator now, which
+    // answers the generic refusal of the contract instead of a route message.
+    const supplied: TenantReference[] = []
+    if (serviceTypeId) supplied.push({ kind: 'serviceType', id: serviceTypeId })
+    if (technicianId) supplied.push({ kind: 'user', id: technicianId })
+    await assertReferencesAvailable(db, session, supplied)
 
     // The amount of the line is money: the hours times the rate, rounded once at the
     // currency's decimals.
@@ -113,7 +113,7 @@ export async function POST(
     const [updatedWorkOrder] = await db
       .select({ updatedAt: workOrders.updatedAt })
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
 
     // Broadcast work order update
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
@@ -121,7 +121,7 @@ export async function POST(
     // AI: Work order anomaly detection (fire-and-forget)
     // Get all services to compute labor total
     const allServices = await db.query.workOrderServices.findMany({
-      where: eq(workOrderServices.workOrderId, workOrderId),
+      where: and(eq(workOrderServices.workOrderId, workOrderId), eq(workOrderServices.tenantId, session.user.tenantId)),
     })
     const laborTotal = allServices.reduce((sum, s) => sum + parseFloat(s.amount || '0'), 0)
     checkWorkOrderAnomalies(COMPANY_SCOPE, session.user.tenantId, {
@@ -143,6 +143,10 @@ export async function POST(
       }
     }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -173,15 +177,26 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
 
-  const parsed = await validateBody(request, updateWorkOrderServiceSchema)
-  if (!parsed.success) return parsed.response
-  const { serviceId, hours: parsedHours, rate: parsedRate, technicianId, expectedUpdatedAt } = parsed.data
-
-  // Use transaction to ensure service update + total recalculation are atomic
   const result = await withAuthTenantTransaction(async (session, db) => {
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
     if (permError) return { error: permError }
+
+    // Lock work order with FOR UPDATE to prevent concurrent modifications from producing incorrect totals
+    const [workOrder] = await db
+      .select()
+      .from(workOrders)
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+      .for('update')
+
+    // Station 1.9b, B27: fail when RLS hides the work order.
+    assertRowFoundInScope(scopeOf(session), workOrder)
+
+    const parsed = await validateBody(request, updateWorkOrderServiceSchema)
+    if (!parsed.success) return { error: parsed.response }
+    const { serviceId, hours: parsedHours, rate: parsedRate, technicianId, expectedUpdatedAt } = parsed.data
+
+    // Use transaction to ensure service update + total recalculation are atomic
 
     // The currency of the tenant decides the number of decimals of every amount below.
     const currency = await getTenantCurrency(db, session.user.tenantId)
@@ -194,16 +209,6 @@ export async function PUT(
         { status: 400 },
       ) }
     }
-
-    // Lock work order with FOR UPDATE to prevent concurrent modifications from producing incorrect totals
-    const [workOrder] = await db
-      .select()
-      .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
-      .for('update')
-
-    // Station 1.9b, B27: fail when RLS hides the work order.
-    assertRowFoundInScope(scopeOf(session), workOrder)
 
     // Optimistic locking (checked after lock)
     if (expectedUpdatedAt) {
@@ -239,6 +244,13 @@ export async function PUT(
       throw error
     }
 
+    // Ticket A (T041): the line and the technician this update supplies.
+    // The line is written by this request, so it is locked for update at its
+    // first read.
+    const supplied: TenantReference[] = [{ kind: 'workOrderService', id: serviceId, workOrderId, lock: 'update' }]
+    if (technicianId) supplied.push({ kind: 'user', id: technicianId })
+    await assertReferencesAvailable(db, session, supplied)
+
     const [updated] = await db.update(workOrderServices)
       .set({
         hours: String(parsedHours),
@@ -248,6 +260,7 @@ export async function PUT(
         ...(technicianId !== undefined && { technicianId: technicianId || null }),
       })
       .where(and(
+        eq(workOrderServices.tenantId, session.user.tenantId),
         eq(workOrderServices.id, serviceId),
         eq(workOrderServices.workOrderId, workOrderId),
       ))
@@ -264,13 +277,17 @@ export async function PUT(
     const [updatedWorkOrder] = await db
       .select({ updatedAt: workOrders.updatedAt })
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
 
     // Broadcast work order update
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -300,14 +317,6 @@ export async function DELETE(
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
-  const { searchParams } = new URL(request.url)
-  const serviceId = searchParams.get('serviceId')
-
-  if (!serviceId) {
-    return NextResponse.json({ error: 'Service ID is required' }, { status: 400 })
-  }
-
-  // Use transaction to ensure service deletion + total recalculation are atomic
   const result = await withAuthTenantTransaction(async (session, db) => {
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
@@ -317,19 +326,34 @@ export async function DELETE(
     const [workOrder] = await db
       .select()
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
       .for('update')
 
     // Station 1.9b, B27: fail when RLS hides the work order.
     assertRowFoundInScope(scopeOf(session), workOrder)
+
+    const { searchParams } = new URL(request.url)
+    const serviceId = searchParams.get('serviceId')
+
+    if (!serviceId) {
+      return { error: NextResponse.json({ error: 'Service ID is required' }, { status: 400 }) }
+    }
+
+    // Use transaction to ensure service deletion + total recalculation are atomic
 
     // Check if work order can be modified (checked after lock)
     if (['invoiced', 'cancelled'].includes(workOrder.status)) {
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
+    // Ticket A (T041): the line this deletion consumes.
+    await assertReferencesAvailable(db, session, [
+      { kind: 'workOrderService', id: serviceId, workOrderId, lock: 'update' },
+    ])
+
     const [deleted] = await db.delete(workOrderServices)
       .where(and(
+        eq(workOrderServices.tenantId, session.user.tenantId),
         eq(workOrderServices.id, serviceId),
         eq(workOrderServices.workOrderId, workOrderId),
       ))
@@ -347,13 +371,17 @@ export async function DELETE(
     const [updatedWorkOrder] = await db
       .select({ updatedAt: workOrders.updatedAt })
       .from(workOrders)
-      .where(eq(workOrders.id, workOrderId))
+      .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
 
     // Broadcast work order update
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id, branchIds: [workOrder.branchId] })
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
   }).catch((error) => {
+    // Ticket A: an unavailable supplied reference is the generic 400 of the contract.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return { error: referenceRefusal }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)

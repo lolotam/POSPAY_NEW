@@ -13,6 +13,8 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 // POST submit estimate to insurance
 export async function POST(
@@ -41,17 +43,17 @@ export async function POST(
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Get estimate with items (RLS scopes to tenant)
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
-        with: {
-          items: true,
-        },
-      })
+      // Spec 007, review round 1 (R1-05): the estimate is locked for
+      // update at its first read, and its lines are read after that lock,
+      // inside this transaction. The snapshot below is therefore a snapshot
+      // of the state this submission writes.
+      const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      const estimateItems = await readEstimateLines(db, estimateId, session.user.tenantId)
 
       // Station 1.9b: a scoped person may submit only the estimates of the
       // stock locations of their own branches. An estimate without a stock
@@ -74,7 +76,7 @@ export async function POST(
       }
 
       // Validate estimate has items
-      if (!estimate.items || estimate.items.length === 0) {
+      if (estimateItems.length === 0) {
         return NextResponse.json({ error: 'Estimate must have at least one item to submit' }, { status: 400 })
       }
 
@@ -83,6 +85,25 @@ export async function POST(
       if (!isDirectEstimate && !estimate.insuranceCompanyId) {
         return NextResponse.json({ error: 'Insurance company is required to submit insurance estimates' }, { status: 400 })
       }
+
+      // Spec 007, T056: every relationship the submission snapshots or reads
+      // is checked before the revision is created.
+      const consumed: TenantReference[] = [
+        // The status of this estimate is written by the submission, so the
+        // estimate is locked for update at its first read.
+        { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      ]
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      if (estimate.customerId) consumed.push({ kind: 'customer', id: estimate.customerId })
+      if (estimate.vehicleId) consumed.push({ kind: 'vehicle', id: estimate.vehicleId })
+      if (estimate.insuranceCompanyId) {
+        consumed.push({ kind: 'insuranceCompany', id: estimate.insuranceCompanyId })
+      }
+      for (const line of estimateItems) {
+        if (line.serviceTypeId) consumed.push({ kind: 'serviceType', id: line.serviceTypeId })
+        if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+      }
+      await assertReferencesAvailable(db, session, consumed)
 
       // Create revision snapshot before submitting
       const estimateSnapshot = {
@@ -104,7 +125,7 @@ export async function POST(
         originalTotal: moneyText(estimate.originalTotal, currency),
       }
 
-      const itemsSnapshot = estimate.items.map(item => ({
+      const itemsSnapshot = estimateItems.map(item => ({
         id: item.id,
         itemType: item.itemType,
         serviceTypeId: item.serviceTypeId,
@@ -140,17 +161,17 @@ export async function POST(
           submittedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(insuranceEstimates.id, estimateId))
+        .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
       // Fetch and return updated estimate
       const updatedEstimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
+        where: and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
         with: {
           customer: true,
           vehicle: true,
           insuranceCompany: true,
-          items: true,
-          revisions: true,
+          items: { where: (line, { eq }) => eq(line.tenantId, session.user.tenantId) },
+          revisions: { where: (revision, { eq }) => eq(revision.tenantId, session.user.tenantId) },
         },
       })
 
@@ -160,6 +181,10 @@ export async function POST(
       return NextResponse.json(updatedEstimate)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

@@ -16,6 +16,8 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 // PUT record insurance review response
 export async function PUT(
@@ -38,24 +40,25 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-    const parsed = await validateBody(request, reviewEstimateSchema)
-    if (!parsed.success) return parsed.response
-    const { status, insuranceRemarks, items } = parsed.data
-
-    // Validate status value early (before transaction)
-    const validResponseStatuses = ['under_review', 'approved', 'partially_approved', 'rejected']
-
     // Execute with RLS tenant context
     // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Lock and get estimate with items (RLS scopes to tenant)
+      // Lock and get estimate (RLS scopes to tenant).
+      // Spec 007, review round 1 (R1-05, R1-13): the lock is the first read
+      // of the estimate, it carries the tenant of the request, and the lines
+      // of the estimate are read after it, inside this transaction.
       const [lockedEstimate] = await db
         .select()
         .from(insuranceEstimates)
-        .where(eq(insuranceEstimates.id, estimateId))
+        .where(
+          and(
+            eq(insuranceEstimates.id, estimateId),
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+          ),
+        )
         .for('update')
 
       if (!lockedEstimate) {
@@ -77,10 +80,33 @@ export async function PUT(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const parsed = await validateBody(request, reviewEstimateSchema)
+      if (!parsed.success) return parsed.response
+      const { status, insuranceRemarks, items } = parsed.data
+
+      // Validate status value early (before transaction)
+      const validResponseStatuses = ['under_review', 'approved', 'partially_approved', 'rejected']
+
       // Get items (they're locked implicitly via estimate lock for most operations)
-      const estimateItems = await db.query.insuranceEstimateItems.findMany({
-        where: eq(insuranceEstimateItems.estimateId, estimateId),
-      })
+      const estimateItems = await readEstimateLines(db, estimateId, session.user.tenantId)
+
+      // Spec 007, T057: every supplied line and every relationship the review
+      // consumes is checked before an edit and before the aggregates are
+      // recalculated.
+      const consumed: TenantReference[] = []
+      if (lockedEstimate.warehouseId) {
+        consumed.push({ kind: 'warehouse', id: lockedEstimate.warehouseId })
+      }
+      for (const line of estimateItems) {
+        if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+        if (line.serviceTypeId) consumed.push({ kind: 'serviceType', id: line.serviceTypeId })
+      }
+      if (items && Array.isArray(items)) {
+        for (const itemUpdate of items) {
+          consumed.push({ kind: 'estimateLine', id: itemUpdate.id, estimateId, lock: 'update' })
+        }
+      }
+      await assertReferencesAvailable(db, session, consumed)
 
       // Check if this is an unreviewed items update (after review is complete)
       const hasUnreviewedItems = estimateItems.some(i => i.status === 'requires_reinspection' || i.status === 'pending')
@@ -145,6 +171,7 @@ export async function PUT(
             await db.update(insuranceEstimateItems)
               .set(updateData)
               .where(and(
+                eq(insuranceEstimateItems.tenantId, session.user.tenantId),
                 eq(insuranceEstimateItems.id, itemId),
                 eq(insuranceEstimateItems.estimateId, estimateId)
               ))
@@ -161,18 +188,23 @@ export async function PUT(
         .from(insuranceEstimateItems)
         .where(and(
           eq(insuranceEstimateItems.estimateId, estimateId),
+          eq(insuranceEstimateItems.tenantId, session.user.tenantId),
           sql`${insuranceEstimateItems.status} IN ('approved', 'price_adjusted')`
         ))
 
       const approvedSubtotal = moneyText(totalsResult?.approvedSubtotal || '0', currency)
 
       // Fetch approved items for per-item template tax calculation
-      const approvedItems = await db.query.insuranceEstimateItems.findMany({
-        where: and(
-          eq(insuranceEstimateItems.estimateId, estimateId),
-          sql`${insuranceEstimateItems.status} IN ('approved', 'price_adjusted')`
-        ),
-      })
+      const approvedItems = await db
+        .select()
+        .from(insuranceEstimateItems)
+        .where(
+          and(
+            eq(insuranceEstimateItems.estimateId, estimateId),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+            sql`${insuranceEstimateItems.status} IN ('approved', 'price_adjusted')`
+          ),
+        )
       const approvedLineItems = approvedItems.map(item => ({
         itemId: item.itemId,
         lineTotal: moneyText(item.approvedAmount || item.originalAmount, currency),
@@ -191,7 +223,7 @@ export async function PUT(
             approvedTotal: toDbAmount(approvedTotal, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
-          .where(eq(insuranceEstimates.id, estimateId))
+          .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
       } else {
         await db.update(insuranceEstimates)
           .set({
@@ -203,24 +235,25 @@ export async function PUT(
             approvedTotal: toDbAmount(approvedTotal, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
-          .where(eq(insuranceEstimates.id, estimateId))
+          .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
       }
 
       // Fetch and return updated estimate
       const updatedEstimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
+        where: and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
         with: {
           customer: true,
           vehicle: true,
           insuranceCompany: true,
           items: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
             with: {
               serviceType: true,
               item: true,
             },
             orderBy: (items, { asc }) => [asc(items.sortOrder)],
           },
-          revisions: true,
+          revisions: { where: (revision, { eq }) => eq(revision.tenantId, session.user.tenantId) },
         },
       })
 
@@ -230,6 +263,10 @@ export async function PUT(
       return NextResponse.json(updatedEstimate)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

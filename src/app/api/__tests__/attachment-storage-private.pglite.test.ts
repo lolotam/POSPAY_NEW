@@ -528,8 +528,11 @@ describe('Station 1.9c.iv: the storage of a new attachment of a branch document 
       }),
       { params: Promise.resolve({ id: ESTIMATE_C }) }
     )
-    expect(res.status).toBe(404)
-    expect(await res.json()).toEqual({ error: 'No valid attachments found' })
+    // Spec 007, T036: a source that is not available to this request is
+    // refused with the generic 400 of the contract. The non-widening rule and
+    // the no-copy assertion are unchanged.
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Validation failed' })
 
     // Nothing was written on the estimate of the other branch.
     const copies = await withoutTenant((tx) =>

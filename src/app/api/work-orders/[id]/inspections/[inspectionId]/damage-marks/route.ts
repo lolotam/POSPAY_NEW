@@ -12,7 +12,13 @@ import { createDamageMarkSchema, updateDamageMarkSchema } from '@/lib/validation
 import { z } from 'zod'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { hasForeignDamageMarkPhotos } from '@/lib/validation/ownership-checks'
 import { serializeInspectionList } from '@/lib/files/attachment-serialize'
 
 // GET damage marks for an inspection
@@ -34,7 +40,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       // Station 1.9, K9: the damage marks of a work order of another branch
@@ -46,6 +52,7 @@ export async function GET(
       // Verify inspection belongs to this work order
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -56,7 +63,7 @@ export async function GET(
       }
 
       const damageMarks = await db.query.inspectionDamageMarks.findMany({
-        where: eq(inspectionDamageMarks.inspectionId, inspectionId),
+        where: and(eq(inspectionDamageMarks.inspectionId, inspectionId), eq(inspectionDamageMarks.tenantId, session.user.tenantId)),
         with: {
           diagramView: true,
           photos: true,
@@ -103,15 +110,11 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const parsed = await validateBody(request, createDamageMarkSchema)
-    if (!parsed.success) return parsed.response
-    const { diagramViewId, positionX, positionY, damageType, severity, description, isPreExisting } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -123,15 +126,46 @@ export async function POST(
       // before the damage mark is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const parsed = await validateBody(request, createDamageMarkSchema)
+      if (!parsed.success) return parsed.response
+      const { diagramViewId, positionX, positionY, damageType, severity, description, isPreExisting } = parsed.data
+
+      // Spec 007, T048: the path inspection is a relationship under the primary
+      // work order; an unavailable one is the generic refusal and not a 404.
+      await assertReferencesAvailable(db, session, [{ kind: 'inspection', id: inspectionId, workOrderId }])
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
+        with: {
+          vehicle: {
+            with: {
+              vehicleType: true,
+            },
+          },
+        },
       })
 
       if (!inspection) {
         return NextResponse.json({ error: 'Inspection not found' }, { status: 404 })
+      }
+
+      // Spec 007, T048: the diagram view of a new mark has to belong to the
+      // vehicle type of the inspected vehicle. A vehicle without a type has no
+      // applicable view, so the reference is unavailable.
+      if (diagramViewId) {
+        const vehicle = Array.isArray(inspection.vehicle) ? inspection.vehicle[0] : inspection.vehicle
+        const vehicleType = vehicle
+          ? Array.isArray(vehicle.vehicleType)
+            ? vehicle.vehicleType[0]
+            : vehicle.vehicleType
+          : null
+        await assertReferencesAvailable(db, session, [
+          { kind: 'diagramView', id: diagramViewId, vehicleTypeId: vehicleType?.id ?? '' },
+        ])
       }
 
       if (inspection.status === 'completed') {
@@ -158,6 +192,10 @@ export async function POST(
       return NextResponse.json(newMark)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -183,15 +221,11 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
 
-    const parsed = await validateBody(request, updateDamageMarkSchema)
-    if (!parsed.success) return parsed.response
-    const { markId, damageType, severity, description, isPreExisting } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Verify work order exists (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
+        where: and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)),
       })
 
       if (!workOrder) {
@@ -203,8 +237,24 @@ export async function PUT(
       // before the damage mark is written.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const parsed = await validateBody(request, updateDamageMarkSchema)
+      if (!parsed.success) return parsed.response
+      const { markId, damageType, severity, description, isPreExisting } = parsed.data
+
+      // Spec 007, T048: the path inspection and the body markId are relationships
+      // under the primary work order; an unavailable one is the generic refusal.
+      // The mark is written by this request, and the inspection it hangs on is
+      // locked with it: the parent first, so no two requests of the inspection
+      // tree ever meet on a lock upgrade.
+      const supplied: TenantReference[] = [
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+        { kind: 'damageMark', id: markId, inspectionId, lock: 'update' },
+      ]
+      await assertReferencesAvailable(db, session, supplied)
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -228,6 +278,7 @@ export async function PUT(
         .update(inspectionDamageMarks)
         .set(updateData)
         .where(and(
+          eq(inspectionDamageMarks.tenantId, session.user.tenantId),
           eq(inspectionDamageMarks.id, markId),
           eq(inspectionDamageMarks.inspectionId, inspectionId)
         ))
@@ -245,6 +296,10 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -269,19 +324,13 @@ export async function DELETE(
     const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), inspectionId: z.string().uuid() }))
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId, inspectionId } = paramsParsed.data
-    const { searchParams } = new URL(request.url)
-    const markId = searchParams.get('markId')
-
-    if (!markId) {
-      return NextResponse.json({ error: 'Mark ID is required' }, { status: 400 })
-    }
-
-    // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Verify work order exists (RLS scopes to tenant)
-      const workOrder = await db.query.workOrders.findFirst({
-        where: eq(workOrders.id, workOrderId),
-      })
+      // Spec 007, verify pass (R4V-03): the work order is locked FOR UPDATE at
+      // its first read, the lock the guard of the mark takes on it, so two
+      // removals on one work order never upgrade a shared lock in turns.
+      const [workOrder] = await db.select().from(workOrders)
+        .where(and(eq(workOrders.id, workOrderId), eq(workOrders.tenantId, session.user.tenantId)))
+        .for('update')
 
       if (!workOrder) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
@@ -292,8 +341,29 @@ export async function DELETE(
       // before the damage mark is deleted.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      const { searchParams } = new URL(request.url)
+      const markId = searchParams.get('markId')
+
+      if (!markId) {
+        return NextResponse.json({ error: 'Mark ID is required' }, { status: 400 })
+      }
+
+      // Execute with RLS tenant context
+
+      // Spec 007, T048: the path inspection and the query markId are relationships
+      // under the primary work order; an unavailable one is the generic refusal.
+      // The mark is written by this request, and the inspection it hangs on is
+      // locked with it: the parent first, so no two requests of the inspection
+      // tree ever meet on a lock upgrade.
+      const supplied: TenantReference[] = [
+        { kind: 'inspection', id: inspectionId, workOrderId, lock: 'update' },
+        { kind: 'damageMark', id: markId, inspectionId, lock: 'update' },
+      ]
+      await assertReferencesAvailable(db, session, supplied)
+
       const inspection = await db.query.vehicleInspections.findFirst({
         where: and(
+          eq(vehicleInspections.tenantId, session.user.tenantId),
           eq(vehicleInspections.id, inspectionId),
           eq(vehicleInspections.workOrderId, workOrderId)
         ),
@@ -307,10 +377,25 @@ export async function DELETE(
         return NextResponse.json({ error: 'Cannot modify completed inspection' }, { status: 400 })
       }
 
+      // Spec 007, review round 3 (CB-R3-01): the delete of a mark sets the
+      // damage_mark_id of the photos that point at it to NULL. That
+      // referential action runs as the owner of the table, so it crosses the
+      // row level security of the table and clears the link of a photo of
+      // ANOTHER company. The guard locks the work order, the inspection and
+      // the mark of the caller, and the delete is refused while a photo of
+      // another company points at the mark.
+      if (await hasForeignDamageMarkPhotos(db, workOrderId, inspectionId, markId)) {
+        return NextResponse.json(
+          { error: 'This damage mark cannot be deleted because a photo of another company points at it.' },
+          { status: 409 },
+        )
+      }
+
       // Verify mark belongs to this inspection and delete (cascades to photos)
       const deleted = await db
         .delete(inspectionDamageMarks)
         .where(and(
+          eq(inspectionDamageMarks.tenantId, session.user.tenantId),
           eq(inspectionDamageMarks.id, markId),
           eq(inspectionDamageMarks.inspectionId, inspectionId)
         ))
@@ -328,6 +413,10 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the one generic refusal.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

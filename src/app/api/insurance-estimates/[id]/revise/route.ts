@@ -16,6 +16,8 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 // POST create a revision of the estimate (for resubmission after rejection/partial approval)
 export async function POST(
@@ -38,26 +40,22 @@ export async function POST(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-    const parsed = await validateBody(request, reviseEstimateSchema)
-    if (!parsed.success) return parsed.response
-    const { changeReason } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Get estimate with items (RLS scopes to tenant)
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
-        with: {
-          items: true,
-        },
-      })
+      // Spec 007, review round 1 (R1-05): the estimate is locked for
+      // update at its first read, and its lines are read after that lock,
+      // inside this transaction. The snapshot below is therefore a snapshot
+      // of the state this revision writes.
+      const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
       }
+
+      const estimateItems = await readEstimateLines(db, estimateId, session.user.tenantId)
 
       // Station 1.9b: a scoped person may revise only the estimates of the
       // stock locations of their own branches. An estimate without a stock
@@ -74,10 +72,35 @@ export async function POST(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const parsed = await validateBody(request, reviseEstimateSchema)
+      if (!parsed.success) return parsed.response
+      const { changeReason } = parsed.data
+
       // Validate current status - can only revise rejected or partially_approved estimates
       if (!['rejected', 'partially_approved'].includes(estimate.status)) {
         return NextResponse.json({ error: 'Can only revise rejected or partially approved estimates' }, { status: 400 })
       }
+
+      // Spec 007, T058: every relationship the revision snapshots or reads is
+      // checked before the snapshot is written. `changeReason` stays text.
+      const consumed: TenantReference[] = [
+        // The revision resets every line of this estimate and rewrites the
+        // estimate itself, so the estimate is locked for update at its first
+        // read and every line with it.
+        { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      ]
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      if (estimate.customerId) consumed.push({ kind: 'customer', id: estimate.customerId })
+      if (estimate.vehicleId) consumed.push({ kind: 'vehicle', id: estimate.vehicleId })
+      if (estimate.insuranceCompanyId) {
+        consumed.push({ kind: 'insuranceCompany', id: estimate.insuranceCompanyId })
+      }
+      for (const line of estimateItems) {
+        if (line.serviceTypeId) consumed.push({ kind: 'serviceType', id: line.serviceTypeId })
+        if (line.itemId) consumed.push({ kind: 'item', id: line.itemId })
+        consumed.push({ kind: 'estimateLine', id: line.id, estimateId, lock: 'update' })
+      }
+      await assertReferencesAvailable(db, session, consumed)
 
       // Create revision snapshot before revising
       const estimateSnapshot = {
@@ -104,7 +127,7 @@ export async function POST(
         reviewedAt: estimate.reviewedAt,
       }
 
-      const itemsSnapshot = estimate.items.map(item => ({
+      const itemsSnapshot = estimateItems.map(item => ({
         id: item.id,
         itemType: item.itemType,
         serviceTypeId: item.serviceTypeId,
@@ -146,17 +169,17 @@ export async function POST(
           rejectionReason: null,
           assessorNotes: null,
         })
-        .where(eq(insuranceEstimateItems.estimateId, estimateId))
+        .where(and(eq(insuranceEstimateItems.estimateId, estimateId), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
 
       // Issue #58: Recalculate original totals from current item values
       // The subtotal is money: the lines are summed exactly at the currency's decimals.
       const recalcSubtotal = sumMoney(
-        estimate.items.map(item => moneyText(item.originalAmount, currency)),
+        estimateItems.map(item => moneyText(item.originalAmount, currency)),
         currency,
       )
 
       // Use tax template system to recalculate
-      const lineItems = estimate.items.map(item => ({
+      const lineItems = estimateItems.map(item => ({
         itemId: item.itemId,
         lineTotal: moneyText(item.originalAmount, currency),
       }))
@@ -181,16 +204,17 @@ export async function POST(
           submittedBy: null,
           updatedAt: new Date(),
         })
-        .where(eq(insuranceEstimates.id, estimateId))
+        .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
       // Fetch and return updated estimate
       const updatedEstimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
+        where: and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)),
         with: {
           customer: true,
           vehicle: true,
           insuranceCompany: true,
           items: {
+            where: (line, { eq }) => eq(line.tenantId, session.user.tenantId),
             with: {
               serviceType: true,
               item: true,
@@ -198,6 +222,7 @@ export async function POST(
             orderBy: (items, { asc }) => [asc(items.sortOrder)],
           },
           revisions: {
+            where: (revision, { eq }) => eq(revision.tenantId, session.user.tenantId),
             orderBy: (revisions, { desc }) => [desc(revisions.revisionNumber)],
           },
         },
@@ -209,6 +234,10 @@ export async function POST(
       return NextResponse.json(updatedEstimate)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

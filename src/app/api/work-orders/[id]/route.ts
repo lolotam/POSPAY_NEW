@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
+import { eq, and, sql, inArray, or } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
-import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
+import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
@@ -20,8 +20,9 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
+  lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
   WorkOrderCancellationError,
 } from '@/lib/commissions/cancellation'
@@ -32,6 +33,33 @@ import {
   SalonReversalError,
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import {
+  assertReferencesAvailable,
+  referenceErrorResponse,
+  type TenantReference,
+} from '@/lib/validation/tenant-references'
+import { hasForeignFileDependencies, hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
+import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
+import { releaseDocumentFiles } from '@/lib/utils/file-cleanup'
+
+/**
+ * The estimates that are the parents of the rows this request consumes.
+ *
+ * Spec 007, review round 2 (CB-R2-02): the estimate of a converted line is
+ * a parent of that line, even when the estimate itself points at another
+ * work order. The parent is locked before the lines, so two writers of the
+ * same estimate never meet on the two locks in the opposite order.
+ */
+function parentEstimateIds(
+  linkedEstimates: Array<{ id: string }>,
+  convertedLines: Array<{ estimateId: string }>,
+): string[] {
+  const ids = new Set<string>()
+  for (const estimate of linkedEstimates) ids.add(estimate.id)
+  for (const line of convertedLines) ids.add(line.estimateId)
+  return [...ids]
+}
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -296,10 +324,6 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateWorkOrderSchema)
-    if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason, changesSummary } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (tenantDb) => {
       // The currency of the tenant decides the number of decimals of every amount below.
@@ -307,15 +331,99 @@ export async function PUT(
 
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const result = await tenantDb.transaction(async (tx) => {
+      // Spec 007, review round 3, finding CX-R3-04: the body of the request
+      // is read before the locks, because the status it carries decides
+      // which rows the request locks.
+      const parsed = await validateBody(request, updateWorkOrderSchema)
+      if (!parsed.success) return { error: parsed.response }
+      const { customerId, vehicleId, status, priority, odometerIn, customerComplaint, diagnosis, assignedTo, warehouseId, costCenterId, cancellationReason, expectedUpdatedAt, estimateAction, appointmentAction, assignmentReason } = parsed.data
+
+      // The estimates that name this work order are locked BEFORE the work
+      // order itself, when the request cancels it: the cancellation releases
+      // the links of the estimate, and the conversion of an estimate locks
+      // the estimate first. The two requests met on the two locks in the
+      // opposite order, and PostgreSQL answered one of them with 40P01.
+      if (status === 'cancelled') {
+        const cancelEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(and(
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            or(
+              eq(insuranceEstimates.workOrderId, id),
+              sql`${id}::uuid = ANY(${insuranceEstimates.workOrderIds})`,
+            ),
+          ))
+        const cancelLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(and(
+            eq(insuranceEstimateItems.convertedToWorkOrderId, id),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+          ))
+        const cancelEstimateIds = parentEstimateIds(cancelEstimateRows, cancelLineRows)
+        if (cancelEstimateIds.length > 0) {
+          await tx
+            .select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .where(and(
+              eq(insuranceEstimates.tenantId, session.user.tenantId),
+              inArray(insuranceEstimates.id, cancelEstimateIds),
+            ))
+            .orderBy(insuranceEstimates.id)
+            .for('update')
+        }
+      }
+
         // Lock and get current work order to validate status transition (RLS scopes the query)
         const [currentWorkOrder] = await tx
           .select()
           .from(workOrders)
-          .where(eq(workOrders.id, id))
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
           .for('update')
 
       // Station 1.9b, B27: fail when RLS hides the work order.
       assertRowFoundInScope(scopeOf(session), currentWorkOrder)
+
+      // Spec 007 (WSR-012): every relationship this update supplies, and the
+      // previous assignee the assignment history copies, has to be available
+      // to this request before anything is read from them or written.
+      const supplied: TenantReference[] = []
+      // A cancellation voids the invoice of the work order and reverses the
+      // credit of its customer, so a customer this request may write is locked
+      // for update here, at its first read: the cancellation pass below never
+      // upgrades a lock this transaction already holds.
+      if (customerId) {
+        supplied.push(
+          status === 'cancelled'
+            ? { kind: 'customer', id: customerId, lock: 'update' }
+            : { kind: 'customer', id: customerId },
+        )
+      }
+      if (vehicleId) supplied.push({ kind: 'vehicle', id: vehicleId })
+      if (warehouseId) supplied.push({ kind: 'warehouse', id: warehouseId })
+      if (assignedTo) supplied.push({ kind: 'user', id: assignedTo })
+      if (costCenterId) supplied.push({ kind: 'costCenter', id: costCenterId })
+      if (assignedTo !== undefined && currentWorkOrder.assignedTo) {
+        supplied.push({ kind: 'user', id: currentWorkOrder.assignedTo })
+      }
+
+      // Spec 007 (T043): the relationships a transition or a cancellation
+      // consumes belong to the same set: the customer and the vehicle a
+      // completion or an invoicing notifies, and the stored invoice a
+      // cancellation voids.
+      if (status === 'completed' || status === 'invoiced') {
+        const notifiedCustomerId = customerId !== undefined ? customerId : currentWorkOrder.customerId
+        const notifiedVehicleId = vehicleId !== undefined ? vehicleId : currentWorkOrder.vehicleId
+        if (notifiedCustomerId) supplied.push({ kind: 'customer', id: notifiedCustomerId })
+        if (notifiedVehicleId) supplied.push({ kind: 'vehicle', id: notifiedVehicleId })
+      }
+      if (status === 'cancelled' && currentWorkOrder.status === 'invoiced' && currentWorkOrder.saleId) {
+        // The invoice is voided by this request, so it is locked for update at
+        // its first read.
+        supplied.push({ kind: 'sale', id: currentWorkOrder.saleId, lock: 'update' })
+      }
+      await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
 
       // Optimistic locking - check if record was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -342,7 +450,7 @@ export async function PUT(
         }
         // Check if parts exist - cannot change warehouse if parts have been added
         const existingParts = await tx.query.workOrderParts.findMany({
-          where: eq(workOrderParts.workOrderId, id),
+          where: and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)),
           columns: { id: true },
           limit: 1,
         })
@@ -373,7 +481,7 @@ export async function PUT(
       let customerNameSnapshot: string | null | undefined = undefined
       if (customerId !== undefined) {
         if (customerId) {
-          const cust = await tx.query.customers.findFirst({ where: eq(customers.id, customerId) })
+          const cust = await tx.query.customers.findFirst({ where: and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)) })
           customerNameSnapshot = cust?.name || null
         } else {
           customerNameSnapshot = null
@@ -383,7 +491,7 @@ export async function PUT(
       let vehicleDescSnapshot: string | null | undefined = undefined
       if (vehicleId !== undefined) {
         if (vehicleId) {
-          const veh = await tx.query.vehicles.findFirst({ where: eq(vehicles.id, vehicleId) })
+          const veh = await tx.query.vehicles.findFirst({ where: and(eq(vehicles.id, vehicleId), eq(vehicles.tenantId, session.user.tenantId)) })
           vehiclePlateSnapshot = veh?.licensePlate || null
           vehicleDescSnapshot = veh ? [veh.year, veh.make, veh.model].filter(Boolean).join(' ') : null
         } else {
@@ -395,11 +503,27 @@ export async function PUT(
       let sale: typeof sales.$inferSelect | undefined
       let eventTime: Date | undefined
       let preparedVoid: Awaited<ReturnType<typeof prepareSalonVoidReversals>> = null
+      // Spec 007, review round 1 (R1-09): the payments of the invoice that
+      // the cancellation voids, verified against the scope of the person.
+      let verifiedPaymentIds: string[] = []
       if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
         // Station 4.5: a return can share the work order ID. Resolve the original
         // from the locked work order before checking for active returns.
         sale = await resolveWorkOrderCancellationTarget(tx, currentWorkOrder, scopeOf(session))
         if (sale.status !== 'void') {
+          // R1-09: the money tables carry a restrictive branch policy, so a
+          // payment of another branch disappears from the set the cancellation
+          // verifies and from the update that voids it, while the invoice is
+          // voided around it. The set of the invoice is read with the branch
+          // scope lifted, inside this transaction and before the first
+          // financial effect, and a payment outside the scope of the person
+          // refuses the whole operation: nothing is written at all.
+          verifiedPaymentIds = await lockInvoicePaymentSet(
+            tx,
+            sale.id,
+            session.user.tenantId,
+            scopeOf(session),
+          )
           await assertNoActiveReturn(tx, { tenantId: session.user.tenantId, originalSaleId: sale.id })
           const instant = await sampleOperationClock(tx)
           eventTime = new Date(instant)
@@ -408,6 +532,71 @@ export async function PUT(
       }
       const saleAlreadyVoided = sale?.status === 'void'
       const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
+
+      // Spec 007 (T043): the rows a cancellation consumes are validated against
+      // the resolved invoice before the first write: the invoice itself, its
+      // payments and its customer, the stock location and the part items of the
+      // restored stock, the linked appointments, the linked estimates and the
+      // converted estimate lines.
+      const cancellationConsumed: TenantReference[] = []
+      if (status === 'cancelled') {
+        if (sale) {
+          // Every row this cancellation writes is locked for update: the
+          // invoice, its customer and its payments.
+          cancellationConsumed.push({ kind: 'sale', id: sale.id, lock: 'update' })
+          if (!saleAlreadyVoided) {
+            if (sale.customerId) {
+              cancellationConsumed.push({ kind: 'customer', id: sale.customerId, lock: 'update' })
+            }
+            // Spec 007, review round 1 (R1-09): the set of the payments is
+            // the set the check above verified and locked, not a read that the
+            // branch policy of the person could shorten.
+            for (const paymentId of verifiedPaymentIds) {
+              cancellationConsumed.push({ kind: 'payment', id: paymentId, saleId: sale.id, lock: 'update' })
+            }
+          }
+        }
+        if (currentWorkOrder.status === 'invoiced' && !saleAlreadyVoided) {
+          if (currentWorkOrder.warehouseId) {
+            cancellationConsumed.push({ kind: 'warehouse', id: currentWorkOrder.warehouseId })
+          }
+          const restoredParts = await tx
+            .select({ itemId: workOrderParts.itemId })
+            .from(workOrderParts)
+            .where(and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)))
+          for (const part of restoredParts) {
+            if (part.itemId) cancellationConsumed.push({ kind: 'item', id: part.itemId })
+          }
+        }
+        const linkedAppointmentRows = await tx
+          .select({ id: appointments.id })
+          .from(appointments)
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
+        for (const linked of linkedAppointmentRows) {
+          cancellationConsumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
+        }
+        const linkedEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
+        const convertedLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
+        // Spec 007, review round 2 (CB-R2-02): the parent estimate of a
+        // converted line is a consumed row as well, and it is locked BEFORE
+        // its lines. The estimates come first in the list, so the validator
+        // takes the lock of the parent before the lock of the child: two
+        // writers of the same estimate never meet on the two locks in the
+        // opposite order.
+        for (const estimateId of parentEstimateIds(linkedEstimateRows, convertedLineRows)) {
+          cancellationConsumed.push({ kind: 'insuranceEstimate', id: estimateId, lock: 'update' })
+        }
+        for (const line of convertedLineRows) {
+          cancellationConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
+        }
+      }
+      await assertReferencesAvailable(tx as unknown as TenantDb, session, cancellationConsumed)
 
       // Build update data
       const updateData: Record<string, unknown> = {
@@ -437,7 +626,7 @@ export async function PUT(
         .set(updateData)
         .where(and(
           eq(workOrders.id, id),
-          eq(workOrders.tenantId, session.user.tenantId)
+          eq(workOrders.tenantId, session.user.tenantId),
         ))
         .returning()
 
@@ -456,7 +645,7 @@ export async function PUT(
             const [prevUser] = await tx
               .select({ fullName: users.fullName })
               .from(users)
-              .where(eq(users.id, oldAssignedTo))
+              .where(and(eq(users.id, oldAssignedTo), eq(users.tenantId, session.user.tenantId)))
             previousAssignedToName = prevUser?.fullName || null
           }
 
@@ -464,7 +653,7 @@ export async function PUT(
             const [newUser] = await tx
               .select({ fullName: users.fullName })
               .from(users)
-              .where(eq(users.id, newAssignedTo))
+              .where(and(eq(users.id, newAssignedTo), eq(users.tenantId, session.user.tenantId)))
             assignedToName = newUser?.fullName || null
           }
 
@@ -472,7 +661,7 @@ export async function PUT(
           const [changingUser] = await tx
             .select({ fullName: users.fullName })
             .from(users)
-            .where(eq(users.id, userId))
+            .where(and(eq(users.id, userId), eq(users.tenantId, session.user.tenantId)))
           const changedByName = changingUser?.fullName || session.user.name || 'Unknown'
 
           await tx.insert(workOrderAssignmentHistory).values({
@@ -509,7 +698,13 @@ export async function PUT(
           currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided
             ? await tx.update(payments)
                 .set({ voidedAt: eventTime })
-                .where(eq(payments.saleId, sale.id))
+                // Spec 007 R1-09: only the locked, verified payment set of the
+                // tenant is voided.
+                .where(and(
+                  eq(payments.saleId, sale.id),
+                  eq(payments.tenantId, session.user.tenantId),
+                  inArray(payments.id, verifiedPaymentIds),
+                ))
                 .returning({ id: payments.id })
             : []
 
@@ -560,7 +755,7 @@ export async function PUT(
                 voidReason: cancellationReason || 'Work order cancelled',
                 voidedAt: eventTime,
               })
-              .where(eq(sales.id, sale.id))
+              .where(and(eq(sales.id, sale.id), eq(sales.tenantId, session.user.tenantId)))
 
             // Reverse customer credit transactions if any
             if (sale.customerId && creditReversal && compareMoney(creditReversal.balanceChange, '0', currency) !== 0) {
@@ -571,7 +766,7 @@ export async function PUT(
                   balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                   updatedAt: new Date(),
                 })
-                .where(eq(customers.id, sale.customerId))
+                .where(and(eq(customers.id, sale.customerId), eq(customers.tenantId, session.user.tenantId)))
 
               // Create reversal credit transaction record
               await tx.insert(customerCreditTransactions).values({
@@ -616,7 +811,7 @@ export async function PUT(
           }
 
           const parts = await tx.query.workOrderParts.findMany({
-            where: eq(workOrderParts.workOrderId, id),
+            where: and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)),
             with: {
               item: true,
             },
@@ -643,7 +838,7 @@ export async function PUT(
                     currentStock: sql`${warehouseStock.currentStock} + ${part.quantity}`,
                     updatedAt: new Date(),
                   })
-                  .where(eq(warehouseStock.id, existingStock.id))
+                  .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
               } else {
                 // Create warehouse stock record
                 await tx.insert(warehouseStock).values({
@@ -693,7 +888,7 @@ export async function PUT(
 
         // Handle linked appointments based on user's choice
         linkedAppointmentsList = await tx.query.appointments.findMany({
-          where: eq(appointments.workOrderId, id),
+          where: and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)),
         })
 
         for (const linkedAppt of linkedAppointmentsList) {
@@ -710,7 +905,7 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(appointments.id, linkedAppt.id))
+              .where(and(eq(appointments.id, linkedAppt.id), eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           } else if (appointmentAction === 'revert') {
             // Revert appointment - determine appropriate status based on current status
             // If 'arrived' (customer showed up but work cancelled), set to 'confirmed'
@@ -722,7 +917,7 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(appointments.id, linkedAppt.id))
+              .where(and(eq(appointments.id, linkedAppt.id), eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           } else {
             // Default: just clear the link (keep appointment status as is)
             await tx.update(appointments)
@@ -730,13 +925,13 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(appointments.id, linkedAppt.id))
+              .where(and(eq(appointments.id, linkedAppt.id), eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           }
         }
 
         // Handle linked insurance estimate based on user's choice
         linkedEstimate = await tx.query.insuranceEstimates.findFirst({
-          where: eq(insuranceEstimates.workOrderId, id),
+          where: and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)),
         })
 
         if (linkedEstimate) {
@@ -750,12 +945,12 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(insuranceEstimates.id, linkedEstimate.id))
+              .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           } else if (estimateAction === 'revert') {
             // Issue 9: Determine correct status based on item statuses
             // If any items are rejected, revert to 'partially_approved', otherwise 'approved'
             const estimateItems = await tx.query.insuranceEstimateItems.findMany({
-              where: eq(insuranceEstimateItems.estimateId, linkedEstimate.id),
+              where: and(eq(insuranceEstimateItems.estimateId, linkedEstimate.id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)),
             })
 
             const hasRejectedItems = estimateItems.some(item => item.status === 'rejected')
@@ -768,12 +963,12 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(insuranceEstimates.id, linkedEstimate.id))
+              .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           } else {
             // Default: clear the link and update status appropriately
             // Since item conversion tracking will be cleared, update status to reflect items are available
             const estimateItems = await tx.query.insuranceEstimateItems.findMany({
-              where: eq(insuranceEstimateItems.estimateId, linkedEstimate.id),
+              where: and(eq(insuranceEstimateItems.estimateId, linkedEstimate.id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)),
             })
             const hasRejectedItems = estimateItems.some(item => item.status === 'rejected')
             const updatedStatus = hasRejectedItems ? 'partially_approved' : 'approved'
@@ -784,14 +979,19 @@ export async function PUT(
                 workOrderId: null,
                 updatedAt: new Date(),
               })
-              .where(eq(insuranceEstimates.id, linkedEstimate.id))
+              .where(and(eq(insuranceEstimates.id, linkedEstimate.id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
           }
 
-          // Clear convertedToWorkOrderId from estimate items
-          await tx.update(insuranceEstimateItems)
-            .set({ convertedToWorkOrderId: null })
-            .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
         }
+
+        // Spec 007, review round 2 (CB-R2-02): the lines that point at the
+        // cancelled work order are released, even when the estimate they
+        // belong to points at another work order. A line of an estimate
+        // that was converted in two parts must not stay attached to a work
+        // order that does not exist any more.
+        await tx.update(insuranceEstimateItems)
+          .set({ convertedToWorkOrderId: null })
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
       }
 
         // Acquire commission period locks after the operational writes.
@@ -802,6 +1002,7 @@ export async function PUT(
         return {
           workOrder: updated,
           previousWorkOrder: currentWorkOrder,
+          input: parsed.data,
           modifiedAppointmentIds: linkedAppointmentsList?.map(a => a.id) || [],
           linkedAppointments: linkedAppointmentsList,
           modifiedEstimateId: linkedEstimate?.id || null,
@@ -809,6 +1010,9 @@ export async function PUT(
       })
 
       // Build change description for activity log
+      if (result.error) return result.error
+      const { status, customerId, vehicleId, priority, costCenterId, warehouseId, customerComplaint,
+        diagnosis, odometerIn, changesSummary } = result.input
       const prev = result.previousWorkOrder
       const changes: string[] = []
       if (status !== undefined && status !== prev.status) {
@@ -895,6 +1099,11 @@ export async function PUT(
       return NextResponse.json(result.workOrder)
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.8: a branch conflict is a rule conflict, not a server fault.
     const conflict = hierarchyErrorResponse(error)
     if (conflict) return conflict
@@ -968,25 +1177,58 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (tenantDb) => {
-      // Fetch inspections with their photos before deletion (for file cleanup) - RLS scopes
-      const inspectionsToCleanup = await tenantDb.query.vehicleInspections.findMany({
-        where: eq(vehicleInspections.workOrderId, id),
-        columns: { id: true },
-        with: {
-          photos: {
-            columns: { photoUrl: true },
-          },
-        },
-      })
-
+    //
+    // Spec 007, review round 1, finding R1-02: the objects are removed
+    // AFTER this transaction committed, so the transaction is not returned
+    // from here: the answer is written after the cleanup.
+    const deletedWorkOrder = await withTenant(session, async (tenantDb) => {
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
-      const deletedWorkOrder = await tenantDb.transaction(async (tx) => {
+      const deleted = await tenantDb.transaction(async (tx) => {
+        // Spec 007, review round 3, finding CX-R3-04 (and CB-R3-02): the
+        // estimates that name this work order are locked BEFORE the work
+        // order itself, in id order. The conversion of an estimate locks
+        // the estimate first, and this removal used to lock the work order
+        // first: the two requests met on the two locks in the opposite
+        // order, and PostgreSQL answered one of them with 40P01.
+        //
+        // The rows are read without a lock first, to learn which estimates
+        // name this work order: the primary link, and the list of the work
+        // orders of a partial conversion.
+        const preLinkedEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(and(
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            or(
+              eq(insuranceEstimates.workOrderId, id),
+              sql`${id}::uuid = ANY(${insuranceEstimates.workOrderIds})`,
+            ),
+          ))
+        const preConvertedLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(and(
+            eq(insuranceEstimateItems.convertedToWorkOrderId, id),
+            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
+          ))
+        const parentEstimateIdList = parentEstimateIds(preLinkedEstimateRows, preConvertedLineRows)
+        if (parentEstimateIdList.length > 0) {
+          await tx
+            .select({ id: insuranceEstimates.id })
+            .from(insuranceEstimates)
+            .where(and(
+              eq(insuranceEstimates.tenantId, session.user.tenantId),
+              inArray(insuranceEstimates.id, parentEstimateIdList),
+            ))
+            .orderBy(insuranceEstimates.id)
+            .for('update')
+        }
+
         // Lock and get work order to validate status (RLS scopes the query)
         const [workOrder] = await tx
           .select()
           .from(workOrders)
-          .where(eq(workOrders.id, id))
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
           .for('update')
 
         // Station 1.9b, B27: fail when RLS hides the work order before any write.
@@ -996,52 +1238,241 @@ export async function DELETE(
           throw new Error('NOT_DRAFT')
         }
 
+        if (await hasForeignInspectionChildren(tx, id, null)) {
+          throw new Error('FOREIGN_INSPECTION_CHILDREN')
+        }
+
+        // Fetch inspections with their photos before deletion (for file cleanup) - RLS scopes
+        const inspectionsToCleanup = await tx.query.vehicleInspections.findMany({
+          where: and(eq(vehicleInspections.workOrderId, id), eq(vehicleInspections.tenantId, session.user.tenantId)),
+          columns: { id: true },
+          with: {
+            photos: {
+              where: (photo, { eq }) => eq(photo.tenantId, session.user.tenantId),
+              columns: { photoUrl: true, privatePhotoUrl: true, fileId: true },
+            },
+          },
+        })
+
+        // Spec 007 (T044): the cleanup of a deletion is constrained to the
+        // authorized work order: every inspection, appointment, estimate and
+        // converted estimate line it consumes has to be available to this
+        // request before the first dependent change.
+        const cleanupConsumed: TenantReference[] = []
+        for (const inspection of inspectionsToCleanup) {
+          cleanupConsumed.push({ kind: 'inspection', id: inspection.id, workOrderId: id, lock: 'update' })
+        }
+        const linkedAppointmentRows = await tx
+          .select({ id: appointments.id })
+          .from(appointments)
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
+        for (const linked of linkedAppointmentRows) {
+          cleanupConsumed.push({ kind: 'appointment', id: linked.id, lock: 'update' })
+        }
+        const linkedEstimateRows = await tx
+          .select({ id: insuranceEstimates.id })
+          .from(insuranceEstimates)
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
+        const convertedLineRows = await tx
+          .select({ id: insuranceEstimateItems.id, estimateId: insuranceEstimateItems.estimateId })
+          .from(insuranceEstimateItems)
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
+        // Spec 007, review round 2 (CB-R2-02): the parent estimate of a
+        // converted line is locked before its lines, in both paths.
+        for (const estimateId of parentEstimateIds(linkedEstimateRows, convertedLineRows)) {
+          cleanupConsumed.push({ kind: 'insuranceEstimate', id: estimateId, lock: 'update' })
+        }
+        for (const line of convertedLineRows) {
+          cleanupConsumed.push({ kind: 'estimateLine', id: line.id, estimateId: line.estimateId, lock: 'update' })
+        }
+        await assertReferencesAvailable(tx as unknown as TenantDb, session, cleanupConsumed)
+
+        // Spec 007, review round 1, finding R1-02: the rows of the files
+        // table of the photos of these inspections belong to these
+        // inspections. Their ownership is verified before they are removed,
+        // so the object of a photo is released together with the row that
+        // named it, and a row of another document is never removed by the
+        // removal of this work order.
+        //
+        // Spec 007, review round 3, finding CB-R3-04: the scope of every
+        // file row is resolved BEFORE the inspections are removed. The
+        // resolver reads the parent of the row, and the parent of a row of
+        // a photo is the inspection of the photo: a row whose parent is
+        // gone answers "company only", and a person of one branch would
+        // have removed it.
+        const inspectionIds = inspectionsToCleanup.map((inspection) => inspection.id)
+        const photoFileIds = inspectionsToCleanup
+          .flatMap((inspection) => inspection.photos.map((photo) => photo.fileId))
+          .filter((fileId): fileId is string => typeof fileId === 'string' && fileId.length > 0)
+
+        const ownedFiles = photoFileIds.length > 0 && inspectionIds.length > 0
+          ? await tx.query.files.findMany({
+              where: and(
+                eq(files.tenantId, session.user.tenantId),
+                inArray(files.id, photoFileIds),
+                eq(files.attachedToType, 'inspection'),
+                inArray(files.attachedToId, inspectionIds),
+              ),
+            })
+          : []
+
+        // The objects the rows of the files table release.
+        const releasedUrls = new Set<string>()
+
+        if (ownedFiles.length > 0) {
+          // Spec 007, review round 1 (R1-02): the scope of the source of
+          // every file row is checked before the row is removed, exactly
+          // like the removal of a single photo does it.
+          //
+          // Spec 007, review round 3, finding CB-R3-04: a row that answers
+          // "company only" is a row of the whole company, so a person of
+          // one branch may not remove it.
+          for (const row of ownedFiles) {
+            const fileScope = await resolveAttachmentBranch(tx, row, session.user.tenantId)
+            if (fileScope.kind === 'branch') {
+              assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+            } else if (fileScope.kind === 'company-only') {
+              requireCompanyScreen(scopeOf(session))
+            }
+
+            // Spec 007, review round 3, finding CX-R3-01: the delete of a
+            // file row crosses the row level security of the tables that
+            // point at it, so a reference of another company would be erased
+            // by it. The guard locks the file row and refuses the delete
+            // while such a reference exists.
+            if (await hasForeignFileDependencies(tx, row.id)) {
+              throw new Error('FOREIGN_FILE_DEPENDENCIES')
+            }
+          }
+
+          await tx.delete(files).where(and(
+            eq(files.tenantId, session.user.tenantId),
+            inArray(files.id, ownedFiles.map((row) => row.id)),
+          ))
+
+          for (const row of ownedFiles) {
+            if (row.fileUrl) releasedUrls.add(row.fileUrl)
+            // Spec 007, review round 3, finding CB-R3-07: the private copy
+            // of the object is an object of its own in the bucket.
+            if (row.privateFileUrl) releasedUrls.add(row.privateFileUrl)
+          }
+        }
+
+        // Spec 007, review round 3, finding CB-R3-05: the rows of the files
+        // table that are attached to the work order itself are removed in
+        // this transaction as well, with the tenant in the predicate of the
+        // delete.
+        const documentUrls = await releaseDocumentFiles(tx, session.user.tenantId, 'work_order', id, async (row) => {
+          const fileScope = await resolveAttachmentBranch(tx, row, session.user.tenantId)
+          if (fileScope.kind === 'branch') {
+            assertRowInScope(scopeOf(session), { branchId: fileScope.branchId })
+          } else if (fileScope.kind === 'company-only') {
+            requireCompanyScreen(scopeOf(session))
+          }
+        })
+        for (const url of documentUrls) {
+          releasedUrls.add(url)
+        }
+
         // Issue 5: Clear workOrderId from linked appointments before deletion
         const clearedAppointments = await tx.update(appointments)
           .set({ workOrderId: null, updatedAt: new Date() })
-          .where(eq(appointments.workOrderId, id))
+          .where(and(eq(appointments.workOrderId, id), eq(appointments.tenantId, session.user.tenantId)))
           .returning({ branchId: appointments.branchId })
 
         // Also clear from linked estimates
         await tx.update(insuranceEstimates)
           .set({ workOrderId: null, updatedAt: new Date() })
-          .where(eq(insuranceEstimates.workOrderId, id))
+          .where(and(eq(insuranceEstimates.workOrderId, id), eq(insuranceEstimates.tenantId, session.user.tenantId)))
+
+        // Spec 007, review round 3, finding CX-R3-05 (and CB-R3-02): the
+        // identifier of the removed work order is taken out of the list of
+        // the work orders of the estimate as well. A list that names a
+        // removed work order makes every later conversion of the estimate
+        // fail with a validation error, for ever.
+        await tx.update(insuranceEstimates)
+          .set({
+            workOrderIds: sql`array_remove(${insuranceEstimates.workOrderIds}, ${id}::uuid)`,
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(insuranceEstimates.tenantId, session.user.tenantId),
+            sql`${id}::uuid = ANY(${insuranceEstimates.workOrderIds})`,
+          ))
 
         // Clear convertedToWorkOrderId from estimate items
         await tx.update(insuranceEstimateItems)
           .set({ convertedToWorkOrderId: null })
-          .where(eq(insuranceEstimateItems.convertedToWorkOrderId, id))
+          .where(and(eq(insuranceEstimateItems.convertedToWorkOrderId, id), eq(insuranceEstimateItems.tenantId, session.user.tenantId)))
+
+        // Spec 007, review round 3, finding CB-R3-04: the children of the
+        // work order are removed BEFORE the work order itself. The foreign
+        // keys of the inspections, the parts, the services and the
+        // assignment history are NO ACTION, so the delete of the work order
+        // failed with a database error (23503) while a child hung on it.
+        await tx.delete(vehicleInspections)
+          .where(and(eq(vehicleInspections.workOrderId, id), eq(vehicleInspections.tenantId, session.user.tenantId)))
+        await tx.delete(workOrderParts)
+          .where(and(eq(workOrderParts.workOrderId, id), eq(workOrderParts.tenantId, session.user.tenantId)))
+        await tx.delete(workOrderServices)
+          .where(and(eq(workOrderServices.workOrderId, id), eq(workOrderServices.tenantId, session.user.tenantId)))
+        await tx.delete(workOrderAssignmentHistory)
+          .where(and(eq(workOrderAssignmentHistory.workOrderId, id), eq(workOrderAssignmentHistory.tenantId, session.user.tenantId)))
 
         await tx.delete(workOrders)
-          .where(eq(workOrders.id, id))
+          .where(and(eq(workOrders.id, id), eq(workOrders.tenantId, session.user.tenantId)))
 
         return {
+          inspectionsToCleanup,
+          releasedUrls: [...releasedUrls],
           branchId: workOrder.branchId,
           appointmentBranchIds: [...new Set(clearedAppointments.map((a) => a.branchId))],
         }
       })
 
-      // Clean up inspection photo files after successful DB deletion
-      // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
-      if (inspectionsToCleanup.length > 0) {
-        await deleteWorkOrderInspectionFiles(inspectionsToCleanup)
-      }
-
-      // Clean up any files attached via files table (photos, documents, etc.)
-      deleteFilesByDocument(session.user.tenantId, 'work-order', id, session.user.tenantSlug).catch(() => {})
-
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'work-order', 'deleted', id, {
-        branchIds: [deletedWorkOrder.branchId],
+        branchIds: [deleted.branchId],
       })
       logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
-        branchIds: deletedWorkOrder.appointmentBranchIds,
+        branchIds: deleted.appointmentBranchIds,
       })
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', 'bulk')
 
-      return NextResponse.json({ success: true })
+      return deleted
     })
+
+    // The objects are removed after the commit of the transaction above, and
+    // only when a scan of the whole tenant proved that no row names their
+    // key any more (spec 007, review round 1, finding R1-02).
+    // Note: Files may not exist in ephemeral storage environments (e.g., after redeploy)
+    if (deletedWorkOrder.inspectionsToCleanup.length > 0) {
+      await deleteWorkOrderInspectionFiles(
+        session.user.tenantId,
+        deletedWorkOrder.inspectionsToCleanup,
+        session.user.tenantSlug,
+      ).catch(() => {})
+    }
+
+    // Spec 007, review round 3, finding CB-R3-05: the rows of the files
+    // table are removed inside the transaction that released them, so only
+    // the objects are released here, after the commit of that transaction.
+    for (const url of deletedWorkOrder.releasedUrls) {
+      await deleteObjectIfUnreferenced(
+        session.user.tenantId,
+        url,
+        session.user.tenantSlug,
+        'work_orders.delete:file',
+      ).catch(() => {})
+    }
+
+    return NextResponse.json({ success: true })
   } catch (error) {
+    // Spec 007: an unavailable consumed reference is the generic 400 of the
+    // reference contract, mapped before every other handler.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -1052,6 +1483,12 @@ export async function DELETE(
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+    }
+    if (message === 'FOREIGN_INSPECTION_CHILDREN') {
+      return NextResponse.json({ error: 'This work order cannot be deleted because its inspections contain records owned by another company.' }, { status: 409 })
+    }
+    if (message === 'FOREIGN_FILE_DEPENDENCIES') {
+      return NextResponse.json({ error: 'This work order cannot be deleted because one of its files is referenced by a record of another company.' }, { status: 409 })
     }
     if (message === 'NOT_DRAFT') {
       return NextResponse.json({ error: 'Only draft work orders can be deleted' }, { status: 400 })

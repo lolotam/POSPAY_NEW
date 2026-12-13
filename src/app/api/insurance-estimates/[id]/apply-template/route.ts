@@ -15,6 +15,8 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
 
 interface TemplateItem {
   itemType: 'service' | 'part'
@@ -48,19 +50,15 @@ export async function POST(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: estimateId } = paramsParsed.data
-    const parsed = await validateBody(request, applyTemplateSchema)
-    if (!parsed.success) return parsed.response
-    const { templateId } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // Verify estimate exists and is in draft status (RLS scopes to tenant)
-      const estimate = await db.query.insuranceEstimates.findFirst({
-        where: eq(insuranceEstimates.id, estimateId),
-      })
+      // Spec 007, review round 1 (R1-05): the estimate is locked for
+      // update at its first read, and its lines are read after that lock,
+      // inside this transaction.
+      const estimate = await lockEstimateForUpdate(db, estimateId, session.user.tenantId)
 
       if (!estimate) {
         return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
@@ -81,13 +79,27 @@ export async function POST(
         : []
       requireBranchAccess(scopeOf(session), estimateWarehouse?.branchId ?? null)
 
+      const parsed = await validateBody(request, applyTemplateSchema)
+      if (!parsed.success) return parsed.response
+      const { templateId } = parsed.data
+
       if (estimate.status !== 'draft') {
         return NextResponse.json({ error: 'Can only apply templates to draft estimates' }, { status: 400 })
       }
 
+      // Spec 007, T053: the template is a supplied reference of this tenant,
+      // so an unavailable one is refused with the generic answer instead of the
+      // 404 the lookup of a row that does not exist would give.
+      await assertReferencesAvailable(db, session, [
+        { kind: 'estimateTemplate', id: templateId },
+        // The lines are inserted into this estimate and its totals are
+        // rewritten, so the estimate is locked for update at its first read.
+        { kind: 'insuranceEstimate', id: estimateId, lock: 'update' },
+      ])
+
       // Get the template (RLS scopes to tenant)
       const template = await db.query.estimateTemplates.findFirst({
-        where: eq(estimateTemplates.id, templateId),
+        where: and(eq(estimateTemplates.id, templateId), eq(estimateTemplates.tenantId, session.user.tenantId)),
       })
 
       if (!template || !template.isActive) {
@@ -96,10 +108,21 @@ export async function POST(
 
       const templateItems = template.itemsTemplate as TemplateItem[]
 
+      // Spec 007, T053: the complete expansion is validated before the first
+      // insertion, so a template that copies an unavailable catalogue row
+      // leaves the estimate exactly as it was.
+      const consumed: TenantReference[] = []
+      for (const templateItem of templateItems) {
+        if (templateItem.serviceTypeId) {
+          consumed.push({ kind: 'serviceType', id: templateItem.serviceTypeId })
+        }
+        if (templateItem.itemId) consumed.push({ kind: 'item', id: templateItem.itemId })
+      }
+      if (estimate.warehouseId) consumed.push({ kind: 'warehouse', id: estimate.warehouseId })
+      await assertReferencesAvailable(db, session, consumed)
+
       // Get current max sort order
-      const existingItems = await db.query.insuranceEstimateItems.findMany({
-        where: eq(insuranceEstimateItems.estimateId, estimateId),
-      })
+      const existingItems = await readEstimateLines(db, estimateId, session.user.tenantId)
       let maxSortOrder = existingItems.reduce((max, item) => Math.max(max, item.sortOrder), 0)
 
       // Add template items to the estimate
@@ -138,9 +161,7 @@ export async function POST(
       }
 
       // Recalculate estimate totals
-      const allItems = await db.query.insuranceEstimateItems.findMany({
-        where: eq(insuranceEstimateItems.estimateId, estimateId),
-      })
+      const allItems = await readEstimateLines(db, estimateId, session.user.tenantId)
 
       // The subtotal is money: the lines are summed exactly at the currency's decimals.
       const subtotal = sumMoney(
@@ -156,7 +177,7 @@ export async function POST(
           originalTotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
-        .where(eq(insuranceEstimates.id, estimateId))
+        .where(and(eq(insuranceEstimates.id, estimateId), eq(insuranceEstimates.tenantId, session.user.tenantId)))
 
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'estimate', 'updated', estimateId)
@@ -168,6 +189,10 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Spec 007: an unavailable supplied reference is the generic 400 of the
+    // contract, whatever else the transaction did.
+    const referenceRefusal = referenceErrorResponse(request, error)
+    if (referenceRefusal) return referenceRefusal
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

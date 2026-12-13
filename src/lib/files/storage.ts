@@ -54,7 +54,13 @@ export async function storeFile(
   const ext = originalName.split('.').pop()?.toLowerCase() || 'bin'
   const hashPrefix = contentHash.substring(0, 2)
   const timestamp = Date.now()
-  const fileName = `${contentHash.substring(0, 12)}-${timestamp}.${ext}`
+  // Spec 007, review round 1, finding R1-10: the key of a new write is
+  // unique. The hash and the millisecond are not enough: two concurrent
+  // uploads of the same bytes would write the same key, and the rollback of
+  // one of them would remove the object of the other. The random component
+  // makes every write of the same bytes its own object.
+  const unique = crypto.randomBytes(6).toString('hex')
+  const fileName = `${contentHash.substring(0, 12)}-${timestamp}-${unique}.${ext}`
 
   // Detect MIME type from extension
   const mimeTypes: Record<string, string> = {
@@ -97,15 +103,130 @@ export async function storeFile(
   }
 }
 
-export async function deleteStoredFile(fileUrl: string, _tenantSlug: string, thumbnailUrl?: string | null): Promise<boolean> {
+/**
+ * The company whose object a key of the bucket names.
+ *
+ * The bucket holds the objects of every company, and the key carries the
+ * name of the company that wrote the object: `{slug}/`, `private/{slug}/`,
+ * `thumbnails/{slug}/`, `private/thumbnails/{slug}/`, `logos/{tenantId}`
+ * and `items/{tenantId}/`.
+ */
+export type StorageKeyOwner =
+  | { kind: 'tenant-slug'; slug: string }
+  | { kind: 'tenant-id'; tenantId: string }
+
+/**
+ * The prefixes of the bucket that belong to the platform, not to a company.
+ *
+ * An avatar of an account lives under `avatars/{accountId}/`. An account is
+ * not a company: no company owns that object, and no company may remove it.
+ *
+ * Spec 007, review round 3 (CX-R2-01): the fallback below reads the first
+ * segment of a key as the slug of a company. Without this list, the key of an
+ * account avatar was read as the object of the company whose slug happens to
+ * be `avatars` — and `avatars` is a slug a company may take, because the
+ * reserved list of the slugs does not name it. The object of another company
+ * was then removed by the request of that company.
+ *
+ * Every prefix of the bucket that is written outside the writers of a company
+ * has to be listed here. The writers of a company write under the slug of the
+ * company (`{slug}/`, `private/{slug}/`, `thumbnails/{slug}/`,
+ * `private/thumbnails/{slug}/`) or under its identifier (`logos/{tenantId}`,
+ * `items/{tenantId}/`); the only other writer is the account avatar route.
+ */
+export const PLATFORM_STORAGE_PREFIXES: ReadonlySet<string> = new Set(['avatars'])
+
+/**
+ * The owner of the object of a key, or null when the key names no company.
+ *
+ * @param key - The key of the object, as the bucket knows it
+ */
+export function storageKeyOwner(key: string): StorageKeyOwner | null {
+  const value = String(key ?? '').replace(/^\/+/, '')
+  if (!value) return null
+
+  const segmentAfter = (prefix: string): string =>
+    value.slice(prefix.length).split('/')[0] ?? ''
+
+  if (value.startsWith('private/thumbnails/')) {
+    const slug = segmentAfter('private/thumbnails/')
+    return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  if (value.startsWith('private/')) {
+    const slug = segmentAfter('private/')
+    return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  if (value.startsWith('thumbnails/')) {
+    const slug = segmentAfter('thumbnails/')
+    return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  if (value.startsWith('logos/')) {
+    const tenantId = segmentAfter('logos/').split('.')[0] ?? ''
+    return tenantId ? { kind: 'tenant-id', tenantId } : null
+  }
+  if (value.startsWith('items/')) {
+    const tenantId = segmentAfter('items/')
+    return tenantId ? { kind: 'tenant-id', tenantId } : null
+  }
+
+  const slug = value.split('/')[0] ?? ''
+  if (!slug) return null
+  // Spec 007, review round 3 (CX-R2-01): a prefix of the platform names no
+  // company. The key of an account avatar is never the object of a company
+  // whose slug reads like that prefix.
+  if (PLATFORM_STORAGE_PREFIXES.has(slug)) return null
+  return { kind: 'tenant-slug', slug }
+}
+
+/**
+ * True when the key names an object of this company.
+ *
+ * A key that names no company at all is not owned by anybody: the answer is
+ * false, and the object stays in the bucket. The same is true for the key of
+ * another company: the bucket is shared, and an object of another company is
+ * never removed by this request.
+ *
+ * @param key - The key of the object, as the bucket knows it
+ * @param tenantSlug - The slug of the company of the request
+ * @param tenantId - The identifier of the company of the request, when it is known
+ */
+export function storageKeyBelongsToTenant(
+  key: string,
+  tenantSlug: string,
+  tenantId?: string,
+): boolean {
+  const owner = storageKeyOwner(key)
+  if (!owner) return false
+  if (owner.kind === 'tenant-slug') {
+    return tenantSlug.length > 0 && owner.slug === tenantSlug
+  }
+  return tenantId !== undefined && tenantId.length > 0 && owner.tenantId === tenantId
+}
+
+/**
+ * Removes the object of a url from the bucket.
+ *
+ * Spec 007, review round 2 (CX-R2-01): the bucket holds the objects of every
+ * company, and the key of an object names the company that wrote it. The
+ * ownership of the key is confirmed BEFORE the object is removed: an object
+ * of another company, and an object whose owner is not confirmed, stay in
+ * the bucket.
+ */
+export async function deleteStoredFile(
+  fileUrl: string,
+  tenantSlug: string,
+  thumbnailUrl?: string | null,
+  tenantId?: string,
+): Promise<boolean> {
   const key = keyFromUrl(fileUrl)
   if (!key) return false
+  if (!storageKeyBelongsToTenant(key, tenantSlug, tenantId)) return false
   const result = await deleteFromR2(key)
 
   // Also delete thumbnail if it exists
   if (thumbnailUrl) {
     const thumbKey = keyFromUrl(thumbnailUrl)
-    if (thumbKey) {
+    if (thumbKey && storageKeyBelongsToTenant(thumbKey, tenantSlug, tenantId)) {
       await deleteFromR2(thumbKey).catch(() => {})
     }
   }

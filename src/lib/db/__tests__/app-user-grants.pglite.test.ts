@@ -113,7 +113,7 @@ describe('app_user write grants (WSR-005)', () => {
     ])
   })
 
-  it('lets app_user execute only the posted-rule SECURITY DEFINER check, with a pinned search_path', async () => {
+  it('limits app_user to the four bounded SECURITY DEFINER checks with pinned search paths', async () => {
     const res = await pglite.query<{ name: string; sig: string; app_exec: boolean; public_exec: boolean; config: string[] | null }>(`
       SELECT p.proname AS name,
              p.oid::regprocedure::text AS sig,
@@ -127,14 +127,26 @@ describe('app_user write grants (WSR-005)', () => {
 
     expect(res.rows.length).toBeGreaterThan(0)
 
-    // The guard needs to find posted references across the tenant's branches.
     expect(res.rows.filter((fn) => fn.app_exec).map((fn) => fn.name)).toEqual([
+      'pospay_damage_mark_has_foreign_photos',
+      'pospay_file_row_has_foreign_dependencies',
+      'pospay_inspection_cascade_has_foreign_children',
       'pospay_salon_rule_posted',
     ])
 
+    const SPEC_007_GUARDS = new Set([
+      'pospay_damage_mark_has_foreign_photos',
+      'pospay_file_row_has_foreign_dependencies',
+      'pospay_inspection_cascade_has_foreign_children',
+    ])
     for (const fn of res.rows) {
       expect({ sig: fn.sig, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, public_exec: false })
-      expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config: ['search_path=public, pg_temp'] })
+      // The spec 007 guards (0161) read past row level security, so they also
+      // pin row_security off next to a search path without public.
+      const config = SPEC_007_GUARDS.has(fn.name)
+        ? ['search_path=pg_catalog, pg_temp', 'row_security=off']
+        : ['search_path=public, pg_temp']
+      expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config })
     }
   })
 

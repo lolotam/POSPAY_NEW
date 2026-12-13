@@ -1128,6 +1128,13 @@
       "when": 1797078530694,
       "tag": "0160_salon_commission_statements",
       "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1797078530695,
+      "tag": "0161_inspection_cascade_guard",
+      "breakpoints": true
     }
   ]
 }
