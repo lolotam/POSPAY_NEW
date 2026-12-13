@@ -15,8 +15,8 @@ interface FinancingOption {
   maxAmount: string | null
   minTermMonths: number | null
   maxTermMonths: number | null
-  minInterestRate: string | null
-  maxInterestRate: string | null
+  interestRateMin: string | null
+  interestRateMax: string | null
   isActive: boolean
   notes: string | null
 }
@@ -36,8 +36,8 @@ const initialFormData = {
   maxAmount: '',
   minTermMonths: '',
   maxTermMonths: '',
-  minInterestRate: '',
-  maxInterestRate: '',
+  interestRateMin: '',
+  interestRateMax: '',
   isActive: true,
   notes: '',
 }
@@ -58,8 +58,8 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
           maxAmount: editItem.maxAmount || '',
           minTermMonths: editItem.minTermMonths != null ? String(editItem.minTermMonths) : '',
           maxTermMonths: editItem.maxTermMonths != null ? String(editItem.maxTermMonths) : '',
-          minInterestRate: editItem.minInterestRate || '',
-          maxInterestRate: editItem.maxInterestRate || '',
+          interestRateMin: editItem.interestRateMin || '',
+          interestRateMax: editItem.interestRateMax || '',
           isActive: editItem.isActive,
           notes: editItem.notes || '',
         })
@@ -106,8 +106,8 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
           maxAmount: formData.maxAmount ? parseFloat(formData.maxAmount) : null,
           minTermMonths: formData.minTermMonths ? parseInt(formData.minTermMonths) : null,
           maxTermMonths: formData.maxTermMonths ? parseInt(formData.maxTermMonths) : null,
-          minInterestRate: formData.minInterestRate ? parseFloat(formData.minInterestRate) : null,
-          maxInterestRate: formData.maxInterestRate ? parseFloat(formData.maxInterestRate) : null,
+          interestRateMin: formData.interestRateMin ? parseFloat(formData.interestRateMin) : null,
+          interestRateMax: formData.interestRateMax ? parseFloat(formData.interestRateMax) : null,
           isActive: formData.isActive,
           notes: formData.notes || null,
         }),
@@ -206,12 +206,12 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
           <h3 className="text-sm font-semibold text-pp-fg mb-3">Interest Rate</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel htmlFor="minInterestRate">Min Rate (%)</FormLabel>
+              <FormLabel htmlFor="interestRateMin">Min Rate (%)</FormLabel>
               <FormInput
-                id="minInterestRate"
+                id="interestRateMin"
                 type="number"
-                value={formData.minInterestRate}
-                onChange={(e) => setFormData(prev => ({ ...prev, minInterestRate: e.target.value }))}
+                value={formData.interestRateMin}
+                onChange={(e) => setFormData(prev => ({ ...prev, interestRateMin: e.target.value }))}
                 placeholder="e.g., 3.5"
                 min="0"
                 max="100"
@@ -219,12 +219,12 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
               />
             </div>
             <div>
-              <FormLabel htmlFor="maxInterestRate">Max Rate (%)</FormLabel>
+              <FormLabel htmlFor="interestRateMax">Max Rate (%)</FormLabel>
               <FormInput
-                id="maxInterestRate"
+                id="interestRateMax"
                 type="number"
-                value={formData.maxInterestRate}
-                onChange={(e) => setFormData(prev => ({ ...prev, maxInterestRate: e.target.value }))}
+                value={formData.interestRateMax}
+                onChange={(e) => setFormData(prev => ({ ...prev, interestRateMax: e.target.value }))}
                 placeholder="e.g., 8.0"
                 min="0"
                 max="100"
