@@ -37,8 +37,11 @@ import {
 } from './connections'
 import {
   applyTenantSalePayment,
+  suspendOtherOpenLinks,
   type TenantPaymentRow,
 } from './tenant-sale-payment'
+import { lockSaleForPayment } from './sale-lock'
+import { systemTenant } from '@/lib/db/system-tenant'
 import type {
   GatewayConnection,
   GatewayEventPeek,
@@ -121,6 +124,14 @@ export interface GatewayTransactionRow {
   paymentId?: string | null
   /** The url of the provider the customer pays on. */
   paymentUrl?: string | null
+  /**
+   * The session of the payment at the provider, when the provider names one.
+   *
+   * It is the reference of the payment as a whole, and it exists before any
+   * attempt exists: it is what the provider can be asked about when the
+   * customer paid and the webhook never arrived.
+   */
+  providerSessionId?: string | null
   status: string
   createdAt: Date
   /** The last moment the provider was asked about this transaction. */
@@ -729,6 +740,11 @@ function closedCheckoutReason(row: {
 /**
  * Applies the status the provider reported to a transaction.
  *
+ * The answer of the provider is matched against the row before anything is
+ * written: an answer about another order belongs to no row of ours, and the
+ * reference of another order written on a row would take the place of the
+ * reference of that row.
+ *
  * The amount and the currency are compared exactly against the row: a payment of a
  * different amount is a failed payment, and nothing is activated for it.
  */
@@ -738,7 +754,83 @@ export async function applyGatewayStatus(
   event: GatewayVerifiedEvent | null = null,
   options: { allowReviewRetry?: boolean; context?: TenantContext } = {},
 ): Promise<GatewayWebhookOutcome> {
+  // A provider that names every attempt with a reference of its own
+  // (UPayments) tells a failed attempt from a failed payment: the customer
+  // may pay the same link again with another attempt, and the provider says
+  // when the session is over (the payment link expired and no other attempt
+  // can be made on it).
+  //
+  // The attempt is settled before the amount and the currency are compared.
+  // An attempt that failed is never a capture: it may name another amount
+  // (the amount the customer typed, the amount of a partial attempt), and a
+  // difference of that kind is not a difference of money. The link of the
+  // company therefore stays open after an attempt that failed: it is the one
+  // open link of the sale, and closing it would let a second checkout be
+  // started while the first link may still be paid.
+  //
+  // The rule belongs to the provider and not to the owner of the money: a
+  // row of the platform is the checkout of a plan, and the customer of the
+  // platform may pay it again with another attempt exactly like the customer
+  // of a company pays its link again. A row of the platform therefore gets
+  // the same per-attempt links as a row of a company.
+  const perAttemptLink = providerTraits(row.provider).providerRefPerAttempt
+
   const mismatch = findPaymentMismatch(row, status)
+
+  // The provider answered about another order. Nothing of that answer belongs
+  // to this row, and the check comes before every write and before every close
+  // of a link: a reference of another order written here would take the place
+  // of the reference of this order, and the unique index on
+  // (connectionId, providerRef) would then refuse the settlement of the other
+  // order, with its payment and its entries of the ledger.
+  if (status.orderRef && status.orderRef !== row.orderRef) {
+    const reason =
+      'The provider answered about the order ' + status.orderRef + ', not about this one'
+    // A provider that names every attempt with a reference of its own
+    // (UPayments) answers about one attempt of one order: an answer about
+    // another order says nothing about this row, and the customer may still
+    // pay this link. Nothing is written on the row, and the link stays open.
+    if (!perAttemptLink) {
+      await markFailed(db, row, reason, event, {
+        moneyTaken: mismatch !== null && status.status === 'paid',
+      })
+    }
+    logError(
+      'api/billing/webhook',
+      new Error(reason + ' (order ' + row.orderRef + ')'),
+    )
+    return { kind: 'mismatch', reason }
+  }
+
+  if (perAttemptLink && (status.status === 'pending' || status.status === 'failed')) {
+    const terminal = status.terminal === true || event?.terminal === true
+    if (terminal) {
+      // The provider says that nothing will change any more: the link is
+      // closed, and the money of the customer was never taken.
+      await closeExpiredLink(db, row, event)
+      return { kind: 'recorded', status: 'cancelled' }
+    }
+    if (status.status === 'pending') {
+      await rememberProviderRef(db, row, status, event)
+      return { kind: 'pending' }
+    }
+    await recordFailedAttempt(db, row, status, event)
+    return { kind: 'pending' }
+  }
+
+  // The money went back: the row is flagged for a person and waits for one.
+  // It is never pushed into a failure: the payment was made, and the money
+  // of it came back.
+  //
+  // The check comes before the comparison of the amount: a partial refund
+  // carries the amount of the refund and not the amount of the order, and a
+  // difference of that kind is not a payment of another amount. The row keeps
+  // the link of the customer, the evidence of the money is written, and the
+  // sale is not charged again while a person has not settled it.
+  if (status.status === 'refunded' || status.status === 'charged_back') {
+    return flagRefundOrDisputeForReview(row, statusReviewEvent(status, event))
+  }
+
   if (mismatch) {
     // The money is the customer's when the provider says the payment went
     // through and the amount is not the amount of the plan: the row is
@@ -747,32 +839,19 @@ export async function applyGatewayStatus(
     return { kind: 'mismatch', reason: mismatch }
   }
 
-  // The provider answered about another order. The payment of this row was
-  // never made, so nothing of it is applied.
-  if (status.orderRef && status.orderRef !== row.orderRef) {
-    const reason =
-      'The provider answered about the order ' + status.orderRef + ', not about this one'
-    await markFailed(db, row, reason, event)
-    logError(
-      'api/billing/webhook',
-      new Error(reason + ' (order ' + row.orderRef + ')'),
-    )
-    return { kind: 'mismatch', reason }
-  }
-
   if (status.status === 'pending') {
     await rememberProviderRef(db, row, status, event)
     return { kind: 'pending' }
   }
 
-  // The money went back: the row is flagged for a person and waits for one.
-  // It is never pushed into a failure: the payment was made, and the money
-  // of it came back.
-  if (status.status === 'refunded' || status.status === 'charged_back') {
-    return flagRefundOrDisputeForReview(row, statusReviewEvent(status, event))
-  }
-
   if (status.status !== 'paid') {
+    // A provider that names the payment itself (Tap, MyFatoorah) has no
+    // attempt of its own: a failed payment is a failed payment, and the
+    // customer may pay the same invoice again.
+    //
+    // A provider that names every attempt with a reference of its own
+    // (UPayments) never reaches this point: its attempt was settled above,
+    // before the amount and the currency were compared.
     await markFailed(db, row, 'The provider reported a failed payment', event)
     return { kind: 'recorded', status: 'failed' }
   }
@@ -1276,6 +1355,26 @@ export function findPaymentMismatch(
 /** The client that can write a gateway transaction row: the pool or a transaction. */
 type GatewayRowWriter = Pick<typeof db, 'update'>
 
+/**
+ * A writer that may also open a transaction of its own.
+ *
+ * The path that flags a row of a company for a person has to take the lock of
+ * the sale before it writes, and the lock lives in a transaction: the client
+ * that writes the row is the pool, and the pool opens the transaction.
+ */
+type GatewayRowSession = GatewayRowWriter & {
+  transaction: <T>(fn: (tx: GatewayRowWriter) => Promise<T>) => Promise<T>
+}
+
+/** Whether the writer can open a transaction of its own. */
+function canOpenTransaction(client: unknown): client is GatewayRowSession {
+  return (
+    typeof client === 'object' &&
+    client !== null &&
+    typeof (client as { transaction?: unknown }).transaction === 'function'
+  )
+}
+
 /** One entry of the audit trail of a transaction. */
 function eventEntry(
   event: GatewayVerifiedEvent | null,
@@ -1293,46 +1392,219 @@ function eventEntry(
 /**
  * Records a failed payment. Nothing is activated.
  *
- * The write is conditional on the status of the row: a payment that is already
- * settled, or that waits for a human, is never pushed into a failure by a late
- * answer.
+ * The state of the row is conditional on its status: a payment that is
+ * already settled, or that waits for a human, is never pushed into a failure
+ * by a late answer.
+ *
+ * The evidence that the money of the customer was taken is written on the row
+ * whatever its state is, as long as the row was never settled. A link that
+ * was closed and was paid anyway carries the money of the customer, and the
+ * sale of that link may not be charged a second time because of it.
  */
 async function markFailed(
   client: GatewayRowWriter,
-  row: { id: string; orderRef: string },
+  row: {
+    id: string
+    orderRef: string
+    ownerScope?: GatewayOwnerScope
+    tenantId?: string | null
+    saleId?: string | null
+  },
   reason: string,
   event: GatewayVerifiedEvent | null,
   options: { moneyTaken?: boolean } = {},
 ): Promise<void> {
+  const writeState = async (writer: GatewayRowWriter): Promise<number> => {
+    const updated = await writer
+      .update(gatewayTransactions)
+      .set({
+        status: 'failed',
+        lastEvent: lastEventValue(event?.raw ?? null),
+        events: appendedEvents(eventEntry(event, 'failed')),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(gatewayTransactions.id, row.id),
+          notInArray(gatewayTransactions.status, [
+            ...TERMINAL_GATEWAY_STATUSES,
+            ...REVIEW_GATEWAY_STATUSES,
+          ]),
+        ),
+      )
+      .returning({ id: gatewayTransactions.id })
+    return updated.length
+  }
+
+  /**
+   * The evidence that the money of the customer was taken.
+   *
+   * A payment that was taken and granted nothing is flagged for a person: the
+   * money of the customer is there and no plan was given for it, so the
+   * customer may not pay a second time for the same plan.
+   *
+   * The flag is written on a closed row as well: the row of a link that was
+   * cancelled and was paid anyway keeps the evidence of the money that was
+   * taken, and the sale of that link is never charged again because of it.
+   */
+  const writeEvidence = async (writer: GatewayRowWriter): Promise<number> => {
+    const updated = await writer
+      .update(gatewayTransactions)
+      .set({
+        reviewRequired: true,
+        reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
+        reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
+        lastEvent: lastEventValue(event?.raw ?? null),
+        events: appendedEvents(eventEntry(event, 'capture_taken', { reason })),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(gatewayTransactions.id, row.id),
+          // A row that was settled carries no money to settle: the money of
+          // the customer is already on the sale, or it came back.
+          notInArray(gatewayTransactions.status, [
+            'success',
+            'duplicate',
+            'refunded',
+            'charged_back',
+          ]),
+        ),
+      )
+      .returning({ id: gatewayTransactions.id })
+    return updated.length
+  }
+
+  const saleId = row.ownerScope === 'tenant' ? (row.saleId ?? null) : null
+  const tenantId = row.tenantId ?? null
+
+  if (saleId && tenantId && canOpenTransaction(client)) {
+    // The row of a company is written under the lock of its sale: the flag
+    // of the row says whether the sale may be charged again, and the path
+    // that issues a link of the sale reads the very same flag under the very
+    // same lock. Without it, a link that is created at the same moment as
+    // the flag may be created with the money that was already taken.
+    //
+    // The other links of the sale are suspended in the same transaction: a
+    // sale may only be paid once, and a link that is still open while the
+    // money of another link is waiting for a person would take the money of
+    // the customer a second time.
+    await client.transaction(async (tx) => {
+      await lockSaleForPayment(tx, tenantId, saleId)
+
+      // The evidence is written first, and the other links of the sale are
+      // suspended only when the evidence was really written: a write that
+      // touched no row (the money of this row was already settled on it)
+      // leaves the other links of the sale alone.
+      const evidence = options.moneyTaken ? await writeEvidence(tx) : 0
+      await writeState(tx)
+
+      if (evidence > 0) {
+        // The webhook of the provider carries no person: the system settles
+        // the money of the customer, and it sees every branch of the company.
+        await suspendOtherOpenLinks(
+          tx,
+          tenantId,
+          saleId,
+          row.id,
+          systemTenant(tenantId, 'the webhook of the provider settles the money of the customer'),
+        )
+      }
+    })
+  } else {
+    if (options.moneyTaken) await writeEvidence(client)
+    await writeState(client)
+  }
+
+  logError('api/billing/webhook', new Error(reason + ' for order ' + row.orderRef))
+}
+
+/**
+ * Records the failure of one attempt of a payment of a company.
+ *
+ * The row stays open: a provider that names every attempt with a reference
+ * of its own (UPayments) lets the customer pay the same link again after an
+ * attempt failed, and the link is the one open link of the sale. Closing it
+ * would let a second checkout be started for a link the customer may still
+ * pay.
+ *
+ * The money of the customer was not taken, so the row is not flagged for a
+ * person: the trail of the row keeps the failure of the attempt.
+ */
+async function recordFailedAttempt(
+  client: GatewayRowWriter,
+  row: { id: string; orderRef: string },
+  status: GatewayStatusResult,
+  event: GatewayVerifiedEvent | null,
+): Promise<void> {
   await client
     .update(gatewayTransactions)
     .set({
-      status: 'failed',
-      // A payment that was taken and granted nothing is flagged for a person:
-      // the money of the customer is there and no plan was given for it, so
-      // the customer may not pay a second time for the same plan.
-      ...(options.moneyTaken
-        ? {
-            reviewRequired: true,
-            reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
-            reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
-          }
-        : {}),
+      // The state of the row does not change: it is still open.
+      lastCheckedStatus: 'failed',
       lastEvent: lastEventValue(event?.raw ?? null),
-      events: appendedEvents(eventEntry(event, 'failed')),
+      events: appendedEvents(
+        eventEntry(event, 'attempt_failed', {
+          reason: 'The attempt failed',
+          providerStatus: status.providerStatus ?? null,
+        }),
+      ),
       updatedAt: new Date(),
     })
     .where(
       and(
         eq(gatewayTransactions.id, row.id),
-        notInArray(gatewayTransactions.status, [
-          ...TERMINAL_GATEWAY_STATUSES,
-          ...REVIEW_GATEWAY_STATUSES,
-        ]),
+        eq(gatewayTransactions.status, 'pending'),
       ),
     )
+}
 
-  logError('api/billing/webhook', new Error(reason + ' for order ' + row.orderRef))
+/**
+ * Closes a link of a company whose session is over.
+ *
+ * The provider says that nothing will change any more: the payment link
+ * expired and no other attempt can be made on it. The link is closed, and
+ * the money of the customer was never taken.
+ *
+ * A row that waits for a person is never closed: the money of the customer
+ * is there, and only a person may settle it. The flag of the review is the
+ * authority, and the status of the review is the second way of naming the
+ * same rows, for the rows that were parked before the flag existed.
+ */
+async function closeExpiredLink(
+  client: GatewayRowWriter,
+  row: { id: string; orderRef: string },
+  event: GatewayVerifiedEvent | null,
+): Promise<void> {
+  await client
+    .update(gatewayTransactions)
+    .set({
+      status: 'cancelled',
+      lastCheckedStatus: 'failed',
+      lastEvent: lastEventValue(event?.raw ?? null),
+      events: appendedEvents(
+        eventEntry(event, 'expired', {
+          reason: 'The provider says that no further attempt can be made',
+        }),
+      ),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(gatewayTransactions.id, row.id),
+        isNull(gatewayTransactions.paymentId),
+        notInArray(gatewayTransactions.status, [
+          'success',
+          'duplicate',
+          'refunded',
+          'charged_back',
+          'needs_review',
+        ]),
+        // The flag of the review is the authority: a row that carries it
+        // waits for a person, and a link that nobody paid is not it.
+        eq(gatewayTransactions.reviewRequired, false),
+      ),
+    )
 }
 
 /**
@@ -1538,24 +1810,65 @@ async function flagRefundOrDisputeForReview(
           }),
   }
 
-  const [updated] = await db
-    .update(gatewayTransactions)
-    .set({
-      reviewRequired: true,
-      // The first reason is the one that stays: a dispute that arrives
-      // after a refund never erases the reason of the refund, and the moment
-      // of the first flag is the moment the payment was flagged.
-      reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
-      reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
-      activationBlocked: true,
-      activationBlockedReason: sql`coalesce(${gatewayTransactions.activationBlockedReason}, ${reason})`,
-      activationBlockedAt: sql`coalesce(${gatewayTransactions.activationBlockedAt}, now())`,
-      lastEvent: lastEventValue(signedLastEvent),
-      events: appendedEvents(entry),
-      updatedAt: new Date(),
-    })
-    .where(eq(gatewayTransactions.id, row.id))
-    .returning({ status: gatewayTransactions.status })
+  const write = async (
+    writer: GatewayRowWriter,
+  ): Promise<{ status: string } | undefined> => {
+    const [flagged] = await writer
+      .update(gatewayTransactions)
+      .set({
+        reviewRequired: true,
+        // The first reason is the one that stays: a dispute that arrives
+        // after a refund never erases the reason of the refund, and the moment
+        // of the first flag is the moment the payment was flagged.
+        reviewReason: sql`coalesce(${gatewayTransactions.reviewReason}, ${reason})`,
+        reviewFlaggedAt: sql`coalesce(${gatewayTransactions.reviewFlaggedAt}, now())`,
+        activationBlocked: true,
+        activationBlockedReason: sql`coalesce(${gatewayTransactions.activationBlockedReason}, ${reason})`,
+        activationBlockedAt: sql`coalesce(${gatewayTransactions.activationBlockedAt}, now())`,
+        lastEvent: lastEventValue(signedLastEvent),
+        events: appendedEvents(entry),
+        updatedAt: new Date(),
+      })
+      .where(eq(gatewayTransactions.id, row.id))
+      .returning({ status: gatewayTransactions.status })
+    return flagged
+  }
+
+  // The flag of a row says whether its sale may be charged again: the path
+  // that issues a link of the sale reads the very same flag, and it reads it
+  // under the lock of the sale. A flag that is written without the lock may
+  // land after a link was already issued for the money that is not settled.
+  //
+  // The row of a company is therefore flagged under the lock of its sale. A
+  // row of the platform names no sale and keeps the plain write.
+  const saleId = row.ownerScope === 'tenant' ? (row.saleId ?? null) : null
+  const tenantId = row.tenantId ?? null
+
+  const updated =
+    saleId && tenantId && canOpenTransaction(db)
+      ? await db.transaction(async (tx) => {
+          await lockSaleForPayment(tx, tenantId, saleId)
+
+          const written = await write(tx)
+
+          // The money of the customer was taken and came back: the sale may
+          // not be charged a second time while a person has not settled it.
+          // The other links of the sale are suspended in the very same
+          // transaction and under the very same lock: a link that stayed open
+          // would take the money of the customer again.
+          if (written) {
+            await suspendOtherOpenLinks(
+              tx,
+              tenantId,
+              saleId,
+              row.id,
+              systemTenant(tenantId, 'the webhook of the provider settles the money of the customer'),
+            )
+          }
+
+          return written
+        })
+      : await write(db)
 
   if (!updated) {
     return { kind: 'not_found' }

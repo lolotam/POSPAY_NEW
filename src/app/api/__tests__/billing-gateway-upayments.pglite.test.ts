@@ -117,6 +117,19 @@ const PROVIDER_ORDER_ID = 'a1b2c3d4e5f6478890abcdef12345678'
  * charge is still running.
  */
 const WEBHOOK_TRACK_ID = 'WEBHOOK-TRACK-1'
+/**
+ * The reference of the attempt, as UPayments sends the customer back with it
+ * in `track_id` of the return url.
+ *
+ * The `payment_id` of the return url is a number of the provider that names
+ * no attempt: the status endpoint of the provider takes a track id, a session
+ * id or an encrypted invoice id
+ * (https://developers.upayments.com/reference/checkpaymentstatus).
+ */
+const SESSION_TRACK_ID = 'SESSION123'
+
+/** The session of the payment, as the answer of the checkout names it. */
+const SESSION_ID = 'SESSION-9876543210'
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
 const TENANT_ID = '55555555-5555-4555-8555-555555555555'
 const SUBSCRIPTION_ID = '66666666-6666-4666-8666-666666666666'
@@ -149,8 +162,19 @@ let statusCurrency: string | undefined = 'KWD'
 /** The reference of our order the provider answers about. */
 let statusOrderRef: string | null = null
 
+/**
+ * The track id of the attempt that failed.
+ *
+ * The customer paid the same payment again with another attempt: the row
+ * still carries the attempt that failed, and the provider answers about it.
+ */
+let failedAttemptTrackId: string | null = null
+
 /** Whether the charge of the provider names a track id. */
 let chargeNamesTrackId = true
+
+/** Whether the charge of the provider names the session of the payment. */
+let chargeNamesSessionId = false
 
 /**
  * Whether a notification of the provider writes the reference of the attempt
@@ -181,11 +205,14 @@ function kuwaitNow(): string {
  * The provider answers about the transaction it was asked about, so the track
  * id of the answer is the track id of the request.
  */
-function paymentStatusPayload(trackId: string = TRACK_ID): Record<string, unknown> {
+function paymentStatusPayload(
+  trackId: string = TRACK_ID,
+  result: string = statusResult,
+): Record<string, unknown> {
   const transaction: Record<string, unknown> = {
     track_id: trackId,
     merchant_requested_order_id: statusOrderRef ?? currentOrderRef,
-    result: statusResult,
+    result,
     total_price: statusTotalPrice,
     transaction_date: kuwaitNow(),
   }
@@ -198,7 +225,12 @@ function paymentStatusPayload(trackId: string = TRACK_ID): Record<string, unknow
 function chargePayload(): Record<string, unknown> {
   const data: Record<string, unknown> = {
     id: 'charge-9c1f0b3a-4f2e-4a71-9d0e-2f6a5c8b1d34',
-    link: 'https://sandbox.upayments.com/pay/charge-9c1f0b3a-4f2e-4a71-9d0e-2f6a5c8b1d34',
+    // The documented answer of UPayments: the session of the payment is named
+    // in the address of the checkout, and in no other field of the answer
+    // (https://developers.upayments.com/reference/non-whitelabel).
+    link: chargeNamesSessionId
+      ? 'https://sandbox.upayments.com?session_id=' + SESSION_ID
+      : 'https://sandbox.upayments.com/pay/charge-9c1f0b3a-4f2e-4a71-9d0e-2f6a5c8b1d34',
   }
   if (chargeNamesTrackId) data.track_id = TRACK_ID
 
@@ -223,8 +255,17 @@ const fakeFetch: GatewayFetch = async (url, init) => {
     return jsonResponse(chargePayload())
   }
   if (url.includes('/api/v1/get-payment-status/')) {
-    const trackId = url.slice(url.lastIndexOf('/') + 1)
-    return jsonResponse(paymentStatusPayload(decodeURIComponent(trackId)))
+    const trackId = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1))
+    // The attempt that failed is known by the provider: the answer about it
+    // says that the money was not taken. The session of the payment knows
+    // the attempt that came after it.
+    const result = trackId === failedAttemptTrackId ? 'NOT CAPTURED' : statusResult
+    return jsonResponse(paymentStatusPayload(trackId, result))
+  }
+  if (url.includes('/api/v1/get-payment-status?session_id=')) {
+    // The provider is asked about the session of the payment: the session id
+    // is a query parameter, and the track id is the last part of the path.
+    return jsonResponse(paymentStatusPayload(TRACK_ID))
   }
   return jsonResponse({}, 404)
 }
@@ -251,6 +292,12 @@ function upaymentsWebhook(overrides?: {
   trackId?: string
   orderId?: string
   result?: string
+  /**
+   * Whether the provider says that nothing will change any more.
+   *
+   * A session that is not over may still be paid with another attempt.
+   */
+  terminal?: boolean
 }): Record<string, unknown> {
   return {
     track_id: overrides?.trackId ?? TRACK_ID,
@@ -260,7 +307,7 @@ function upaymentsWebhook(overrides?: {
     requested_order_id: currentOrderRef,
     result: overrides?.result ?? 'CAPTURED',
     payment_id: 'PAY-987654',
-    isTerminalStatus: true,
+    isTerminalStatus: overrides?.terminal ?? true,
   }
 }
 
@@ -456,7 +503,9 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
     statusTotalPrice = '50.000'
     statusCurrency = 'KWD'
     statusOrderRef = null
+    failedAttemptTrackId = null
     chargeNamesTrackId = true
+    chargeNamesSessionId = false
     chargeWritesProviderRefIntoRow = false
     recordedCheckoutBody = {}
     providerCalls = []
@@ -787,7 +836,10 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       expect(rows[0].providerRef).toBe(TRACK_ID_B)
     })
 
-    it('fails a payment the provider refused', async () => {
+    it('closes the checkout of a payment the provider refused, and pays nothing', async () => {
+      // The provider says that nothing will change any more: the session is
+      // over, so the checkout is closed and the customer may start another
+      // one. No money was taken, so nothing is granted.
       await checkoutAndOrder()
       statusResult = 'NOT CAPTURED'
 
@@ -795,7 +847,8 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       expect(res.status).toBe(200)
 
       const rows = await testDb.select().from(schema.gatewayTransactions)
-      expect(rows[0].status).toBe('failed')
+      expect(rows[0].status).toBe('cancelled')
+      expect(rows[0].succeededAt).toBeNull()
 
       const subscription = await testDb.query.subscriptions.findFirst({
         where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
@@ -810,8 +863,11 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       const res = await deliverWebhook(upaymentsWebhook())
       expect(res.status).toBe(200)
 
+      // The session is over and the money was not taken: the checkout is
+      // closed and nothing is granted.
       const rows = await testDb.select().from(schema.gatewayTransactions)
-      expect(rows[0].status).toBe('pending')
+      expect(rows[0].status).toBe('cancelled')
+      expect(rows[0].succeededAt).toBeNull()
 
       const subscription = await testDb.query.subscriptions.findFirst({
         where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
@@ -1062,6 +1118,61 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       expect(rows[0].providerRef).toBe(TRACK_ID_B)
     })
 
+    it('never asks the provider about the payment id of the return url', async () => {
+      // The status endpoint of UPayments takes a track id, a session id or an
+      // encrypted invoice id. The payment id of the return url names no
+      // attempt, and asking the provider about it answers "no such payment"
+      // for a payment that exists.
+      chargeNamesTrackId = false
+      await checkoutAndOrder()
+
+      const res = await returnGet(
+        new NextRequest(
+          'http://localhost/api/billing/return?orderRef=' +
+            encodeURIComponent(currentOrderRef) +
+            '&payment_id=PAY-987654&result=CAPTURED',
+        ),
+      )
+
+      expect(res.status).toBe(307)
+
+      // The provider was not asked about the payment id.
+      expect(statusCalls().some((url) => url.includes('PAY-987654'))).toBe(false)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('pending')
+    })
+
+    it('asks the provider about the session of the order when the row names no attempt', async () => {
+      // The customer paid and the webhook never arrived: the row carries no
+      // attempt, and the session of the payment is the reference the provider
+      // can be asked with.
+      chargeNamesTrackId = false
+      chargeNamesSessionId = true
+      await checkoutAndOrder()
+
+      const res = await returnGet(
+        new NextRequest(
+          'http://localhost/api/billing/return?orderRef=' +
+            encodeURIComponent(currentOrderRef),
+        ),
+      )
+
+      expect(res.status).toBe(307)
+      const location = res.headers.get('location') ?? ''
+      expect(location).toContain('payment=success')
+
+      // The provider was asked about the session of the payment.
+      expect(statusCalls().some((url) => url.includes('session_id=' + SESSION_ID))).toBe(true)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('success')
+      expect(rows[0].providerRef).toBe(TRACK_ID)
+      // The session was read out of the address of the checkout, and it is
+      // what the provider was asked about.
+      expect(rows[0].providerSessionId).toBe(SESSION_ID)
+    })
+
     it('reserves nothing when the provider is not asked at all', async () => {
       // The row carries no track id and the return url carries none: there
       // is nothing to ask the provider about.
@@ -1105,5 +1216,248 @@ describe('the card checkout of the platform with UPayments (PGlite)', () => {
       expect(rows[0].status).toBe('pending')
       expect(rows[0].providerRef).toBeNull()
     })
+
+    /**
+     * The url UPayments sends the customer back with after a payment.
+     *
+     * The parameters are glued to the reference of the order with a question
+     * mark instead of being joined to the query with an ampersand, and the
+     * reference of the attempt is named `track_id`.
+     */
+    function malformedReturnUrl(orderRef: string, attemptRef: string): string {
+      return (
+        'http://localhost/api/billing/return?orderRef=' +
+        orderRef +
+        '?track_id=' +
+        attemptRef +
+        '&result=CAPTURED&post_date=20261212'
+      )
+    }
+
+    /** The urls the provider was asked about for the status of a payment. */
+    function statusCalls(): string[] {
+      return providerCalls.filter((url) => url.includes('/api/v1/get-payment-status'))
+    }
+
+    it('finds the order of a return url that glues its parameters to the reference', async () => {
+      // The row carries no track id: the reference of the attempt only exists
+      // in the return url, glued to the reference of the order.
+      chargeNamesTrackId = false
+      await checkoutAndOrder()
+
+      const res = await returnGet(
+        new NextRequest(malformedReturnUrl(currentOrderRef, SESSION_TRACK_ID)),
+      )
+
+      expect(res.status).toBe(307)
+      const location = res.headers.get('location') ?? ''
+      expect(location).toContain('payment=success')
+      // The customer goes back to the page of the order, never to the whole
+      // text of the url.
+      expect(location).toContain('orderRef=' + currentOrderRef)
+
+      // The provider was asked once, about the attempt the url named, and the
+      // status it answered with is the status that was applied.
+      expect(statusCalls()).toHaveLength(1)
+      expect(statusCalls()[0]).toContain(SESSION_TRACK_ID)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('success')
+      expect(rows[0].providerRef).toBe(SESSION_TRACK_ID)
+
+      const subscription = await testDb.query.subscriptions.findFirst({
+        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      })
+      expect(subscription?.status).toBe('active')
+      expect(subscription?.currentPeriodEnd).not.toBeNull()
+
+      const tenant = await testDb.query.tenants.findFirst({
+        where: eq(schema.tenants.id, TENANT_ID),
+      })
+      expect(tenant?.status).toBe('active')
+    })
+
+    it('never takes the status of the return url for the status of the payment', async () => {
+      chargeNamesTrackId = false
+      await checkoutAndOrder()
+      // The url claims a captured payment; the provider says the attempt was
+      // not captured.
+      statusResult = 'NOT CAPTURED'
+
+      const res = await returnGet(
+        new NextRequest(malformedReturnUrl(currentOrderRef, SESSION_TRACK_ID)),
+      )
+
+      expect(res.status).toBe(307)
+      const location = res.headers.get('location') ?? ''
+      // The session is not over: the customer may pay the same checkout
+      // again with another attempt, so the page says that the payment is
+      // still open.
+      expect(location).toContain('payment=processing')
+
+      // The provider was asked, and its answer is the only status that counts.
+      expect(statusCalls()).toHaveLength(1)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('pending')
+      expect(rows[0].succeededAt).toBeNull()
+
+      const subscription = await testDb.query.subscriptions.findFirst({
+        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      })
+      expect(subscription?.status).toBe('trial')
+      expect(subscription?.currentPeriodEnd).toBeNull()
+
+      const tenant = await testDb.query.tenants.findFirst({
+        where: eq(schema.tenants.id, TENANT_ID),
+      })
+      expect(tenant?.status).toBe('locked')
+    })
+
+    /**
+     * The url UPayments sends the customer back with when the payment was
+     * cancelled or failed.
+     *
+     * The stray question mark sits inside the value of the LAST parameter of
+     * the query, and not inside the reference of the order.
+     */
+    function malformedCancelReturnUrl(orderRef: string, attemptRef: string): string {
+      return (
+        'http://localhost/api/billing/return?orderRef=' +
+        orderRef +
+        '&status=cancelled?track_id=' +
+        attemptRef
+      )
+    }
+
+    it('reads the attempt of a cancelled return url and never pays it', async () => {
+      // The row carries no track id: the reference of the attempt only exists
+      // in the return url, glued to the value of the last parameter.
+      chargeNamesTrackId = false
+      await checkoutAndOrder()
+      // The provider says the attempt was not captured. The url says so too,
+      // but only the answer of the provider decides.
+      statusResult = 'CANCELED'
+
+      const res = await returnGet(
+        new NextRequest(malformedCancelReturnUrl(currentOrderRef, SESSION_TRACK_ID)),
+      )
+
+      expect(res.status).toBe(307)
+      const location = res.headers.get('location') ?? ''
+      // The attempt was cancelled, but the session is not over: the customer
+      // may pay the same checkout again, so the page says that the payment
+      // is still open.
+      expect(location).toContain('payment=processing')
+      // The customer goes back to the page of the order, never to the whole
+      // text of the url.
+      expect(location).toContain('orderRef=' + currentOrderRef)
+
+      // The provider was asked once, about the attempt the url named.
+      expect(statusCalls()).toHaveLength(1)
+      expect(statusCalls()[0]).toContain(SESSION_TRACK_ID)
+
+      // The row is open and never paid: nothing was activated.
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('pending')
+      expect(rows[0].succeededAt).toBeNull()
+
+      const subscription = await testDb.query.subscriptions.findFirst({
+        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      })
+      expect(subscription?.status).toBe('trial')
+      expect(subscription?.currentPeriodEnd).toBeNull()
+
+      const tenant = await testDb.query.tenants.findFirst({
+        where: eq(schema.tenants.id, TENANT_ID),
+      })
+      expect(tenant?.status).toBe('locked')
+    })
+
+    it('pays a cancelled return url only when the provider captured the attempt', async () => {
+      // The url says the payment was cancelled and the provider says the
+      // money was captured: the answer of the provider is the only status
+      // that counts.
+      chargeNamesTrackId = false
+      await checkoutAndOrder()
+      statusResult = 'CAPTURED'
+
+      const res = await returnGet(
+        new NextRequest(malformedCancelReturnUrl(currentOrderRef, SESSION_TRACK_ID)),
+      )
+
+      expect(res.status).toBe(307)
+      expect(res.headers.get('location') ?? '').toContain('payment=success')
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('success')
+      expect(rows[0].providerRef).toBe(SESSION_TRACK_ID)
+    })
   })
+  describe('a payment of the platform, attempt by attempt (review round 4)', () => {
+    it('keeps the checkout of the platform open when one attempt failed', async () => {
+      // UPayments names every attempt of a payment with a reference of its
+      // own: a failed attempt is not a failed payment, and the customer of
+      // the platform may pay the same checkout again with another attempt.
+      await checkoutAndOrder()
+      statusResult = 'NOT CAPTURED'
+
+      const res = await deliverWebhook(
+        upaymentsWebhook({ result: 'NOT CAPTURED', terminal: false }),
+      )
+      expect(res.status).toBe(200)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('pending')
+
+      // The plan is not paid and the company stays locked.
+      const subscription = await testDb.query.subscriptions.findFirst({
+        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      })
+      expect(subscription?.status).toBe('trial')
+    })
+
+    it('asks the provider about the session of the payment when the attempt of the row failed', async () => {
+      // The customer paid the checkout again after a failed attempt: the row
+      // still carries the attempt that failed, and the provider is asked
+      // about the session of the payment, which knows the attempt that paid.
+      chargeNamesTrackId = true
+      chargeNamesSessionId = true
+      await checkoutAndOrder()
+
+      await testDb
+        .update(schema.gatewayTransactions)
+        .set({ providerRef: TRACK_ID_B })
+        .where(eq(schema.gatewayTransactions.orderRef, currentOrderRef))
+
+      // The attempt that failed is known by the provider.
+      failedAttemptTrackId = TRACK_ID_B
+
+      const res = await returnGet(
+        new NextRequest(
+          'http://localhost/api/billing/return?orderRef=' + encodeURIComponent(currentOrderRef),
+        ),
+      )
+
+      expect(res.status).toBe(307)
+      expect(res.headers.get('location') ?? '').toContain('payment=success')
+
+      // The provider was asked about the session of the payment, and not
+      // about the attempt that failed.
+      const statusUrls = providerCalls.filter((url) => url.includes('/api/v1/get-payment-status'))
+      expect(statusUrls.some((url) => url.includes('session_id=' + SESSION_ID))).toBe(true)
+      expect(statusUrls.some((url) => url.endsWith(TRACK_ID_B))).toBe(false)
+
+      // The money of the customer is the plan of the company now.
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('success')
+      expect(rows[0].providerRef).toBe(TRACK_ID)
+
+      const subscription = await testDb.query.subscriptions.findFirst({
+        where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      })
+      expect(subscription?.status).toBe('active')
+    })
+  })
+
 })

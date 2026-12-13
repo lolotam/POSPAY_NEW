@@ -189,3 +189,157 @@ describe('the online payment link of a sale', () => {
     expect(alert).toHaveTextContent('الحد الأقصى لمبلغ الدفع هو 5.000.')
   })
 })
+
+describe('the email of the customer for a provider that requires it (QA-059)', () => {
+  const originalFetch = global.fetch
+  const posted: string[] = []
+
+  afterEach(() => {
+    global.fetch = originalFetch
+    posted.length = 0
+  })
+
+  /** A screen whose provider requires the email of the customer. */
+  function withProviderThatNeedsAnEmail(refuse?: Record<string, unknown>) {
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posted.push(String(init.body ?? ''))
+        if (refuse) {
+          return { ok: false, status: 422, json: async () => refuse } as Response
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ url: 'https://pay.tap.company/charge/chg_1' }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          providers: [
+            {
+              provider: 'tap',
+              label: 'Tap',
+              configured: true,
+              requiredCustomerFields: refuse ? undefined : ['name', 'email'],
+            },
+          ],
+          link: null,
+          review: [],
+          customer: { hasName: true, hasEmail: refuse ? true : false },
+        }),
+      } as Response
+    })
+  }
+
+  function renderTheLink() {
+    return render(
+      <NextIntlClientProvider locale="en" messages={{ common: messages }}>
+        <OnlinePaymentLink saleId="sale-1" outstandingLabel="100.000" canPay />
+      </NextIntlClientProvider>,
+    )
+  }
+
+  it('asks for the email before it sends the link, and sends nothing', async () => {
+    const user = userEvent.setup({ delay: null })
+    withProviderThatNeedsAnEmail()
+    renderTheLink()
+
+    const email = await screen.findByLabelText('Customer email')
+    expect(email).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Create payment link' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Add the customer's email to send a Tap payment link")
+    expect(posted).toHaveLength(0)
+  })
+
+  it('sends the email with the link, and saves it only when the box is ticked', async () => {
+    const user = userEvent.setup({ delay: null })
+    withProviderThatNeedsAnEmail()
+    renderTheLink()
+
+    const email = await screen.findByLabelText('Customer email')
+    await user.type(email, 'typed@example.com')
+    await user.click(screen.getByRole('button', { name: 'Create payment link' }))
+
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(JSON.parse(posted[0])).toEqual({
+      provider: 'tap',
+      customerEmail: 'typed@example.com',
+      saveCustomerEmail: false,
+    })
+
+    // The box is ticked: the same link is sent again with the answer.
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(await screen.findByLabelText('Customer email'), 'typed@example.com')
+    await user.click(screen.getByRole('button', { name: 'Create payment link' }))
+
+    await waitFor(() => expect(posted).toHaveLength(2))
+    expect(JSON.parse(posted[1])).toEqual({
+      provider: 'tap',
+      customerEmail: 'typed@example.com',
+      saveCustomerEmail: true,
+    })
+  })
+
+  it('shows the field when the server refuses a link for a missing email', async () => {
+    const user = userEvent.setup({ delay: null })
+    withProviderThatNeedsAnEmail({
+      code: 'CUSTOMER_FIELD_REQUIRED',
+      field: 'email',
+      provider: 'tap',
+      error: 'the customer is missing a field the provider requires',
+    })
+    renderTheLink()
+
+    const create = await screen.findByRole('button', { name: 'Create payment link' })
+    await waitFor(() => expect(create).toBeEnabled())
+    expect(screen.queryByLabelText('Customer email')).toBeNull()
+
+    await user.click(create)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Add the customer's email to send a Tap payment link")
+    expect(alert).not.toHaveTextContent('the customer is missing a field')
+    expect(await screen.findByLabelText('Customer email')).toBeInTheDocument()
+  })
+
+  it('says the refusal of the provider in the words of the screen', async () => {
+    const user = userEvent.setup({ delay: null })
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({
+            code: 'PROVIDER_REJECTED',
+            error: 'The payment provider rejected the request',
+            reason: 'customer email is required',
+          }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          providers: [{ provider: 'myfatoorah', label: 'MyFatoorah', configured: true }],
+          link: null,
+          review: [],
+          customer: { hasName: true, hasEmail: true },
+        }),
+      } as Response
+    })
+    renderTheLink()
+
+    const create = await screen.findByRole('button', { name: 'Create payment link' })
+    await waitFor(() => expect(create).toBeEnabled())
+    await user.click(create)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The payment provider rejected the request.')
+    expect(alert).not.toHaveTextContent('customer email is required')
+  })
+})

@@ -6750,6 +6750,14 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   pendingCompanyId: uuid('pending_company_id').references(() => pendingCompanies.id),
   orderRef: varchar('order_ref', { length: 100 }).notNull().unique('gateway_transactions_order_ref_key'),
   providerRef: varchar('provider_ref', { length: 100 }),
+  // The session of the payment at the provider, when the provider names one.
+  //
+  // UPayments knows a payment by the session it belongs to, and the session
+  // exists from the moment the checkout is made: it is the reference the
+  // provider can be asked about before any attempt exists, and it survives
+  // an attempt that failed. It is never the reference of an attempt: that is
+  // the provider reference above.
+  providerSessionId: varchar('provider_session_id', { length: 100 }),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   periodMonths: integer('period_months').default(12),

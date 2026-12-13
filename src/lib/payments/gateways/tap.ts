@@ -18,7 +18,14 @@ import {
   type GatewayVerifiedEvent,
   type GatewayWebhookHeaders,
   type PaymentGateway,
+  providerStatusFailureMessage,
+  readProviderCode,
 } from './types'
+import {
+  classifyProviderFailure,
+  providerFailureCode,
+  type ProviderOperation,
+} from './provider-failure'
 
 /**
  * The Tap Payments connector.
@@ -645,21 +652,33 @@ class TapGateway implements PaymentGateway {
   }
 
   private async post(path: string, body: unknown): Promise<unknown> {
-    return this.request(path, {
-      method: 'POST',
-      headers: this.authHeaders,
-      body: JSON.stringify(body),
-    })
+    return this.request(
+      path,
+      {
+        method: 'POST',
+        headers: this.authHeaders,
+        body: JSON.stringify(body),
+      },
+      'checkout',
+    )
   }
 
   private async get(path: string): Promise<unknown> {
-    return this.request(path, {
-      method: 'GET',
-      headers: this.authHeaders,
-    })
+    return this.request(
+      path,
+      {
+        method: 'GET',
+        headers: this.authHeaders,
+      },
+      'status',
+    )
   }
 
-  private async request(path: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<unknown> {
+  private async request(
+    path: string,
+    init: { method: string; headers: Record<string, string>; body?: string },
+    operation: ProviderOperation,
+  ): Promise<unknown> {
     let response
     try {
       response = await this.fetchImpl(TAP_BASE_URL + path, init)
@@ -670,7 +689,21 @@ class TapGateway implements PaymentGateway {
     }
 
     if (!response.ok) {
-      throw new GatewayError('Tap answered with status ' + String(response.status), response.status)
+      // Only the status of the answer and the code of the provider are kept:
+      // the body of a refusal is written by the provider and may carry the
+      // data of the customer of the payment.
+      const code = await readProviderCode(response)
+      // The kind of the failure is decided with the provider, the operation
+      // and the code of the answer: Tap answers 400 with the code 1101 when
+      // the secret key and the environment of the account do not match, and
+      // that is a fault of the connection, not a request the member of the
+      // company can correct.
+      const kind = classifyProviderFailure('tap', operation, response.status, code)
+      throw new GatewayError(
+        providerStatusFailureMessage('Tap', response.status, code),
+        response.status,
+        providerFailureCode(kind),
+      )
     }
 
     try {

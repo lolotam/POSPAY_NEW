@@ -1313,5 +1313,29 @@ describe('the card checkout of the platform with Tap (PGlite)', () => {
       expect(rows[0].status).toBe('pending')
       expect(rows[0].providerRef).toBeNull()
     })
+
+    it('applies the payment of a return url that carries tap_id', async () => {
+      const orderRef = await checkoutAndOrder()
+
+      const res = await returnGet(
+        new NextRequest(
+          'http://localhost/api/billing/return?orderRef=' + orderRef + '&tap_id=' + CHARGE_ID,
+        ),
+      )
+
+      expect(res.status).toBe(307)
+      const location = res.headers.get('location') ?? ''
+      expect(location).toContain('payment=success')
+      expect(location).toContain('orderRef=' + orderRef)
+
+      // Tap names the payment itself, not every attempt: the provider is
+      // asked by the reference of the row, and the parameter of the url
+      // changes nothing.
+      expect(providerCalls.some((url) => url.includes('/charges/' + CHARGE_ID))).toBe(true)
+
+      const rows = await testDb.select().from(schema.gatewayTransactions)
+      expect(rows[0].status).toBe('success')
+      expect(rows[0].providerRef).toBe(CHARGE_ID)
+    })
   })
 })

@@ -1102,12 +1102,15 @@ describe('the paid payment of a company (PGlite)', () => {
     expect(after.paymentId).toBeNull()
     expect(after.reviewReason).toBe(OTHER_OPEN_LINK_REVIEW_REASON)
 
-    // The link that is open waits for the customer, and it is not touched.
+    // The money of the customer was taken and is not settled: the sale may
+    // not be charged a second time, so the link that was open is suspended.
+    // The customer may still pay it, and that money waits for a person like
+    // the money of every late payment of a closed link.
     const [openAfter] = await testDb
       .select()
       .from(schema.gatewayTransactions)
       .where(eq(schema.gatewayTransactions.id, open.id))
-    expect(openAfter.status).toBe('pending')
+    expect(openAfter.status).toBe('cancelled')
     expect(openAfter.paymentId).toBeNull()
   })
 

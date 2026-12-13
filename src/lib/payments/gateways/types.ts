@@ -195,6 +195,18 @@ export interface GatewayCheckout {
    * the currency it asked for.
    */
   currency: string | null
+  /**
+   * The id of the session of the payment, when the provider names one.
+   *
+   * A provider that names every attempt with a reference of its own (UPayments)
+   * knows the payment of a session before any attempt exists: the session id
+   * is the reference the provider can be asked about, and the attempts are
+   * the attempts of that session.
+   *
+   * It is null when the provider names no session: the caller then asks the
+   * provider by the reference of the attempt, or by nothing at all.
+   */
+  providerSessionId?: string | null
 }
 
 /**
@@ -253,6 +265,19 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
   /** The provider's id for a dispute event (`Dispute.DisputeTransactionId`). */
   disputeId: string | null
   /**
+   * Whether the provider says that no further change of this payment will
+   * happen.
+   *
+   * A provider that names every attempt with a reference of its own
+   * (UPayments) tells the merchant when the payment link expired and no
+   * further attempt can be made: the flag is the end of the payment, and the
+   * link may be closed because the customer can no longer pay it.
+   *
+   * It is null when the provider names no such thing: nothing is closed on a
+   * guess.
+   */
+  terminal?: boolean | null
+  /**
    * The subset of `Data` fields covered by the webhook signature for this event type.
    *
    * Used for refund and dispute audit logs (`events` and `last_event`) so unsigned
@@ -273,7 +298,7 @@ export interface GatewayVerifiedEvent extends GatewayEventPeek {
  * that cannot look a payment up by our reference says so with a
  * `GatewayError` of the code `UNSUPPORTED_LOOKUP`.
  */
-export type GatewayStatusKey = 'providerRef' | 'orderRef'
+export type GatewayStatusKey = 'providerRef' | 'orderRef' | 'sessionRef'
 
 /** The status of a payment, read from the provider. */
 export interface GatewayStatusResult {
@@ -319,6 +344,15 @@ export interface GatewayStatusResult {
    * It is null when the provider names no time at all.
    */
   paidAt: Date | null
+  /**
+   * Whether the provider says that no further change of this payment will
+   * happen.
+   *
+   * It is null when the provider names no such thing: a payment that failed
+   * once may still be paid later on the same invoice, and a link is never
+   * closed on a guess.
+   */
+  terminal?: boolean | null
 }
 
 /**
@@ -438,6 +472,197 @@ export type GatewayFetch = (
 /** The default HTTP client: the platform fetch, wrapped in the connector's shape. */
 export const defaultGatewayFetch: GatewayFetch = (url, init) =>
   fetch(url, init as RequestInit) as unknown as Promise<GatewayHttpResponse>
+
+/**
+ * The code of a call the provider refused.
+ *
+ * A provider that answers 4xx, or that answers that it refused the request, has
+ * read the request and said no: the call reached the provider. A caller that
+ * answers "the provider could not be reached" for it tells the member of the
+ * company to try again, when the same request would be refused again.
+ */
+export const PROVIDER_REJECTED_CODE = 'PROVIDER_REJECTED'
+
+/**
+ * The HTTP statuses that mean the provider read the request and refused it in
+ * a way the caller can correct.
+ *
+ * A refusal is a request the caller can change and send again: a field the
+ * provider does not accept (400) or a request it cannot process (422). Every
+ * other answer is not a refusal of the request:
+ *
+ * - 401 and 403 are the keys or the rights of the integration: the caller has
+ *   nothing to correct in the request, the connection is wrong;
+ * - 404 and 409 say the provider does not know what was asked about;
+ * - 429 is the quota of the provider, which the caller has to wait out;
+ * - 5xx is the provider itself.
+ *
+ * Those are faults of the integration, so the caller answers "the provider
+ * could not be reached" for them and never asks a member of the company to
+ * change a request that was not refused.
+ */
+export const CORRECTABLE_REJECTION_STATUSES: readonly number[] = [400, 422]
+
+/**
+ * The code of a refusal, from the status the provider answered with.
+ *
+ * It is the generic rule, and it is not the rule of a provider: a provider
+ * that answers 400 with a code that names a fault of its own integration has
+ * not refused the request. The connectors classify the failure with
+ * `classifyProviderFailure` (`provider-failure.ts`), which knows the
+ * provider, the operation and the code of the answer.
+ */
+export function rejectionCodeForStatus(status: number): string | undefined {
+  return CORRECTABLE_REJECTION_STATUSES.includes(status) ? PROVIDER_REJECTED_CODE : undefined
+}
+
+/**
+ * The code of a reference the provider does not know.
+ *
+ * The provider was reached and it read what it was asked: the reference of
+ * the payment is not one of its own. The caller can correct it (it is the
+ * reference a visitor typed, or the reference of the row), so the answer is
+ * a 4xx and never "the provider could not be reached".
+ */
+export const PROVIDER_REFERENCE_NOT_FOUND_CODE = 'PROVIDER_REFERENCE_NOT_FOUND'
+
+/**
+ * The shape a code of a provider has: a short token, never a sentence.
+ *
+ * A code is what is kept of the answer of a provider. The text it writes in
+ * its own words is never kept: it may name the customer of the payment, and
+ * the log of an error may be read by the analysis of the product.
+ */
+const PROVIDER_CODE_SHAPE = /^[A-Za-z0-9_.:-]{1,40}$/
+
+/**
+ * The fields a provider writes its own code of a refusal in.
+ *
+ * A dotted path reads an object and an index of an array. Only the code is
+ * read: the description beside it is the text of the provider and is never
+ * read at all.
+ */
+const PROVIDER_CODE_PATHS: readonly string[] = [
+  'code',
+  'error_code',
+  'errorCode',
+  'error.code',
+  'errors.0.code',
+  'errors.0.ErrorCode',
+  'ValidationErrors.0.ErrorCode',
+]
+
+/** Reads a dotted path out of a parsed answer of a provider. */
+function codeAtPath(root: unknown, path: string): unknown {
+  let current: unknown = root
+  for (const segment of path.split('.')) {
+    if (current === null || typeof current !== 'object') return undefined
+    current = (current as Record<string, unknown>)[segment]
+  }
+  return current
+}
+
+/**
+ * The code of a refusal, out of the parsed body of the answer of a provider.
+ *
+ * It is null when the body carries no code in a field that is read, or when
+ * the value is not a code at all: a text that is not a short token may be a
+ * sentence of the provider, and it is never kept.
+ */
+export function findProviderCode(payload: unknown): string | null {
+  for (const path of PROVIDER_CODE_PATHS) {
+    const value = codeAtPath(payload, path)
+    if (typeof value !== 'string' && typeof value !== 'number') continue
+    const text = String(value).trim()
+    if (PROVIDER_CODE_SHAPE.test(text)) return text
+  }
+  return null
+}
+
+/**
+ * The code of a refusal, read from the answer of a provider.
+ *
+ * Nothing else of the body is kept: the body of a provider is written by the
+ * provider, and it may carry the data of the customer of the payment.
+ */
+export async function readProviderCode(response: GatewayHttpResponse): Promise<string | null> {
+  let text: string
+  try {
+    text = (await response.text()).trim()
+  } catch {
+    return null
+  }
+  if (text === '') return null
+
+  try {
+    return findProviderCode(JSON.parse(text))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The message of a call the provider answered with a status it does not
+ * accept.
+ *
+ * It names the status of the answer and the code of the provider, and nothing
+ * else: the words of the provider are never written in it.
+ */
+export function providerStatusFailureMessage(
+  provider: string,
+  status: number,
+  code: string | null,
+): string {
+  return (
+    provider +
+    ' answered with status ' +
+    String(status) +
+    (code === null ? '' : ' (provider code ' + code + ')')
+  )
+}
+
+/**
+ * The message of a request the provider read and refused inside an answer
+ * that carried no status of its own.
+ *
+ * It names the code of the provider when the answer carries one, and never
+ * the message the provider wrote in its own words.
+ */
+export function providerRefusalMessage(
+  provider: string,
+  code: string | null,
+  what = 'the request',
+): string {
+  return provider + ' refused ' + what + (code === null ? '' : ' (provider code ' + code + ')')
+}
+
+/**
+ * Whether a failed call is the provider refusing the request.
+ *
+ * A call that never arrived (a network failure, a deadline) is not a refusal,
+ * and neither is an answer of the provider that nobody can use. An answer the
+ * provider gave about itself (its keys, its quota, its own failure) is not a
+ * refusal of the request either: the caller has nothing to correct.
+ */
+export function isProviderRejection(error: unknown): boolean {
+  if (!(error instanceof GatewayError)) return false
+  // Only the connector decides: it is the one that knows the provider, the
+  // operation and the code of the answer. A status of 400 or 422 on its own
+  // says nothing: a provider that answers 400 with a code that names a fault
+  // of its own integration (the secret key and the environment of Tap do not
+  // match, for instance) has not refused the request, and a caller that
+  // answers "the provider rejected the request" for it sends the member of
+  // the company after a request that will be refused again.
+  return error.code === PROVIDER_REJECTED_CODE
+}
+
+/**
+ * Whether a failed call was about a reference the provider does not know.
+ */
+export function isProviderReferenceNotFound(error: unknown): boolean {
+  if (!(error instanceof GatewayError)) return false
+  return error.code === PROVIDER_REFERENCE_NOT_FOUND_CODE
+}
 
 /** A gateway call that failed: the provider refused, or answered something unusable. */
 export class GatewayError extends Error {

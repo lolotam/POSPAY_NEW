@@ -13,6 +13,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { appendedEvents, lastEventValue } from './events'
+import { lockSaleForPayment } from './sale-lock'
 import {
   providerTraits,
   type GatewayProvider,
@@ -30,12 +31,14 @@ import {
  * apart.
  *
  * The lock order of the billing paths is
- *   gateway_transactions -> sales -> customers -> payments
- * (the whole order is in `src/lib/billing/lock-order.ts`): the row of the link
- * is locked first, then the sale, then the customer (when it is touched),
- * then the payment. The path that deletes a company locks the rows of the
- * gateway before the rows of the sales, and two paths that take two of the
- * same locks in a different order can deadlock.
+ *   the lock of the sale -> gateway_transactions -> sales -> customers -> payments
+ * (the order of the tables is in `src/lib/billing/lock-order.ts`): the lock of
+ * the sale comes first, so the path that creates a link of the sale and this
+ * path never read and write the money of the sale at the same time; then the
+ * row of the link is locked, then the sale, then the customer (when it is
+ * touched), then the payment. The path that deletes a company locks the rows
+ * of the gateway before the rows of the sales, and two paths that take two of
+ * the same locks in a different order can deadlock.
  *
  * The state of a row only ever changes here: from the signed webhook of the
  * provider, or from the check of the status that a member of the company
@@ -173,6 +176,14 @@ export async function applyTenantSalePayment(
 
   try {
     outcome = await withTenantTransaction(context, async (tx) => {
+    // The lock of the sale comes before every row lock of this transaction:
+    // the path that creates a link of this sale takes the same lock, so the
+    // money that is still due is never read while a payment of the sale is
+    // being applied.
+    if (row.saleId) {
+      await lockSaleForPayment(tx, tenantId, row.saleId)
+    }
+
     // The row of the link comes first: it is the row that every other write
     // of this transaction belongs to.
     const [locked] = await tx
@@ -218,7 +229,7 @@ export async function applyTenantSalePayment(
     const saleId = locked.saleId
     if (!saleId) {
       const reason = 'The row of the payment names no sale'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -253,7 +264,7 @@ export async function applyTenantSalePayment(
     // row waits for a person instead of being swallowed.
     if (locked.status === 'cancelled') {
       const reason = CLOSED_LINK_REVIEW_REASON
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -264,7 +275,7 @@ export async function applyTenantSalePayment(
     if (locked.status !== 'pending') {
       if (await otherOpenLinkExists(tx, tenantId, saleId, locked.id)) {
         const reason = OTHER_OPEN_LINK_REVIEW_REASON
-        await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+        await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
         return { kind: 'needs_review' as const, reason }
       }
     }
@@ -277,7 +288,7 @@ export async function applyTenantSalePayment(
 
     if (!sale) {
       const reason = 'The sale of the payment is gone'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -291,7 +302,7 @@ export async function applyTenantSalePayment(
 
     if (sale.status === 'void' || sale.isReturn) {
       const reason = 'The sale of the payment was voided'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -301,7 +312,7 @@ export async function applyTenantSalePayment(
     // caller carried: the row is the authority on what was paid.
     if (locked.currency !== currency) {
       const reason = 'The currency of the payment is not the currency of the company'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -325,7 +336,7 @@ export async function applyTenantSalePayment(
     // applied: no payment row, no credit of the customer.
     if (compareMoney(outstanding, '0', currency) <= 0) {
       const reason = 'The sale was already paid in full'
-      await markTenantRow(tx, locked, event, 'duplicate', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'duplicate', reason, status.providerRef)
       return { kind: 'duplicate' as const }
     }
 
@@ -333,7 +344,7 @@ export async function applyTenantSalePayment(
     // came first. The money is taken, so it waits for a person.
     if (compareMoney(locked.amount, outstanding, currency) > 0) {
       const reason = 'The payment is more than what was due on the sale'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       return { kind: 'needs_review' as const, reason }
     }
 
@@ -403,7 +414,7 @@ export async function applyTenantSalePayment(
     } catch (error) {
       const reason =
         error instanceof Error ? error.message : 'The payment could not be applied to the sale'
-      await markTenantRow(tx, locked, event, 'needs_review', reason, status.providerRef)
+      await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
       logError(
         'api/payments/webhook',
         new Error('The payment of order ' + row.orderRef + ' needs a review: ' + reason),
@@ -547,7 +558,10 @@ async function markTenantRow(
     id: string
     provider: GatewayProvider
     providerRef: string | null
+    saleId: string | null
   },
+  tenantId: string,
+  context: TenantContext,
   event: GatewayVerifiedEvent | null,
   target: 'needs_review' | 'duplicate',
   reason: string,
@@ -582,6 +596,64 @@ async function markTenantRow(
           'refunded',
           'charged_back',
         ]),
+      ),
+    )
+
+  // The money of the customer was taken and is not settled on the sale: the
+  // sale may not be charged a second time, so the other links of the sale
+  // are suspended. A link that is still open would take the money of the
+  // customer again while a person has not settled the first payment.
+  //
+  // The transaction holds the lock of the sale, and the path that issues a
+  // link of the sale takes the very same lock: the link is never open
+  // beside a link whose money is waiting for a person.
+  if (row.saleId) {
+    await suspendOtherOpenLinks(tx, tenantId, row.saleId, row.id, context)
+  }
+}
+
+/**
+ * Suspends the other open links of a sale.
+ *
+ * One sale is paid once: while the money of a link of the sale is taken and
+ * is not settled, no other link of that sale may stay open.
+ *
+ * The links are closed, never deleted: the customer may still pay one of
+ * them, and that money waits for a person like the money of every late
+ * payment of a closed link.
+ */
+export async function suspendOtherOpenLinks(
+  tx: TxHandle,
+  tenantId: string,
+  saleId: string,
+  rowId: string,
+  context: TenantContext,
+): Promise<void> {
+  // The parent row is the sale: its branch is read in the same transaction
+  // and checked against the scope of the person that asks (station 1.9). A
+  // sale the person may not see carries no link of theirs either.
+  const [sale] = await tx
+    .select({ branchId: sales.branchId })
+    .from(sales)
+    .where(and(eq(sales.id, saleId), eq(sales.tenantId, tenantId)))
+    .limit(1)
+
+  if (!sale) return
+
+  if (!isSystemTenant(context)) {
+    requireBranchAccess(scopeOf(context), sale.branchId)
+  }
+
+  await tx
+    .update(gatewayTransactions)
+    .set({ status: 'cancelled', updatedAt: new Date() })
+    .where(
+      and(
+        eq(gatewayTransactions.tenantId, tenantId),
+        eq(gatewayTransactions.ownerScope, 'tenant'),
+        eq(gatewayTransactions.saleId, saleId),
+        eq(gatewayTransactions.status, 'pending'),
+        ne(gatewayTransactions.id, rowId),
       ),
     )
 }

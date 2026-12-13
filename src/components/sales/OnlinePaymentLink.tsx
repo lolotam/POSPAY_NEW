@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
+import { Checkbox } from '@ui-sdk/react/checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import {
@@ -15,6 +16,7 @@ import {
 } from '@ui-sdk/react/select'
 import { Copy, Link2, RefreshCw } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { isCustomerEmail } from '@/lib/payments/gateways/customer-requirements'
 
 /**
  * The online payment link of a sale.
@@ -34,6 +36,8 @@ interface ProviderOption {
   provider: string
   label: string
   configured: boolean
+  /** The fields of the customer the provider requires at a checkout. */
+  requiredCustomerFields?: string[]
 }
 
 interface LinkRow {
@@ -77,6 +81,14 @@ export function OnlinePaymentLink({
   // ask about one row and not about the other ones.
   const [checkingLinkId, setCheckingLinkId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Whether the customer of the sale already carries an email. The address
+  // itself never comes to the screen: only the fact that it is missing does.
+  const [customerHasEmail, setCustomerHasEmail] = useState(true)
+  const [customerEmail, setCustomerEmail] = useState('')
+  const [saveEmail, setSaveEmail] = useState(false)
+  // The server refused a link because the customer carries no email: the
+  // field is shown even when the screen was built before that was known.
+  const [serverNeedsEmail, setServerNeedsEmail] = useState(false)
 
   // The words of the screen for the state of a link. The states the provider
   // knows are the ones that are named; a state nobody knows is shown as it
@@ -100,6 +112,7 @@ export function OnlinePaymentLink({
       setProviders(data.providers ?? [])
       setLink(data.link ?? null)
       setReview(data.review ?? [])
+      setCustomerHasEmail(data.customer?.hasEmail ?? false)
       setProvider((current) => {
         if (current) return current
         const usable = (data.providers ?? []).find((p: ProviderOption) => p.configured)
@@ -118,13 +131,27 @@ export function OnlinePaymentLink({
 
   const usable = providers.filter((entry) => entry.configured)
 
+  /** The name of a provider, as the screen shows it. */
+  function providerLabel(provider: string | undefined): string {
+    if (!provider) return ''
+    return providers.find((entry) => entry.provider === provider)?.label ?? provider
+  }
+
+  const selectedProvider = usable.find((entry) => entry.provider === provider)
+
+  // A provider that requires the email of the customer cannot start a link for
+  // a customer that carries none: the member of the company types it here.
+  const showEmailField =
+    serverNeedsEmail ||
+    ((selectedProvider?.requiredCustomerFields ?? []).includes('email') && !customerHasEmail)
+
   /**
    * The words of a refusal, decided by the stable code of the answer and not by
    * the sentence the server wrote for a log: the screen says the same thing in
    * Arabic and in English, whatever language the server answered in.
    */
   function messageForError(
-    payload: { code?: string; outstanding?: string } | null,
+    payload: { code?: string; outstanding?: string; field?: string; provider?: string } | null,
     fallback: string,
   ): string {
     switch (payload?.code) {
@@ -144,6 +171,18 @@ export function OnlinePaymentLink({
         return t('onlinePayment.errors.currencyMismatch')
       case 'PAYMENT_LINK_CLOSED':
         return t('onlinePayment.errors.linkClosed')
+      case 'CUSTOMER_FIELD_REQUIRED':
+        return payload?.field === 'name'
+          ? t('onlinePayment.errors.customerNameRequired', {
+              provider: providerLabel(payload?.provider),
+            })
+          : t('onlinePayment.errors.customerEmailRequired', {
+              provider: providerLabel(payload?.provider),
+            })
+      case 'INVALID_CUSTOMER_EMAIL':
+        return t('onlinePayment.errors.invalidCustomerEmail')
+      case 'PROVIDER_REJECTED':
+        return t('onlinePayment.errors.providerRejected')
       default:
         return fallback
     }
@@ -151,20 +190,53 @@ export function OnlinePaymentLink({
 
   async function createLink() {
     if (!provider) return
+
+    // The provider requires an email and the customer carries none: the link
+    // is not sent with an empty field, the member of the company is told what
+    // to type.
+    const typedEmail = customerEmail.trim()
+    if (showEmailField) {
+      if (typedEmail === '') {
+        setError(
+          t('onlinePayment.errors.customerEmailRequired', {
+            provider: selectedProvider?.label ?? provider,
+          }),
+        )
+        return
+      }
+      if (!isCustomerEmail(typedEmail)) {
+        setError(t('onlinePayment.errors.invalidCustomerEmail'))
+        return
+      }
+    }
+
     setBusy('create')
     setError(null)
     try {
       const res = await fetch(`/api/sales/${saleId}/payment-link`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, ...(amount.trim() ? { amount: amount.trim() } : {}) }),
+        body: JSON.stringify({
+          provider,
+          ...(amount.trim() ? { amount: amount.trim() } : {}),
+          ...(showEmailField
+            ? { customerEmail: typedEmail, saveCustomerEmail: saveEmail }
+            : {}),
+        }),
       })
       const payload = await res.json().catch(() => null)
       if (!res.ok) {
         setError(messageForError(payload, t('onlinePayment.createFailed')))
+        // The server asked for an email the screen did not know was missing.
+        if (payload?.code === 'CUSTOMER_FIELD_REQUIRED' && payload?.field === 'email') {
+          setServerNeedsEmail(true)
+        }
         if (payload?.code === 'PAYMENT_IN_PROGRESS') await load()
         return
       }
+      setServerNeedsEmail(false)
+      setCustomerEmail('')
+      setSaveEmail(false)
       toast.success(t('onlinePayment.linkReady'))
       await load()
     } catch {
@@ -269,6 +341,35 @@ export function OnlinePaymentLink({
             </Field>
           </div>
         )}
+
+        {showEmailField ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel>{t('onlinePayment.customerEmailLabel')}</FieldLabel>
+              <Input
+                type="email"
+                value={customerEmail}
+                onChange={(event) => setCustomerEmail(event.target.value)}
+                placeholder={t('onlinePayment.customerEmailPlaceholder')}
+                className="min-h-[44px] w-full rounded border border-pp-border-strong bg-pp-surface px-2.5 text-sm text-pp-fg"
+              />
+              <FieldDescription>
+                {t('onlinePayment.customerEmailDescription', {
+                  provider: selectedProvider?.label ?? provider,
+                })}
+              </FieldDescription>
+              <FieldError />
+            </Field>
+
+            <label className="flex min-h-[44px] items-center gap-2 text-sm text-pp-fg">
+              <Checkbox
+                checked={saveEmail}
+                onCheckedChange={(next) => setSaveEmail(next === true)}
+              />
+              {t('onlinePayment.saveEmailToCustomer')}
+            </label>
+          </div>
+        ) : null}
 
         {error ? (
           <p role="alert" className="text-pp-sm text-pp-danger">

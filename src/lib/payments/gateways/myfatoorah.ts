@@ -15,7 +15,17 @@ import {
   type GatewayVerifiedEvent,
   type GatewayWebhookHeaders,
   type PaymentGateway,
+  PROVIDER_REJECTED_CODE,
+  findProviderCode,
+  providerRefusalMessage,
+  providerStatusFailureMessage,
+  readProviderCode,
 } from './types'
+import {
+  classifyProviderFailure,
+  providerFailureCode,
+  type ProviderOperation,
+} from './provider-failure'
 
 /**
  * The MyFatoorah API v2 connector.
@@ -491,7 +501,7 @@ class MyfatoorahGateway implements PaymentGateway {
     }
     if (mobile) body.CustomerMobile = mobile
 
-    const payload = await this.post('/SendPayment', body)
+    const payload = await this.post('/SendPayment', body, 'checkout')
     const data = payloadData(payload)
 
     // The invoice id comes back as a number; it is stored as text.
@@ -573,10 +583,14 @@ class MyfatoorahGateway implements PaymentGateway {
   ): Promise<GatewayStatusResult> {
     // The key of this layer maps to the key the provider knows: the id of
     // the invoice, or the reference we sent with it.
-    const payload = await this.post('/GetPaymentStatus', {
-      Key: reference,
-      KeyType: keyType === 'orderRef' ? 'CustomerReference' : 'InvoiceId',
-    })
+    const payload = await this.post(
+      '/GetPaymentStatus',
+      {
+        Key: reference,
+        KeyType: keyType === 'orderRef' ? 'CustomerReference' : 'InvoiceId',
+      },
+      'status',
+    )
     const data = payloadData(payload)
 
     const invoiceStatus =
@@ -647,10 +661,14 @@ class MyfatoorahGateway implements PaymentGateway {
    * its own.
    */
   async fetchRefundStatus(invoiceReference: string): Promise<GatewayRefundInfo[]> {
-    const payload = await this.post('/GetRefundStatus', {
-      Key: invoiceReference,
-      KeyType: 'InvoiceId',
-    })
+    const payload = await this.post(
+      '/GetRefundStatus',
+      {
+        Key: invoiceReference,
+        KeyType: 'InvoiceId',
+      },
+      'status',
+    )
     const data = payloadData(payload)
     const list = Array.isArray(data.RefundStatusResult) ? data.RefundStatusResult : []
 
@@ -663,7 +681,11 @@ class MyfatoorahGateway implements PaymentGateway {
       }))
   }
 
-  private async post(path: string, body: unknown): Promise<unknown> {
+  private async post(
+    path: string,
+    body: unknown,
+    operation: ProviderOperation,
+  ): Promise<unknown> {
     let response
     try {
       response = await this.fetchImpl(this.baseUrl + path, {
@@ -679,9 +701,23 @@ class MyfatoorahGateway implements PaymentGateway {
     }
 
     if (!response.ok) {
-      throw new GatewayError(
-        'MyFatoorah answered with status ' + String(response.status),
+      // Only the status of the answer and the code of the provider are kept:
+      // the body of a refusal is written by the provider and may carry the
+      // data of the customer of the payment.
+      const code = await readProviderCode(response)
+      // The kind of the failure is decided with the provider, the operation
+      // and the code of the answer: a fault of the provider is a 502, and
+      // only a refusal of the request is a 4xx.
+      const kind = classifyProviderFailure(
+        'myfatoorah',
+        operation,
         response.status,
+        code,
+      )
+      throw new GatewayError(
+        providerStatusFailureMessage('MyFatoorah', response.status, code),
+        response.status,
+        providerFailureCode(kind),
       )
     }
 
@@ -696,8 +732,14 @@ class MyfatoorahGateway implements PaymentGateway {
     if (payload && typeof payload === 'object') {
       const envelope = payload as Record<string, unknown>
       if (envelope.IsSuccess === false) {
-        const message = typeof envelope.Message === 'string' ? envelope.Message : 'unknown error'
-        throw new GatewayError('MyFatoorah refused the request: ' + message)
+        // The provider read the request and said no: the call reached it. Only
+        // the code of the provider is kept; the message it wrote in its own
+        // words is never kept.
+        throw new GatewayError(
+          providerRefusalMessage('MyFatoorah', findProviderCode(envelope)),
+          undefined,
+          PROVIDER_REJECTED_CODE,
+        )
       }
     }
 

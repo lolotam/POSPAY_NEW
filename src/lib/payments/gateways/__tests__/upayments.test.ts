@@ -7,6 +7,7 @@ import {
   readUpaymentsMoment,
 } from '../upayments'
 import { toMinor } from '@/lib/money'
+import { isProviderRejection } from '../types'
 import type {
   GatewayConnection,
   GatewayFetch,
@@ -816,15 +817,20 @@ describe('the UPayments connector (unit)', () => {
       await expect(gateway.fetchStatus(TRACK_ID)).rejects.toThrow(/refused/i)
     })
 
-    it('refuses a status answer that names no success at all', async () => {
+    it('refuses a status answer that names no success at all, without calling it a rejection', async () => {
       const gateway = createUpaymentsGateway(
         CONNECTION,
         recordingFetch([{ message: 'Payment status', data: {} }], []),
       )
 
-      // The provider answers with a success or with a refusal: an answer
-      // that says neither is no answer at all.
-      await expect(gateway.fetchStatus(TRACK_ID)).rejects.toThrow(/refused/i)
+      // The provider answers with a success or with a refusal: an answer that
+      // says neither is no answer at all. It is not a refusal the caller
+      // could correct either: there is nothing in the request to change, so
+      // the caller answers that the provider could not be reached.
+      const failure = await gateway.fetchStatus(TRACK_ID).catch((error: unknown) => error)
+
+      expect(String((failure as Error).message)).toMatch(/without saying whether it was accepted/i)
+      expect(isProviderRejection(failure)).toBe(false)
     })
 
     it('refuses a status answer that names no order of ours', async () => {

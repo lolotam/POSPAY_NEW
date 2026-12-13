@@ -37,6 +37,10 @@
     "linkReady": "The payment link is ready",
     "createFailed": "The payment link could not be created",
     "providerUnreachable": "The provider could not be asked",
+    "customerEmailLabel": "Customer email",
+    "customerEmailDescription": "{provider} needs the customer's email to create the payment link.",
+    "customerEmailPlaceholder": "name@example.com",
+    "saveEmailToCustomer": "Save this email to the customer",
     "errors": {
       "amountOverOutstanding": "Maximum payment is {amount}.",
       "saleNotPayable": "This invoice cannot receive an online payment.",
@@ -44,7 +48,11 @@
       "paymentInProgress": "This invoice already has an open payment link.",
       "connectorNotReady": "This payment provider is not connected for this company.",
       "currencyMismatch": "The currency of the provider is not the currency of the company.",
-      "linkClosed": "This payment link was closed while it was being created."
+      "linkClosed": "This payment link was closed while it was being created.",
+      "customerEmailRequired": "Add the customer's email to send a {provider} payment link",
+      "customerNameRequired": "Add the customer's name to send a {provider} payment link",
+      "invalidCustomerEmail": "Enter a valid email address for the customer.",
+      "providerRejected": "The payment provider rejected the request."
     },
     "reviewTitle": "Payments that wait for a person",
     "status": {
