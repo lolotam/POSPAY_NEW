@@ -228,7 +228,8 @@
       "CHANGE_EXCEEDS_CASH": "The change is larger than the cash that was handed over.",
       "ZERO_BILL_TENDER": "A bill of zero takes no payment.",
       "INSUFFICIENT_PERMISSIONS": "You do not have the permission to collect money on an invoice.",
-      "INVOICE_STILL_OWES": "This invoice still owes money. Settle it before the table is closed."
+      "INVOICE_STILL_OWES": "This invoice still owes money. Settle it before the table is closed.",
+      "INVOICE_NOT_OWING": "This invoice owes nothing, so no payment is taken from it."
     }
   }
 }

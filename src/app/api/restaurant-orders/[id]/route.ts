@@ -108,7 +108,27 @@ export async function GET(
       // table. A table that was completed on the account of a customer keeps
       // its balance here, and the cashier collects it from the drawer.
       let outstanding: string | null = null
-      const linkedSale = visibleOrder.sale ?? null
+      //
+      // The invoice of the table is the one the order points at (saleId), or
+      // the one the POS wrote for it (restaurantOrderId): the completion of
+      // the order writes the link of the order, and it may never have run
+      // (the follow-up of the POS failed), so the order can stay CLOSED with
+      // an invoice that was issued and paid in part. The lookup is the one of
+      // the settle (the PUT below), so the drawer and the settle always read
+      // the invoice of the same table.
+      let linkedSale: { id: string; total: string } | null = visibleOrder.sale ?? null
+      if (!linkedSale) {
+        const [invoiceOfTheOrder] = await db
+          .select({ id: sales.id, total: sales.total })
+          .from(sales)
+          .where(and(
+            eq(sales.tenantId, session.user.tenantId),
+            eq(sales.restaurantOrderId, id),
+            ne(sales.status, 'void'),
+          ))
+          .limit(1)
+        linkedSale = invoiceOfTheOrder ?? null
+      }
       if (linkedSale) {
         const currency = await getTenantCurrency(db, session.user.tenantId).catch(
           () => DEFAULT_CURRENCY_CODE,
@@ -393,6 +413,7 @@ export async function PUT(
         // restaurant may not collect the money of a table.
         const collectTheBalanceOfTheInvoice = async (
           invoice: LinkedInvoice | null,
+          options?: { refuseTenderWhenNothingIsOwed?: boolean },
         ): Promise<void> => {
           if (!invoice) return
           if (requirePermission(session, 'createSales')) {
@@ -416,6 +437,7 @@ export async function PUT(
             shiftCheck: invoiceShiftCheck,
             shiftId: invoiceShiftCheck?.ok ? invoiceShiftCheck.shiftId : reservedShiftId,
             scope: scopeOf(session),
+            refuseTenderWhenNothingIsOwed: options?.refuseTenderWhenNothingIsOwed ?? false,
           })
         }
 
@@ -501,7 +523,13 @@ export async function PUT(
         // money is collected.
         if (currentOrder.status === 'completed' && status === 'completed') {
           if (requestedTenders) {
-            await collectTheBalanceOfTheInvoice(existingOrderSale)
+            // The replay of a settle that was already applied: the invoice
+            // owes nothing any more, and the request is answered instead of
+            // being refused. A collection that hands money for an invoice
+            // that owes nothing is refused by the completion below.
+            await collectTheBalanceOfTheInvoice(existingOrderSale, {
+              refuseTenderWhenNothingIsOwed: false,
+            })
           }
           return currentOrder
         }
@@ -673,7 +701,14 @@ export async function PUT(
               // tenders the cashier chose were never recorded, the money
               // never reached a drawer, and the order left the check of the
               // open table bills as if it were paid.
-              await collectTheBalanceOfTheInvoice(existingOrderSale)
+              //
+              // This is the COMPLETION of the table, and not a replay of it:
+              // a settle that hands money for an invoice that owes nothing
+              // is refused (INVOICE_NOT_OWING), because that money would
+              // never be recorded on the invoice.
+              await collectTheBalanceOfTheInvoice(existingOrderSale, {
+                refuseTenderWhenNothingIsOwed: true,
+              })
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
               //
@@ -1274,6 +1309,16 @@ export async function PUT(
       return NextResponse.json({
         error: 'This invoice still owes money. Settle the invoice before the table is closed.',
         code: 'INVOICE_STILL_OWES',
+      }, { status: 409 })
+    }
+    // B9: the invoice of the table is paid in full and the settle hands money
+    // for it: the money the guest handed over would never be recorded on the
+    // invoice, and the drawer of the shift would never see it. Nothing was
+    // written: the whole transaction rolled back with the refusal.
+    if (message.startsWith('INVOICE_NOT_OWING')) {
+      return NextResponse.json({
+        error: 'This invoice owes nothing. No payment is taken for it.',
+        code: 'INVOICE_NOT_OWING',
       }, { status: 409 })
     }
     // Fix round 3 (HIGH-4): the collection of the money of an invoice asks

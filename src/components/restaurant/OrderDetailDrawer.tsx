@@ -338,8 +338,15 @@ export function OrderDetailDrawer({
   // The money is compared as the exact text of the currency, never as a float.
   const hasOutstanding =
     !!outstandingText && compareMoney(outstandingText, '0', currency) > 0
+  // The order carries the balance of its invoice when it has one: the server
+  // sends the outstanding only when the table has an invoice. The bill the
+  // drawer settles is that balance, whatever the status of the order is: a
+  // table that stays CLOSED after its invoice was issued and paid in part
+  // still owes the rest of its money, and the total of the table is money
+  // that was already collected.
+  const hasLinkedInvoice = outstandingText !== null
   const isCompletedWithBalance = order?.status === 'completed' && hasOutstanding
-  const settleTotal = isCompletedWithBalance
+  const settleTotal = hasLinkedInvoice
     ? (outstandingText as string)
     : (order?.total ?? '0')
 

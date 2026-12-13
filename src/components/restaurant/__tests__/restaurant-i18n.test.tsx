@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -125,6 +125,22 @@ function renderDrawer(locale: 'en' | 'ar') {
   )
 }
 
+/**
+ * The bill of the settle dialog: the part of the screen that holds its
+ * title and its confirm button. It is the dialog itself and not the drawer
+ * behind it, which is a dialog too.
+ */
+function billOfTheSettleDialog(): HTMLElement {
+  const title = screen.getByText('Settle the bill')
+  const confirm = screen.getByRole('button', { name: 'Confirm payment' })
+  let node: HTMLElement | null = title
+  while (node) {
+    if (node.contains(confirm)) return node
+    node = node.parentElement
+  }
+  throw new Error('The settle dialog is not on the screen')
+}
+
 describe('restaurant namespace — order detail drawer', () => {
   it('translates the order status, order type and actions in Arabic', async () => {
     renderDrawer('ar')
@@ -248,6 +264,52 @@ describe('restaurant namespace — order detail drawer', () => {
       const body = JSON.parse(String((call as [string, RequestInit])[1].body))
       expect(body.status).toBe('completed')
       // The balance is what the drawer collects, not the total of the table.
+      expect(body.payments).toEqual([{ method: 'cash', amount: '4.250' }])
+    })
+  })
+
+  // B9 (R2 HIGH-1): a table that stays CLOSED after its invoice was issued
+  // and paid in part still owes the rest of its money. The bill of the
+  // drawer is the balance of that invoice, never the total of the table.
+  it('settles the balance of a closed table that has an invoice, not its total', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/api/restaurant-orders/order-1')) {
+        return {
+          ok: true,
+          json: async () => ({ ...ORDER, status: 'closed', outstanding: '4.250' }),
+        }
+      }
+      if (url.includes('/api/items')) {
+        return { ok: true, json: async () => ({ data: MENU_ITEMS }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+
+    renderDrawer('en')
+
+    expect(await screen.findByText('Closed')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Complete Order' }))
+
+    // The bill of the dialog is the balance of the invoice of the table, and
+    // not the total of the table.
+    const bill = billOfTheSettleDialog()
+    expect(within(bill).getByText('4.250')).toBeInTheDocument()
+    expect(within(bill).queryByText('7.000')).toBeNull()
+    // The tender the cashier confirms is the balance, too.
+    expect(screen.getByDisplayValue('4.250')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Confirm payment' }))
+
+    await waitFor(() => {
+      const call = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/api/restaurant-orders/order-1') && init?.method === 'PUT',
+      )
+      expect(call).toBeDefined()
+      const body = JSON.parse(String((call as [string, RequestInit])[1].body))
+      expect(body.status).toBe('completed')
       expect(body.payments).toEqual([{ method: 'cash', amount: '4.250' }])
     })
   })

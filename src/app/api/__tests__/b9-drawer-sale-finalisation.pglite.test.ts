@@ -117,7 +117,7 @@ import * as schema from '@/lib/db/schema'
 import { POST as createSale } from '@/app/api/sales/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as collectOnInvoice } from '@/app/api/sales/[id]/payments/route'
-import { PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
+import { GET as getRestaurantOrder, PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
 import { POST as cancelPaymentEntry } from '@/app/api/accounting/payment-entries/[id]/cancel/route'
 import { loadOpenTableBills } from '@/lib/pos/open-table-bills'
 import { LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
@@ -1856,5 +1856,154 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
       .from(schema.sales)
       .where(eq(schema.sales.tenantId, TENANT_ID))
     expect(sales).toHaveLength(1)
+  })
+
+  // ── A closed table that has an invoice (R2 HIGH-1) ──────────────────────
+
+  /**
+   * A table that stays CLOSED after its invoice was issued and paid in part.
+   *
+   * The POS wrote the invoice of the table and linked it to the order; the
+   * follow-up of the POS (the completion of the order) never ran, so the
+   * order is still closed. The accounting paid 3.000 of the invoice of
+   * 7.000: the table owes 4.000, and that balance is what the drawer of the
+   * table settles.
+   */
+  async function insertClosedTableWithPartlyPaidInvoice() {
+    await insertDrawerOrder({ orderNo: 'RO-CLOSED-1' })
+    const invoice = await invoiceTableAtPos([])
+    await payPartOfInvoiceWithPaymentEntry(invoice.id, '3.000')
+    return invoice
+  }
+
+  it('answers the balance of a closed table that has an invoice (GET)', async () => {
+    await insertClosedTableWithPartlyPaidInvoice()
+
+    const response = await getRestaurantOrder(
+      new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`),
+      { params: Promise.resolve({ id: ORDER_ID }) },
+    )
+    expect(response.status).toBe(200)
+
+    const body = await response.json()
+    expect(body.status).toBe('closed')
+    // The invoice owes 4.000, and not the 7.000 of the table.
+    expect(body.outstanding).toBe('4.000')
+  })
+
+  it('answers the balance of a closed table even when the order does not point at its invoice (GET)', async () => {
+    const invoice = await insertClosedTableWithPartlyPaidInvoice()
+
+    // The completion of the order never ran: the link of the order is not
+    // written. The invoice of the table is still its invoice.
+    await db.update(schema.restaurantOrders)
+      .set({ saleId: null })
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+
+    const response = await getRestaurantOrder(
+      new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`),
+      { params: Promise.resolve({ id: ORDER_ID }) },
+    )
+    expect(response.status).toBe(200)
+
+    const body = await response.json()
+    expect(body.outstanding).toBe('4.000')
+
+    // The invoice the settle collects is the same one.
+    const [sale] = await db
+      .select({ id: schema.sales.id })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.id).toBe(invoice.id)
+  })
+
+  it('refuses a settle that collects more than the balance of the invoice of a closed table', async () => {
+    const invoice = await insertClosedTableWithPartlyPaidInvoice()
+
+    // The cashier hands the whole total of the table on a card: the invoice
+    // owes 4.000, so the collection is refused and nothing is written.
+    const response = await completeOrderInDrawer([{ method: 'card', amount: TOTAL }])
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('TENDER_OVER_TENDER')
+
+    // Nothing was written: the invoice still owes its balance and the table
+    // is still closed.
+    expect(await paymentRows()).toHaveLength(0)
+    const [sale] = await db
+      .select({ status: schema.sales.status, paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('pending')
+    expect(String(sale.paidAmount)).toBe('0.000')
+    const [order] = await db
+      .select({ status: schema.restaurantOrders.status })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(order.status).toBe('closed')
+  })
+
+  it('collects only the balance of the invoice of a closed table', async () => {
+    const invoice = await insertClosedTableWithPartlyPaidInvoice()
+
+    const response = await completeOrderInDrawer([{ method: 'card', amount: '4.000' }])
+    expect(response.status).toBe(200)
+
+    // The tender is the balance of the invoice, not the total of the table.
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount)])).toEqual([['card', '4.000']])
+
+    const [sale] = await db
+      .select({ status: schema.sales.status, paidAmount: schema.sales.paidAmount })
+      .from(schema.sales)
+      .where(eq(schema.sales.id, invoice.id))
+    expect(sale.status).toBe('completed')
+    expect(String(sale.paidAmount)).toBe(TOTAL)
+
+    const [order] = await db
+      .select({ status: schema.restaurantOrders.status, saleId: schema.restaurantOrders.saleId })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(order.status).toBe('completed')
+    expect(order.saleId).toBe(invoice.id)
+  })
+
+  it('refuses a settle that hands money for an invoice that owes nothing', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-CLOSED-2' })
+    const invoice = await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+
+    // The invoice of the table is paid in full: a settle that hands money
+    // for it is refused, and the money of the guest is never taken.
+    const response = await completeOrderInDrawer([{ method: 'cash', amount: TOTAL }])
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('INVOICE_NOT_OWING')
+
+    // The table is still closed and the invoice carries the money of the POS
+    // only.
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount)])).toEqual([['cash', TOTAL]])
+    const [order] = await db
+      .select({ status: schema.restaurantOrders.status })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(order.status).toBe('closed')
+    expect(invoice.paidAmount).toBe(TOTAL)
+  })
+
+  it('completes a closed table whose invoice is paid without taking any money', async () => {
+    await insertDrawerOrder({ orderNo: 'RO-CLOSED-3' })
+    await invoiceTableAtPos([{ method: 'cash', amount: TOTAL }])
+
+    // The bill of the drawer is zero: the order completes and no money is
+    // taken.
+    const response = await completeOrderInDrawer([])
+    expect(response.status).toBe(200)
+
+    const rows = await paymentRows()
+    expect(rows.map((row) => [row.method, String(row.amount)])).toEqual([['cash', TOTAL]])
+    const [order] = await db
+      .select({ status: schema.restaurantOrders.status })
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, ORDER_ID))
+    expect(order.status).toBe('completed')
   })
 })

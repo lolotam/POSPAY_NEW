@@ -100,6 +100,18 @@ export async function collectOnLinkedInvoice(input: {
    * written.
    */
   scope?: BranchScope | null
+  /**
+   * Whether a settle that hands money for an invoice that owes nothing is
+   * refused (INVOICE_NOT_OWING) instead of being ignored.
+   *
+   * The completion of a table refuses it: the money the guest handed over
+   * would never be recorded on the invoice, and the drawer of the shift would
+   * never see it. The collection of the balance of a table that is ALREADY
+   * completed does not refuse it: that request is the replay of a settle
+   * that was already applied, and a replay is answered, it is not a new
+   * collection.
+   */
+  refuseTenderWhenNothingIsOwed?: boolean
 }): Promise<CollectionOutcome> {
   const { tx, tenantId, userId, currency, invoice, tenders, shiftCheck, shiftId } = input
   const zero = moneyText('0', currency)
@@ -166,7 +178,19 @@ export async function collectOnLinkedInvoice(input: {
   const { totalPaid, outstanding } = saleOutstanding(total, allocations, currency)
 
   // The invoice is paid in full: there is nothing to collect.
+  //
+  // A settle that hands money for an invoice that owes nothing is REFUSED
+  // (INVOICE_NOT_OWING): the money the guest handed over would never be
+  // recorded on the invoice, and the drawer of the shift would never see
+  // it. The money of the POS is never taken twice, and neither is the money
+  // of the drawer.
+  //
+  // A settle that names NO tender (or an empty list) collects nothing and
+  // leaves the order to complete: that is the table that was paid already.
   if (compareMoney(outstanding, zero, currency) <= 0) {
+    if (input.refuseTenderWhenNothingIsOwed && tenders !== null && tenders.length > 0) {
+      throw new Error('INVOICE_NOT_OWING:This invoice owes nothing: no payment is taken')
+    }
     return { collected: false, outstanding: zero, change: zero }
   }
 
