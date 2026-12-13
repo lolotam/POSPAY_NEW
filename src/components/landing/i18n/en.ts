@@ -93,7 +93,7 @@ export const en: LandingDictionary = {
     chaptersLabel: 'Film chapters',
     captionsArabic: 'العربية',
     captionsEnglish: 'English',
-    controls: { play: 'Play the film', pause: 'Pause the film', mute: 'Mute', unmute: 'Unmute' },
+    controls: { play: 'Play the film', pause: 'Pause the film', mute: 'Mute', unmute: 'Unmute', replay: 'Replay the film', soundOn: 'Turn sound on' },
     chapters: [
       { id: 'restaurant', label: 'Restaurant' },
       { id: 'laundry', label: 'Laundry' },

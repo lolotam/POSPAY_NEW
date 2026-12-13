@@ -215,7 +215,7 @@ export interface LandingDictionary {
     /** The label of the English caption track. */
     captionsEnglish: string
     /** The labels of the buttons in the corner of the screen. */
-    controls: { play: string; pause: string; mute: string; unmute: string }
+    controls: { play: string; pause: string; mute: string; unmute: string; replay: string; soundOn: string }
     /** The seven chapters, in the order of the film. */
     chapters: { id: FilmChapterId; label: string }[]
   }

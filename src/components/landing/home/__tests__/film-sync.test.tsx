@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { getDictionary } from '@/components/landing/i18n'
 import { CHAPTER_STARTS, FILM_END, chapterAt, chapterProgress } from '../film-chapters'
 import { Hero } from '../Hero'
@@ -86,18 +86,100 @@ describe.each(['ar', 'en'] as const)('Hero chips follow the film (%s)', (locale)
     }
   })
 
-  it('puts play and mute in the top corner and starts muted, in a loop, on a calm page', () => {
+  it('plays once with sound, and falls back to muted with a pill when the browser refuses', async () => {
     window.matchMedia = media
+    const play = jest
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined)
+    try {
+      render(<Hero locale={locale} />)
+      const video = document.querySelector('video')!
+
+      await waitFor(() => expect(play).toHaveBeenCalledTimes(2))
+      expect(video).not.toHaveAttribute('loop')
+      expect(video.muted).toBe(true)
+      const pill = await screen.findByRole('button', { name: labels.controls.soundOn })
+
+      fireEvent.click(pill)
+
+      expect(video.muted).toBe(false)
+      expect(screen.queryByRole('button', { name: labels.controls.soundOn })).not.toBeInTheDocument()
+    } finally {
+      play.mockRestore()
+    }
+  })
+
+  it('turns the sound on at the first touch or key anywhere, while the film plays muted', async () => {
+    window.matchMedia = media
+    const play = jest
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined)
+    try {
+      render(<Hero locale={locale} />)
+      const video = document.querySelector('video')!
+
+      await waitFor(() => expect(video.muted).toBe(true))
+      act(() => {
+        fireEvent.play(video)
+      })
+
+      fireEvent.pointerDown(document.body)
+
+      expect(video.muted).toBe(false)
+    } finally {
+      play.mockRestore()
+    }
+  })
+
+  it('never turns the sound on again by a gesture after the visitor muted by hand', async () => {
+    window.matchMedia = media
+    const play = jest
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+      .mockResolvedValue(undefined)
+    try {
+      render(<Hero locale={locale} />)
+      const video = document.querySelector('video')!
+
+      await waitFor(() => expect(video.muted).toBe(true))
+      act(() => {
+        fireEvent.play(video)
+      })
+      // unmute with the button, then mute with the same button
+      fireEvent.click(screen.getByRole('button', { name: labels.controls.mute }))
+      expect(video.muted).toBe(false)
+      fireEvent.click(screen.getByRole('button', { name: labels.controls.mute }))
+      expect(video.muted).toBe(true)
+
+      fireEvent.pointerDown(document.body)
+      fireEvent.keyDown(document.body, { key: 'a' })
+
+      expect(video.muted).toBe(true)
+    } finally {
+      play.mockRestore()
+    }
+  })
+
+  it('stops on the last frame after the end: replay button, no chip lit, no sound pill', () => {
     const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
     try {
       render(<Hero locale={locale} />)
       const video = document.querySelector('video')!
 
-      expect(play).toHaveBeenCalledTimes(1)
-      expect(video.muted).toBe(true)
-      expect(video.loop).toBe(true)
-      expect(screen.getByRole('button', { name: labels.controls.mute })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: labels.controls.play })).toBeInTheDocument()
+      act(() => {
+        video.currentTime = 44.9
+        fireEvent.ended(video)
+      })
+
+      expect(screen.getByRole('button', { name: labels.controls.replay })).toBeInTheDocument()
+      expect(chips().filter((chip) => chip.hasAttribute('aria-current'))).toHaveLength(0)
+      expect(screen.queryByRole('button', { name: labels.controls.soundOn })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: labels.controls.replay }))
+
+      expect(play).toHaveBeenCalled()
     } finally {
       play.mockRestore()
     }
