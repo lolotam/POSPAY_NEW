@@ -1758,6 +1758,58 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     expect(movements).toHaveLength(1)
   })
 
+  // ── The order of the locks of the settle: the stock, then the ledger ────
+
+  it('writes every stock of the settle before it locks the accounts of the voucher', async () => {
+    await seedRecipeOfTheCart()
+
+    mockSqlLog.length = 0
+    await settleInDrawer([{ method: 'cash', amount: TOTAL }])
+
+    // The lock of the accounts of the voucher is the lock of the ledger.
+    const glLock = mockSqlLog.findIndex(
+      (text) => text.includes('"chart_of_accounts"') && /for no key update/i.test(text),
+    )
+    expect(glLock).toBeGreaterThanOrEqual(0)
+
+    // The stock of the settle: the line of the invoice and the ingredient of
+    // its recipe. Both are written BEFORE the lock of the accounts, so the
+    // settle takes its locks in the order of the POS (the stock, then the
+    // ledger): a return that takes the stock first can never wait for a
+    // settle that waits for the accounts of the voucher.
+    const stockWrites = mockSqlLog
+      .map((text, index) => ({ text, index }))
+      .filter((entry) => /update\s+"warehouse_stock"/i.test(entry.text))
+    expect(stockWrites).toHaveLength(2)
+    for (const write of stockWrites) {
+      expect(write.index).toBeLessThan(glLock)
+    }
+
+    // The voucher of the settle is posted all the same: the money of the
+    // invoice and the cost of the goods are the ones of the cart.
+    const glLines = await db
+      .select({
+        accountId: schema.glEntries.accountId,
+        debit: schema.glEntries.debit,
+        credit: schema.glEntries.credit,
+      })
+      .from(schema.glEntries)
+      .where(eq(schema.glEntries.tenantId, TENANT_ID))
+
+    const lines = glLines.map((line) => [line.accountId, String(line.debit), String(line.credit)])
+    const lineOf = (accountId: string, debit: string, credit: string) =>
+      lines.filter((line) => line[0] === accountId && line[1] === debit && line[2] === credit)
+
+    // The cash of the drawer, the revenue, the cost of the goods and the
+    // stock: the totals of the voucher are the ones of the invoice.
+    expect(lineOf(ACCOUNTS.cash, '7.000', '0.000')).toHaveLength(1)
+    expect(lineOf(ACCOUNTS.income, '0.000', '7.000')).toHaveLength(1)
+    expect(lineOf(ACCOUNTS.cogs, '3.000', '0.000')).toHaveLength(1)
+    expect(lineOf(ACCOUNTS.stock, '0.000', '3.000')).toHaveLength(1)
+    expect(lineOf(ACCOUNTS.receivable, '7.000', '0.000')).toHaveLength(1)
+    expect(lineOf(ACCOUNTS.receivable, '0.000', '7.000')).toHaveLength(1)
+  })
+
   // ── Fix round 4 (item 6): the replay of a request with its key ───────────
 
   it('replays a request with the same Idempotency-Key without a second stock move, a second payment, a second voucher or a second drawer (item 6)', async () => {

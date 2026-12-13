@@ -639,6 +639,13 @@ export async function PUT(
                 ? providedSaleId
                 : null
 
+            // The voucher of the invoice, when the settle posts one. It is
+            // not posted here: the ledger locks the accounts of the voucher,
+            // and every stock write of the settle has to come first (the
+            // order of the POS: the stock, then the ledger). The call is at
+            // the end of the settle, with the same amounts.
+            let glVoucher: Parameters<typeof postSaleVoucherToGL>[0] | null = null
+
             if (linkedSaleId) {
               updateData.saleId = linkedSaleId
 
@@ -928,8 +935,13 @@ export async function PUT(
               // B9 P1: the voucher of the invoice in the general ledger, the
               // voucher the POS posts for the same cart. A bill of zero posts
               // no voucher: there is no money and no revenue to post.
+              // The voucher is not posted HERE: the ledger locks the accounts
+              // of the voucher, and the stock of the settle (the lines of the
+              // invoice and the ingredients of their recipes) has to be
+              // written before those locks. The voucher is posted at the end
+              // of the settle, with the same amounts.
               if (tenderPlan) {
-                await postSaleVoucherToGL({
+                glVoucher = {
                   tx,
                   tenantId: session.user.tenantId,
                   currency,
@@ -946,7 +958,7 @@ export async function PUT(
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
                   taxBreakdown: taxCalcResult.taxBreakdown ?? null,
-                })
+                }
               }
 
               // B9 (MEDIUM-7): the gift cards of the gift card items of this
@@ -1124,6 +1136,19 @@ export async function PUT(
               if (stockError instanceof BranchScopeError) throw stockError
               logError('api/restaurant-orders/[id]', stockError)
               // Don't fail the order completion if stock deduction fails
+            }
+
+            // B9 P1: the voucher of the invoice in the general ledger, posted
+            // AFTER every stock write of the settle: the stock of the lines
+            // of the invoice and the stock of the ingredients of their
+            // recipes. The ledger locks the accounts of the voucher, so a
+            // settle that locked them before the stock would take its locks
+            // in the opposite order of the POS (the stock, then the ledger)
+            // and could deadlock with a return that takes the stock first.
+            // The amounts are the ones computed for the invoice: the voucher
+            // is the one the POS posts for the same cart.
+            if (glVoucher) {
+              await postSaleVoucherToGL(glVoucher)
             }
           }
         }
