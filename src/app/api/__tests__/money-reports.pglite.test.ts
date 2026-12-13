@@ -71,9 +71,10 @@ function getTestDb() {
 }
 
 jest.mock('@/lib/db', () => {
-  const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
+  const { setRequestScope, COMPANY_SCOPE, branchScopeSetting } = jest.requireActual<
     typeof import('@/lib/branches/scope')
   >('@/lib/branches/scope')
+  const { sql } = jest.requireActual<typeof import('drizzle-orm')>('drizzle-orm')
   const dbProxy = new Proxy(
     {},
     {
@@ -91,10 +92,27 @@ jest.mock('@/lib/db', () => {
       setRequestScope(session, COMPANY_SCOPE)
       return cb(getTestDb())
     }),
+    // The real tenant transaction (src/lib/db/tenant-context.ts) carries the
+    // company of the request INSIDE the transaction, with
+    // `set_config('app.tenant_id', ...)`. The fresh permission read of the
+    // close route reads the company of the request from there, inside the same
+    // transaction, so the fixture carries it the same way: a transaction
+    // without the company of the request is refused before the close starts.
     withTenantTransaction: jest.fn(
-      async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
+      async (
+        session: { user: { tenantId: string } },
+        cb: (tx: unknown) => Promise<unknown>,
+      ) => {
         setRequestScope(session, COMPANY_SCOPE)
-        return getTestDb().transaction((tx) => cb(tx) as never)
+        return getTestDb().transaction(async (tx) => {
+          await tx.execute(
+            sql`SELECT set_config('app.tenant_id', ${session.user.tenantId}, true)`,
+          )
+          await tx.execute(
+            sql`SELECT set_config('app.branch_ids', ${branchScopeSetting(COMPANY_SCOPE)}, true)`,
+          )
+          return cb(tx) as never
+        })
       }
     ),
   }
@@ -368,6 +386,10 @@ describe('the ledger and the reports (PGlite)', () => {
     })
 
     await testDb.insert(schema.users).values([
+      // The person who closes the shift is a real member of the company: the
+      // fresh permission read of the close route reads the row of the person
+      // from the database, and an ACTIVE row of the company is what it looks
+      // for.
       {
         id: USER_ID,
         tenantId: TENANT_ID,
@@ -375,6 +397,7 @@ describe('the ledger and the reports (PGlite)', () => {
         passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
         fullName: 'Owner',
         role: 'owner',
+        isActive: true,
       },
       {
         id: SAR_USER_ID,
@@ -383,6 +406,7 @@ describe('the ledger and the reports (PGlite)', () => {
         passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
         fullName: 'Owner',
         role: 'owner',
+        isActive: true,
       },
     ])
 

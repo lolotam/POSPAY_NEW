@@ -166,6 +166,8 @@
     "cancelOrder": "Cancel Order",
     "closeOrder": "Close Order",
     "completeOrder": "Complete Order",
+    "collectBalance": "Collect the balance",
+    "outstanding": "Outstanding balance",
     "processing": "Processing...",
     "added": "Added {name}",
     "loadFailed": "Failed to load order details",
@@ -186,6 +188,48 @@
       "from": "From",
       "until": "Until"
     },
-    "fetchFailed": "Failed to fetch order"
+    "fetchFailed": "Failed to fetch order",
+    "settle": {
+      "title": "Settle the bill",
+      "description": "Choose how the guest pays. The money lands in the drawer of your shift.",
+      "total": "Total",
+      "method": "Payment method",
+      "amount": "Amount",
+      "addTender": "Add another payment method",
+      "removeTender": "Remove this payment",
+      "remaining": "Remaining",
+      "change": "Change due",
+      "confirm": "Confirm payment",
+      "cancel": "Cancel",
+      "notCovered": "The payments do not cover the amount due.",
+      "overTender": "Card, KNET and bank transfer payments cannot exceed the amount due.",
+      "methods": {
+        "cash": "Cash",
+        "card": "Card",
+        "knet": "KNET",
+        "bank_transfer": "Bank transfer"
+      },
+      "invalidAmount": "The amount is not valid for this currency.",
+      "zeroBill": "This bill is zero: no payment is taken. The order completes and its goods leave the stock."
+    },
+    "settleErrors": {
+      "OPEN_SHIFT_REQUIRED": "A cash payment needs an open shift: open a shift first.",
+      "AMOUNT_PRECISION": "The amount carries more decimals than the currency of the company allows.",
+      "CONFLICT": "This order was changed by another user. Refresh and try again.",
+      "INSUFFICIENT_STOCK": "There is not enough stock for the items of this bill.",
+      "HIERARCHY_NOT_READY": "This company has no active stock location on the branch of this order.",
+      "BRANCH_MISMATCH": "The branch of this order does not match the branch of its stock location or shift.",
+      "GL_ACCOUNTS_MISSING": "The ledger accounts this invoice needs are not configured.",
+      "TENDER_AMOUNT_NOT_POSITIVE": "Every payment must be greater than zero.",
+      "TENDERS_EXCEED_TOTAL": "The payments exceed the amount of the bill.",
+      "TENDER_OVER_TENDER": "Card, KNET and bank transfer payments cannot exceed the amount due.",
+      "TENDERS_DO_NOT_COVER": "The payments do not cover the amount due.",
+      "CHANGE_WITH_ON_ACCOUNT": "A bill on the account of a customer cannot give change.",
+      "CHANGE_EXCEEDS_CASH": "The change is larger than the cash that was handed over.",
+      "ZERO_BILL_TENDER": "A bill of zero takes no payment.",
+      "INSUFFICIENT_PERMISSIONS": "You do not have the permission to collect money on an invoice.",
+      "INVOICE_STILL_OWES": "This invoice still owes money. Settle it before the table is closed.",
+      "INVOICE_NOT_OWING": "This invoice owes nothing, so no payment is taken from it."
+    }
   }
 }

@@ -147,6 +147,9 @@ export function ProductGrid({
   const formatting = useFormatting()
   const company = useCompanyOptional()
   const companyBusinessType = company?.businessType
+  // B8: a manager or an owner may close the shift of a colleague even when
+  // they have no shift of their own on this register.
+  const canCloseOtherShift = !!company?.userId && ['owner', 'manager'].includes(company.role ?? '')
   // The business-type terms keep the English contract of `src/lib/terminology.ts`.
   const itemsTerm =
     companyBusinessType === 'restaurant' ? t('business.restaurant.items')
@@ -194,6 +197,16 @@ export function ProductGrid({
                 compact
               />
             </div>
+          )}
+
+          {/* B8: the entry of a manager who works on no shift of their own. */}
+          {!activeShift && canCloseOtherShift && (
+            <button
+              onClick={onCloseShift}
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 bg-pp-surface-2 text-pp-fg rounded-md font-medium hover:bg-pp-surface-2 transition-colors flex-shrink-0 max-xl:shrink"
+            >
+              {t('productGrid.closeOtherShift')}
+            </button>
           )}
 
           {/* Warehouse Badge */}

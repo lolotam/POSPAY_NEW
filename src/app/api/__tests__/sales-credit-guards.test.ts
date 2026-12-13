@@ -8,6 +8,7 @@ import {
   sales,
   customers,
   customerCreditTransactions,
+  payments,
   warehouses,
   branches,
   activities,
@@ -91,8 +92,18 @@ function mockSelectChain(rowsFor: (table: unknown) => unknown[]) {
     const chain: Record<string, jest.Mock> = {}
     chain.where = jest.fn(() => {
       const rows: unknown[] = []
-      const locked = rows as unknown as { for: jest.Mock }
+      const locked = rows as unknown as { for: jest.Mock; limit: jest.Mock }
       locked.for = jest.fn().mockResolvedValue(rowsFor(table))
+      // B8: the collection reads the branch of the invoice with a limited
+      // select before it locks the row of the sale (the branch lock of the
+      // open table bills is taken with that branch), so the chain answers a
+      // limit the way Drizzle does: the rows of the query, cut to the limit.
+      locked.limit = jest.fn((rowCount?: number) => {
+        const all = rowsFor(table)
+        return Promise.resolve(
+          typeof rowCount === 'number' ? all.slice(0, rowCount) : all,
+        )
+      })
       return rows
     })
     chain.innerJoin = jest.fn(() => chain)
@@ -444,6 +455,20 @@ describe('Sales and payment store-credit guards', () => {
           if (table === sales) {
             return {
               returning: jest.fn().mockResolvedValue([{ id: saleId, invoiceNo: 'INV-000001' }]),
+            }
+          }
+          // B9: the tenders of the sale are written as payment rows, and the
+          // row answers the columns the caller reads back.
+          if (table === payments) {
+            return {
+              returning: jest.fn().mockResolvedValue([
+                {
+                  id: crypto.randomUUID(),
+                  method: 'cash',
+                  amount: '50',
+                  appliedAmount: '50',
+                },
+              ]),
             }
           }
           return Promise.resolve(undefined)

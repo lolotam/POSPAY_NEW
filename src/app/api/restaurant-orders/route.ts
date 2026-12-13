@@ -19,6 +19,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -244,6 +245,16 @@ export async function POST(request: NextRequest) {
         // to be inside the scope of the person. Station 1.9b, B15: the check
         // runs before the counter is written, so a refused request consumes no number.
         requireBranchAccess(scopeOf(session), orderBranchId)
+
+        // B8: a new table bill enters the set of the open bills of the branch,
+        // the set the close of a shift reads. The branch lock is taken here,
+        // after the lock of the shift the resolver may have taken and before
+        // the order is written, so a close that is reading the set cannot
+        // miss this bill. A takeaway or a delivery order is not a table bill,
+        // so it never enters that set.
+        if (orderType === 'dine_in') {
+          await lockBranchTableBills(tx, session.user.tenantId, orderBranchId)
+        }
 
         // Generate order number from per-tenant counter (safe under branch RLS, B26)
         const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'RO')

@@ -55,6 +55,7 @@
     "scrollForward": "تمرير الفئات إلى الأمام",
     "allItems": "كل {items}",
     "return": "استرجاع",
+    "closeOtherShift": "إغلاق وردية زميل",
     "searching": "جارٍ البحث...",
     "weighable": "يُباع بالوزن",
     "coreCharge": "+رسوم العبوة: {currency} {amount}",

@@ -62,7 +62,6 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'stock_movements', inserts: 3 },
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', inserts: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'payments', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/route.ts', table: 'restaurant_orders', inserts: 1 },
@@ -70,10 +69,9 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'payments', inserts: 2 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'stock_movements', inserts: 1 },
-  { file: 'src/app/api/sales/route.ts', table: 'payments', inserts: 4 },
+  { file: 'src/app/api/sales/route.ts', table: 'payments', inserts: 2 },
   { file: 'src/app/api/sales/route.ts', table: 'refunds', inserts: 2 },
   { file: 'src/app/api/sales/route.ts', table: 'sales', inserts: 1 },
-  { file: 'src/app/api/sales/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/stock-takes/[id]/complete/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stock_movements', inserts: 4 },
@@ -88,6 +86,14 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/work-orders/route.ts', table: 'work_orders', inserts: 1 },
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'payments', inserts: 1 },
+  // Fix round 2 moved the payment rows and the stock movements of a sale into
+  // the shared finalisation (B9 P1): the POS sale route and the drawer settle
+  // write them through the same module.
+  // Fix round 4 (item 1): the collection of an invoice pins the money its
+  // header carried as a row of its own, the way the payment route pins it.
+  { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },
+  { file: 'src/lib/sales/sale-finalisation.ts', table: 'payments', inserts: 1 },
+  { file: 'src/lib/sales/sale-finalisation.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'pos_profiles', inserts: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', inserts: 3 },
 ]
@@ -158,6 +164,9 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 2 },
   { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'payments', mutations: 1 },
+  // Fix round 3 (MEDIUM): the void of the invoice of a completed table reopens
+  // the order, so it can be invoiced again.
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'heldSales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'restaurantOrders', mutations: 1 },
@@ -177,6 +186,9 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   // The payment of the customer is applied to the sale: the sale is paid in
   // the same transaction as the payment row.
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
+  // Fix round 3 (HIGH-1, HIGH-3): the collection of the balance of an invoice
+  // writes the invoice it collects on.
+  { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
   { file: 'src/lib/work-orders/server-totals.ts', table: 'workOrders', mutations: 1 },
@@ -264,7 +276,6 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/sales/route.ts', table: 'giftCardTransactions', count: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'loyaltyTransactions', count: 3 },
   { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
-  { file: 'src/app/api/sales/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakeItems', count: 1 },
   { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakes', count: 1 },
   { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stockTransferItems', count: 1 },
@@ -291,6 +302,8 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/route.ts', table: 'workOrderParts', count: 1 },
   { file: 'src/app/api/work-orders/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
+  // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
+  { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/accounting/dunnings/[id]/route.ts', table: 'dunnings', count: 1 },
@@ -369,7 +382,6 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrders', count: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
-  { file: 'src/app/api/sales/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/serial-numbers/[id]/route.ts', table: 'itemSerialNumbers', count: 1 },
   { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/stock-takes/[id]/complete/route.ts', table: 'stockTakes', count: 1 },
@@ -411,6 +423,8 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrderServices', count: 2 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'itemSerialNumbers', count: 2 },
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 3 },
+  // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
+  { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 /* CHILD-MANIFEST-END */
 
@@ -877,7 +891,23 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     //
     // Station 4.5 adds the shared active-return guard, bounded ledger history,
     // historical work-order fallback and return replay evidence.
+    //
+    // Fix round 4 (MEDIUM-2) adds the read of the money of the open table
+    // bills: the balance of the invoice of a table is read with the shared
+    // definition of the money of a sale, and a payment of that invoice (and a
+    // return that was posted against it) may live in another branch than the
+    // table. The read lifts the scope for the time of the read and writes
+    // nothing.
+    //
+    // Fix round 3 (B9/R2 HIGH-1, round 3 HIGH-2): the drawer reads the money
+    // of the invoice of a table with the ONE definition the product uses
+    // (readSalePaymentAllocations and saleOutstanding). A receipt of that
+    // invoice and a return of it may live in another branch, so the read of
+    // the money lifts the scope: the route reads the balance of the table it
+    // shows, and the shared collection reads the balance of the invoice it
+    // collects on. Both reads write nothing.
     expect(callers.sort()).toEqual([
+      'src/app/api/restaurant-orders/[id]/route.ts',
       'src/app/api/sales/[id]/payment-link/route.ts',
       'src/app/api/sales/[id]/payments/route.ts',
       'src/app/api/sales/[id]/route.ts',
@@ -886,7 +916,16 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       'src/lib/commissions/cancellation.ts',
       'src/lib/commissions/reversals.ts',
       'src/lib/payments/gateways/tenant-sale-payment.ts',
+      // Fix round 4 (MEDIUM-2): the close of a shift lists the table bills
+      // that are still open, and a bill is open by the money it still owes.
+      // The balance of the invoice of a table is read with the shared
+      // definition of the money of a sale, and a payment of that invoice (and
+      // a return that was posted against it) may live in another branch than
+      // the table, so the read lifts the scope for the time of the read. It
+      // reads only.
+      'src/lib/pos/open-table-bills.ts',
       'src/lib/pos/shift-drawer-cash.ts',
+      'src/lib/sales/invoice-collection.ts',
       'src/lib/sales/return-replay.ts',
     ])
   })

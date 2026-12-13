@@ -55,6 +55,7 @@
     "scrollForward": "Scroll categories forward",
     "allItems": "All {items}",
     "return": "Return",
+    "closeOtherShift": "Close a colleague's shift",
     "searching": "Searching...",
     "weighable": "Weighable",
     "coreCharge": "+Core: {currency} {amount}",

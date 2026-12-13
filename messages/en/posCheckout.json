@@ -134,7 +134,17 @@
     "reconciliationHint": "Count the actual amounts for each payment method and enter them below",
     "noBreakdown": "Payment method breakdown not available. Using simplified reconciliation.",
     "notesLabel": "Notes (optional)",
-    "notesPlaceholder": "Any notes about this shift closing..."
+    "notesPlaceholder": "Any notes about this shift closing...",
+    "openBillsTitle": "Open table bills",
+    "openBillsHint": "These bills are still open. A manager or an owner other than the cashier of this shift has to sign in and close the shift.",
+    "openBillsRefused": "This shift has open table bills. A manager or an owner other than the cashier of this shift must confirm the close.",
+    "openBillsOrder": "Order",
+    "openBillsTable": "Table",
+    "openBillsTotal": "Total",
+    "targetShift": "Shift to close",
+    "openBillsConfirm": "I have read these open table bills and confirm closing this shift while they are still open.",
+    "pickShift": "Choose the shift to close.",
+    "openBillsChanged": "The open table bills of this shift changed. Read the list again and confirm the close."
   },
   "shiftStatus": {
     "openShift": "Open Shift",

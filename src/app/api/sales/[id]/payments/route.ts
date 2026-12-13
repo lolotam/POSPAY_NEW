@@ -24,6 +24,7 @@ import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
 import { errorResponse } from '@/lib/errors/response'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -508,6 +509,36 @@ export async function POST(
           // Create payment in transaction with row-level locking
           // All balance checks are INSIDE the transaction to prevent race conditions
           const result = await db.transaction(async (tx) => {
+            // B8 (HIGH-2): a collection changes the payment state of an
+            // invoice, and the invoice of a table order decides whether that
+            // table is an open bill. The branch lock of the open table bills
+            // is therefore taken BEFORE the row of the sale, in the order
+            // every writer of the set uses (shift -> branch bills -> order):
+            // the close of a shift can never decide on a list that a
+            // collection has already changed.
+            const [saleBranch] = await tx
+              .select({
+                branchId: sales.branchId,
+                restaurantOrderId: sales.restaurantOrderId,
+              })
+              .from(sales)
+              .where(and(
+                eq(sales.id, saleId),
+                eq(sales.tenantId, session.user.tenantId),
+              ))
+              .limit(1)
+            //
+            // Fix round 3 (R2 HIGH-2): EVERY writer of the payment state of an
+            // invoice takes this lock, the branch of the invoice and nothing
+            // else: the void of an invoice, the collection of the drawer and
+            // the cancellation of a payment entry of the accounting. A change
+            // of the payment state of an invoice of a branch can change the
+            // set of the open bills of that branch, whatever the invoice is
+            // the invoice of a table order or not.
+            if (saleBranch?.branchId) {
+              await lockBranchTableBills(tx, session.user.tenantId, saleBranch.branchId)
+            }
+
             // The lock order of the billing paths is
             //   gateway_transactions -> sales -> customers -> payments
             // The sale is locked first, then the customer: the online payment

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { heldSales } from '@/lib/db/schema'
+import { heldSales, warehouses } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -17,6 +17,7 @@ import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operations'
 import { assertStampsAgree } from '@/lib/branches/writers'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch, loadBranchStaff } from '@/lib/branches/staff'
@@ -270,6 +271,30 @@ export async function PUT(
             }
           }
           throw error
+        }
+
+        // B8 (fix round 4): the amount of a hold is money of its branch, so
+        // the re-hold takes the SAME branch lock the close of a shift takes.
+        // The branch is resolved BEFORE the hold is locked: the locks of
+        // this write are the shift, then the branch lock of the open table
+        // bills, then the hold.
+        const branchIdsOfHold = new Set<string>([snapshot.branchId])
+        if (shiftLock) branchIdsOfHold.add(shiftLock.branchId)
+        if (!shiftLock && nextWarehouseId) {
+          const [warehouseRow] = await tx
+            .select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, nextWarehouseId),
+              eq(warehouses.tenantId, session.user.tenantId),
+            ))
+            .limit(1)
+          if (warehouseRow) branchIdsOfHold.add(warehouseRow.branchId)
+        }
+        // The branches are locked in the order of their ids, so two writers
+        // of two branches never wait for each other.
+        for (const branchId of [...branchIdsOfHold].sort()) {
+          await lockBranchTableBills(tx, session.user.tenantId, branchId)
         }
 
         // The hold is locked FOR UPDATE after its shift (K2).

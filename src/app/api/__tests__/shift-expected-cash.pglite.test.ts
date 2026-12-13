@@ -10,7 +10,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import type { PaymentMethod } from '@/lib/db/schema'
@@ -90,7 +90,17 @@ jest.mock('@/lib/db', () => {
     withTenantTransaction: jest.fn(
       async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
         setRequestScope(session, COMPANY_SCOPE)
-        return getTestDb().transaction((tx) => cb(tx) as never)
+        return getTestDb().transaction(async (tx) => {
+          // The real transaction of a tenant carries the company of the
+          // request and the branch scope of that company. The close route
+          // reads the permission of the company from that context (the fresh
+          // gate of the close, fix round 3), and the scope of the branch is
+          // the setting the real transaction sets as well
+          // (withTenantTransaction: app.tenant_id and app.branch_ids).
+          await tx.execute(sql`SELECT set_config('app.tenant_id', ${TENANT_ID}, true)`)
+          await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
+          return cb(tx)
+        }) as never
       }
     ),
   }

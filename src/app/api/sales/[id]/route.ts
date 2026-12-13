@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds } from '@/lib/db/schema'
-import { eq, and, asc, isNull, ne, sql } from 'drizzle-orm'
+import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
+import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -38,6 +38,14 @@ import {
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { errorResponse } from '@/lib/errors/response'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+
+/**
+ * The movements of the history of a gift card that are its own issuance: they
+ * do not touch the card, so they do not stop the void of the invoice that
+ * issued it.
+ */
+const GIFT_CARD_ISSUANCE_TYPES = new Set(['issuance', 'issue'])
 
 // GET single sale
 export async function GET(
@@ -489,6 +497,56 @@ export async function PUT(
         // The currency of the tenant decides the decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
 
+        // B8 (HIGH-2): a void changes the payment state of an invoice, and the
+        // invoice of a table order decides whether that table is an open bill.
+        // The branch lock of the open table bills is therefore taken BEFORE
+        // the row of the sale, in the order every writer of the set uses
+        // (shift -> branch bills -> order): the close of a shift can never
+        // decide on a list that a void has already changed, and a void can
+        // never change the list after the close has read it.
+        //
+        // Fix round 3 (R2 HIGH-2): EVERY writer of the payment state of an
+        // invoice takes this lock, the branch of the invoice and nothing else:
+        // the void of an invoice, the collection of the drawer and the
+        // cancellation of a payment entry of the accounting. The lock is not
+        // taken for a table order only any more: a change of the payment
+        // state of an invoice of a branch can change the set of the open
+        // bills of that branch, whatever the invoice is the invoice of.
+        const [saleBranch] = await tx
+          .select({
+            branchId: sales.branchId,
+            restaurantOrderId: sales.restaurantOrderId,
+          })
+          .from(sales)
+          .where(and(
+            eq(sales.id, id),
+            eq(sales.tenantId, session.user.tenantId),
+          ))
+          .limit(1)
+        // The branch of the table order of this invoice, when it has one. The
+        // void may reopen that order, so its branch is locked as well.
+        const voidOrderLinks: SQL[] = []
+        if (saleBranch?.restaurantOrderId) {
+          voidOrderLinks.push(eq(restaurantOrders.id, saleBranch.restaurantOrderId))
+        }
+        voidOrderLinks.push(eq(restaurantOrders.saleId, id))
+        const [voidOrderBranch] = await tx
+          .select({ branchId: restaurantOrders.branchId })
+          .from(restaurantOrders)
+          .where(and(
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+            or(...voidOrderLinks),
+          ))
+          .limit(1)
+        // The locks are taken in the order of the ids of the branches, so two
+        // writers of two branches never wait for each other.
+        const voidBranchIds = new Set<string>()
+        if (saleBranch?.branchId) voidBranchIds.add(saleBranch.branchId)
+        if (voidOrderBranch?.branchId) voidBranchIds.add(voidOrderBranch.branchId)
+        for (const branchId of [...voidBranchIds].sort()) {
+          await lockBranchTableBills(tx, session.user.tenantId, branchId)
+        }
+
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
           .select()
@@ -528,6 +586,102 @@ export async function PUT(
           throw new Error('CANNOT_VOID_RETURN')
         }
 
+        // Fix round 4 (HIGH-1): the customer row is locked BEFORE the gift
+        // cards of this invoice, in the order every other writer of a sale
+        // uses (station 1.10, D2): original sale -> customer -> gift card ->
+        // counter. A sale that is paid with the card of the customer locks the
+        // customer first and the card after it, so a void that took the card
+        // first and the customer after it would deadlock with it.
+        //
+        // The credit and the loyalty of the customer are read and reversed
+        // under this lock, so the row is locked once and stays locked for the
+        // whole transaction.
+        const { customer, creditReversal } = await prepareSaleVoid(
+          scopeOf(session),
+          tx,
+          sale,
+          currency,
+        )
+
+        // Fix round 3 (HIGH-6): the gift cards this invoice issued are closed
+        // with it, inside the same transaction.
+        //
+        // A gift card item is a liability of the company, and the liability
+        // exists only while the card exists: a card that stays active after
+        // the void of the invoice that issued it is a card that can be spent
+        // against money that was never paid.
+        //
+        // A card that was ALREADY used cannot be closed: its money was given
+        // to a customer, and the void of the invoice would take it back a
+        // second time. The void is refused with a clear error, and nothing is
+        // written at all.
+        const issuedGiftCards = await tx
+          .select({
+            id: giftCards.id,
+            cardNumber: giftCards.cardNumber,
+            initialBalance: giftCards.initialBalance,
+            currentBalance: giftCards.currentBalance,
+          })
+          .from(giftCards)
+          .where(and(
+            eq(giftCards.tenantId, session.user.tenantId),
+            eq(giftCards.purchaseSaleId, id),
+          ))
+          .for('update')
+
+        // Fix round 4 (HIGH-2): the history of the card decides whether it was
+        // used, and not the sign of its balance. A card that was spent 30 and
+        // topped up 50 carries more than it was issued with, and a comparison
+        // of the balances alone would let it through.
+        //
+        // A card is untouched when it has no movement of its history other
+        // than its own issuance AND its balance is still the amount this
+        // invoice issued on it: `initialBalance` is the amount of the gift
+        // card item of this invoice.
+        const cardMovements = issuedGiftCards.length > 0
+          ? await tx
+              .select({
+                giftCardId: giftCardTransactions.giftCardId,
+                type: giftCardTransactions.type,
+              })
+              .from(giftCardTransactions)
+              .where(and(
+                eq(giftCardTransactions.tenantId, session.user.tenantId),
+                inArray(
+                  giftCardTransactions.giftCardId,
+                  issuedGiftCards.map((card) => card.id),
+                ),
+              ))
+          : []
+
+        const usedGiftCard = issuedGiftCards.find((card) => {
+          const moved = cardMovements.some(
+            (movement) =>
+              movement.giftCardId === card.id &&
+              !GIFT_CARD_ISSUANCE_TYPES.has(movement.type),
+          )
+          const balanceChanged = compareMoney(
+            String(card.currentBalance),
+            String(card.initialBalance),
+            currency,
+          ) !== 0
+          return moved || balanceChanged
+        })
+        if (usedGiftCard) {
+          throw new Error(
+            `GIFT_CARD_SPENT:The gift card ${usedGiftCard.cardNumber} of this invoice was already used, so the invoice cannot be voided`,
+          )
+        }
+        // Only a card that nobody touched is closed with the invoice.
+        if (issuedGiftCards.length > 0) {
+          await tx.update(giftCards)
+            .set({ status: 'inactive' })
+            .where(and(
+              eq(giftCards.tenantId, session.user.tenantId),
+              eq(giftCards.purchaseSaleId, id),
+            ))
+        }
+
         // Station 1.8 (spec section 5): the void puts the goods back into the
         // stock location of the invoice, so that stock location has to sit on
         // the branch of the invoice. A stock location that was moved to
@@ -554,8 +708,8 @@ export async function PUT(
         // of the customer back; the void would take the store credit of the
         // original sale a second time and the customer would end up with twice
         // the credit. Both void routes call the same guard: it runs under the
-        // lock of the verified original, before prepareSaleVoid and before any
-        // mutation, so no return can slip in between the check and the void.
+        // lock of the verified original and before any mutation, so no return
+        // can slip in between the check and the void.
         await assertNoActiveReturn(tx as unknown as TenantDb, {
           tenantId: session.user.tenantId,
           originalSaleId: id,
@@ -564,8 +718,6 @@ export async function PUT(
         const instant = await sampleOperationClock(tx)
         const eventTime = new Date(instant)
         const preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
-
-        const { customer, creditReversal } = await prepareSaleVoid(scopeOf(session), tx, sale, currency)
 
         // Get sale items to restore stock (RLS scopes the query)
         const saleItemsList = await tx.query.saleItems.findMany({
@@ -876,6 +1028,43 @@ export async function PUT(
           .where(eq(sales.id, id))
           .returning()
 
+        // Fix round 3 (MEDIUM): the void of the invoice of a table leaves the
+        // table owing its money again, so the order is reopened and unlinked
+        // inside the same transaction.
+        //
+        // An order that stays completed with the id of a void invoice can
+        // never be invoiced again: the POS refuses an order that already
+        // carries an invoice, and the table would owe money that nobody can
+        // collect. The order goes back to the state the drawer settles from
+        // ('closed'), and the link to the void invoice is cut.
+        const [voidLinkedOrder] = await tx
+          .select({
+            id: restaurantOrders.id,
+            status: restaurantOrders.status,
+          })
+          .from(restaurantOrders)
+          .where(and(
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+            or(...voidOrderLinks),
+          ))
+          .limit(1)
+          .for('update')
+
+        let reopenedOrderId: string | null = null
+        if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
+          await tx.update(restaurantOrders)
+            .set({
+              status: 'closed',
+              saleId: null,
+              updatedAt: new Date(),
+            })
+            .where(and(
+              eq(restaurantOrders.id, voidLinkedOrder.id),
+              eq(restaurantOrders.tenantId, session.user.tenantId),
+            ))
+          reopenedOrderId = voidLinkedOrder.id
+        }
+
         // Station 4.5 (section 1.6, item 4): the earnings of the invoice are
         // reversed in the same transaction as the status change. An invoice the
         // salon commission does not own writes nothing at all.
@@ -885,7 +1074,7 @@ export async function PUT(
 
         // WS-2/WS-3: Return affected itemIds and warehouseId for specific broadcasts
         const affectedItemIds = [...new Set(saleItemsList.map(i => i.itemId).filter(Boolean))] as string[]
-        return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId }
+        return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId, reopenedOrderId }
       })
 
       // Broadcast the change to connected clients
@@ -896,6 +1085,13 @@ export async function PUT(
         entityName: result.voidedSale.invoiceNo,
         description: `Voided sale ${result.voidedSale.invoiceNo}${voidReason ? `: ${voidReason}` : ''}`,
       })
+      // Fix round 3 (MEDIUM): the order of a voided invoice was reopened, so
+      // the Orders screen sees the table that can be invoiced again.
+      if (result.reopenedOrderId) {
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', result.reopenedOrderId, {
+          branchIds: [result.voidedSale.branchId],
+        })
+      }
       // WS-3: Broadcast specific item stock updates (not 'all')
       for (const itemId of result.affectedItemIds) {
         logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [result.voidedSale.branchId] })
@@ -937,6 +1133,15 @@ export async function PUT(
     // written: the transaction of the void rolled back with it.
     if (error instanceof SalonReversalError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
+    // Fix round 3 (HIGH-6): a gift card of this invoice was already spent, so
+    // the void is refused. Nothing was written: the transaction rolled back
+    // with the refusal.
+    if (message.startsWith('GIFT_CARD_SPENT')) {
+      return NextResponse.json({
+        error: message.replace('GIFT_CARD_SPENT:', ''),
+        code: 'GIFT_CARD_SPENT',
+      }, { status: 409 })
     }
     logError('api/sales/[id]', error)
 

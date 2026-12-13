@@ -25,6 +25,7 @@ import { scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { resolveShiftBreakdownMethods } from '@/lib/utils/pos-calculations'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
+import { loadOpenTableBills } from '@/lib/pos/open-table-bills'
 
 // GET a single opening entry
 export async function GET(
@@ -205,8 +206,16 @@ export async function GET(
         }
       }
 
+      // B8: the table bills that are still open on the branch of this
+      // shift. The close dialog warns with them before the cashier counts
+      // the drawer.
+      const openTableBills = visible.status === 'open'
+        ? await loadOpenTableBills(db, session.user.tenantId, visible.branchId, currency)
+        : []
+
       return NextResponse.json({
         ...visible,
+        openTableBills,
         closingEntry: activeClosingEntry ?? null,
         calculatedTotals,
         paymentMethodBreakdown: {

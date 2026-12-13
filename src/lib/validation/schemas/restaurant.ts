@@ -2,7 +2,7 @@ import { z } from 'zod'
 import {
   uuidSchema, optionalUuid, paginatedSearchSchema,
   shortTextSchema, mediumTextSchema, longTextSchema,
-  currencyAmountSchema,
+  currencyAmountSchema, salePaymentReferenceSchema,
   kitchenOrderStatusSchema, orderTypeSchema, deliveryStatusSchema,
   reservationStatusSchema, tableStatusSchema,
   dateStringSchema, timeStringSchema,
@@ -89,6 +89,18 @@ export const updateRestaurantOrderSchema = z.object({
   deliveryFee: z.coerce.number().min(0).optional(),
   skipSaleCreation: z.boolean().optional(),
   saleId: optionalUuid,
+  // B9: the tenders the cashier chose when settling the bill in the Orders
+  // drawer. The methods are the money tenders of the POS; a gift card is not
+  // offered here, because redeeming one needs the card the tender names.
+  payments: z.array(z.object({
+    method: z.enum(['cash', 'card', 'knet', 'bank_transfer']),
+    amount: currencyAmountSchema,
+    // The reference is free text, but two values are reserved for the rows the
+    // system writes itself (the pins of the money of the header of a sale).
+    // A tender that carries one of them is refused here, the way every other
+    // payment of a sale is refused.
+    reference: salePaymentReferenceSchema.max(255).optional(),
+  })).optional(),
 })
 
 // POST /api/restaurant-orders/[id]/items

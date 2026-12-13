@@ -70,8 +70,41 @@ export interface ShiftPaymentRowInput {
   method: string
   amount: string
   voidedAt?: Date | string | null
+  /**
+   * The part of the receipt that settled the invoice (station 3.4, fix round 7).
+   *
+   * A receipt that was handed over for more than the invoice owed carries the
+   * whole amount in `amount` and the share that settled it in
+   * `appliedAmount`. The CASH of such a receipt is the applied share: the
+   * change the cashier gave back left the drawer before the drawer was
+   * counted (fix round 3, HIGH-3).
+   */
+  appliedAmount?: string | null
   /** The reference of the row, when it carries one. */
   reference?: string | null
+  /**
+   * The person who received the money, when the row names one. The rows the
+   * system writes itself carry no receiver at all: that is what tells a system
+   * row from a receipt a cashier typed the same words on.
+   */
+  receivedBy?: string | null
+}
+
+/**
+ * Whether a row is the SYSTEM row that pins the money of the header of a sale
+ * that already carried rows.
+ *
+ * The reference alone is free text: a cashier may type the very same words on
+ * a receipt of their own, and that receipt is money of the drawer like any
+ * other. The system row is recognised by its reference AND by the receiver it
+ * does not have (`receivedBy: null`), which no receipt of a person carries
+ * (the write path of the collection writes the pin with no receiver).
+ */
+function isPriorRowsSystemPin(row: {
+  reference?: string | null
+  receivedBy?: string | null
+}): boolean {
+  return row.reference === LEGACY_HEADER_PRIOR_ROWS_REFERENCE && isLegacyHeaderPinRow(row)
 }
 
 export interface ShiftRefundRowInput {
@@ -238,8 +271,11 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
     // drawer and the cash a refund has to fit), the way a voided row is. It
     // still settles the invoice (src/lib/sales/outstanding.ts), and the
     // money a return paid back is still read from its own rows.
+    // The row is left out only when it is the row of the SYSTEM (the trusted
+    // source), never because of the words of its reference alone: a real
+    // receipt that happens to carry a reserved word is money of the drawer.
     const activePayments = sale.payments.filter(
-      (p) => !p.voidedAt && p.reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+      (p) => !p.voidedAt && !isPriorRowsSystemPin(p),
     )
 
     // The branch of a sale is decided on every row it carries, the legacy
@@ -258,24 +294,96 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
         }
       }
     } else if (sale.payments.length > 0) {
-      for (const payment of activePayments) {
-        addSaleKept(payment.method, roundMoney(payment.amount, currency))
-      }
+      // The receipts of the sale that carry their applied amount know what
+      // they settled: the cash of such a receipt is the applied share, and
+      // the change the cashier gave back never stayed in the drawer.
+      //
+      // The rule is the one of a collection against the sale of ANOTHER
+      // shift (the extra payments below): the drawer of the shift that holds
+      // the row and the drawer of the shift that comes next keep the very
+      // same figure. The change of a receipt cannot be derived from the
+      // total of the sale when the invoice was paid part by the accounting:
+      // the money of the accounting never went through a drawer, and the
+      // change the cashier gave back is the change he really gave back
+      // (fix round 4, item 2).
+      //
+      // A receipt that carries NO applied amount (a row written before the
+      // column existed) settles the invoice with its whole amount: the
+      // change it carried is derived from the total of the sale, the way the
+      // engine always derived it.
+      const knownReceipts = activePayments.filter(
+        (p) => p.appliedAmount !== null && p.appliedAmount !== undefined,
+      )
 
-      const totalPaymentRows = sumMoney(
-        activePayments.map((p) => roundMoney(p.amount, currency)),
-        currency
-      )
-      const creditedOverpayment = sale.creditedOverpayment
-        ? roundMoney(sale.creditedOverpayment, currency)
-        : zero
-      const rawChange = subMoney(
-        subMoney(totalPaymentRows, roundMoney(sale.total, currency), currency),
-        creditedOverpayment,
-        currency
-      )
-      if (compareMoney(rawChange, zero, currency) > 0) {
-        addSaleKept('cash', subMoney(zero, rawChange, currency))
+      if (knownReceipts.length > 0) {
+        let cashExcess = zero
+        let otherExcess = zero
+        for (const payment of activePayments) {
+          const gross = roundMoney(payment.amount, currency)
+          const applied =
+            payment.appliedAmount === null || payment.appliedAmount === undefined
+              ? gross
+              : roundMoney(payment.appliedAmount, currency)
+          // The part of the receipt that did not settle the invoice: the
+          // change that left the drawer and the overpayment that was
+          // credited to a customer.
+          const excess = compareMoney(gross, applied, currency) > 0
+            ? subMoney(gross, applied, currency)
+            : zero
+          if (payment.method === 'cash') {
+            cashExcess = addMoney(cashExcess, excess, currency)
+          } else {
+            otherExcess = addMoney(otherExcess, excess, currency)
+          }
+          // Only the cash of the drawer is the applied share: the change of a
+          // receipt of the card or of the bank never left a drawer.
+          const amount =
+            payment.method === 'cash' && compareMoney(applied, gross, currency) < 0
+              ? applied
+              : gross
+          addSaleKept(payment.method, amount)
+        }
+
+        // The overpayment that was credited to a customer stayed in the
+        // drawer: it became a credit of the customer and not change. Only
+        // the share that came from the cash of a receipt is cash of the
+        // drawer (the overpayment of a card receipt is money of the
+        // terminal).
+        const creditedOverpayment = sale.creditedOverpayment
+          ? roundMoney(sale.creditedOverpayment, currency)
+          : zero
+        if (compareMoney(creditedOverpayment, zero, currency) > 0) {
+          const fromOtherReceipts = subMoney(creditedOverpayment, otherExcess, currency)
+          const creditedToCash =
+            compareMoney(fromOtherReceipts, zero, currency) > 0
+              ? compareMoney(fromOtherReceipts, cashExcess, currency) < 0
+                ? fromOtherReceipts
+                : cashExcess
+              : zero
+          if (compareMoney(creditedToCash, zero, currency) > 0) {
+            addSaleKept('cash', creditedToCash)
+          }
+        }
+      } else {
+        for (const payment of activePayments) {
+          addSaleKept(payment.method, roundMoney(payment.amount, currency))
+        }
+
+        const totalPaymentRows = sumMoney(
+          activePayments.map((p) => roundMoney(p.amount, currency)),
+          currency
+        )
+        const creditedOverpayment = sale.creditedOverpayment
+          ? roundMoney(sale.creditedOverpayment, currency)
+          : zero
+        const rawChange = subMoney(
+          subMoney(totalPaymentRows, roundMoney(sale.total, currency), currency),
+          creditedOverpayment,
+          currency
+        )
+        if (compareMoney(rawChange, zero, currency) > 0) {
+          addSaleKept('cash', subMoney(zero, rawChange, currency))
+        }
       }
     } else if (sale.paymentMethod && sale.paymentMethod !== 'credit') {
       addSaleKept(sale.paymentMethod, roundMoney(sale.paidAmount, currency))
@@ -306,13 +414,29 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
   // sale of this shift.
   for (const payment of input.extraPayments ?? []) {
     if (payment.voidedAt) continue
-    if (payment.reference === LEGACY_HEADER_PRIOR_ROWS_REFERENCE) continue
+    if (isPriorRowsSystemPin(payment)) continue
     // Store credit is not money in the drawer, and neither is a payment the
     // customer made on the page of the provider.
     if (payment.method === 'credit' || payment.method === 'online') continue
 
     ensureMethod(payment.method)
-    const amount = roundMoney(payment.amount, currency)
+    // Fix round 3 (HIGH-3): the money of the drawer is the NET of the
+    // receipt. A collection that was paid with more cash than the invoice
+    // owed gave the change back, and that change never stayed in the drawer
+    // of the shift that received the collection: the ledger books the net
+    // (the tender less the change), and the drawer of the shift has to book
+    // the very same figure.
+    //
+    // The share that settled the invoice is the amount the receipt carries as
+    // `appliedAmount`. A row written before the column existed settles the
+    // invoice with its whole amount, so it is read as it is.
+    const gross = roundMoney(payment.amount, currency)
+    const applied = payment.appliedAmount === null || payment.appliedAmount === undefined
+      ? gross
+      : roundMoney(payment.appliedAmount, currency)
+    const amount = payment.method === 'cash'
+      ? (compareMoney(applied, gross, currency) < 0 ? applied : gross)
+      : gross
     keptByMethod[payment.method] = addMoney(keptByMethod[payment.method] ?? zero, amount, currency)
     methodTotals[payment.method].sales = addMoney(methodTotals[payment.method].sales, amount, currency)
     methodTotals[payment.method].netSales = addMoney(methodTotals[payment.method].netSales, amount, currency)
