@@ -438,6 +438,42 @@ afterEach(() => {
 })
 
 describe('WorkOrderDetailPage background refresh', () => {
+  it.each([
+    ['Hours', 'Services', '2.5'],
+    ['Qty', 'Parts', '1'],
+  ])('shows zero when %s is cleared and keeps other unsaved edits', async (_field, heading, quantity) => {
+    await renderLoadedWorkOrder()
+    const diagnosis = screen.getByPlaceholderText('Enter diagnosis...')
+    fireEvent.change(diagnosis, { target: { value: 'Unsaved diagnosis' } })
+
+    const section = screen.getByRole('heading', { name: heading }).closest('div')?.parentElement
+    const row = within(within(section as HTMLElement).getAllByRole('row')[1])
+    fireEvent.click(row.getByText(quantity, { selector: 'div' }))
+    const input = row.getByRole('spinbutton')
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+
+    expect(row.getByText('0.000')).toBeInTheDocument()
+    expect(diagnosis).toHaveValue('Unsaved diagnosis')
+  })
+
+  it.each([
+    ['Hours', 'Services', '2.5', '100.000'],
+    ['Qty', 'Parts', '1', '25.000'],
+  ])('rejects an over-precision %s edit at the cell', async (_field, heading, quantity, total) => {
+    await renderLoadedWorkOrder()
+    const section = screen.getByRole('heading', { name: heading }).closest('div')?.parentElement
+    const row = within(within(section as HTMLElement).getAllByRole('row')[1])
+    fireEvent.click(row.getByText(quantity, { selector: 'div' }))
+    const input = row.getByRole('spinbutton')
+    fireEvent.change(input, { target: { value: '1.1234567890123456' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(row.getAllByText(total)).not.toHaveLength(0)
+    fireEvent.click(row.getByText(quantity, { selector: 'div' }))
+    expect(row.getByRole('spinbutton')).toHaveValue(Number(quantity))
+  })
+
   it('shows exact KWD part lines and a footer summed after rounding each line', async () => {
     jest.useFakeTimers({
       now: new Date(T1),

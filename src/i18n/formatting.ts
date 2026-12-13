@@ -192,8 +192,8 @@ export interface MoneyFormatOptions {
 
 /** The presentation of a civil date. */
 export interface CivilDateOptions {
-  /** 'numeric' writes the tenant pattern, 'long' writes the name of the month. */
-  style?: 'numeric' | 'long'
+  /** 'numeric' writes the tenant pattern, 'long' writes the name of the month, and 'full' includes the weekday. */
+  style?: 'numeric' | 'long' | 'full'
 }
 
 /** The presentation of a wall time. */
@@ -275,7 +275,7 @@ export interface Formatting {
   ): string
   /** A short form of a large number, for the charts. */
   formatCompact(value: number | bigint | null | undefined, options?: NumberFormatOptions): string
-  /** The calendar day, in the pattern of the tenant or in the long form. */
+  /** The calendar day, in the pattern of the tenant or in the long or full form. */
   formatCivilDate(
     value: string | Date | null | undefined,
     options?: CivilDateOptions,
@@ -904,7 +904,8 @@ export function createFormatting(context: FormattingContext): Formatting {
   ): string => {
     if (value === null || value === undefined || value === '') return placeholder
 
-    if (options?.style === 'long') {
+    const dateStyle = options?.style
+    if (dateStyle === 'long' || dateStyle === 'full') {
       if (typeof value === 'string') {
         const trimmed = value.trim()
         const dateOnly = DATE_ONLY.exec(trimmed) ?? CIVIL_DATE_TIME.exec(trimmed)
@@ -924,7 +925,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
           return dateFormatter({
             calendar: 'gregory',
-            dateStyle: 'long',
+            dateStyle,
             timeZone: 'UTC',
           }).format(date)
         }
@@ -934,7 +935,7 @@ export function createFormatting(context: FormattingContext): Formatting {
       if (!instant) return placeholder
       return dateFormatter({
         calendar: 'gregory',
-        dateStyle: 'long',
+        dateStyle,
         timeZone: context.timeZone,
       }).format(instant)
     }

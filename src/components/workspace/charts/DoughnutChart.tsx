@@ -15,6 +15,7 @@ interface ChartProps {
   }>
   height?: number
   color?: string
+  money?: boolean
 }
 
 interface Segment {
@@ -59,7 +60,7 @@ function describeArc(
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export default function DoughnutChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+export default function DoughnutChart({ labels, datasets, height = 300, color = 'blue', money }: ChartProps) {
   const t = useTranslations('workspace')
   // The formatting of the screen: one set of formatters for the whole chart.
   const formatting = useFormatting()
@@ -117,13 +118,12 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
   const isSingleSegment = segments.length === 1
 
   /**
-   * The total of the ring, in the compact form of the language.
+   * The total of the ring, in the compact form of the language for counts
+   * or at the currency's precision for money.
    */
-  const formatTotal = (v: number | undefined | null) =>
-    formatting.formatCompact(Number(v) || 0, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 1,
-    })
+  const formatTotal = (value: number) => money
+    ? formatting.formatMoney(value, { symbol: false })
+    : formatting.formatCompact(value, { minimumFractionDigits: 0, maximumFractionDigits: 1 })
 
   return (
     <div style={{ height, display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'center' }}>

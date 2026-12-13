@@ -216,7 +216,7 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
       {selectedDate && appointmentsByDate[selectedDate]?.length > 0 && (
         <div className="border-t border-pp-border p-4">
           <h3 className="font-medium text-pp-fg mb-3">
-            {formatting.formatWeekday(selectedDate, { style: 'long' })}, {formatting.formatCivilDate(selectedDate, { style: 'long' })}
+            {formatting.formatCivilDate(selectedDate, { style: 'full' })}
           </h3>
           <div className="space-y-2">
             {[...appointmentsByDate[selectedDate]]

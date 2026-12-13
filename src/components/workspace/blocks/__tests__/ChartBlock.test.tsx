@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ChartBlock } from '../ChartBlock'
 import type { ChartBlock as ChartBlockType } from '@/lib/workspace/types'
 
@@ -11,6 +11,30 @@ jest.mock('../../charts/BarChart', () => ({
   __esModule: true,
   default: ({ labels }: { labels: string[] }) => <div>{labels.join(', ')}</div>,
 }))
+
+it.each(['pie', 'doughnut'] as const)('shows all three KWD decimals in the %s chart', async (chartType) => {
+  const originalFetch = global.fetch
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      labels: ['Cash'],
+      datasets: [{ label: 'Sales', data: [0.04] }],
+    }),
+  }) as Response)
+  try {
+    render(<ChartBlock block={{
+      id: 'sales',
+      type: 'chart',
+      data: { chartKey: 'sales_by_payment_method', chartType, title: 'Sales' },
+    }} />)
+
+    const legendLabel = await screen.findByText('Cash')
+    if (chartType === 'pie') fireEvent.mouseEnter(legendLabel.parentElement!)
+    expect(screen.getByText(chartType === 'pie' ? /\(0\.040\)/ : '0.040')).toBeInTheDocument()
+  } finally {
+    global.fetch = originalFetch
+  }
+})
 
 it('ignores an English response that arrives after the Arabic response', async () => {
   const originalFetch = global.fetch

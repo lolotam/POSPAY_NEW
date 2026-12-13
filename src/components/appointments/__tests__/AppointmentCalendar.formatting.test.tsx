@@ -30,7 +30,7 @@ it('localizes the live calendar and keeps the stored appointment wall time and d
     )
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('فبراير 2024')
-    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(/1 فبراير 2024/)
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(/^الخميس، 1 فبراير 2024$/)
     const card = screen.getByTitle(/^2:30.*م.*Ali/)
     expect(card).toHaveTextContent(/2:30.*م/)
     expect(screen.getAllByText(/^2:30.*م$/)).toHaveLength(2)

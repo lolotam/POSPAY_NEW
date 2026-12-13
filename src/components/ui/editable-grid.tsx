@@ -42,6 +42,8 @@ export interface ColumnDef<T> {
   max?: number
   step?: number | 'any'
   precision?: number
+  /** Reject an invalid numeric edit on commit while still allowing the cell to be cleared. */
+  validateNumber?: (value: number) => boolean
   // Custom render
   render?: (value: unknown, row: T, rowIndex: number) => React.ReactNode
   // Calculated field
@@ -159,7 +161,10 @@ function EditableCell<T extends Record<string, unknown>>({
   }, [value, column.type])
 
   const handleBlur = () => {
-    if (localValue !== value) {
+    const valid = typeof localValue !== 'number' || column.validateNumber?.(localValue) !== false
+    if (!valid) {
+      setLocalValue(value)
+    } else if (localValue !== value) {
       onChange(column.decimalText && typeof localValue === 'string' && localValue !== ''
         ? sumDecimals([localValue])
         : localValue)

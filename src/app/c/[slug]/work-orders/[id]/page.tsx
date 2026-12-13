@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
-import { compareMoney, currencyDecimals, moneyInputStep, mulMoney, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
+import { compareMoney, compareMoneyExact, currencyDecimals, moneyInputStep, mulMoney, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -269,6 +269,16 @@ const priorityOptions = [
   { value: 'urgent', label: 'Urgent' },
 ]
 
+function isValidWorkOrderQuantity(value: unknown): boolean {
+  if (typeof value !== 'number') return false
+  try {
+    // Use the same exact number parsing as the server's line calculation.
+    return compareMoneyExact(value, 0) > 0
+  } catch {
+    return false
+  }
+}
+
 function generateTempId(): string {
   return `temp-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
 }
@@ -504,13 +514,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   // Totals calculation
   const serviceAmount = useCallback((row: ServiceGridRow) =>
-    mulMoney(row.rate || '0', row.hours, currency), [currency])
+    isValidWorkOrderQuantity(row.hours) ? mulMoney(row.rate || '0', row.hours, currency) : '0',
+  [currency])
   const partAmount = useCallback((row: PartGridRow) =>
-    workOrderPartTotal(row, currency), [currency])
+    isValidWorkOrderQuantity(row.quantity) ? workOrderPartTotal(row, currency) : '0',
+  [currency])
 
   const totals = useMemo(() => {
-    const activeServices = services.filter(s => !s.isDeleted)
-    const activeParts = parts.filter(p => !p.isDeleted)
+    // A cleared grid cell contributes no amount or tax until it has a valid quantity.
+    const activeServices = services.filter(s => !s.isDeleted && isValidWorkOrderQuantity(s.hours))
+    const activeParts = parts.filter(p => !p.isDeleted && isValidWorkOrderQuantity(p.quantity))
     // The routes of the services and of the parts round the amount of every line at
     // the decimals of the currency and add the rounded lines, so the screen adds the
     // lines the same way: a total of floats is a total the work order never carries.
@@ -628,6 +641,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       min: 0.25,
       step: 0.25,
       precision: 2,
+      validateNumber: isValidWorkOrderQuantity,
     },
     {
       key: 'rate',
@@ -687,6 +701,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       min: 1,
       step: 1,
       precision: 0,
+      validateNumber: isValidWorkOrderQuantity,
     },
     {
       key: 'unitPrice',
@@ -1529,7 +1544,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           setServices(prev => prev.filter(s => !s.isDeleted).map(s => ({ ...s, isDirty: false, isNew: false })))
           setParts(prev => prev.filter(p => !p.isDeleted).map(p => ({
             ...p,
-            total: workOrderPartTotal(p, currency),
+            total: partAmount(p),
             isDirty: false,
             isNew: false,
           })))
