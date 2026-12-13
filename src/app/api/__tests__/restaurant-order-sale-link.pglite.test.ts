@@ -62,10 +62,14 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 import { authWithCompany } from '@/lib/auth'
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
+import { addMoney, subMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
 import { POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
 import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
 import { PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
+
+// The currency of the companies of the fixtures below.
+const CURRENCY = 'KWD'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_A = 'b0000000-0000-4000-8000-000000000001'
@@ -342,6 +346,24 @@ function putOrderRequest(orderId: string, body: Record<string, unknown>): NextRe
     body: JSON.stringify(body),
   })
 }
+/**
+ * The tip an invoice carries: the part of its total that is neither its lines
+ * nor its tax. The tax of these invoices sits on top of the lines, so nothing
+ * has to be added back.
+ */
+function tipCarriedByInvoice(invoice: {
+  total: string
+  subtotal: string
+  discountAmount: string
+  taxAmount: string
+}): string {
+  return subMoney(
+    addMoney(subMoney(invoice.total, invoice.subtotal, CURRENCY), invoice.discountAmount, CURRENCY),
+    invoice.taxAmount,
+    CURRENCY,
+  )
+}
+
 
 /**
  * The open shift of the cashier (owner decision A of 2026-12-11).
@@ -821,6 +843,17 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(completed.tipAmount).toBe('0.500')
     expect(completed.total).toBe('9.300')
 
+    // The tip of the invoice and the tip of the order are read before the
+    // repeated completion: the replay of the completion changes neither of them.
+    const [invoiceBeforeReplay] = await db
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, saleJson.id))
+    const [orderBeforeReplay] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+
     const secondPut = await updateRestaurantOrder(
       putOrderRequest(order.id, completeBody),
       { params: Promise.resolve({ id: order.id }) },
@@ -828,6 +861,17 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(secondPut.status).toBe(200)
     const repeated = (await secondPut.json()) as typeof completed
     expect(repeated).toEqual(completed)
+
+    const [invoiceAfterReplay] = await db
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, saleJson.id))
+    const [orderAfterReplay] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(tipCarriedByInvoice(invoiceAfterReplay)).toBe(tipCarriedByInvoice(invoiceBeforeReplay))
+    expect(orderAfterReplay.tipAmount).toBe(orderBeforeReplay.tipAmount)
 
     const [persisted] = await db
       .select()
@@ -1001,11 +1045,35 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .set({ tipAmount: '0.000' })
       .where(eq(schema.restaurantOrders.id, order.id))
 
+    // The tip of the invoice and the tip of the order are read before the
+    // replay: the replay of the invoice writes nothing, so neither of them
+    // moves.
+    const [invoiceBeforeReplay] = await db
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, saleJson.id))
+    const [orderBeforeReplay] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+
     // The cashier resends the payment with the same key: the invoice is
     // replayed, so no new write happens and the order keeps its zero.
     const replay = await createSale(saleRequest(saleBody, KEY_1))
     expect(replay.status).toBe(200)
     expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+
+    const [invoiceAfterReplay] = await db
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, saleJson.id))
+    const [orderAfterReplay] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(tipCarriedByInvoice(invoiceAfterReplay)).toBe(tipCarriedByInvoice(invoiceBeforeReplay))
+    expect(orderAfterReplay.tipAmount).toBe(orderBeforeReplay.tipAmount)
+    expect(orderAfterReplay.tipAmount).toBe('0.000')
 
     // The completion of the order reads the tip back from the invoice.
     const putRes = await updateRestaurantOrder(
@@ -1283,5 +1351,232 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
     expect(persisted.tipAmount).toBe('0.501')
     expect(await db.select().from(schema.sales)).toHaveLength(1)
+  })
+
+  it('writes the tip of the request on an order that no invoice bills', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-UNINVOICED-TIP', 'open')
+
+    // No invoice bills this order: the totals of the order are its own, and
+    // the tip of the request is a part of them.
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, { tipAmount: 2.5 }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const updated = (await putRes.json()) as { tipAmount: string; total: string }
+    expect(updated.tipAmount).toBe('2.500')
+    expect(updated.total).toBe('12.500')
+
+    const [persisted] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(persisted.tipAmount).toBe('2.500')
+    expect(persisted.total).toBe('12.500')
+  })
+
+  it('does not write a residual that the currency can explain as a rounding of the invoice', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-ROUNDING-RESIDUAL', 'closed')
+
+    // The invoice asks for one fils above its lines, and the money that settled
+    // it is the money of the invoice: the part of the total that is neither the
+    // lines nor the tax is a fils. A fils is the rounding the currency can
+    // express, so the residual is a rounding of the invoice as much as it is a
+    // tip: it is not written, it waits for a person.
+    const [sale] = await db
+      .insert(schema.sales)
+      .values({
+        tenantId: TENANT_A.tenantId,
+        branchId: TENANT_A.branchId,
+        invoiceNo: 'INV-ROUNDING-RESIDUAL',
+        subtotal: '10.000',
+        discountAmount: '0.000',
+        taxAmount: '0.000',
+        total: '10.001',
+        paidAmount: '10.001',
+        status: 'completed',
+        restaurantOrderId: order.id,
+        createdBy: TENANT_A.userId,
+      })
+      .returning()
+    await db.insert(schema.payments).values({
+      tenantId: TENANT_A.tenantId,
+      branchId: TENANT_A.branchId,
+      saleId: sale.id,
+      amount: '10.001',
+      method: 'cash',
+    })
+    await db
+      .update(schema.restaurantOrders)
+      .set({ saleId: sale.id })
+      .where(eq(schema.restaurantOrders.id, order.id))
+
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, { status: 'completed' }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const completed = (await putRes.json()) as {
+      tipAmount: string
+      total: string
+      tipReconciliation?: { reason: string }
+    }
+    // The tip is not written: a fils is not a tip.
+    expect(completed.tipAmount).toBe('0.000')
+    expect(completed.tipReconciliation?.reason).toBe('TIP_AMBIGUOUS')
+
+    const [persisted] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(persisted.tipAmount).toBe('0.000')
+  })
+
+  it('keeps the tip of the invoice when the request carries one and the order is invoiced through sales.restaurant_order_id', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-LINKED-TIP-STORED', 'closed')
+
+    const saleRes = await createSale(
+      saleRequest(
+        validSaleBody(TENANT_A, {
+          restaurantOrderId: order.id,
+          subtotal: 10,
+          tax: 0,
+          tipAmount: 0.501,
+          total: 10.501,
+          amountPaid: 10.501,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    // The order points at no invoice: the link is in sales.restaurant_order_id.
+    // The order carries the tip that was written with the invoice.
+    await db
+      .update(schema.restaurantOrders)
+      .set({ saleId: null })
+      .where(eq(schema.restaurantOrders.id, order.id))
+
+    // The request carries a tip of its own: the tip of an invoiced order is the
+    // tip of its invoice, and the tip of the request is never written on it.
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, { status: 'completed', tipAmount: 5 }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const completed = (await putRes.json()) as {
+      saleId: string | null
+      tipAmount: string
+      total: string
+    }
+    expect(completed.saleId).toBe(saleJson.id)
+    expect(completed.tipAmount).toBe('0.501')
+    expect(completed.total).toBe('10.501')
+
+    const [persisted] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(persisted.tipAmount).toBe('0.501')
+    expect(persisted.total).toBe('10.501')
+  })
+
+  it('ignores the tip of the request when the invoice of the order carries no tip', async () => {
+    const order = await seedOrder(TENANT_A, 'ORD-LINKED-TIP-NONE', 'closed')
+
+    const saleRes = await createSale(
+      saleRequest(
+        validSaleBody(TENANT_A, {
+          restaurantOrderId: order.id,
+          subtotal: 10,
+          tax: 0,
+          total: 10,
+          amountPaid: 10,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    await db
+      .update(schema.restaurantOrders)
+      .set({ saleId: null })
+      .where(eq(schema.restaurantOrders.id, order.id))
+
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, { status: 'completed', tipAmount: 5 }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const completed = (await putRes.json()) as {
+      saleId: string | null
+      tipAmount: string
+      total: string
+    }
+    expect(completed.saleId).toBe(saleJson.id)
+    // The invoice carries no tip: the order carries no tip either.
+    expect(completed.tipAmount).toBe('0.000')
+    expect(completed.total).toBe('10.000')
+
+    const [persisted] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(persisted.tipAmount).toBe('0.000')
+    expect(persisted.total).toBe('10.000')
+  })
+
+  it('ignores the tip of the request when the tip of the invoice cannot be verified', async () => {
+    await seedLoyaltyProgram(TENANT_A)
+    const order = await seedOrder(TENANT_A, 'ORD-LINKED-TIP-RECONCILE', 'closed')
+
+    const saleRes = await createSale(
+      saleRequest(
+        validSaleBody(TENANT_A, {
+          restaurantOrderId: order.id,
+          subtotal: 10,
+          tax: 0,
+          tipAmount: 0.501,
+          loyaltyPointsRedeemed: 100,
+          total: 9.501,
+          amountPaid: 9.501,
+        }),
+        KEY_1,
+      ),
+    )
+    expect(saleRes.status).toBe(200)
+    const saleJson = (await saleRes.json()) as { id: string }
+
+    await db
+      .update(schema.restaurantOrders)
+      .set({ saleId: null, tipAmount: '0.000' })
+      .where(eq(schema.restaurantOrders.id, order.id))
+
+    const putRes = await updateRestaurantOrder(
+      putOrderRequest(order.id, { status: 'completed', tipAmount: 5 }),
+      { params: Promise.resolve({ id: order.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const completed = (await putRes.json()) as {
+      saleId: string | null
+      tipAmount: string
+      total: string
+      tipReconciliation?: { reason: string }
+    }
+    expect(completed.saleId).toBe(saleJson.id)
+    // The tip of the invoice cannot be verified: the tip of the request is not
+    // written on the order either, and the case waits for a person.
+    expect(completed.tipAmount).toBe('0.000')
+    expect(completed.total).toBe('9.501')
+    expect(completed.tipReconciliation?.reason).toBe('LOYALTY_REDEMPTION')
+
+    const [persisted] = await db
+      .select()
+      .from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, order.id))
+    expect(persisted.tipAmount).toBe('0.000')
+    expect(persisted.total).toBe('9.501')
   })
 })

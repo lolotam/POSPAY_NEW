@@ -1,4 +1,4 @@
-import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, fromMinor, roundMoney, subMoney, sumMoney } from '@/lib/money'
 
 /**
  * The tip of an invoice, read from the invoice itself.
@@ -13,8 +13,10 @@ import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/mo
  * The tip of such an invoice is derived from the invoice: the money of the
  * invoice, the parts of that money and the tax that is already inside the
  * prices of its lines. The derivation is trusted only when the money that
- * settled the invoice is the money of the invoice and when nothing else took
- * money off it (a loyalty redemption has no column of its own). A case that
+ * settled the invoice is the money of the invoice, when nothing else took
+ * money off it (a loyalty redemption has no column of its own) and when what
+ * is left is bigger than the rounding the currency can express: a leftover of
+ * a fils is a rounding of the invoice as much as it is a tip. A case that
  * cannot be trusted is reported for reconciliation instead of being written.
  */
 
@@ -28,6 +30,8 @@ export type InvoiceTipReconciliationReason =
   | 'TAX_BREAKDOWN_UNREADABLE'
   /** The parts of the invoice are worth more than the invoice: the tip would be negative. */
   | 'TIP_NEGATIVE'
+  /** The part of the money of the invoice that is neither its lines nor its tax is within the rounding the currency can express: it cannot be told from a rounding of the invoice. */
+  | 'TIP_AMBIGUOUS'
 
 /** What an invoice says about its own tip. */
 export interface InvoiceTipEvidence {
@@ -85,6 +89,21 @@ export function includedTaxOfInvoice(breakdown: unknown, currency: string): stri
 }
 
 /**
+ * The rounding tolerance of a currency: the smallest amount it can express.
+ *
+ * The money of an invoice is a sum of rounded parts, so the part of the total
+ * of an invoice that is neither its lines nor its tax can be a rounding of the
+ * invoice as much as it can be a tip. A difference the currency can express in
+ * its smallest unit is that rounding; a tip is bigger than it.
+ *
+ * The tolerance of KWD is a fils, the tolerance of a currency with two decimals
+ * is a cent.
+ */
+export function roundingToleranceOfCurrency(currency: string): string {
+  return fromMinor(BigInt(1), currency)
+}
+
+/**
  * The tip of the invoice of an order.
  *
  * The stored tip of the order wins when it is above zero: it was written with
@@ -97,6 +116,13 @@ export function includedTaxOfInvoice(breakdown: unknown, currency: string): stri
  * discount, less its tax, plus the tax that is already inside the prices of
  * its lines. The last term is what a tax-inclusive invoice needs: the tax of
  * such an invoice sits inside the subtotal, so it is not a part of the tip.
+ *
+ * What is left after that is a tip only when the rounding of the currency
+ * cannot explain it. The money that settled the invoice proves that the
+ * invoice was paid, but the part of that money that is neither the lines nor
+ * the tax can still carry the rounding of the invoice, and a rounding of a
+ * fils is told from a tip of a fils by nothing: a leftover the currency can
+ * express in its smallest unit waits for a person instead of being written.
  */
 export function resolveInvoiceTip(input: {
   /** The tip the order carries. */
@@ -168,6 +194,16 @@ export function resolveInvoiceTip(input: {
     return { kind: 'reconciliation', tip: stored, reason: 'TIP_NEGATIVE' }
   }
   if (compareMoney(tip, '0', currency) === 0) return { kind: 'none', tip: stored }
+
+  // The residual is a tip only when the rounding of the currency cannot
+  // explain it. The money that settled the invoice proves that the invoice
+  // was paid, but the part of that money that is neither the lines nor the
+  // tax can still be a rounding of the invoice: a leftover that the currency
+  // can express in its smallest unit is a rounding as much as it is a tip.
+  // It waits for a person instead of being written on the order.
+  if (compareMoney(tip, roundingToleranceOfCurrency(currency), currency) <= 0) {
+    return { kind: 'reconciliation', tip: stored, reason: 'TIP_AMBIGUOUS' }
+  }
 
   return { kind: 'recovered', tip }
 }

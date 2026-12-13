@@ -692,8 +692,15 @@ export async function PUT(
           // below, where the invoice that won is known, and it is written there
           // only when it is not the tip the order already carries.
           tipInvoice = totalsSource
-        } else if (tipAmountText !== undefined) {
-          // Handle tip amount update
+        } else if (tipAmountText !== undefined && !existingOrderSale) {
+          // The tip of the request belongs to an order that no invoice bills:
+          // the totals of that order are its own, and the tip is a part of them.
+          //
+          // An order that an invoice bills takes the tip of that invoice, and
+          // the tip of the request is never written on it: the order would
+          // carry a tip that is not the tip of the total it carries, and the tip
+          // of the invoice would be lost. The tip of the invoice is written
+          // below, where the invoice that won is known.
           updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
           // Recalculate total
           const newTotal = addMoney(
@@ -1344,11 +1351,21 @@ export async function PUT(
         // before it was stored on the order is read back from the invoice
         // itself, and a tip that cannot be verified is reported for
         // reconciliation instead of being written.
+        //
+        // The tip of the request is never written on an order that an invoice
+        // bills: the tip of the order and the total of the order are the ones
+        // of that invoice, and they have to agree with each other.
         let tipReconciliation: { reason: string; invoiceId: string; invoiceNo: string } | null = null
         {
           const { tip, reconciliation } = await tipOfTheOrder(tipInvoice)
           if (tip !== null) {
             updateData.tipAmount = toDbAmount(tip, currency, { integerDigits: 11 })
+          } else if (tipInvoice) {
+            // The order is invoiced: its tip is the tip of its invoice. The
+            // tip of the request is never written on an order that an invoice
+            // bills, so the column keeps the tip the invoice brought (the
+            // stored one) or stays empty for a case that waits for a person.
+            delete updateData.tipAmount
           }
           if (reconciliation) {
             tipReconciliation = reconciliation

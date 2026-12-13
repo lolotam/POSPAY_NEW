@@ -114,6 +114,57 @@ describe('the tip of an invoice', () => {
     expect(resolution).toEqual({ kind: 'none', tip: '0.000' })
   })
 
+  it('refuses a residual that the currency can explain as a rounding of the invoice', () => {
+    // The invoice asks for one fils above its lines, and the money that settled
+    // it is the money of the invoice: the part of the total that is neither the
+    // lines nor the tax is a fils. A fils is the rounding the currency can
+    // express, so the residual is a rounding of the invoice as much as it is a
+    // tip: it is not written, it waits for a person.
+    const resolution = resolveInvoiceTip({
+      storedTip: '0.000',
+      currency: CURRENCY,
+      invoice: {
+        total: '10.001',
+        subtotal: '10.000',
+        discountAmount: '0.000',
+        taxAmount: '0.000',
+        taxBreakdown: noBreakdown,
+        isReturn: false,
+        status: 'completed',
+      },
+      settledAmount: '10.001',
+      hasLoyaltyRedemption: false,
+    })
+
+    expect(resolution).toEqual({
+      kind: 'reconciliation',
+      tip: '0.000',
+      reason: 'TIP_AMBIGUOUS',
+    })
+  })
+
+  it('reads a residual that is bigger than the rounding of the currency', () => {
+    // Two fils are more than the rounding the currency can hide: the residual
+    // of this invoice is a tip and not a rounding.
+    const resolution = resolveInvoiceTip({
+      storedTip: '0.000',
+      currency: CURRENCY,
+      invoice: {
+        total: '10.002',
+        subtotal: '10.000',
+        discountAmount: '0.000',
+        taxAmount: '0.000',
+        taxBreakdown: noBreakdown,
+        isReturn: false,
+        status: 'completed',
+      },
+      settledAmount: '10.002',
+      hasLoyaltyRedemption: false,
+    })
+
+    expect(resolution).toEqual({ kind: 'recovered', tip: '0.002' })
+  })
+
   it('refuses an invoice whose money did not settle it', () => {
     const resolution = resolveInvoiceTip({
       storedTip: '0.000',
