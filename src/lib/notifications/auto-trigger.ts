@@ -1,12 +1,13 @@
-import { db } from '@/lib/db'
+import { withTenant } from '@/lib/db'
+import { systemTenant } from '@/lib/db/system-tenant'
 import { eq, and, gte } from 'drizzle-orm'
 import { notificationTemplates, notificationLogs, customers } from '@/lib/db/schema'
 import { toGccCountryCode } from '@/lib/utils/countries'
-import { renderTemplate, type RenderContext } from './templates/renderer'
+import { prepareTemplate, type RenderContext } from './templates/renderer'
 import { COMPANY_SCOPE } from '@/lib/branches/scope'
 import { sendSmsWithLogging, companyCountry } from './sms/send'
 import { sendEmailWithLogging } from './email/send'
-import { resolveRecipientLocale, savedLocaleOfRecipient } from './recipient-locale'
+import { resolveRecipientLocale } from './recipient-locale'
 
 export type TriggerEvent =
   | 'appointment_confirmed'
@@ -37,119 +38,74 @@ interface TriggerContext extends RenderContext {
 export async function triggerNotification(
   tenantId: string,
   event: TriggerEvent,
-  context: TriggerContext
+  context: TriggerContext,
 ): Promise<void> {
+  if (context.tenantId !== tenantId) return
+  const tenantContext = systemTenant(tenantId, 'resolve an automatic notification for the company')
   try {
-    // Find matching auto-trigger templates
-    const templates = await db.query.notificationTemplates.findMany({
-      where: and(
-        eq(notificationTemplates.tenantId, tenantId),
-        eq(notificationTemplates.isAutoTrigger, true),
-        eq(notificationTemplates.isActive, true),
-        eq(notificationTemplates.triggerEvent, event)
-      ),
-    })
-
-    if (templates.length === 0) return
-
-    // Resolve recipient contact info from customer if not provided
-    let phone = context.recipientPhone
-    let email = context.recipientEmail
-
-    // The country of the recipient decides how a number that carries no
-    // country code is read, so the customer is looked up for it as well.
-    let customer: typeof customers.$inferSelect | undefined
-    if (context.customerId && (!phone || !email || !context.recipientCountry)) {
-      customer = await db.query.customers.findFirst({
+    const { templates, customer } = await withTenant(tenantContext, async tx => {
+      const templates = await tx.query.notificationTemplates.findMany({
         where: and(
-          eq(customers.tenantId, tenantId),
-          eq(customers.id, context.customerId),
+          eq(notificationTemplates.tenantId, tenantId),
+          eq(notificationTemplates.isAutoTrigger, true),
+          eq(notificationTemplates.isActive, true),
+          eq(notificationTemplates.triggerEvent, event),
         ),
       })
-      if (customer) {
-        if (!phone) phone = customer.phone || undefined
-        if (!email) email = customer.email || undefined
-      }
-    }
+      const customer = templates.length && context.customerId ? await tx.query.customers.findFirst({
+        where: and(eq(customers.tenantId, tenantId), eq(customers.id, context.customerId)),
+      }) : undefined
+      return { templates, customer }
+    })
+    if (!templates.length || (context.customerId && !customer)) return
 
-    // The country of the recipient: the country the caller gave, else the
-    // country of the customer, else the country of the company. Kuwait is the
-    // fallback when none of them names a GCC country.
-    const recipientCountry =
+    const phone = context.recipientPhone || customer?.phone
+    const email = context.recipientEmail || customer?.email
+    const recipientCountry = phone ? (
       toGccCountryCode(context.recipientCountry) ??
       toGccCountryCode(customer?.country) ??
-      (await companyCountry(tenantId))
+      await companyCountry(tenantContext)
+    ) : null
 
-    // Process each template
-    for (const template of templates) {
-      const recipient = template.channel === 'email' ? email : phone
-      if (!recipient) continue
-
-      // Deduplication: check if same template sent to same recipient in last 5 min
-      const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000)
-      const recentLog = await db.query.notificationLogs.findFirst({
+    // Customers have no verified account relationship. Explicit job addresses
+    // are manual destinations, so they use the same Arabic fallback.
+    const now = context.now ?? new Date()
+    const locale = resolveRecipientLocale({})
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000)
+    const isRecent = (templateId: string, recipient: string, channel: 'sms' | 'email') =>
+      withTenant(tenantContext, tx => tx.query.notificationLogs.findFirst({
         where: and(
           eq(notificationLogs.tenantId, tenantId),
-          eq(notificationLogs.templateId, template.id),
+          eq(notificationLogs.templateId, templateId),
           eq(notificationLogs.recipientContact, recipient),
-          gte(notificationLogs.sentAt, fiveMinAgo)
+          eq(notificationLogs.channel, channel),
+          gte(notificationLogs.sentAt, fiveMinAgo),
         ),
-      })
+      }))
 
-      if (recentLog) continue // Skip duplicate
-
-      // The language of the recipient, resolved for the destination of this
-      // message. A background job has no operator language to fall back on,
-      // so it ends at Arabic unless the company holds a verified relationship
-      // with the destination. The content of the tenant is never translated.
-      const savedLocale = await savedLocaleOfRecipient({
-        tenantId,
-        type: context.customerId ? 'customer' : null,
-        id: context.customerId,
-        contact: recipient,
-      })
-      const locale = resolveRecipientLocale({ saved: savedLocale })
-
-      // Render template content
-      const renderContext: RenderContext = {
-        tenantId,
-        customerId: context.customerId,
-        vehicleId: context.vehicleId,
-        workOrderId: context.workOrderId,
-        appointmentId: context.appointmentId,
-        saleId: context.saleId,
-        estimateId: context.estimateId,
-        variables: context.variables,
-        locale,
-      }
-
-      // Send via appropriate channel
-      if ((template.channel === 'sms' || template.channel === 'both') && phone && template.smsContent) {
-        const renderedSms = await renderTemplate(COMPANY_SCOPE, template.smsContent, renderContext)
+    for (const template of templates) {
+      const renderContext = { ...context, tenantId, now, locale, requireReferences: true }
+      if ((template.channel === 'sms' || template.channel === 'both') && phone && template.smsContent &&
+          !await isRecent(template.id, phone, 'sms')) {
+        const render = await prepareTemplate(COMPANY_SCOPE, { ...renderContext, channel: 'sms' }, tenantContext)
         await sendSmsWithLogging({
           to: phone,
-          message: renderedSms,
-          tenantId,
+          message: render(template.smsContent),
           templateId: template.id,
           defaultCountry: recipientCountry ?? undefined,
-        })
+        }, tenantContext)
       }
 
-      if ((template.channel === 'email' || template.channel === 'both') && email && template.emailSubject && template.emailBody) {
-        const renderedSubject = await renderTemplate(COMPANY_SCOPE, template.emailSubject, renderContext)
-        // The body is an HTML document, so the values that are put into it are
-        // escaped; the subject and the text message carry no markup.
-        const renderedBody = await renderTemplate(COMPANY_SCOPE, template.emailBody, {
-          ...renderContext,
-          escapeHtml: true,
-        })
+      if ((template.channel === 'email' || template.channel === 'both') && email && template.emailSubject &&
+          template.emailBody && !await isRecent(template.id, email, 'email')) {
+        const render = await prepareTemplate(COMPANY_SCOPE, { ...renderContext, channel: 'email' }, tenantContext)
+        // The body is an HTML document, so values are escaped there.
         await sendEmailWithLogging({
           to: email,
-          subject: renderedSubject,
-          body: renderedBody,
-          tenantId,
+          subject: render(template.emailSubject),
+          body: render(template.emailBody, true),
           templateId: template.id,
-        })
+        }, tenantContext)
       }
     }
   } catch (error) {

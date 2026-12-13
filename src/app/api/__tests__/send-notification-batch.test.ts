@@ -167,6 +167,7 @@ jest.mock('@/lib/notifications/email/providers/resend', () => ({
 }))
 
 jest.mock('@/lib/notifications/recipient-locale', () => ({
+  recipientReference: jest.fn(async () => ({ country: 'KW' })),
   savedLocaleOfRecipient: (...args: unknown[]) => mockSavedLocaleOfRecipient(...args),
   resolveRecipientLocale: jest.fn(({ saved }: { saved?: string | null }) => saved ?? 'ar'),
 }))
@@ -242,10 +243,7 @@ const BOTH_BATCH_WITH_TEMPLATE = {
 
 /** The date of the sender, in the language of a recipient. */
 function dateOf(locale: 'en' | 'ar'): string {
-  return NOW.toLocaleDateString(
-    locale === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB',
-    { year: 'numeric', month: 'short', day: 'numeric' },
-  )
+  return locale === 'ar' ? '15/03/2024' : '03/15/2024'
 }
 
 describe('POST /api/send-notification with a batch of recipients', () => {
@@ -478,4 +476,11 @@ describe('POST /api/send-notification with a batch of recipients', () => {
     expect(mockSendSms).toHaveBeenCalledTimes(1)
     expect(mockSendSms.mock.calls[0][2]).toContain(dateOf('en'))
   })
+})
+
+test('keeps operator-entered SMS text verbatim for both recipients', async () => {
+  mockSendSms.mockClear()
+  const smsContent = 'Tenant ١٢ {{current_date}} PIN 001234'
+  await POST(request({ ...SMS_BATCH_WITH_TEMPLATE, templateId: undefined, smsContent }, false))
+  expect(mockSendSms.mock.calls.map(call => call[2])).toEqual([smsContent, smsContent])
 })

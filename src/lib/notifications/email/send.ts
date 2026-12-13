@@ -1,4 +1,6 @@
-import { db } from '@/lib/db'
+import { withTenant, type TenantDb } from '@/lib/db'
+import { tenantIdOf } from '@/lib/db/system-tenant'
+import type { TenantContext } from '@/lib/db/tenant-context'
 import { eq, and, gte, sql } from 'drizzle-orm'
 import { notificationLogs, notificationUsage } from '@/lib/db/schema'
 import type { SendEmailRequest, SendEmailResult } from '../types'
@@ -13,13 +15,16 @@ const MONTHLY_LIMIT = 10000
  * Send email with full logging and rate limiting.
  * Uses platform Resend account (no tenant email settings needed).
  */
-export async function sendEmailWithLogging(request: SendEmailRequest): Promise<SendEmailResult & { logId?: string }> {
-  const { to, subject, body, textBody, tenantId, userId, templateId, ...metadata } = request
-
+export async function sendEmailWithLogging(
+  request: SendEmailRequest,
+  tenant: TenantContext,
+): Promise<SendEmailResult & { logId?: string }> {
+  const { to, subject, body, textBody, userId, templateId, ...metadata } = request
+  const tenantId = tenantIdOf(tenant)
   const recipients = Array.isArray(to) ? to : [to]
 
   // 1. Check rate limits
-  const rateLimitResult = await checkRateLimits(tenantId, recipients.length)
+  const rateLimitResult = await withTenant(tenant, tx => checkRateLimits(tx, tenantId, recipients.length))
   if (!rateLimitResult.allowed) {
     const failure = rateLimitedDeliveryFailure()
     return {
@@ -31,7 +36,7 @@ export async function sendEmailWithLogging(request: SendEmailRequest): Promise<S
 
   // 2. Create pending log entry
   const primaryRecipient = recipients[0]
-  const [logEntry] = await db
+  const [logEntry] = await withTenant(tenant, tx => tx
     .insert(notificationLogs)
     .values({
       tenantId,
@@ -50,13 +55,14 @@ export async function sendEmailWithLogging(request: SendEmailRequest): Promise<S
       provider: 'platform',
       sentBy: userId,
     })
-    .returning()
+    .returning(),
+  )
 
   // 3. Send email via platform Resend
-  const result = await sendEmail(tenantId, to, subject, body, textBody)
+  const result = await sendEmail(tenant, to, subject, body, textBody)
 
   // 4. Update log with result
-  await db
+  await withTenant(tenant, tx => tx
     .update(notificationLogs)
     .set({
       status: result.success ? 'sent' : 'failed',
@@ -65,39 +71,38 @@ export async function sendEmailWithLogging(request: SendEmailRequest): Promise<S
       errorMessage: result.errorMessage,
       sentAt: result.success ? new Date() : null,
     })
-    .where(eq(notificationLogs.id, logEntry.id))
+    .where(and(eq(notificationLogs.id, logEntry.id), eq(notificationLogs.tenantId, tenantId))),
+  )
 
-  // 5. Update usage statistics
-  for (let i = 0; i < recipients.length; i++) {
-    await updateUsageStats(tenantId, 'email', result.success)
-  }
-
-  // 6. Log entries for additional recipients
-  if (recipients.length > 1) {
-    for (let i = 1; i < recipients.length; i++) {
-      await db
-        .insert(notificationLogs)
-        .values({
-          tenantId,
-          channel: 'email',
-          status: result.success ? 'sent' : 'failed',
-          recipientType: metadata.recipientType || 'manual',
-          recipientContact: recipients[i],
-          templateId,
-          subject,
-          content: body,
-          entityType: metadata.entityType,
-          entityId: metadata.entityId,
-          entityReference: metadata.entityReference,
-          provider: 'platform',
-          providerMessageId: result.messageId,
-          providerResponse: result.providerResponse,
-          errorMessage: result.errorMessage,
-          sentBy: userId,
-          sentAt: result.success ? new Date() : null,
-        })
+  await withTenant(tenant, async tx => {
+    // 5. Update usage statistics
+    for (let i = 0; i < recipients.length; i++) {
+      await updateUsageStats(tx, tenantId, 'email', result.success)
     }
-  }
+
+    // 6. Log entries for additional recipients
+    for (const recipientContact of recipients.slice(1)) {
+      await tx.insert(notificationLogs).values({
+        tenantId,
+        channel: 'email',
+        status: result.success ? 'sent' : 'failed',
+        recipientType: metadata.recipientType || 'manual',
+        recipientContact,
+        templateId,
+        subject,
+        content: body,
+        entityType: metadata.entityType,
+        entityId: metadata.entityId,
+        entityReference: metadata.entityReference,
+        provider: 'platform',
+        providerMessageId: result.messageId,
+        providerResponse: result.providerResponse,
+        errorMessage: result.errorMessage,
+        sentBy: userId,
+        sentAt: result.success ? new Date() : null,
+      })
+    }
+  })
 
   return {
     ...result,
@@ -109,6 +114,7 @@ export async function sendEmailWithLogging(request: SendEmailRequest): Promise<S
  * Check daily and monthly rate limits
  */
 async function checkRateLimits(
+  db: TenantDb,
   tenantId: string,
   recipientCount: number = 1
 ): Promise<{ allowed: boolean; message?: string }> {
@@ -158,7 +164,7 @@ async function checkRateLimits(
 /**
  * Update monthly usage statistics
  */
-async function updateUsageStats(tenantId: string, channel: 'sms' | 'email', success: boolean): Promise<void> {
+async function updateUsageStats(db: TenantDb, tenantId: string, channel: 'sms' | 'email', success: boolean): Promise<void> {
   const now = new Date()
   const periodMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
 

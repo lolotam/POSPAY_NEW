@@ -4,9 +4,9 @@
     "subject": "{code} هو رمز التحقق الخاص بك - {appName}",
     "greeting": "مرحبًا،",
     "intro": "استخدم هذا الرمز للتحقق من بريدك الإلكتروني. الأمر لا يستغرق سوى لحظات: اكتب الرمز وستنتهي.",
-    "expires": "ينتهي خلال ١٠ دقائق",
+    "expires": "ينتهي خلال {minutes} دقائق",
     "ignore": "إذا لم تطلب هذا الرمز فلا بأس، تجاهل هذه الرسالة فقط. ربما أدخل شخص آخر عنوانك بالخطأ.",
-    "text": "رمز التحقق الخاص بك هو: {code}\n\nينتهي هذا الرمز خلال ١٠ دقائق.\n\nإذا لم تطلبه، فيرجى تجاهل هذه الرسالة.\n\n- {appName}"
+    "text": "رمز التحقق الخاص بك هو: {code}\n\nينتهي هذا الرمز خلال {minutes} دقائق.\n\nإذا لم تطلبه، فيرجى تجاهل هذه الرسالة.\n\n- {appName}"
   },
   "invite": {
     "subject": "تمت دعوتك للانضمام إلى {companyName} - {appName}",
@@ -14,9 +14,9 @@
     "intro": "دعاك {inviterName} للانضمام إلى {companyName} بصفة {role} على {appName}.",
     "roleLabel": "الصفة: {role}",
     "cta": "قبول الدعوة",
-    "expires": "تنتهي خلال ٧ أيام",
+    "expires": "تنتهي خلال {days} أيام",
     "ignore": "إذا لم تكن تتوقع هذه الدعوة فلا بأس، تجاهل هذه الرسالة فقط.",
-    "text": "مرحبًا،\n\nدعاك {inviterName} للانضمام إلى {companyName} بصفة {role} على {appName}.\n\nاقبل دعوتك من هذا الرابط: {inviteUrl}\n\nتنتهي هذه الدعوة خلال ٧ أيام.\n\nإذا لم تكن تتوقع هذه الدعوة يمكنك تجاهل هذه الرسالة بأمان.\n\n- {appName}"
+    "text": "مرحبًا،\n\nدعاك {inviterName} للانضمام إلى {companyName} بصفة {role} على {appName}.\n\nاقبل دعوتك من هذا الرابط: {inviteUrl}\n\nتنتهي هذه الدعوة خلال {days} أيام.\n\nإذا لم تكن تتوقع هذه الدعوة يمكنك تجاهل هذه الرسالة بأمان.\n\n- {appName}"
   },
   "reset": {
     "subject": "إعادة تعيين كلمة المرور - {appName}",
@@ -52,5 +52,29 @@
   },
   "footer": {
     "rights": "© {year} {appName}. جميع الحقوق محفوظة."
+  },
+  "template": {
+    "appointmentDateTime": "{date} الساعة {time}",
+    "status": {
+      "draft": "مسودة",
+      "confirmed": "مؤكد",
+      "in_progress": "قيد التنفيذ",
+      "completed": "مكتمل",
+      "invoiced": "تم الفوترة",
+      "cancelled": "ملغى",
+      "submitted": "مُرسل",
+      "under_review": "قيد المراجعة",
+      "approved": "معتمد",
+      "partially_approved": "معتمد جزئيًا",
+      "rejected": "مرفوض",
+      "work_order_created": "تم إنشاء أمر عمل",
+      "scheduled": "مجدول",
+      "arrived": "وصل",
+      "no_show": "لم يحضر",
+      "pending": "قيد الانتظار",
+      "sent": "أُرسل",
+      "delivered": "تم التسليم",
+      "failed": "فشل"
+    }
   }
 }

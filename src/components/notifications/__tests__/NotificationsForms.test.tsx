@@ -6,6 +6,19 @@ jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
 }))
 
+jest.mock('@/hooks', () => ({
+  usePaginatedData: () => ({
+    data: [{
+      id: 'template-1', name: 'Company SMS', channel: 'sms', isActive: true,
+      smsContent: '{{appointment_datetime}} | {{balance_due}}',
+    }],
+    pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+    refresh: jest.fn(),
+  }),
+}))
+
+import TemplatesPage from '@/app/c/[slug]/settings/notifications/templates/page'
+import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 import { TemplateEditor } from '@/components/notifications/TemplateEditor'
 import { SmsSettingsForm } from '@/components/notifications/SmsSettingsForm'
 
@@ -94,11 +107,12 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     await user.paste('Service Ready')
     expect(createBtn).toBeEnabled()
 
-    await user.selectOptions(screen.getByRole('combobox'), 'both')
+    await user.click(screen.getByRole('combobox', { name: 'Channel' }))
+    await user.click(await screen.findByRole('option', { name: 'Both SMS & Email' }))
     await user.click(screen.getByRole('checkbox', { name: 'Auto-send on trigger event' }))
 
-    const comboboxes = screen.getAllByRole('combobox')
-    await user.selectOptions(comboboxes[1], 'work_order.completed')
+    await user.click(screen.getByRole('combobox', { name: 'Trigger Event' }))
+    await user.click(await screen.findByRole('option', { name: 'Work Order Completed' }))
 
     await user.click(
       screen.getByPlaceholderText('Hi {{customer_first_name}}, your appointment is scheduled for {{appointment_datetime}}.'),
@@ -142,7 +156,7 @@ describe('TemplateEditor and SmsSettingsForm', () => {
           name: 'Receipt SMS',
           channel: 'sms',
           isAutoTrigger: false,
-          smsContent: 'Thanks {{customer_first_name}}',
+          smsContent: 'Thanks {{customer_first_name}} — {{appointment_date}} — {{balance_due}}',
           isActive: true,
         }}
       />,
@@ -157,7 +171,7 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     expect(
       screen.getByText('This is a sample preview. The values shown are examples, not real data.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Thanks John')).toBeInTheDocument()
+    expect(screen.getByText(/Thanks John — 01\/20\/2024 — .*1,234\.566/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Update' }))
     await waitFor(() => {
@@ -165,7 +179,7 @@ describe('TemplateEditor and SmsSettingsForm', () => {
         expect.objectContaining({
           id: 'tpl-1',
           name: 'Receipt SMS',
-          smsContent: 'Thanks {{customer_first_name}}',
+          smsContent: 'Thanks {{customer_first_name}} — {{appointment_date}} — {{balance_due}}',
         }),
       )
     })
@@ -174,7 +188,17 @@ describe('TemplateEditor and SmsSettingsForm', () => {
   it('TemplateEditor writes its own language in Arabic', async () => {
     const user = userEvent.setup({ delay: null })
 
-    render(<TemplateEditor isOpen={true} onClose={jest.fn()} onSave={jest.fn()} />, { locale: 'ar' })
+    render(
+      <TemplateEditor
+        isOpen={true}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+        template={{
+          name: 'Arabic sample', channel: 'sms', isActive: true, isAutoTrigger: false,
+          smsContent: '{{appointment_datetime}}',
+        }}
+      />, { locale: 'ar' },
+    )
 
     expect(await screen.findByRole('heading', { name: 'إنشاء قالب' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'معاينة تجريبية' })).toBeInTheDocument()
@@ -182,6 +206,7 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     expect(screen.getByPlaceholderText('مرحبًا {{customer_first_name}}، موعدك محدّد في {{appointment_datetime}}.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'معاينة تجريبية' }))
+    expect(screen.getByText(/^20\/01\/2024 الساعة 10:00/)).toBeInTheDocument()
     expect(
       screen.getByText('هذه معاينة تجريبية. القيم المعروضة أمثلة وليست بيانات حقيقية.'),
     ).toBeInTheDocument()
@@ -306,4 +331,23 @@ describe('TemplateEditor and SmsSettingsForm', () => {
     expect(screen.getByRole('button', { name: 'إرسال رسالة اختبار' })).toBeInTheDocument()
     expect(screen.getByText('إشعارات الرسائل النصية')).toBeInTheDocument()
   }, 30000)
+})
+
+test('the company templates page previews the selected template with company date, clock and currency settings', async () => {
+  const user = userEvent.setup({ delay: null })
+  render(
+    <CompanyContextProvider value={{
+      tenantId: 'tenant-1', tenantSlug: 'tenant-a', tenantName: 'Tenant A', businessType: 'retail',
+      role: 'owner', isOwner: true, currency: 'AED', dateFormat: 'YYYY-MM-DD', timeFormat: '24h',
+      timezone: 'Asia/Dubai',
+    }}>
+      <TemplatesPage />
+    </CompanyContextProvider>,
+  )
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await user.click(await screen.findByRole('button', { name: 'Sample preview' }))
+  expect(screen.getByText(/2024-01-20 at 10:00 \| .*1,234\.57$/)).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Insert Variable' }))
+  expect(await screen.findByText('2024-01-20 at 10:00')).toBeInTheDocument()
 })

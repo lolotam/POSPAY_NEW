@@ -69,7 +69,6 @@ export interface GenericHttpConfig {
 export interface SendSmsRequest {
   to: string // Phone number
   message: string
-  tenantId: string
   userId?: string
   /** The country of the recipient, for a number that carries no country code. */
   defaultCountry?: GccCountryCode
@@ -121,7 +120,6 @@ export interface SendEmailRequest {
   subject: string
   body: string // HTML content
   textBody?: string // Plain text fallback
-  tenantId: string
   userId?: string
   // Optional metadata for logging
   recipientType?: 'customer' | 'supplier' | 'staff' | 'manual'

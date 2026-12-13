@@ -1,3 +1,4 @@
+import { composeAccountResetEmail, composeOtpEmail } from '@/lib/email/system-email'
 import {
   PROVIDER_FAILURE_TEXT,
   UNKNOWN_FAILURE_TEXT,
@@ -72,4 +73,29 @@ describe('the failure of a delivery', () => {
       expect(LEGACY_TEXT_CODES[text]).toBeDefined()
     }
   })
+})
+
+test.each(['en', 'ar'] as const)('preserves a leading-zero OTP in %s email and text', locale => {
+  const message = composeOtpEmail({ otp: '001234', locale })
+  expect(message.html).toContain('001234')
+  expect(message.text).toContain('001234')
+  expect(message.text).toMatch(/10 (minutes|دقائق)/)
+})
+
+test('the product footer uses the Gregorian year at the Kuwait boundary', () => {
+  jest.useFakeTimers({ now: new Date('2024-12-31T22:00:00Z') })
+  const hostYear = jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2024)
+  try {
+    expect(composeOtpEmail({ otp: '001234', locale: 'ar' }).html).toContain('2025')
+  } finally {
+    hostYear.mockRestore()
+    jest.useRealTimers()
+  }
+})
+
+test.each(['en', 'ar'] as const)('keeps the password reset URL and token in %s', locale => {
+  const resetUrl = 'https://example.com/reset-password?token=00%2Ba&step=2'
+  const message = composeAccountResetEmail({ fullName: 'A & B', resetUrl, locale })
+  expect(message.text).toContain(resetUrl)
+  expect(message.html).toContain('href="https://example.com/reset-password?token=00%2Ba&amp;step=2"')
 })

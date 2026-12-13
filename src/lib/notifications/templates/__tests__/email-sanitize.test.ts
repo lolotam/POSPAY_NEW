@@ -229,3 +229,10 @@ describe('the preview of the editor and the sender', () => {
     expect(preview).not.toContain('srcdoc')
   })
 })
+
+it('preserves an authored link destination while escaping a substituted text value', () => {
+  const markup = '<a href="https://example.com/reset?t=00%2B&amp;step=2">{{customer_name}}</a>'
+  expect(previewTemplate(markup, 'KWD', { customer_name: 'A & <B>' }, { escapeHtml: true })).toBe(
+    '<a href="https://example.com/reset?t=00%2B&amp;step=2">A &amp; &lt;B&gt;</a>',
+  )
+})

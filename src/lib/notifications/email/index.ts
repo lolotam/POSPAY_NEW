@@ -1,4 +1,6 @@
-import { db } from '@/lib/db'
+import { withTenant } from '@/lib/db'
+import { tenantIdOf } from '@/lib/db/system-tenant'
+import type { TenantContext } from '@/lib/db/tenant-context'
 import { eq } from 'drizzle-orm'
 import { tenants } from '@/lib/db/schema'
 import type { ResendConfig, SendEmailResult } from '../types'
@@ -9,7 +11,7 @@ import { sendWithResend } from './providers/resend'
  * All tenant notification emails are sent from <tenant-slug>@<NEXT_PUBLIC_BASE_DOMAIN>
  */
 export async function sendEmail(
-  tenantId: string,
+  tenantContext: TenantContext,
   to: string | string[],
   subject: string,
   htmlBody: string,
@@ -25,10 +27,12 @@ export async function sendEmail(
   }
 
   // Look up tenant for from address
-  const tenant = await db.query.tenants.findFirst({
-    where: eq(tenants.id, tenantId),
-    columns: { slug: true, name: true, email: true },
-  })
+  const tenant = await withTenant(tenantContext, tx =>
+    tx.query.tenants.findFirst({
+      where: eq(tenants.id, tenantIdOf(tenantContext)),
+      columns: { slug: true, name: true, email: true },
+    }),
+  )
 
   if (!tenant) {
     return {

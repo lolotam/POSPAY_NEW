@@ -3,9 +3,23 @@
  * This file has no server dependencies and can be used in client components
  */
 
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { displayMoney } from '@/lib/utils/money-values'
+import { DEFAULT_CURRENCY_CODE, subMoney } from '@/lib/money'
+import { appointmentVariables, currentVariables, notificationFormatting, notificationStatus, type NotificationPresentation } from './presentation'
 import { substituteTemplate } from './substitute'
+
+const SAMPLE = {
+  documentDate: '2024-01-15',
+  appointmentDate: '2024-01-20',
+  appointmentTime: '10:00',
+  workOrderTotal: '25000.000',
+  saleTotal: '1234.567',
+  saleSubtotal: '1300.000',
+  saleTax: '0.000',
+  saleDiscount: '65.433',
+  paidAmount: '0.001',
+  estimateTotal: '150000.000',
+  estimateApproved: '140000.000',
+} as const
 
 /**
  * The demonstration values of the sample preview.
@@ -19,7 +33,10 @@ import { substituteTemplate } from './substitute'
 export function sampleTemplateVariables(
   currencyCode: string = DEFAULT_CURRENCY_CODE,
   now: Date = new Date(),
+  settings: NotificationPresentation = { locale: 'en' },
 ): Record<string, string> {
+  const format = notificationFormatting(currencyCode, now, settings)
+  const money = (amount: string) => format.formatMoney(amount, { symbol: true })
   return {
     business_name: 'Auto Care Center',
     business_phone: '+965 2222 3333',
@@ -35,22 +52,24 @@ export function sampleTemplateVariables(
     vehicle_year: '2020',
     vehicle_color: 'White',
     work_order_no: 'WO-2024-0001',
-    work_order_status: 'In Progress',
-    work_order_total: formatCurrencyForPreview(25000, currencyCode),
-    work_order_date: 'Jan 15, 2024',
-    appointment_date: 'Jan 20, 2024',
-    appointment_time: '10:00 AM',
-    appointment_datetime: 'Jan 20, 2024 at 10:00 AM',
+    work_order_status: notificationStatus('in_progress', format.context.locale),
+    work_order_total: money(SAMPLE.workOrderTotal),
+    work_order_date: format.formatCivilDate(SAMPLE.documentDate),
+    ...appointmentVariables(format, SAMPLE.appointmentDate, SAMPLE.appointmentTime),
     appointment_type: 'Oil Change',
     invoice_no: 'INV-2024-0042',
-    sale_total: formatCurrencyForPreview(15500, currencyCode),
-    sale_date: 'Jan 15, 2024',
+    sale_total: money(SAMPLE.saleTotal),
+    sale_subtotal: money(SAMPLE.saleSubtotal),
+    sale_tax: money(SAMPLE.saleTax),
+    sale_discount: money(SAMPLE.saleDiscount),
+    sale_date: format.formatCivilDate(SAMPLE.documentDate),
+    amount_paid: money(SAMPLE.paidAmount),
+    balance_due: money(subMoney(SAMPLE.saleTotal, SAMPLE.paidAmount, currencyCode)),
     estimate_no: 'EST-2024-0015',
-    estimate_status: 'Approved',
-    estimate_total: formatCurrencyForPreview(150000, currencyCode),
-    current_date: now.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' }),
-    current_time: now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
-    current_year: now.getFullYear().toString(),
+    estimate_status: notificationStatus('approved', format.context.locale),
+    estimate_total: money(SAMPLE.estimateTotal),
+    estimate_approved_amount: money(SAMPLE.estimateApproved),
+    ...currentVariables(format),
   }
 }
 
@@ -89,12 +108,4 @@ export function previewTemplate(
     variables ?? sampleTemplateVariables(currencyCode),
     { escapeHtml: options?.escapeHtml === true },
   )
-}
-
-/**
- * Helper function to format currency for preview
- * The shared currency module is client-safe, so the symbol comes from there
- */
-function formatCurrencyForPreview(amount: number, currencyCode: string): string {
-  return displayMoney(amount, currencyCode, { symbol: true })
 }

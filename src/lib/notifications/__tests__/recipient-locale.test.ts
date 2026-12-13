@@ -46,6 +46,8 @@ import {
   savedLocaleOfRecipient,
 } from '@/lib/notifications/recipient-locale'
 
+const session = { user: { id: 'sender-1', tenantId: 'tenant-1' } }
+
 describe('the language of a recipient', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -161,7 +163,7 @@ describe('the language of a recipient', () => {
 
       await expect(
         savedLocaleOfRecipient({
-          tenantId: 'tenant-1',
+          session,
           type: 'staff',
           id: 'user-1',
           contact: 'Staff@Example.com',
@@ -174,7 +176,7 @@ describe('the language of a recipient', () => {
 
       await expect(
         savedLocaleOfRecipient({
-          tenantId: 'tenant-1',
+          session,
           type: 'staff',
           id: 'user-1',
           contact: 'staff@example.com',
@@ -185,7 +187,7 @@ describe('the language of a recipient', () => {
     test('a customer has no account of their own, so no saved language', async () => {
       await expect(
         savedLocaleOfRecipient({
-          tenantId: 'tenant-1',
+          session,
           type: 'customer',
           id: 'cus-1',
           contact: 'customer@example.com',
@@ -196,7 +198,7 @@ describe('the language of a recipient', () => {
     test('a manual address has no row of the company, so no saved language', async () => {
       await expect(
         savedLocaleOfRecipient({
-          tenantId: 'tenant-1',
+          session,
           type: 'manual',
           contact: 'someone@example.com',
         }),
@@ -208,7 +210,7 @@ describe('the language of a recipient', () => {
       mockSelectResults = [[{ email: 'staff@example.com', accountId: 'acc-1' }]]
 
       await savedLocaleOfRecipient({
-        tenantId: 'tenant-1',
+        session,
         type: 'staff',
         id: 'user-1',
         contact: 'staff@example.com',
@@ -217,7 +219,7 @@ describe('the language of a recipient', () => {
       // The row is a row of the company, so it is read under the policy
       // of the table and not with the unscoped connection.
       expect(withTenant).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId: 'tenant-1' }),
+        session,
         expect.any(Function),
       )
     })
@@ -225,7 +227,7 @@ describe('the language of a recipient', () => {
     test('a row of another company is not read', async () => {
       await expect(
         savedLocaleOfRecipient({
-          tenantId: 'tenant-1',
+          session,
           type: 'staff',
           id: 'user-of-another-company',
           contact: 'staff@example.com',
@@ -233,4 +235,20 @@ describe('the language of a recipient', () => {
       ).resolves.toBeNull()
     })
   })
+})
+
+test('a manual address and an invalid flow still use Arabic outside a request', async () => {
+  const saved = await savedLocaleOfRecipient({ session, type: 'manual', contact: 'staff@example.com' })
+  expect(resolveRecipientLocale({ saved, flow: flowLocaleOf('en-US') })).toBe('ar')
+})
+
+test('only the verified destination can override its validated self-service language', async () => {
+  mockSelectResults = [
+    [{ email: 'staff@example.com', accountId: 'acc-1' }],
+    [{ email: 'staff@example.com', language: 'en' }],
+  ]
+  const saved = await savedLocaleOfRecipient({
+    session, type: 'staff', id: 'user-1', contact: 'staff@example.com',
+  })
+  expect(resolveRecipientLocale({ saved, flow: flowLocaleOf('ar') })).toBe('en')
 })

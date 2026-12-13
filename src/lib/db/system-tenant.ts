@@ -1,3 +1,5 @@
+import type { TenantContext } from './tenant-context'
+
 /**
  * The system tenant context (station 1.9, K1).
  *
@@ -38,4 +40,9 @@ export function isSystemTenant(ctx: unknown): ctx is SystemTenant {
     (ctx as { kind?: unknown }).kind === 'system' &&
     typeof (ctx as { tenantId?: unknown }).tenantId === 'string'
   )
+}
+
+/** The explicit tenant of a user session or system job. */
+export function tenantIdOf(ctx: TenantContext): string {
+  return isSystemTenant(ctx) ? ctx.tenantId : ctx.user.tenantId
 }
