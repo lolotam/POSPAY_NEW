@@ -296,6 +296,8 @@
       "month": "شهر الإسناد",
       "currency": "العملة",
       "status": "الحالة",
+      "staffSearch": "ابحث عن موظف",
+      "staffSearchPlaceholder": "اسم الموظف",
       "allEmployees": "كل الموظفين",
       "allCurrencies": "كل العملات",
       "allStates": "كل الحالات"
@@ -303,6 +305,7 @@
     "actions": {
       "prepare": "تجهيز الكشف",
       "preparing": "جارٍ تجهيز الكشف",
+      "loadMoreStaff": "تحميل المزيد من الموظفين",
       "open": "فتح",
       "back": "العودة إلى كشوف الصالون"
     },

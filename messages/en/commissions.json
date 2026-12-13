@@ -296,6 +296,8 @@
       "month": "Attribution month",
       "currency": "Currency",
       "status": "State",
+      "staffSearch": "Search an employee",
+      "staffSearchPlaceholder": "Name of the employee",
       "allEmployees": "All employees",
       "allCurrencies": "All currencies",
       "allStates": "All states"
@@ -303,6 +305,7 @@
     "actions": {
       "prepare": "Prepare the statement",
       "preparing": "Preparing the statement",
+      "loadMoreStaff": "Load more employees",
       "open": "Open",
       "back": "Back to the salon statements"
     },
