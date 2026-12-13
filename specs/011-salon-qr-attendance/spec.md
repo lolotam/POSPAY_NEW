@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/salon-4-7`  
 **Created**: 2026-12-13  
-**Status**: Clarified, design reconciled, awaiting implementation  
+**Status**: Clarified, manager correction incorporated, awaiting implementation  
 **Station**: 4.7 — Salon QR attendance  
 **Migration**: M-47 (number assigned by PM)  
 **Review tier**: HEAVY  
@@ -12,14 +12,18 @@
 
 Staff clock in and out by scanning a rotating, signed QR challenge displayed at an authorized salon branch.
 
-The system records attributable attendance intervals using authoritative server time, enforces current company and branch authorization, prevents duplicate transitions and supports recovery from interrupted submissions.
+When a camera is unavailable, an authorized manager can record a missing attendance action for an eligible employee with a mandatory reason.
+
+Both paths preserve attributable attendance intervals, enforce current company and branch authorization, prevent duplicate transitions and support recovery from interrupted submissions.
 
 ## Dependencies
 
 - Station 1.7 activities and branches, merged in PR #106 (1.7), migration `0142`.
 - Station 1.9 branch scope and application enforcement.
 - Station 1.10 request idempotency.
-- Existing tenant authentication, employee profiles, company permissions, translations and formatting facilities.
+- Existing tenant authentication, employee profiles, company permissions, activity logging, translations and formatting facilities.
+
+No existing attendance ledger, manual attendance route or HR attendance-entry workflow is assumed.
 
 ## Clarifications
 
@@ -45,13 +49,39 @@ The system records attributable attendance intervals using authoritative server 
 - Keep the decoder outside the main bundle and initial route bundles. Require a production bundle check.
 - Provide translated recovery instructions for camera denial and camera unavailability.
 
-### Session 2026-12-13 — technical resolutions
+PM 2026-12-13: manager correction added; owner may override
 
-- Support branch overrides in the same settings table used for issued-window coordination.
+- Self-entered attendance codes remain forbidden.
+- An authorized `manageEmployees` holder may record a missing Clock In or Clock Out for another eligible employee in an authorized branch.
+- Require a reason, immutable source attribution, recorder identity and transactional activity logging.
+- Apply the existing attendance state machine and duplicate protections to both sources.
+
+### Session 2026-12-13 — implementation choices
+
+The following choices implement the PM decision and remain subject to owner override.
+
+| Choice | Selected behavior |
+|---|---|
+| Backdating bound | Same business day in the effective branch timezone. For 4.7, business day means the Gregorian local calendar date, beginning at local midnight. |
+| Effective time | Optional explicit offset-bearing instant. Otherwise use authoritative database time. Never accept a future instant. |
+| Reason | Between 1 and 500 Unicode code points after trimming surrounding whitespace. Reject blank reasons. |
+| Manager self-correction | Forbidden. The authenticated recorder and attendance subject must differ. |
+| Staff branch eligibility | Require the target employee to have current access to the selected branch under station 1.9. |
+| Correction form | Dedicated manager-only interface with scoped branch and employee selection. |
+| Correction allowance | Ten attempts per tenant and local recorder per 60 seconds. |
+| Duplicate protection | Share the authoritative submission window across QR and manual actions. A manual action carries no QR signing evidence. |
+
+The correction creates a missing endpoint. It cannot modify or delete an existing endpoint, reopen a closed interval or insert an earlier interval into recorded history.
+
+### Technical resolutions
+
+- Support branch overrides in the same settings table used for window coordination.
 - Company-scoped permission holders may change tenant defaults. Scoped permission holders may change their eligible branch overrides.
 - Use PostgreSQL time, durable personal consumption and serialized attendance transitions.
 - Use tenant-owned attendance rate counters because migration `0138` removes application-role writes to the shared platform limiter table.
-- Forbid manual code entry. No approved manual representation currently preserves the signed challenge's sharing and replay characteristics. Camera recovery must retain the original scanning requirement.
+- Forbid manual code entry, pasted challenges and uploaded attendance images.
+- Keep manager correction separate from employee scanning. No reusable short-code representation is introduced.
+- Store source, recorder, reason and recording time independently for each successful attendance endpoint.
 
 ## User Scenarios & Testing
 
@@ -63,18 +93,18 @@ The employee sees the confirmed branch and recorded local date and time.
 
 **Why this priority**: Establishing reliable attendance is the primary purpose of this station.
 
-**Independent Test**: Seed an eligible employee, active salon branch and current issued QR window. Complete Clock In without a POS profile, cashier shift, sale or payroll operation. Verify one open interval and one consumption.
+**Independent Test**: Seed an eligible employee, active salon branch and current issued QR window. Complete Clock In without a POS profile, cashier shift, sale or payroll operation. Verify one open interval and one QR consumption.
 
 **Acceptance Scenarios**
 
-1. Given eligible staff without an open interval, when they scan a current authorized QR, exactly one interval opens at the authoritative instant.
-2. Given two eligible employees, when both scan the same QR, each receives an independent attendance record.
-3. Given an activity grant, branches belonging to that active salon activity are eligible.
-4. Given an existing open attendance, a second Clock In is rejected without changing the original record.
-5. Given no cashier assignment or POS shift, attendance succeeds when attendance eligibility is satisfied.
-6. Given native QR detection support, scanning completes without loading `jsqr`.
-7. Given unavailable or unsupported native detection and an available camera, the scanner loads the local `jsqr` fallback.
-8. Given denied or unavailable camera access, translated recovery instructions appear and no attendance operation is submitted.
+1. Eligible staff without an open interval can scan a current authorized QR and open exactly one interval.
+2. Two eligible employees scanning the same QR receive independent attendance records.
+3. An activity grant covers eligible branches belonging to that active salon activity.
+4. A second Clock In leaves an existing open interval unchanged.
+5. Attendance succeeds without a cashier assignment or POS shift.
+6. Native QR detection succeeds without loading `jsqr`.
+7. Unsupported native detection with an available camera loads the local `jsqr` fallback.
+8. Camera denial or unavailability produces translated recovery instructions, including a request to ask a manager to record attendance. No employee attendance submission occurs.
 
 ### User Story 2 — Clock out and verify completed attendance (Priority: P1)
 
@@ -94,6 +124,7 @@ The system closes the expected interval once and preserves its original start ev
 4. An interval crossing local midnight closes with chronological instants and independent local-date evidence.
 5. A later Clock In on the same local date creates a separate interval.
 6. An old Clock Out request cannot close a newer interval.
+7. A QR Clock Out can close a manually opened interval while preserving its original attribution.
 
 ### User Story 3 — Display and configure the rotating branch QR (Priority: P1)
 
@@ -109,7 +140,7 @@ The display shows branch identity, challenge and remaining validity. Configurati
 
 1. Only active, authorized salon branches are offered.
 2. The expired challenge disappears before its replacement is presented.
-3. Changing branches immediately clears the previous QR and discards stale responses.
+3. Changing branches clears the previous QR and discards stale responses.
 4. Revoked permission, invalid membership, inactive branch or expired session stops subsequent issuance.
 5. Network or signing failure cannot extend challenge validity.
 6. Only numeric values 30, 45 and 60 are accepted.
@@ -150,10 +181,43 @@ An employee checks their current status and latest authorized attendance action.
 1. Accessible open attendance returns its branch and recorded start evidence.
 2. Closed attendance returns Clocked Out and the latest authorized action.
 3. An inaccessible open attendance produces an assistance-required state without disclosing inaccessible details.
-4. Another employee's identifier cannot be used to read or change attendance.
+4. Another employee's identifier cannot be used through personal attendance routes.
 5. A resolved empty scope returns no branch data or permitted attendance actions.
 6. An unresolved scope fails closed.
 7. Historical local evidence survives timezone and presentation preference changes.
+8. A manager-recorded endpoint appears in the employee's authorized status without exposing the manager's identity or correction reason.
+
+### User Story 6 — Record missing attendance for an employee (Priority: P2)
+
+An employee cannot use the scanner because camera access is denied or the camera is broken.
+
+The employee asks a manager for assistance. A manager holding `manageEmployees` for the branch selects the eligible employee, chooses the missing Clock In or Clock Out, supplies a reason and confirms the effective time.
+
+The system records one attributable action and its activity-log entry.
+
+**Why this priority**: Camera failure must not cause loss of attendance or introduce an employee-controlled alternative to scanning.
+
+**Independent Test**: Seed an eligible employee, authorized manager and active salon branch without starting a QR display. Record a manual Clock In. In a later submission window, record a manual Clock Out. Verify a single completed interval, two immutable manual endpoint records and two transactional activity-log entries.
+
+**Acceptance Scenarios**
+
+1. A manager with current `manageEmployees` and branch access can record a Clock In for another eligible employee.
+2. A manager without an employee profile can perform the authorized correction.
+3. A manager can close the expected open interval at its original branch.
+4. An employee, display-only operator or manager without branch access cannot submit a correction.
+5. A manager cannot record their own attendance through the correction route.
+6. Missing, blank or overlength reasons are rejected without attendance or audit mutations.
+7. Inactive users, missing or inactive employee profiles, invalid memberships and out-of-scope employees are unavailable as targets.
+8. A valid same-day earlier instant is accepted when chronological and otherwise eligible.
+9. Previous-day, future and chronologically invalid instants are refused.
+10. An overnight open interval may receive a current-day Clock Out.
+11. A duplicate action, stale Clock Out or competing QR submission cannot create a second transition or overwrite existing evidence.
+12. A manual Clock Out following a QR Clock In preserves the original QR evidence. The reverse combination also succeeds.
+13. A failed activity-log insertion rolls back the attendance action, endpoint evidence and successful retry result.
+14. An authorized identical retry returns the original result without a second audit entry.
+15. Revoked manager permission or branch access prevents subsequent writes and replay disclosure.
+16. The correction requires neither a camera nor a QR signing operation.
+17. An inaccessible open interval produces assistance without disclosing its branch or timestamps.
 
 ## Edge Cases
 
@@ -161,34 +225,41 @@ An employee checks their current status and latest authorized attendance action.
 |---|---|
 | Malformed or unrelated QR | Reject without navigation or mutation. |
 | Altered signature, purpose, company, branch or window | Reject without trusting altered claims. |
-| Previous or future window | Require a fresh scan. |
+| Previous or future QR window | Require a fresh scan. |
 | Exact expiry | Start inclusive, end exclusive. |
 | Incorrect device clock | Use authoritative database time. |
 | Incorrect display clock | Countdown cannot extend the issued window. |
 | Inconsistent authoritative time | Fail closed. |
-| Same person scanning repeatedly | One successful transition per company, user, branch and window. |
+| Same person scanning repeatedly | One successful transition per company, subject, branch and submission window. |
 | Multiple eligible people | Independent personal consumptions. |
 | Concurrent displays | Share the established branch window. |
 | Expired screenshot | Reject. |
 | Live screenshot shared remotely | Another eligible user may succeed within the active window. Document the limitation. |
-| Settings change during a window | Preserve the issued window and apply the configuration to the next window. |
+| Settings change during a window | Preserve the established window and apply configuration to the next window. |
 | Retry after expiry | Recover an authorized committed result only. |
-| Missing retry key | Enforce all current transition and consumption constraints. |
+| Missing retry key on QR | Enforce current transition and consumption constraints. |
+| Missing retry key on correction | Reject before mutation. |
 | Cross-branch Clock In race | At most one open interval. |
 | Stale Clock Out | Never close a replacement interval. |
 | QR differs from confirmed branch | Refuse without silently changing branch. |
 | Inactive branch or activity | Stop new operations there and preserve history. |
 | Revoked identity or scope | Deny affected operations and result disclosure. |
-| Camera denied | Localized permission-restoration guidance, retry and status refresh. |
-| Camera unavailable | Localized device/browser guidance, retry and another supported camera-equipped device. |
+| Camera denied | Localized permission guidance, retry, status refresh and manager assistance. |
+| Camera unavailable | Localized device guidance, another supported device and manager assistance. |
 | Native decoder unsupported | Use scan-only dynamic `jsqr` fallback. |
-| Decoder initialization failure | Offer localized recovery without attendance submission. |
-| Manual entry or image upload | Unavailable. |
+| Decoder failure | Offer localized recovery without attendance submission. |
+| Employee-entered code or image upload | Unavailable. |
+| Manager correction without an active display | Establish the current shared submission window without signing a challenge. |
+| Manager correction in an already consumed window | Refuse either action. |
+| Manager correction for an earlier effective time | Require current business date and append-only chronology. |
+| Local midnight during a lock wait | Evaluate the bound using database time after blocking locks. |
+| Clock Out for yesterday's open interval | Allow a chronological effective time on the current business date. |
+| Failed correction audit | Roll back all correction effects. |
 | Offline before submission | Do not submit or queue. |
 | Lost response | Show uncertain outcome until confirmed. |
-| Forgotten Clock Out | Preserve the open record. |
+| Forgotten Clock Out | Preserve the open record until an authorized valid closure. |
 | Timezone changes | Preserve recorded endpoint evidence. |
-| Missing signing configuration | Fail closed for new issuance and transitions. |
+| Missing signing configuration | Fail closed for new QR issuance and QR transitions. Manager correction remains independently authorized. |
 
 ## Requirements
 
@@ -196,11 +267,11 @@ An employee checks their current status and latest authorized attendance action.
 
 - **FR-001**: Support active salon branches of active salon activities, including mixed-business tenants.
 - **FR-002**: Require an authenticated company session, existing active local user and active membership for account-backed sessions.
-- **FR-003**: Derive the attendance subject exclusively from the authenticated identity. Never provision, link or substitute an employee during attendance.
-- **FR-004**: Require an existing active `employee_profiles` row for personal attendance and clock operations.
+- **FR-003**: Derive the subject of personal attendance exclusively from the authenticated identity. Only the dedicated manager correction operation may select another subject. Never provision or link employees during attendance.
+- **FR-004**: Require an existing active `employee_profiles` row for every attendance subject and personal attendance read.
 - **FR-005**: Apply current station 1.9 company, activity and direct branch scope. Fail closed when authorization cannot be resolved.
 - **FR-006**: Independently verify tenant ownership, active branch, active parent activity and salon business type.
-- **FR-007**: Require fresh `displayAttendanceQr` permission for issuance and configuration. Seed `owner`, `manager` and `hr_manager`. Preserve existing company and custom-role overrides and owner semantics.
+- **FR-007**: Require fresh `displayAttendanceQr` permission for issuance and configuration. Seed `owner`, `manager` and `hr_manager`. Preserve company and custom-role overrides and owner semantics.
 - **FR-008**: Display access grants no employee-management, payroll or colleague attendance access.
 - **FR-009**: Attendance works independently of POS profiles, warehouse assignments, cashier permissions and POS shifts.
 
@@ -210,9 +281,9 @@ An employee checks their current status and latest authorized attendance action.
 - **FR-011**: Automatically rotate aligned windows using exactly 30, 45 or 60 seconds, default 30. Support tenant defaults and authorized branch overrides. Changes apply to subsequent windows.
 - **FR-012**: Authenticate version, purpose, signing-key identity, tenant, branch, start, end and effective window length.
 - **FR-013**: Use dedicated server-only attendance signing material.
-- **FR-014**: Accept new actions only for authentic challenges matching the current tenant, confirmed branch and established branch window.
+- **FR-014**: Accept new personal QR actions only for authentic challenges matching the current tenant, confirmed branch and established branch window.
 - **FR-015**: Apply `window_start <= server_now < window_end` without additional grace windows. Device time has no authority.
-- **FR-016**: Reject missing, malformed, unsupported, forged, expired, future or incorrectly scoped challenges without attendance mutation.
+- **FR-016****: Reject missing, malformed, unsupported, forged, expired, future or incorrectly scoped challenges without attendance mutation.
 - **FR-017**: Exclude employee information, salaries, session credentials and signing material from QR payloads.
 - **FR-018**: Reauthorize every issuance. Clear expired challenges even when refresh fails.
 - **FR-019**: Support coordinated signing-key rotation, bounded previous-key verification and immediate compromised-key revocation.
@@ -220,71 +291,82 @@ An employee checks their current status and latest authorized attendance action.
 ### Attendance transitions
 
 - **FR-020**: Require deliberate Clock In or Clock Out selection and branch confirmation. Repeated decoding must never toggle the action.
-- **FR-021**: Successful Clock In creates one open interval and one personal consumption.
-- **FR-022**: Permit at most one open interval per company and user, including concurrent cross-branch submissions.
-- **FR-023**: Clock Out closes only the expected open attendance of the authenticated person at the same branch.
-- **FR-024**: Reject missing, closed, changed or mismatched target intervals and negative chronology.
+- **FR-021**: Successful Clock In creates one open interval and one immutable personal action consumption.
+- **FR-022**: Permit at most one open interval per company and subject, including concurrent cross-branch submissions.
+- **FR-023**: Clock Out closes only the expected open attendance belonging to the validated subject at the same branch.
+- **FR-024**: Reject missing, closed, changed or mismatched target intervals and chronologically invalid transitions.
 - **FR-025**: Permit multiple completed intervals on one local date.
 - **FR-026**: Permit overnight and multi-day intervals without automatic closure, splitting, rounding or duration adjustment.
-- **FR-027**: Record authoritative instants, timezone, Gregorian local date, local time and UTC offset independently for each endpoint. Resolve valid branch timezone, tenant timezone, then `Asia/Kuwait`.
+- **FR-027**: Record effective instants, timezone, Gregorian local date, local time and UTC offset independently for each endpoint. Resolve valid branch timezone, tenant timezone, then `Asia/Kuwait`.
 - **FR-028**: Preserve historical evidence through subsequent employee, timezone, grant and branch changes.
 
 ### Replay protection, concurrency and retries
 
-- **FR-029**: Permit one successful transition per tenant, employee, branch and window regardless of action, device, display, signing key or retry key.
+- **FR-029**: Permit one successful transition per tenant, employee, branch and authoritative submission window across both sources, regardless of action, device, display, recorder, signing key or retry key.
 - **FR-030**: Independent eligible employees may consume the same challenge.
 - **FR-031**: Generate one distinct UUID idempotency key per deliberate action and retain it for identical retries.
-- **FR-032**: An identical committed retry returns the original response while retained, after current identity, membership, eligibility and stored-resource authorization. Original QR freshness is unnecessary for this replay.
-- **FR-033**: Refuse changed intent, resources or QR evidence under the same retained key. Never release another actor's result.
-- **FR-034**: Commit the attendance interval change, personal consumption and applicable successful retry result in one transaction. Roll back all attendance effects on failure.
-- **FR-035**: Preserve database-enforced duplicate protection without a key, with another key or after retry retention expires.
-- **FR-036**: Preserve single-open and personal-window guarantees across application replicas and concurrent devices.
-- **FR-037**: Enforce separate atomic issuance, scan and settings-write allowances by tenant and local actor. Return actionable retry timing. Fail closed when allowance cannot be established.
+- **FR-032**: An identical committed retry returns the original response while retained, after current identity, membership, eligibility and stored-resource authorization. Original QR freshness and correction-date eligibility need not be re-evaluated for an already committed result.
+- **FR-033**: Refuse changed intent, resources or evidence under the same retained key. Never release another actor's result.
+- **FR-034**: Commit the interval change, endpoint consumption, applicable correction audit and successful retry result in one transaction. Roll back all attendance effects on failure.
+- **FR-035**: Preserve database-enforced duplicate protection independently of retry retention and key changes.
+- **FR-036**: Preserve single-open and personal-window guarantees across application replicas, concurrent devices and both submission sources.
+- **FR-037**: Enforce separate atomic issuance, scan, settings-write and correction-write allowances by tenant and local actor. Return actionable retry timing. Fail closed when allowance cannot be established.
 
 ### Staff experience and privacy
 
-- **FR-038**: Provide personal status, eligible branches, permitted actions and the latest authorized successful action.
-- **FR-039**: Confirm the action, branch and recorded local timestamp. Identify recovered results separately from newly committed actions.
-- **FR-040**: Translate loading, camera denial, camera unavailable, decoder failure, invalid QR, expired QR, unavailable branch, access denial, duplicate attendance, missing attendance, branch mismatch, consumed window, throttling, offline, uncertain outcome, assistance and service failure states.
-- **FR-041**: Require online confirmation. Never queue scans, backdate actions or indicate success before confirmation.
+- **FR-038**: Provide personal status, eligible branches, permitted actions and the latest authorized successful action from either source.
+- **FR-039**: Confirm the action, branch and effective local timestamp. Identify recovered results separately from newly committed actions.
+- **FR-040**: Translate loading, camera denial, camera unavailable, decoder failure, invalid QR, expired QR, unavailable branch, access denial, duplicate attendance, missing attendance, branch mismatch, consumed window, throttling, offline, uncertain outcome, assistance, correction validation and service failure states.
+- **FR-041**: Require online confirmation. Never queue attendance actions, backdate employee QR actions or indicate success before confirmation.
 - **FR-042**: Request camera access only after explicit intent. Stop all media tracks on completion, cancellation, navigation, unmount and visibility loss. Never record, upload or retain frames.
 - **FR-043**: Active presentation exposes no employee identity, account controls, attendance history, unrelated notifications or management controls.
 - **FR-044**: Support Arabic RTL and English LTR through existing translations, Latin digits, Gregorian dates and company date and clock preferences.
-- **FR-045**: Verify all changed screens at 390, 820, 1024 and 1440 px in both directions. Prevent horizontal page scrolling. Provide touch targets of at least 44 px below 1024 px. Preserve table columns with internal horizontal scrolling where applicable.
+- **FR-045**: Verify every changed screen at 390, 820, 1024 and 1440 px in both directions. Prevent horizontal page scrolling. Provide touch targets of at least 44 px below 1024 px. Preserve table columns with internal horizontal scrolling where applicable.
 
 ### Tenant isolation, audit and lifecycle
 
 - **FR-046**: Use authenticated tenant contexts and explicit tenant predicates for attendance operations. Validate every client-supplied resource against current ownership and scope.
 - **FR-047**: Every new tenant table requires non-null `tenant_id`, ENABLE and FORCE RLS, and standard `tenant_isolation_policy` with USING and WITH CHECK for `app_user`. Introduce no RESTRICTIVE branch policy.
-- **FR-048**: Use composite tenant-user, tenant-branch and tenant-attendance foreign keys for all applicable references.
+- **FR-048**: Use composite tenant-user, tenant-branch, tenant-recorder and tenant-attendance foreign keys for applicable references.
 - **FR-049**: Register attendance tables and handlers in the applicable tenant isolation and branch scope inventories. Preserve existing exemption boundaries.
 - **FR-050**: Preserve attributable attendance evidence and atomic settings audits. Distinguish invalid signatures, replay, denied scope, throttling and signing failures through sanitized diagnostics.
-- **FR-051**: Ordinary staff and display operators cannot edit, delete or backdate historical evidence. Preserve records after ordinary deactivation.
-- **FR-052**: Authorized tenant deletion removes attendance records, consumption, settings, counters, applicable retries and dependent feature data in foreign-key-safe order while preserving other tenants.
+- **FR-051**: Ordinary staff and display-only operators cannot edit, delete or backdate historical evidence. Preserve records after ordinary deactivation. Manager correction cannot alter an existing endpoint.
+- **FR-052**: Authorized tenant deletion removes attendance records, consumptions, settings, counters, correction audits, applicable retries and dependent feature data in foreign-key-safe order while preserving other tenants.
 - **FR-053**: Keep signing secrets and complete challenges out of URLs, logs, analytics, persistent browser storage, caches, error reports and stored retry responses.
 - **FR-054**: Collect no coordinates or location permissions. Make no claim of physical-presence verification.
 
 ### Scanner and dependency requirements
 
 - **FR-055**: Prefer native `BarcodeDetector` when QR support is available. Fall back to local `jsqr` when native detection is unsupported or cannot initialize or operate reliably, including applicable iOS Safari environments.
-- **FR-056**: Pin `jsqr` to exactly `1.4.0`. Verify the installed package and license against the published release. Record the evidence under `New dependencies` in the PR.
+- **FR-056**: Pin `jsqr` to exactly `1.4.0`. Verify the installed package and license against the published release. Record evidence under `New dependencies` in the PR.
 - **FR-057**: Dynamically import `jsqr` only inside the active scanner fallback path. Exclude it from main, shared initial, scanner initial and unrelated route bundles. Require production build evidence.
-- **FR-058**: On camera denial or unavailability, provide translated guidance, retry, personal status refresh and another supported camera-equipped device as recovery options. Forbid manual entry, pasted challenges, image uploads and alternative attendance submission paths.
+- **FR-058**: On camera denial or unavailability, provide translated guidance, retry, personal status refresh, another supported camera-equipped device and an explicit instruction to ask a manager to record attendance. Forbid self-entered codes, pasted challenges, image uploads and employee-controlled alternative submission paths.
 - **FR-059**: A permission holder with company scope can configure the tenant default. A permission holder with branch scope can configure authorized branch overrides or restore inheritance. Record actual changes atomically without duplicating unchanged-setting audit events.
 - **FR-060**: Serve attendance API responses, including errors and replays, with `Cache-Control: private, no-store`.
 
+### Manager correction
+
+- **FR-061**: Provide a dedicated manager correction operation and scoped selection interface. Require fresh `manageEmployees` permission and current station 1.9 access to the selected active salon branch for reads, writes and replay disclosure.
+- **FR-062**: Require another existing active tenant user with an active employee profile, applicable active membership and current authorization to work at the selected branch. Reject self-correction and cross-tenant, unavailable or ambiguous targets.
+- **FR-063**: Require an explicit action, branch, employee and trimmed reason of 1–500 Unicode code points. Clock Out additionally requires the expected attendance ID. Reject unknown fields and caller-supplied source, recorder or tenant identity.
+- **FR-064**: Use authoritative database time as recording time. Accept an optional effective instant only within the current business date in the effective branch timezone and no later than recording time. Require append-only chronological order. Apply the selected bound after blocking locks.
+- **FR-065**: Persist immutable endpoint attribution. QR actions use `source='qr'`, the employee as `recorded_by`, a null reason and identical recording and effective times. Manager actions use `source='manual'`, the authenticated manager as `recorded_by`, a mandatory reason and independently preserved recording time.
+- **FR-066**: Await `logActivityTx` from `src/lib/utils/activity-log.ts` inside the correction write transaction. Record tenant, recorder, employee, branch, interval, action, effective time, recording time and correction reason. A failed audit prevents commitment. An authorized replay produces no additional audit.
+- **FR-067**: Apply the common subject lock, single-open rule, expected-interval closure, shared submission-window uniqueness, transactional idempotency and chronological protections to manager corrections. An active display or signed QR is unnecessary for the manager operation.
+- **FR-068**: Provide translated manager selection, reason, effective-time, confirmation, recovery and validation states. Return only the minimum scoped employee and open-interval information needed for correction. Keep correction reasons and recorder identities out of personal attendance, QR presentation, generic diagnostics and stored retry responses.
+
 ## Key Entities
 
-- **Company user** — existing tenant-local attendance identity.
+- **Company user** — existing tenant-local authenticated actor or attendance subject.
 - **Employee profile** — existing employment eligibility record.
 - **Activity and branch** — existing salon activity and operational site.
-- **Branch scope** — current authenticated company, activity or branch authorization.
+- **Branch scope** — current company, activity or branch authorization.
 - **Attendance record** — one open or completed interval with immutable endpoint evidence.
-- **Personal window consumption** — durable successful action and replay-prevention evidence.
-- **Attendance QR settings** — tenant defaults, branch overrides and established branch windows.
+- **Personal window consumption** — one immutable QR or manual action with source-specific evidence and shared submission-window protection.
+- **Attendance QR settings** — tenant defaults, branch overrides and coordinated branch windows.
 - **Attendance rate limit** — tenant-local actor and operation counter.
 - **Attendance retry result** — station 1.10 reservation and successful response.
-- **Settings audit** — existing activity-log evidence for configuration changes.
+- **Activity log** — existing transactional evidence for settings changes and manager corrections.
 
 ## Success Criteria
 
@@ -303,16 +385,21 @@ An employee checks their current status and latest authorized attendance action.
 | SC-011 | Attendance produces zero changes to cashier shifts, sales, refunds, cash balances, commissions, payroll or leave balances. |
 | SC-012 | Every tested rejection and interrupted submission provides a recoverable outcome without false success. |
 | SC-013 | The production build contains zero `jsqr` modules in main or initial route bundles. Native successful scanning loads zero fallback chunks. Unsupported-native scanning loads the deferred decoder and succeeds. |
-| SC-014 | Camera denial, unavailability and decoder failure produce translated recovery in both languages, zero attendance submissions and zero manual-entry paths. |
+| SC-014 | Camera denial, unavailability and decoder failure produce translated recovery in both languages, zero automatic attendance submissions and zero employee manual-code paths. Denial and unavailability explicitly direct staff to their manager. |
 | SC-015 | All six directed changes among 30, 45 and 60 seconds preserve active windows. Unauthorized settings changes and invalid durations produce zero configuration mutations. |
+| SC-016 | Every successful manual action creates exactly one correctly attributed endpoint and one matching activity-log entry. Every tested failed audit leaves zero committed correction effects. |
+| SC-017 | All tested unauthorized recorders, ineligible subjects, self-corrections, invalid reasons, future instants, previous-day instants and chronology violations produce zero attendance or correction-audit mutations. |
+| SC-018 | At least 50 additional mixed-source and competing-manager concurrency trials produce zero duplicate endpoints, double-open intervals, stale closures, duplicate audits or rewritten evidence. |
+| SC-019 | Both manager actions succeed without a camera or active QR display. All four source combinations for completed intervals preserve their independent endpoint evidence and produce correct personal status without exposing correction reasons or recorder identities. |
 
 ## Operational Assumptions
 
-- Employees use authenticated, online, camera-equipped devices.
+- Employees normally use authenticated, online, camera-equipped devices.
 - Branch displays are attended and authenticated.
 - Different eligible employees share a current challenge.
-- The opposite action at the same branch requires a later unconsumed window.
-- A forgotten Clock Out, revoked scope or inactive branch can require operational assistance.
+- The opposite action at the same branch requires a later unconsumed submission window.
+- A manager can assist an employee whose camera is unavailable.
+- Historical corrections outside the selected business-day bound require a future separately authorized workflow.
 - No existing employee attendance ledger needs migration or backfill.
 - A valid QR can be shared remotely within its validity window. Station 4.7 cannot establish physical presence.
 
@@ -320,13 +407,14 @@ An employee checks their current status and latest authorized attendance action.
 
 ### Included
 
-- Authenticated personal Clock In and Clock Out.
+- Authenticated personal QR Clock In and Clock Out.
 - Rotating attended branch QR display.
 - Tenant rotation defaults and branch overrides.
 - Personal status and latest authorized action.
 - Signed-window verification, isolation, concurrency protection, throttling and safe retries.
 - Arabic and English responsive interfaces.
 - Camera recovery and scan-only decoder fallback.
+- Minimal manager-recorded missing attendance with mandatory reason, bounded effective time and transactional audit.
 - Attendance evidence and tenant lifecycle integration.
 
 ### Excluded
@@ -335,7 +423,8 @@ An employee checks their current status and latest authorized attendance action.
 - Station 4.9 leave, overtime and approvals.
 - Station 4.12 payroll calculations and deductions.
 - Cashier shift management and POS assignments.
-- Manual attendance, code entry, pasted challenges, uploaded images, corrections, backdating and manager overrides.
+- Employee-entered attendance codes, pasted challenges and uploaded images.
+- Self-correction, historical endpoint editing, deletion, reopening, unrestricted backdating and bulk adjustments.
 - Workforce reports, exports and employee ranking.
 - Biometrics, device fingerprinting and unattended kiosks.
 - Offline attendance.
@@ -343,11 +432,11 @@ An employee checks their current status and latest authorized attendance action.
 
 ## Handoff
 
-Station 4.8 receives preserved identity, branch, chronological instants and local calendar evidence.
+Station 4.8 receives preserved identity, branch, chronological instants, source attribution and local calendar evidence.
 
 Station 4.9 may consume completed intervals under its own authorization and rules.
 
-Station 4.12 owns attendance-to-payroll conversion. Original QR attendance evidence remains unchanged.
+Station 4.12 owns attendance-to-payroll conversion. Original QR and manual endpoint evidence remains unchanged.
 
 ## Constitution Check
 

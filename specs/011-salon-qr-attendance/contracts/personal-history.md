@@ -1,11 +1,13 @@
-# Contract: Personal Attendance Status and History
+# Contract: Personal Attendance Status and Latest Action
 
 **Method**: `GET /api/my/attendance`  
 **Handler**: `src/app/api/my/attendance/route.ts`
 
 ## Purpose
 
-Return the authenticated employee's current status, latest authorized action and eligible branch options.
+Return the authenticated employee's current attendance state, latest authorized successful action and eligible branch options.
+
+Include attendance endpoints recorded through QR and authorized manager correction.
 
 ## Authorization
 
@@ -75,9 +77,13 @@ Derive identity exclusively from the current authenticated session.
 
 Arabic branch names may be null. Apply the existing localized branch-name fallback.
 
-The open interval ID supplies `expectedAttendanceId` for Clock Out.
+The open interval ID supplies `expectedAttendanceId` for personal Clock Out.
 
-Allowed actions are subject to current QR, window consumption and server transition validation.
+Allowed actions are subject to current QR, shared submission-window consumption and server transition validation.
+
+For compatibility, `latestAction.recordedAt` represents the effective attendance instant from `attendance_window_consumptions.occurred_at`, including when a manager recorded the endpoint later.
+
+Manager-only recording metadata is not returned.
 
 ## Success — Clocked Out
 
@@ -114,7 +120,7 @@ Return this response when the authenticated employee has an open interval that c
 
 Never return the inaccessible branch, interval identifier, timestamps or employee-management information.
 
-Do not offer another Clock In or a manual attendance operation.
+Do not offer another Clock In or an employee-controlled manual attendance operation.
 
 ## Query Semantics
 
@@ -123,11 +129,15 @@ Do not offer another Clock In or a manual attendance operation.
 3. Check for an open interval with explicit tenant and user predicates across the company.
 4. Determine current accessibility and operational eligibility.
 5. Return assistance when necessary.
-6. Retrieve latest authorized action with tenant, user and current eligible branch filters.
+6. Retrieve the latest authorized action from either source with tenant, user and current eligible branch filters.
 7. Retrieve current active salon branch options.
 8. Return only fields required by the personal interface.
 
-Use `occurred_at DESC, id DESC` for deterministic latest-action selection.
+Use:
+
+```sql
+ORDER BY occurred_at DESC, recorded_at DESC, id DESC
+```
 
 The personal open-state check cannot retrieve another employee's evidence or authorize inaccessible details.
 
@@ -137,15 +147,17 @@ An unresolved authorization context fails closed.
 
 ## Historical Evidence
 
-The original endpoint's stored instant, local date, local time, timezone and offset remain authoritative.
+The original endpoint's stored effective instant, local date, local time, timezone and offset remain authoritative.
 
 Current company formatting preferences may change visual presentation without changing recorded evidence.
 
+The stored recording instant provides deterministic ordering where effective instants are equal.
+
 ## Privacy
 
-No employee directory, profile data, salary information, QR payload, keyring material, raw retry requests, general attendance search or exports are provided.
+No employee directory, manager identity, correction reason, profile data, salary information, QR payload, keyring material, raw retry requests, general attendance search or exports are provided.
 
-The endpoint remains available for authenticated status recovery following camera failure or an interrupted response.
+The endpoint remains available for authenticated status recovery following camera failure, manager correction or an interrupted response.
 
 ## Errors
 
