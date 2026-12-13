@@ -22,6 +22,8 @@ import {
   Check,
 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { useFormatting } from '@/hooks/useFormatting'
+import type { Formatting } from '@/i18n/formatting'
 import { FileTagInput } from './FileTagInput'
 
 interface FileRecord {
@@ -82,29 +84,45 @@ interface FileDetailPanelProps {
   onDelete?: (file: FileRecord) => void
 }
 
-function formatSize(bytes: number | null): string {
+/**
+ * The size of a file, in the units of the screen.
+ *
+ * The number is a count of bytes: it is grouped by the language of the
+ * screen, and the fraction of a kilobyte or of a megabyte keeps one decimal.
+ */
+function formatSize(bytes: number | null, formatting: Formatting): string {
   if (bytes === null || bytes === undefined) return '-'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024) return `${formatting.formatCount(bytes)} B`
+  if (bytes < 1024 * 1024) {
+    return `${formatting.formatQuantity(bytes / 1024, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })} KB`
+  }
+  return `${formatting.formatQuantity(bytes / (1024 * 1024), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })} MB`
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+/**
+ * The day a file was written on.
+ *
+ * The instant of the file is read in the effective zone of the screen, and
+ * the day is written in the long form of the language.
+ */
+function formatDate(dateStr: string, formatting: Formatting): string {
+  return formatting.formatCivilDate(dateStr, { style: 'long' })
 }
 
-function formatDateTime(dateStr: string): string {
-  return new Date(dateStr).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+/**
+ * The day and the time a file was written on.
+ *
+ * The instant is read in the effective zone of the screen, the day in the
+ * pattern of the tenant and the time in its clock.
+ */
+function formatDateTime(dateStr: string, formatting: Formatting): string {
+  return formatting.formatDateTime(dateStr)
 }
 
 function getFileTypeLabel(fileType: string | null): string {
@@ -144,6 +162,9 @@ function getAuditActionLabel(action: string): string {
 }
 
 export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDetailPanelProps) {
+  // The formatting of the screen: the sizes and the timestamps of the panel
+  // are read through the shared layer.
+  const formatting = useFormatting()
   // Edit states
   const [editingName, setEditingName] = useState(false)
   const [editName, setEditName] = useState('')
@@ -530,7 +551,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
           {!file.isFolder && (
             <div className="flex items-center gap-2 text-xs">
               <span className="text-pp-fg-muted w-20 flex-shrink-0">Size</span>
-              <span className="text-pp-fg">{formatSize(file.fileSize)}</span>
+              <span className="text-pp-fg">{formatSize(file.fileSize, formatting)}</span>
             </div>
           )}
           {file.versionNumber && file.versionNumber > 0 && (
@@ -545,11 +566,11 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
           </div>
           <div className="flex items-center gap-2 text-xs">
             <span className="text-pp-fg-muted w-20 flex-shrink-0">Created</span>
-            <span className="text-pp-fg">{formatDateTime(file.createdAt)}</span>
+            <span className="text-pp-fg">{formatDateTime(file.createdAt, formatting)}</span>
           </div>
           <div className="flex items-center gap-2 text-xs">
             <span className="text-pp-fg-muted w-20 flex-shrink-0">Updated</span>
-            <span className="text-pp-fg">{formatDateTime(file.updatedAt)}</span>
+            <span className="text-pp-fg">{formatDateTime(file.updatedAt, formatting)}</span>
           </div>
           {file.category && (
             <div className="flex items-center gap-2 text-xs">
@@ -689,8 +710,8 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                             {v.changeDescription || `Version ${v.versionNumber}`}
                           </p>
                           <p className="text-pp-fg-muted">
-                            {v.uploadedByUser?.fullName || 'Unknown'} &middot; {formatDate(v.createdAt)}
-                            {v.fileSize ? ` · ${formatSize(v.fileSize)}` : ''}
+                            {v.uploadedByUser?.fullName || 'Unknown'} &middot; {formatDate(v.createdAt, formatting)}
+                            {v.fileSize ? ` · ${formatSize(v.fileSize, formatting)}` : ''}
                           </p>
                         </div>
                       </div>
@@ -737,7 +758,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                             )}
                           </p>
                           <p className="text-pp-fg-muted">
-                            {formatDateTime(log.createdAt)}
+                            {formatDateTime(log.createdAt, formatting)}
                           </p>
                         </div>
                       </div>

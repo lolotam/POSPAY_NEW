@@ -581,3 +581,54 @@ describe('Pagination on ui-sdk', () => {
     expect(screen.queryByText('Per page:')).not.toBeInTheDocument()
   })
 })
+
+describe('Pagination through the shared formatting layer (station 2.7)', () => {
+  it('groups the counts of the pager with the language of the screen and not with the default locale of the runtime', () => {
+    // The runtime of the browser groups a number with its own locale; the
+    // pager reads its counts through the shared layer, so the language of the
+    // screen decides the grouping.
+    const runtimeLocale = jest
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(() => '9.999.999')
+
+    try {
+      renderWithIntl(
+        <Pagination
+          page={2}
+          pageSize={25}
+          total={1234567}
+          totalPages={49383}
+          onPageChange={jest.fn()}
+        />,
+        { locale: 'ar' },
+      )
+
+      expect(screen.getByText('26-50 / 1,234,567')).toBeInTheDocument()
+    } finally {
+      runtimeLocale.mockRestore()
+    }
+  })
+
+  it('keeps the page indexes numeric and raw', () => {
+    renderWithIntl(
+      <Pagination
+        page={2}
+        pageSize={25}
+        total={150}
+        totalPages={6}
+        onPageChange={jest.fn()}
+      />,
+      { locale: 'ar' },
+    )
+
+    const nav = screen.getByRole('navigation', { name: 'ترقيم الصفحات' })
+    expect(getPageNumberButtons(nav).map((b) => b.textContent?.trim())).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+    ])
+  })
+})

@@ -66,6 +66,21 @@ export interface AppMessages {
   auditChecks: typeof enAuditChecks
 }
 
+/**
+ * One namespace of a language, read on its own.
+ *
+ * A surface that needs the words of one namespace (a route that builds the
+ * labels of a chart, for instance) reads that namespace and not the twenty
+ * others.
+ */
+export async function loadNamespace<K extends Namespace>(
+  locale: AppLocale,
+  namespace: K,
+): Promise<AppMessages[K]> {
+  const loaded = await import(`../../messages/${locale}/${namespace}.json`)
+  return loaded.default as AppMessages[K]
+}
+
 export async function loadMessages(locale: AppLocale): Promise<AppMessages> {
   const entries = await Promise.all(
     NAMESPACES.map(async (namespace) => {

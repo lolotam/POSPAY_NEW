@@ -1,10 +1,47 @@
+// The language of the screen: the chart writes its abbreviated values in
+// the compact form of that language.
+const mockLocaleState = { locale: 'en' }
+
 jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => mockLocaleState.locale,
+}))
+
+jest.mock('@/components/i18n/FormattingClockProvider', () => ({
+  useFormattingClock: () => new Date('2024-01-15T12:00:00Z'),
 }))
 
 import React from 'react'
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import BarChart from '@/components/workspace/charts/BarChart'
+import LineChart from '@/components/workspace/charts/LineChart'
+
+it('builds formatters on first use and reuses them across a hundred chart labels', () => {
+  const labels = Array.from({ length: 100 }, (_, index) => `L${index}`)
+  const data = Array.from({ length: 100 }, (_, index) => index + 0.125)
+
+  const built = jest.spyOn(Intl, 'NumberFormat')
+  try {
+    const { container } = render(
+      <BarChart labels={labels} datasets={[{ label: 'Sales', data }]} />,
+    )
+    const axisFormatters = built.mock.calls.length
+    expect(axisFormatters).toBeGreaterThan(0)
+    const bars = container.querySelectorAll('g[style*="cursor: pointer"]')
+    expect(bars).toHaveLength(100)
+
+    fireEvent.mouseEnter(bars[0])
+    const firstTooltipFormatters = built.mock.calls.length - axisFormatters
+    expect(firstTooltipFormatters).toBeGreaterThan(0)
+    bars.forEach((bar, index) => {
+      fireEvent.mouseEnter(bar)
+      expect(bar.querySelector('text')).toHaveTextContent(`${index}.125`)
+    })
+    expect(built).toHaveBeenCalledTimes(axisFormatters + firstTooltipFormatters)
+  } finally {
+    built.mockRestore()
+  }
+})
 
 describe('BarChart', () => {
   it('renders a visible bar below the baseline for a negative value while keeping all-positive bars above the baseline', () => {
@@ -174,5 +211,57 @@ describe('BarChart', () => {
     } finally {
       errorSpy.mockRestore()
     }
+  })
+})
+
+describe('BarChart through the shared formatting layer (station 2.7)', () => {
+  afterEach(() => {
+    mockLocaleState.locale = 'en'
+  })
+
+  it.each([
+    ['bar', BarChart, 'g[style*="cursor: pointer"]'],
+    ['line', LineChart, 'g[style*="cursor: pointer"]'],
+  ] as const)('keeps the original value in the %s tooltip', (_kind, Chart, pointSelector) => {
+    mockLocaleState.locale = 'ar'
+    const { container, rerender } = render(
+      <Chart labels={['a']} datasets={[{ label: 'Sales', data: [0.04] }]} />,
+    )
+    fireEvent.mouseEnter(container.querySelector(pointSelector)!)
+    expect(screen.getByText('0.04')).toBeInTheDocument()
+    rerender(<Chart labels={['a']} datasets={[{ label: 'Sales', data: [0.04] }]} money />)
+    expect(screen.getByText('0.040')).toBeInTheDocument()
+  })
+
+  it('writes the abbreviated values of the chart in the compact form of the language', () => {
+    mockLocaleState.locale = 'ar'
+
+    const { container } = render(
+      <BarChart
+        labels={['يناير']}
+        datasets={[{ label: 'المبيعات', data: [1500000] }]}
+      />,
+    )
+
+    // The chart abbreviates its values, so the abbreviation is the compact
+    // form of the language of the screen.
+    expect(container.textContent).toContain('مليون')
+    expect(container.textContent).not.toContain('1.5M')
+  })
+
+  it('keeps the raw points of the chart and their order', () => {
+    const { container } = render(
+      <BarChart
+        labels={['a', 'b', 'c']}
+        datasets={[{ label: 'Sales', data: [100, 200, 300] }]}
+      />,
+    )
+
+    const bars = Array.from(container.querySelectorAll('g[style*="cursor: pointer"] rect'))
+    const heights = bars.map((bar) => Number(bar.getAttribute('height')))
+
+    expect(heights).toHaveLength(3)
+    expect(heights[0]).toBeLessThan(heights[1])
+    expect(heights[1]).toBeLessThan(heights[2])
   })
 })

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCurrency } from '@/hooks/useCurrency'
+import { useFormatting } from '@/hooks/useFormatting'
 import type { NumberCardBlock as NumberCardBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from '../icon-map'
 
@@ -31,7 +31,10 @@ interface NumberCardBlockProps {
 
 export function NumberCardBlock({ block, metrics, loading }: NumberCardBlockProps) {
   const { label, metricKey, color, href, icon, prefix, money } = block.data
-  const { fCurrency } = useCurrency()
+  // The formatting of the screen: the amount is read by the shared layer, so
+  // the decimals of the currency and the grouping of the language are the
+  // ones of the context of the card.
+  const formatting = useFormatting()
   const Icon = getIcon(icon)
   const colors = COLOR_CLASSES[color] || COLOR_CLASSES.blue
   const rawValue = metrics[metricKey]?.value
@@ -56,7 +59,11 @@ export function NumberCardBlock({ block, metrics, loading }: NumberCardBlockProp
         ) : (
           <p className="text-xl font-bold truncate">
             {displayPrefix && <span className="text-base font-semibold me-1">{displayPrefix}</span>}
-            {value !== undefined ? (isMoney ? fCurrency(value) : value.toLocaleString()) : '-'}
+            {value !== undefined
+              ? isMoney
+                ? formatting.formatMoney(value, { symbol: true })
+                : formatting.formatCount(value)
+              : '-'}
           </p>
         )}
         {/* eslint-disable-next-line custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked */}

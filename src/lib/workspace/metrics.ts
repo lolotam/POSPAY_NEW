@@ -13,6 +13,7 @@ import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getChangeByDay } from '@/lib/reports/tender-amounts'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import type { Formatting } from '@/i18n/formatting'
 
 // ==================== NUMBER CARD METRICS ====================
 
@@ -226,12 +227,56 @@ interface ChartResult {
   }>
 }
 
+/**
+ * The presentation of a chart.
+ *
+ * The chart builds its own labels: the names of the days and of the months
+ * come from the shared formatting layer, and the words of the first party
+ * (the name of a dataset, the name of a status, the name of a payment
+ * method) come from the workspace namespace of the language of the screen.
+ *
+ * A caller without a presentation keeps the labels it always had: the
+ * English names of the days and of the months, and the English words of the
+ * first party. The values themselves never change: the chart draws the raw
+ * points it was given.
+ */
+export interface ChartPresentation {
+  /** The formatting of the screen: the names of the days and of the months. */
+  readonly formatting?: Formatting
+  /**
+   * A word of the workspace namespace, by its path.
+   *
+   * The word of a path the language does not name is the path itself, so
+   * the caller can tell a missing word from a real one.
+   */
+  readonly t?: (path: string) => string
+}
+
+/**
+ * The word of the first party, or the legacy word when the language does not
+ * name it.
+ */
+function word(
+  presentation: ChartPresentation | undefined,
+  path: string,
+  legacy: string,
+): string {
+  const named = presentation?.t?.(path)
+  if (!named || named === path) return legacy
+  return named
+}
+
 // The scope narrows the branches of the chart (station 1.9b) and the
 // tenant id decides the currency of the amounts (station 3.4).
-type ChartFn = (scope: BranchScope, db: TenantDb, tenantId: string) => Promise<ChartResult>
+type ChartFn = (
+  scope: BranchScope,
+  db: TenantDb,
+  tenantId: string,
+  presentation?: ChartPresentation,
+) => Promise<ChartResult>
 
 const CHARTS: Record<string, ChartFn> = {
-  sales_last_7_days: async (scope, db) => {
+  sales_last_7_days: async (scope, db, tenantId, presentation) => {
     const labels: string[] = []
     const data: number[] = []
 
@@ -239,13 +284,19 @@ const CHARTS: Record<string, ChartFn> = {
       const d = new Date()
       d.setDate(d.getDate() - i)
       const dateStr = d.toISOString().split('T')[0]
-      const dayLabel = d.toLocaleDateString('en', { weekday: 'short' })
+      // The name of the day is the name of the day the query asks for: the
+      // name is read from the business day itself, so it never moves with
+      // the zone of the reader.
+      const dayLabel = presentation?.formatting
+        ? presentation.formatting.formatWeekday(dateStr, { style: 'short' })
+        : d.toLocaleDateString('en', { weekday: 'short' })
       labels.push(dayLabel)
 
       const [result] = await db
         .select({ total: sql<number>`COALESCE(SUM(CAST(${sales.total} AS DECIMAL)), 0)` })
         .from(sales)
         .where(and(
+          eq(sales.tenantId, tenantId),
           sql`DATE(${sales.createdAt}) = ${dateStr}`,
           eq(sales.status, 'completed'),
           branchFilter(scope, sales.branchId),
@@ -253,14 +304,17 @@ const CHARTS: Record<string, ChartFn> = {
       data.push(Number(result?.total || 0))
     }
 
-    return { labels, datasets: [{ label: 'Sales', data }] }
+    return {
+      labels,
+      datasets: [{ label: word(presentation, 'charts.datasets.sales', 'Sales'), data }],
+    }
   },
 
-  sales_by_payment_method: async (scope, db, tenantId) => {
+  sales_by_payment_method: async (scope, db, tenantId, presentation) => {
     // Station 3.4: the currency of the tenant decides the decimals of every
     // amount of the chart. The default currency is only the fallback of a
     // tenant row that has none.
-    const currency = await getTenantCurrency(db, tenantId)
+    const currency = presentation?.formatting?.context.currency ?? await getTenantCurrency(db, tenantId)
 
     const rows = await db
       .select({
@@ -268,8 +322,9 @@ const CHARTS: Record<string, ChartFn> = {
         total: sql<number>`COALESCE(SUM(CAST(${payments.amount} AS DECIMAL)), 0)`,
       })
       .from(payments)
-      .innerJoin(sales, eq(payments.saleId, sales.id))
+      .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
       .where(and(
+        eq(payments.tenantId, tenantId),
         sql`${payments.voidedAt} IS NULL`,
         branchFilter(scope, payments.branchId),
         branchFilter(scope, sales.branchId),
@@ -286,7 +341,13 @@ const CHARTS: Record<string, ChartFn> = {
 
     const labels = rows.map((r) => {
       const m = r.method as string
-      return m.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      // The name of the payment method is a word of the first party: the
+      // language of the screen names it when it knows the name.
+      return word(
+        presentation,
+        `charts.paymentMethods.${m}`,
+        m.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      )
     })
     const data = rows.map((r) => {
       const total = moneyText(r.total, currency)
@@ -300,21 +361,21 @@ const CHARTS: Record<string, ChartFn> = {
     return {
       labels,
       datasets: [{
-        label: 'Payment Methods',
+        label: word(presentation, 'charts.datasets.paymentMethods', 'Payment Methods'),
         data,
         colors: ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444'],
       }],
     }
   },
 
-  work_orders_by_status: async (scope, db) => {
+  work_orders_by_status: async (scope, db, tenantId, presentation) => {
     const rows = await db
       .select({
         status: workOrders.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(workOrders)
-      .where(branchFilter(scope, workOrders.branchId))
+      .where(and(eq(workOrders.tenantId, tenantId), branchFilter(scope, workOrders.branchId)))
       .groupBy(workOrders.status)
 
     const statusLabels: Record<string, string> = {
@@ -334,14 +395,21 @@ const CHARTS: Record<string, ChartFn> = {
       cancelled: '#ef4444',
     }
 
-    const labels = rows.map((r) => statusLabels[r.status] || r.status)
+    const labels = rows.map((r) => word(presentation, `blocks.status.${r.status}`, statusLabels[r.status] || r.status))
     const data = rows.map((r) => Number(r.count))
     const colors = rows.map((r) => statusColors[r.status] || '#94a3b8')
 
-    return { labels, datasets: [{ label: 'Work Orders', data, colors }] }
+    return {
+      labels,
+      datasets: [{
+        label: word(presentation, 'charts.datasets.workOrders', 'Work Orders'),
+        data,
+        colors,
+      }],
+    }
   },
 
-  top_selling_items: async (scope, db) => {
+  top_selling_items: async (scope, db, tenantId, presentation) => {
     const now = new Date()
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
 
@@ -354,8 +422,9 @@ const CHARTS: Record<string, ChartFn> = {
       // P2 (1.9b regression): the join on the item dropped every sale line
       // without an item (the labour and service lines of a work order). The
       // join is not used by the query: the branch scope comes from the sale.
-      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
       .where(and(
+        eq(saleItems.tenantId, tenantId),
         sql`DATE(${sales.createdAt}) >= ${startOfMonth}`,
         eq(sales.status, 'completed'),
         branchFilter(scope, sales.branchId),
@@ -365,12 +434,15 @@ const CHARTS: Record<string, ChartFn> = {
       .limit(10)
 
     return {
-      labels: rows.map((r) => (r.name as string) || 'Unknown'),
-      datasets: [{ label: 'Qty Sold', data: rows.map((r) => Number(r.qty)) }],
+      labels: rows.map((r) => (r.name as string) || word(presentation, 'charts.unknown', 'Unknown')),
+      datasets: [{
+        label: word(presentation, 'charts.datasets.qtySold', 'Qty Sold'),
+        data: rows.map((r) => Number(r.qty)),
+      }],
     }
   },
 
-  monthly_revenue: async (scope, db) => {
+  monthly_revenue: async (scope, db, tenantId, presentation) => {
     const labels: string[] = []
     const data: number[] = []
 
@@ -379,10 +451,13 @@ const CHARTS: Record<string, ChartFn> = {
       d.setMonth(d.getMonth() - i)
       const year = d.getFullYear()
       const month = d.getMonth() + 1
-      const monthLabel = d.toLocaleDateString('en', { month: 'short' })
-      labels.push(monthLabel)
 
       const startDate = `${year}-${String(month).padStart(2, '0')}-01`
+      // The name of the month is the name of the month the query asks for.
+      const monthLabel = presentation?.formatting
+        ? presentation.formatting.formatMonth(startDate, { style: 'short' })
+        : d.toLocaleDateString('en', { month: 'short' })
+      labels.push(monthLabel)
       const endD = new Date(year, month, 0) // last day of month
       const endDate = endD.toISOString().split('T')[0]
 
@@ -390,6 +465,7 @@ const CHARTS: Record<string, ChartFn> = {
         .select({ total: sql<number>`COALESCE(SUM(CAST(${sales.total} AS DECIMAL)), 0)` })
         .from(sales)
         .where(and(
+          eq(sales.tenantId, tenantId),
           sql`DATE(${sales.createdAt}) >= ${startDate}`,
           sql`DATE(${sales.createdAt}) <= ${endDate}`,
           eq(sales.status, 'completed'),
@@ -398,17 +474,20 @@ const CHARTS: Record<string, ChartFn> = {
       data.push(Number(result?.total || 0))
     }
 
-    return { labels, datasets: [{ label: 'Revenue', data }] }
+    return {
+      labels,
+      datasets: [{ label: word(presentation, 'charts.datasets.revenue', 'Revenue'), data }],
+    }
   },
 
-  purchase_orders_by_status: async (scope, db) => {
+  purchase_orders_by_status: async (scope, db, tenantId, presentation) => {
     const rows = await db
       .select({
         status: purchaseOrders.status,
         count: sql<number>`COUNT(*)`,
       })
       .from(purchaseOrders)
-      .where(branchFilter(scope, purchaseOrders.branchId))
+      .where(and(eq(purchaseOrders.tenantId, tenantId), branchFilter(scope, purchaseOrders.branchId)))
       .groupBy(purchaseOrders.status)
 
     const statusLabels: Record<string, string> = {
@@ -427,25 +506,29 @@ const CHARTS: Record<string, ChartFn> = {
     }
 
     return {
-      labels: rows.map((r) => statusLabels[r.status] || r.status),
+      labels: rows.map((r) => word(presentation, `blocks.status.${r.status}`, statusLabels[r.status] || r.status)),
       datasets: [{
-        label: 'Purchase Orders',
+        label: word(presentation, 'charts.datasets.purchaseOrders', 'Purchase Orders'),
         data: rows.map((r) => Number(r.count)),
         colors: rows.map((r) => statusColors[r.status] || '#94a3b8'),
       }],
     }
   },
 
-  stock_value_by_warehouse: async (scope, db) => {
+  stock_value_by_warehouse: async (scope, db, tenantId, presentation) => {
     const rows = await db
       .select({
         warehouseName: warehouses.name,
         value: sql<number>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL) * CAST(${items.costPrice} AS DECIMAL)), 0)`,
       })
       .from(warehouseStock)
-      .innerJoin(warehouses, eq(warehouses.id, warehouseStock.warehouseId))
-      .innerJoin(items, eq(items.id, warehouseStock.itemId))
+      .innerJoin(warehouses, and(
+        eq(warehouses.id, warehouseStock.warehouseId),
+        eq(warehouses.tenantId, tenantId),
+      ))
+      .innerJoin(items, and(eq(items.id, warehouseStock.itemId), eq(items.tenantId, tenantId)))
       .where(and(
+        eq(warehouseStock.tenantId, tenantId),
         eq(items.isActive, true),
         eq(warehouses.isActive, true),
         warehouseBranchFilter(scope, warehouses.branchId),
@@ -454,7 +537,10 @@ const CHARTS: Record<string, ChartFn> = {
 
     return {
       labels: rows.map((r) => r.warehouseName),
-      datasets: [{ label: 'Stock Value', data: rows.map((r) => Number(r.value)) }],
+      datasets: [{
+        label: word(presentation, 'charts.datasets.stockValue', 'Stock Value'),
+        data: rows.map((r) => Number(r.value)),
+      }],
     }
   },
 }
@@ -468,10 +554,11 @@ export async function fetchChartData(
   db: TenantDb,
   key: string,
   tenantId: string,
+  presentation?: ChartPresentation,
 ): Promise<ChartResult | null> {
   const fn = CHARTS[key]
   if (!fn) return null
-  return fn(scope, db, tenantId)
+  return fn(scope, db, tenantId, presentation)
 }
 
 // ==================== QUICK LISTS ====================

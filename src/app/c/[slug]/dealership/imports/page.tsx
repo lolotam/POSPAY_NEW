@@ -9,6 +9,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency, usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { formatMoney } from '@/lib/money'
+import { useFormatting } from '@/hooks/useFormatting'
 import {
   isLegacySriLankanImport,
   type LegacySriLankanTaxColumns,
@@ -54,6 +55,10 @@ const statusLabels: Record<string, string> = {
 }
 
 function VehicleImportsPageInner() {
+  // The formatting of the screen: the day of an import is the civil day it
+  // names. The amounts of the import keep the currency path of PM3: they
+  // are the money of the import, not the money of the tenant.
+  const formatting = useFormatting()
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -93,7 +98,7 @@ function VehicleImportsPageInner() {
 
   function formatDate(value: string | null): string {
     if (!value) return '-'
-    return new Date(value).toLocaleDateString()
+    return formatting.formatCivilDate(value)
   }
 
   return (

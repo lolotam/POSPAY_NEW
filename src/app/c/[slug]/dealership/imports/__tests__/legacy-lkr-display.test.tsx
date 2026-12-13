@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 
 const mockRouter = {
   push: jest.fn(),
@@ -19,6 +20,17 @@ jest.mock('@/hooks/useMyScope', () => ({
 }))
 
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
+  useCompanyOptional: () => ({
+    tenantId: 'tenant-1',
+    tenantSlug: 'acme',
+    tenantName: 'Acme Motors',
+    businessType: 'dealership',
+    role: 'owner',
+    isOwner: true,
+    currency: 'KWD',
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: '12h',
+  }),
   useCompany: () => ({
     tenantId: 'tenant-1',
     tenantSlug: 'acme',
@@ -127,7 +139,7 @@ afterEach(() => {
 
 describe('Legacy LKR and uncalculated import display', () => {
   it('renders legacy Sri Lankan rows in LKR with a Legacy LKR badge while GCC rows render in company currency', () => {
-    render(<VehicleImportsPage />)
+    renderWithIntl(<VehicleImportsPage />)
 
     expect(screen.getByRole('columnheader', { name: 'CIF Value' })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'CIF Value (KWD)' })).not.toBeInTheDocument()
@@ -198,7 +210,7 @@ describe('Legacy LKR and uncalculated import display', () => {
     }) as unknown as typeof fetch
 
     await React.act(async () => {
-      render(
+      renderWithIntl(
         <React.Suspense fallback={null}>
           <ImportDetailPage params={Promise.resolve({ slug: 'acme', id: 'legacy-1' })} />
         </React.Suspense>,
@@ -279,7 +291,7 @@ describe('Legacy LKR and uncalculated import display', () => {
     }) as unknown as typeof fetch
 
     await React.act(async () => {
-      render(
+      renderWithIntl(
         <React.Suspense fallback={null}>
           <ImportDetailPage params={Promise.resolve({ slug: 'acme', id: 'uncalc-1' })} />
         </React.Suspense>,

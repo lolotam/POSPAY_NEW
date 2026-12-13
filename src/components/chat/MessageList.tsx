@@ -1,34 +1,15 @@
 'use client'
 
 import { useRef, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { ChatMessage } from '@/lib/stores/chat-store'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-
-function formatTime(date: string) {
-  return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
-function formatDateLabel(date: string) {
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-  if (diff < 86400000 && d.getDate() === now.getDate()) return 'Today'
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  if (d.getDate() === yesterday.getDate() && d.getMonth() === yesterday.getMonth()) return 'Yesterday'
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-}
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 function getInitials(name: string) {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
-}
-
-function shouldShowDateLabel(messages: ChatMessage[], index: number) {
-  if (index === 0) return true
-  const current = new Date(messages[index].createdAt).toDateString()
-  const previous = new Date(messages[index - 1].createdAt).toDateString()
-  return current !== previous
 }
 
 interface MessageListProps {
@@ -46,6 +27,32 @@ export function MessageList({
   hasMore = false,
   onLoadMore,
 }: MessageListProps) {
+  const t = useTranslations('ui')
+  // The formatting of the screen: the instant of a message is read in the
+  // effective zone, and every message of the list is measured from the
+  // clock of the screen.
+  const referenceTime = useListReferenceTime(messages)
+  const formatting = useFormatting()
+
+  /**
+   * The time of a message: the time of the day, in the clock of the tenant.
+   */
+  const formatTime = (date: string) => formatting.formatWallTime(date)
+
+  /**
+   * The day of a message: today, yesterday, or the day itself.
+   *
+   * The day of a message is the day it falls on in the effective zone, so
+   * the separator of the list and the moment of the message never disagree.
+   */
+  const today = formatting.formatDayNumber(referenceTime ?? formatting.context.referenceTime)
+  const messageDays = messages.map(({ createdAt }) => formatting.formatDayNumber(createdAt))
+  const formatDateLabel = (date: string, day: number | null) => {
+    if (day === null || today === null) return ''
+    if (day === today) return t('chat.today')
+    if (day === today - 1) return t('chat.yesterday')
+    return formatting.formatCivilDate(date, { style: 'long' })
+  }
   const bottomRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const prevMessageCountRef = useRef(messages.length)
@@ -98,14 +105,15 @@ export function MessageList({
       {messages.map((msg, index) => {
         const isOwn = msg.senderId === currentUserId
         const isSystem = msg.messageType === 'system'
-        const showDate = shouldShowDateLabel(messages, index)
+        const day = messageDays[index]
+        const showDate = index === 0 || day !== messageDays[index - 1]
 
         // Show sender name if different from previous message sender
         const showSender = !isOwn && !isSystem && (
           index === 0 ||
           messages[index - 1].senderId !== msg.senderId ||
           messages[index - 1].messageType === 'system' ||
-          shouldShowDateLabel(messages, index)
+          showDate
         )
 
         return (
@@ -114,7 +122,7 @@ export function MessageList({
             {showDate && (
               <div className="flex items-center justify-center py-2">
                 <span className="px-3 py-0.5 bg-pp-surface-3 text-pp-fg-muted text-[11px] font-medium rounded-full">
-                  {formatDateLabel(msg.createdAt)}
+                  {formatDateLabel(msg.createdAt, day)}
                 </span>
               </div>
             )}

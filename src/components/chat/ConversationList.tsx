@@ -4,18 +4,8 @@ import { ChatConversation } from '@/lib/stores/chat-store'
 import { Users, Search } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { Input } from '@/components/ui/input'
-
-function formatRelativeTime(date: string | null) {
-  if (!date) return ''
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-  if (diff < 60000) return 'now'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h`
-  if (diff < 604800000) return `${Math.floor(diff / 86400000)}d`
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-}
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 function getInitials(name: string | null) {
   if (!name) return '?'
@@ -59,6 +49,11 @@ export function ConversationList({
   compact = false,
   showSearch = true,
 }: ConversationListProps) {
+  // The formatting of the screen: every conversation of the list is
+  // measured from the clock of the screen, so the list never shows two
+  // different distances.
+  const formatting = useFormatting()
+  const referenceTime = useListReferenceTime(conversations)
   const [search, setSearch] = useState('')
 
   const filtered = useMemo(() => {
@@ -140,7 +135,12 @@ export function ConversationList({
                       {convo.name}
                     </span>
                     <span className="text-[11px] text-pp-fg-muted shrink-0 ms-2">
-                      {formatRelativeTime(convo.lastMessageAt)}
+                      {convo.lastMessageAt
+                        ? formatting.formatRelativeTime(
+                            convo.lastMessageAt,
+                            referenceTime,
+                          )
+                        : ''}
                     </span>
                   </div>
                   {!compact && (

@@ -15,6 +15,7 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { useRealtimeData } from '@/hooks'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { useFormatting } from '@/hooks/useFormatting'
 
 interface Customer {
   id: string
@@ -107,6 +108,10 @@ const initialFormData = {
 }
 
 export default function AppointmentDetailPage() {
+  // The formatting of the screen: the day of an appointment is the civil
+  // day it names, and the time of an appointment is the wall time it
+  // carries, read in the clock of the tenant.
+  const formatting = useFormatting()
   const router = useRouter()
   const params = useParams()
   const appointmentId = params.id as string
@@ -644,7 +649,9 @@ export default function AppointmentDetailPage() {
                 <ul className="text-sm text-pp-warning space-y-1">
                   {conflicts.map((c) => (
                     <li key={c.id} className="flex items-center gap-2">
-                      <span className="font-medium">{c.scheduledTime.slice(0, 5)} - {c.endTime.slice(0, 5)}</span>
+                      <span className="font-medium">
+          {formatting.formatWallTime(c.scheduledTime)} - {formatting.formatWallTime(c.endTime)}
+        </span>
                       {c.customerName && <span>• {c.customerName}</span>}
                       {c.serviceName && <span>• {c.serviceName}</span>}
                     </li>
@@ -757,12 +764,7 @@ export default function AppointmentDetailPage() {
           <div>
             <h1 className="text-2xl font-bold text-pp-fg">Appointment Details</h1>
             <p className="text-pp-fg-muted">
-              {new Date(appointment.scheduledDate).toLocaleDateString('en-US', {
-                weekday: 'long',
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
+              {formatting.formatCivilDate(appointment.scheduledDate, { style: 'full' })}
             </p>
           </div>
         </div>
@@ -782,7 +784,7 @@ export default function AppointmentDetailPage() {
             <div>
               <p className="text-sm text-pp-fg-muted">Date</p>
               <p className="font-medium text-pp-fg">
-                {new Date(appointment.scheduledDate).toLocaleDateString()}
+                {formatting.formatCivilDate(appointment.scheduledDate)}
               </p>
             </div>
           </div>
@@ -792,7 +794,7 @@ export default function AppointmentDetailPage() {
             </div>
             <div>
               <p className="text-sm text-pp-fg-muted">Time</p>
-              <p className="font-medium text-pp-fg">{appointment.scheduledTime}</p>
+              <p className="font-medium text-pp-fg">{formatting.formatWallTime(appointment.scheduledTime)}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -987,7 +989,7 @@ export default function AppointmentDetailPage() {
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
         title="Cancel Appointment"
-        itemName={`Appointment on ${new Date(appointment.scheduledDate).toLocaleDateString()}`}
+        itemName={`Appointment on ${formatting.formatCivilDate(appointment.scheduledDate)}`}
         processing={saving}
         documentType="work_order"
       />

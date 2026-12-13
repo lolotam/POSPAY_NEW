@@ -9,7 +9,7 @@
  */
 
 import * as React from 'react'
-import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { mulMoney, sumMoney } from '@/lib/money'
 
@@ -212,6 +212,44 @@ afterEach(() => {
 })
 
 describe('The totals of the lines of a work order (station 2.7d)', () => {
+  it('shows the stored approved service amount and server total after estimate conversion', async () => {
+    const template = { id: 'vat', name: 'VAT', items: [
+      { id: 'component', taxName: 'VAT', rate: '10', accountId: null, includedInPrice: false },
+    ] }
+    const originalFetch = global.fetch
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === '/api/work-orders/wo-1') {
+        return { ok: true, json: async () => ({
+          ...WORK_ORDER,
+          services: [{ id: 'service-1', description: 'Converted labour', hours: '3', rate: '0.411', amount: '1.234' }],
+          parts: [],
+          subtotal: '1.234',
+          taxAmount: '0.123',
+          total: '1.357',
+        }) } as Response
+      }
+      if (input === '/api/sales/tax-context') {
+        return { ok: true, json: async () => ({
+          templates: [template], defaultTemplateId: template.id,
+        }) } as Response
+      }
+      return originalFetch(input, init)
+    })
+    const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
+    await act(async () => {
+      render(<React.Suspense fallback={null}><WorkOrderDetailPage params={params} /></React.Suspense>)
+    })
+
+    const serviceRow = await screen.findByRole('row', { name: /Converted labour/ })
+    expect(serviceRow).toHaveTextContent('1.234')
+    expect(screen.getByText('1.357')).toBeVisible()
+
+    fireEvent.change(screen.getByPlaceholderText('Enter diagnosis...'), { target: { value: 'Unsaved edit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(serviceRow).toHaveTextContent('1.234')
+    expect(screen.getByText('1.357')).toBeVisible()
+  })
+
   it('prices a loaded part with its own tax template and translates the tax label', async () => {
     const itemTemplate = { id: 'item-vat', name: 'Item VAT', items: [
       { id: 'component', taxName: 'VAT', rate: '10', accountId: null, includedInPrice: false },

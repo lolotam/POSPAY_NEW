@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 
 const DEFAULT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#f97316', '#ec4899']
 
@@ -14,6 +15,7 @@ interface ChartProps {
   }>
   height?: number
   color?: string
+  money?: boolean
 }
 
 interface Segment {
@@ -48,8 +50,10 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export default function PieChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+export default function PieChart({ labels, datasets, height = 300, color = 'blue', money }: ChartProps) {
   const t = useTranslations('workspace')
+  // The formatting of the screen: one set of formatters for the whole chart.
+  const formatting = useFormatting()
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
 
   const dataset = datasets[0]
@@ -101,6 +105,9 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
   const radius = 120
 
   const isSingleSegment = segments.length === 1
+  const formatValue = (value: number) => money
+    ? formatting.formatMoney(value, { symbol: false })
+    : formatting.formatQuantity(value)
 
   return (
     <div style={{ height, display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'center' }}>
@@ -185,7 +192,11 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
                 fill="#d1d5db"
                 fontSize={10}
               >
-                {(segments[hoveredIndex].percentage ?? 0).toFixed(1)}% ({(Number(segments[hoveredIndex].value) || 0).toLocaleString()})
+                {formatting.formatPercent(segments[hoveredIndex].percentage ?? 0, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                })}{' '}
+                ({formatValue(segments[hoveredIndex].value)})
               </text>
             </g>
           )}
@@ -224,7 +235,10 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
                 {seg.label}
               </span>
               <span style={{ fontSize: 11, color: 'var(--pp-fg-muted)', whiteSpace: 'nowrap' }}>
-                {seg.percentage.toFixed(1)}%
+                {formatting.formatPercent(seg.percentage, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                })}
               </span>
             </div>
           ))}

@@ -5,6 +5,8 @@ import { useRealtimeData } from '@/hooks'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import {
   ArrowLeft,
   Send,
@@ -35,28 +37,39 @@ interface Conversation {
   createdAt: string
 }
 
-function formatTime(date: string) {
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-
-  if (diff < 86400000) {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  }
-  if (diff < 604800000) {
-    return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  }
-  return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
 export default function ConversationPage() {
   const t = useTranslations('account')
   const tCommon = useTranslations('common')
+  const [messages, setMessages] = useState<Message[]>([])
+  const referenceTime = useListReferenceTime(messages)
+  // The formatting of the screen: the instant of a message is read in the
+  // effective zone, and every message is measured from the clock of the
+  // screen.
+  const formatting = useFormatting()
+
+  /**
+   * The time of a message.
+   *
+   * The time of the day for a message of today, the day of the week for a
+   * message of the week, and the day and the time for an older one.
+   */
+  const formatTime = useCallback(
+    (date: string): string => {
+      const reference = referenceTime ?? formatting.context.referenceTime
+      const diff = reference.getTime() - new Date(date).getTime()
+
+      if (diff < 86_400_000) return formatting.formatWallTime(date)
+      if (diff < 604_800_000) {
+        return `${formatting.formatWeekday(date, { style: 'short' })} ${formatting.formatWallTime(date)}`
+      }
+      return formatting.formatDateTime(date)
+    },
+    [formatting, referenceTime],
+  )
   const params = useParams()
   const router = useRouter()
   const conversationId = params.conversationId as string
   const [conversation, setConversation] = useState<Conversation | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
   const [loading, setLoading] = useState(true)
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)

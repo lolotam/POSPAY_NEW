@@ -16,6 +16,8 @@ import { Input } from '@ui-sdk/react/input'
 import { Badge, type BadgeTone } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
 import { cn } from '@/lib/utils'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 interface Conversation {
   id: string
@@ -47,19 +49,13 @@ const priorityTones: Record<string, BadgeTone> = {
   urgent: 'danger',
 }
 
-function formatRelativeTime(date: string) {
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-  if (diff < 60000) return 'Just now'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
-  if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`
-  return d.toLocaleDateString()
-}
-
 export default function AdminMessagesPage() {
+  // The formatting of the screen: every conversation of the list is
+  // measured from the clock of the screen. The area of the platform has no
+  // company, so the language of the screen decides the words.
+  const formatting = useFormatting()
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const referenceTime = useListReferenceTime(conversations)
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('all')
   const [priorityFilter, setPriorityFilter] = useState('all')
@@ -254,7 +250,10 @@ export default function AdminMessagesPage() {
                   </td>
                   <td className="px-[16px]">
                     <span className="whitespace-nowrap text-pp-xs text-pp-fg-muted md:text-pp-sm">
-                      {conv.lastMessageAt ? formatRelativeTime(conv.lastMessageAt) : formatRelativeTime(conv.createdAt)}
+                      {formatting.formatRelativeTime(
+                        conv.lastMessageAt ?? conv.createdAt,
+                        referenceTime,
+                      )}
                     </span>
                   </td>
                 </tr>

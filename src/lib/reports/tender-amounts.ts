@@ -70,7 +70,7 @@ export async function getChangeByDay(
     .from(sales)
     .innerJoin(
       payments,
-      and(eq(payments.saleId, sales.id), sql`${payments.voidedAt} IS NULL`),
+      and(eq(payments.saleId, sales.id), eq(payments.tenantId, tenantId), sql`${payments.voidedAt} IS NULL`),
     )
     .where(and(
       salesFilter,

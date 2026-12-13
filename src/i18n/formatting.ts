@@ -192,8 +192,8 @@ export interface MoneyFormatOptions {
 
 /** The presentation of a civil date. */
 export interface CivilDateOptions {
-  /** 'numeric' writes the tenant pattern, 'long' writes the name of the month. */
-  style?: 'numeric' | 'long'
+  /** 'numeric' writes the tenant pattern, 'long' writes the name of the month, and 'full' includes the weekday. */
+  style?: 'numeric' | 'long' | 'full'
 }
 
 /** The presentation of a wall time. */
@@ -275,7 +275,7 @@ export interface Formatting {
   ): string
   /** A short form of a large number, for the charts. */
   formatCompact(value: number | bigint | null | undefined, options?: NumberFormatOptions): string
-  /** The calendar day, in the pattern of the tenant or in the long form. */
+  /** The calendar day, in the pattern of the tenant or in the long or full form. */
   formatCivilDate(
     value: string | Date | null | undefined,
     options?: CivilDateOptions,
@@ -295,6 +295,31 @@ export interface Formatting {
     value: string | Date | null | undefined,
     options?: WallTimeOptions,
   ): string
+  /**
+   * The name of the weekday of a value, in the language of the presentation.
+   *
+   * The name is the name of a calendar day, so it never moves with the zone
+   * of the reader: the day of a stored business date is the day it names.
+   */
+  formatWeekday(
+    value: string | Date | null | undefined,
+    options?: { style?: 'short' | 'long' },
+  ): string
+  /**
+   * The name of the month of a value, in the language of the presentation.
+   */
+  formatMonth(
+    value: string | Date | null | undefined,
+    options?: { style?: 'short' | 'long'; includeYear?: boolean },
+  ): string
+  /**
+   * The calendar day of a value, as the number of days since the epoch.
+   *
+   * Two moments of the same day share the number and the day before is one
+   * less, so a screen can ask "is this today?" or "is this yesterday?"
+   * without reading a pattern back and without a zone of its own.
+   */
+  formatDayNumber(value: string | Date | null | undefined): number | null
   /** The distance to a moment, in the words of the language. */
   formatRelativeTime(
     value: string | Date | null | undefined,
@@ -879,7 +904,8 @@ export function createFormatting(context: FormattingContext): Formatting {
   ): string => {
     if (value === null || value === undefined || value === '') return placeholder
 
-    if (options?.style === 'long') {
+    const dateStyle = options?.style
+    if (dateStyle === 'long' || dateStyle === 'full') {
       if (typeof value === 'string') {
         const trimmed = value.trim()
         const dateOnly = DATE_ONLY.exec(trimmed) ?? CIVIL_DATE_TIME.exec(trimmed)
@@ -899,7 +925,7 @@ export function createFormatting(context: FormattingContext): Formatting {
 
           return dateFormatter({
             calendar: 'gregory',
-            dateStyle: 'long',
+            dateStyle,
             timeZone: 'UTC',
           }).format(date)
         }
@@ -909,7 +935,7 @@ export function createFormatting(context: FormattingContext): Formatting {
       if (!instant) return placeholder
       return dateFormatter({
         calendar: 'gregory',
-        dateStyle: 'long',
+        dateStyle,
         timeZone: context.timeZone,
       }).format(instant)
     }
@@ -969,6 +995,58 @@ export function createFormatting(context: FormattingContext): Formatting {
     const parts = civilPartsOf(instant)
     if (!parts) return placeholder
     return `${renderCivilDate(parts)} ${renderWallTime(wallPartsOfInstant(instant), options?.seconds === true)}`
+  }
+
+  /** The moment of a calendar day, at the midnight of the epoch. */
+  const dayMoment = (parts: CivilParts): Date => {
+    // The year is set on its own, so the years before 1000 keep their own
+    // value and do not become the years of the twentieth century.
+    const date = new Date(0)
+    date.setUTCFullYear(parts.year, parts.month - 1, parts.day)
+    date.setUTCHours(0, 0, 0, 0)
+    return date
+  }
+
+  const formatWeekday = (
+    value: string | Date | null | undefined,
+    options?: { style?: 'short' | 'long' },
+  ): string => {
+    if (value === null || value === undefined || value === '') return placeholder
+
+    const parts = civilPartsOf(value)
+    if (!parts) return placeholder
+
+    return dateFormatter({
+      calendar: 'gregory',
+      timeZone: 'UTC',
+      weekday: options?.style === 'long' ? 'long' : 'short',
+    }).format(dayMoment(parts))
+  }
+
+  const formatMonth = (
+    value: string | Date | null | undefined,
+    options?: { style?: 'short' | 'long'; includeYear?: boolean },
+  ): string => {
+    if (value === null || value === undefined || value === '') return placeholder
+
+    const parts = civilPartsOf(value)
+    if (!parts) return placeholder
+
+    return dateFormatter({
+      calendar: 'gregory',
+      timeZone: 'UTC',
+      month: options?.style === 'long' ? 'long' : 'short',
+      year: options?.includeYear ? 'numeric' : undefined,
+    }).format(dayMoment(parts))
+  }
+
+  const formatDayNumber = (value: string | Date | null | undefined): number | null => {
+    if (value === null || value === undefined || value === '') return null
+
+    const parts = civilPartsOf(value)
+    if (!parts) return null
+
+    return Math.floor(dayMoment(parts).getTime() / 86_400_000)
   }
 
   const formatRelativeTime = (
@@ -1042,6 +1120,9 @@ export function createFormatting(context: FormattingContext): Formatting {
     formatDateTime,
     formatInstant,
     formatRelativeTime,
+    formatWeekday,
+    formatMonth,
+    formatDayNumber,
     formatMoney,
   }
 }

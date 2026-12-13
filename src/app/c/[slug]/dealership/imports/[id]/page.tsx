@@ -17,6 +17,7 @@ import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { compareMoneyExact, formatMoney, sumMoney } from '@/lib/money'
 import { formatImportMoney } from '@/lib/dealership/import-currencies'
+import { useFormatting } from '@/hooks/useFormatting'
 import {
   isLegacySriLankanImport,
   type LegacySriLankanTaxColumns,
@@ -270,6 +271,11 @@ function OverviewTab({
   data: VehicleImport
   companyCurrency: string
 }) {
+  // The formatting of the screen: the instant of the import is read in the
+  // effective zone of the tenant. The amounts of the import keep the
+  // currency path of PM3: they are the money of the import, not the money of
+  // the tenant.
+  const formatting = useFormatting()
   const cifCurrency = data.cifCurrency || 'USD'
   const isLegacy = isLegacySriLankanImport(data)
   const localCurrency = isLegacy ? 'LKR' : companyCurrency
@@ -503,8 +509,14 @@ function OverviewTab({
           </div>
           <div className="p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Created" value={data.createdAt ? new Date(data.createdAt).toLocaleString() : null} />
-              <InfoField label="Last Updated" value={data.updatedAt ? new Date(data.updatedAt).toLocaleString() : null} />
+              <InfoField
+                label="Created"
+                value={data.createdAt ? formatting.formatDateTime(data.createdAt) : null}
+              />
+              <InfoField
+                label="Last Updated"
+                value={data.updatedAt ? formatting.formatDateTime(data.updatedAt) : null}
+              />
             </div>
           </div>
         </div>
@@ -515,6 +527,9 @@ function OverviewTab({
 
 // --- Documents Tab ---
 function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { documents: VehicleDocument[]; importId: string; tenantSlug: string }) {
+  // The formatting of the screen: the day of a document is the civil day it
+  // names.
+  const formatting = useFormatting()
   const [uploading, setUploading] = useState(false)
 
   async function handleDocumentUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -617,7 +632,7 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">
-                    {doc.issueDate || new Date(doc.createdAt).toLocaleDateString()}
+                    {doc.issueDate || formatting.formatCivilDate(doc.createdAt)}
                   </td>
                 </tr>
               ))}

@@ -13,6 +13,8 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { NewConversationModal } from '@/components/account/NewConversationModal'
+import { useRelativeTime } from '@/components/account/relative-time'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 
 interface Conversation {
   id: string
@@ -68,25 +70,11 @@ export default function MessagesPage() {
 
   const unreadCount = conversations.filter(c => c.unreadByAccount).length
 
-  const formatRelativeTime = (date: string) => {
-    const d = new Date(date)
-    const now = new Date()
-    const diff = now.getTime() - d.getTime()
-    if (diff < 60000) return t('common.time.justNow')
-    if (diff < 3600000) {
-      const minutes = Math.floor(diff / 60000)
-      return t('common.time.minutesAgo', { count: minutes, countText: String(minutes) })
-    }
-    if (diff < 86400000) {
-      const hours = Math.floor(diff / 3600000)
-      return t('common.time.hoursAgo', { count: hours, countText: String(hours) })
-    }
-    if (diff < 604800000) {
-      const days = Math.floor(diff / 86400000)
-      return t('common.time.daysAgo', { count: days, countText: String(days) })
-    }
-    return d.toLocaleDateString()
-  }
+  // The relative time of a conversation is read through the shared layer:
+  // the ladder is the one the account always used, and every row of the
+  // list is measured from the clock of the screen.
+  const formatRelativeTime = useRelativeTime()
+  const referenceTime = useListReferenceTime(conversations)
 
   // The status, the category and the priority arrive as codes; the caption is
   // translated, and an unknown code keeps its raw value.
@@ -211,7 +199,7 @@ export default function MessagesPage() {
                       </div>
                     </div>
                     <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
-                      {conv.lastMessageAt ? formatRelativeTime(conv.lastMessageAt) : formatRelativeTime(conv.createdAt)}
+                      {formatRelativeTime(conv.lastMessageAt || conv.createdAt, referenceTime)}
                     </span>
                   </div>
                 </Link>

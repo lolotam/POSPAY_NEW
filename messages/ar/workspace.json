@@ -133,11 +133,31 @@
       "void": "ملغى",
       "rejected": "مرفوض",
       "arrived": "وصل",
-      "invoiced": "مفوتر"
+      "invoiced": "مفوتر",
+      "invoice_created": "تم إنشاء الفاتورة"
     }
   },
   "charts": {
     "total": "الإجمالي",
-    "itemFallback": "عنصر {index}"
+    "itemFallback": "عنصر {index}",
+    "unknown": "غير معروف",
+    "datasets": {
+      "sales": "المبيعات",
+      "revenue": "الإيرادات",
+      "paymentMethods": "طرق الدفع",
+      "workOrders": "أوامر العمل",
+      "purchaseOrders": "أوامر الشراء",
+      "qtySold": "الكمية المباعة",
+      "stockValue": "قيمة المخزون"
+    },
+    "paymentMethods": {
+      "cash": "نقداً",
+      "card": "بطاقة",
+      "bank_transfer": "تحويل بنكي",
+      "credit": "آجل",
+      "gift_card": "بطاقة هدايا",
+      "online": "عبر الإنترنت",
+      "knet": "كي نت"
+    }
   }
 }

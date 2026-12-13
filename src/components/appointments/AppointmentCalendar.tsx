@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, Clock, User } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 
 // Base appointment interface for calendar display
 interface BaseAppointment {
@@ -23,7 +25,7 @@ interface Props<T extends BaseAppointment> {
   selectedDate?: string
 }
 
-const statusColors: Record<string, string> = {
+const statusColors = {
   scheduled: 'bg-pp-info',
   confirmed: 'bg-pp-success',
   arrived: 'bg-pp-warning',
@@ -31,20 +33,14 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger',
   no_show: 'bg-pp-fg-muted',
 }
-
-const statusLabels: Record<string, string> = {
-  scheduled: 'Scheduled',
-  confirmed: 'Confirmed',
-  arrived: 'Arrived',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  no_show: 'No Show',
-}
+const statuses = Object.keys(statusColors) as Array<keyof typeof statusColors>
 
 export function AppointmentCalendar<T extends BaseAppointment>({ appointments, onSelectDate, onSelectAppointment, selectedDate }: Props<T>) {
+  const t = useTranslations('ui.appointmentCalendar')
+  const formatting = useFormatting()
+  const today = new Date((formatting.formatDayNumber(formatting.context.referenceTime) ?? 0) * 86_400_000)
   const [currentMonth, setCurrentMonth] = useState(() => {
-    const now = new Date()
-    return new Date(now.getFullYear(), now.getMonth(), 1)
+    return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
   })
   const [hoveredDate, setHoveredDate] = useState<string | null>(null)
 
@@ -61,21 +57,21 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
 
   // Generate calendar days
   const calendarDays = useMemo(() => {
-    const year = currentMonth.getFullYear()
-    const month = currentMonth.getMonth()
+    const year = currentMonth.getUTCFullYear()
+    const month = currentMonth.getUTCMonth()
 
     // First day of the month
-    const firstDay = new Date(year, month, 1)
+    const firstDay = new Date(Date.UTC(year, month, 1))
     // Last day of the month
-    const lastDay = new Date(year, month + 1, 0)
+    const lastDay = new Date(Date.UTC(year, month + 1, 0))
 
     // Start from Sunday of the week containing the first day
     const startDate = new Date(firstDay)
-    startDate.setDate(startDate.getDate() - startDate.getDay())
+    startDate.setUTCDate(startDate.getUTCDate() - startDate.getUTCDay())
 
     // End on Saturday of the week containing the last day
     const endDate = new Date(lastDay)
-    endDate.setDate(endDate.getDate() + (6 - endDate.getDay()))
+    endDate.setUTCDate(endDate.getUTCDate() + (6 - endDate.getUTCDay()))
 
     const days: { date: Date; isCurrentMonth: boolean }[] = []
     const current = new Date(startDate)
@@ -83,9 +79,9 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
     while (current <= endDate) {
       days.push({
         date: new Date(current),
-        isCurrentMonth: current.getMonth() === month
+        isCurrentMonth: current.getUTCMonth() === month
       })
-      current.setDate(current.getDate() + 1)
+      current.setUTCDate(current.getUTCDate() + 1)
     }
 
     return days
@@ -96,19 +92,18 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
   }
 
   function goToPreviousMonth() {
-    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))
+    setCurrentMonth(new Date(Date.UTC(currentMonth.getUTCFullYear(), currentMonth.getUTCMonth() - 1, 1)))
   }
 
   function goToNextMonth() {
-    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))
+    setCurrentMonth(new Date(Date.UTC(currentMonth.getUTCFullYear(), currentMonth.getUTCMonth() + 1, 1)))
   }
 
   function goToToday() {
-    const now = new Date()
-    setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1))
+    setCurrentMonth(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)))
   }
 
-  const todayStr = formatDateKey(new Date())
+  const todayStr = formatDateKey(today)
 
   return (
     <div className="bg-pp-surface rounded border border-pp-border">
@@ -118,41 +113,44 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
           <button
             onClick={goToPreviousMonth}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
-            aria-label="Previous month"
+            aria-label={t('previousMonth')}
           >
             <ChevronLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <button
             onClick={goToNextMonth}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
-            aria-label="Next month"
+            aria-label={t('nextMonth')}
           >
             <ChevronRight size={20} className="rtl:-scale-x-100" />
           </button>
           <h2 className="text-lg font-semibold ms-2 text-pp-fg">
-            {currentMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            {formatting.formatMonth(formatDateKey(currentMonth), { style: 'long', includeYear: true })}
           </h2>
         </div>
         <button
           onClick={goToToday}
           className="min-h-[44px] xl:min-h-0 px-3 py-1 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2"
         >
-          Today
+          {t('today')}
         </button>
       </div>
 
       {/* Days of week header */}
       <div className="grid grid-cols-7 border-b border-pp-border">
-        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-          <div key={day} className="py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-muted">
-            {day}
-          </div>
-        ))}
+        {calendarDays.slice(0, 7).map(({ date }) => {
+          const day = formatDateKey(date)
+          return (
+            <div key={day} className="py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-muted">
+              {formatting.formatWeekday(day)}
+            </div>
+          )
+        })}
       </div>
 
       {/* Calendar grid */}
       <div className="grid grid-cols-7">
-        {calendarDays.map((day, idx) => {
+        {calendarDays.map((day) => {
           const dateKey = formatDateKey(day.date)
           const dayAppointments = appointmentsByDate[dateKey] || []
           const isToday = dateKey === todayStr
@@ -161,7 +159,7 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
 
           return (
             <div
-              key={idx}
+              key={dateKey}
               className={`min-h-[80px] sm:min-h-[100px] min-w-0 border-b border-e border-pp-border p-1 cursor-pointer transition-colors ${
                 isSelected ? 'bg-pp-accent-soft' : !day.isCurrentMonth || isHovered ? 'bg-pp-surface-2' : ''
               }`}
@@ -174,25 +172,28 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
                   ? 'w-7 h-7 flex items-center justify-center bg-pp-accent text-pp-accent-fg rounded-full mx-auto'
                   : day.isCurrentMonth ? 'text-pp-fg' : 'text-pp-fg-muted'
               }`}>
-                {day.date.getDate()}
+                {formatting.formatCount(day.date.getUTCDate())}
               </div>
               <div className="space-y-1">
-                {dayAppointments.slice(0, 3).map(apt => (
-                  <div
-                    key={apt.id}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onSelectAppointment?.(apt)
-                    }}
-                    className={`text-xs px-1 py-0.5 rounded truncate cursor-pointer hover:opacity-80 ${statusColors[apt.status]} text-pp-primary-fg`}
-                    title={`${apt.scheduledTime.slice(0, 5)} - ${apt.customer?.name || 'No customer'} - ${apt.serviceType?.name || 'No service'}`}
-                  >
-                    {apt.scheduledTime.slice(0, 5)} {apt.customer?.name?.split(' ')[0] || ''}
-                  </div>
-                ))}
+                {dayAppointments.slice(0, 3).map(apt => {
+                  const time = formatting.formatWallTime(apt.scheduledTime)
+                  return (
+                    <div
+                      key={apt.id}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onSelectAppointment?.(apt)
+                      }}
+                      className={`text-xs px-1 py-0.5 rounded truncate cursor-pointer hover:opacity-80 ${statusColors[apt.status]} text-pp-primary-fg`}
+                      title={`${time} - ${apt.customer?.name || t('noCustomer')} - ${apt.serviceType?.name || t('noService')}`}
+                    >
+                      <bdi>{time}</bdi> {apt.customer?.name?.split(' ')[0] || ''}
+                    </div>
+                  )
+                })}
                 {dayAppointments.length > 3 && (
                   <div className="text-xs text-pp-fg-muted ps-1">
-                    +{dayAppointments.length - 3} more
+                    {t('more', { count: formatting.formatCount(dayAppointments.length - 3) })}
                   </div>
                 )}
               </div>
@@ -203,10 +204,10 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
 
       {/* Legend */}
       <div className="p-3 border-t border-pp-border flex flex-wrap gap-3">
-        {Object.entries(statusLabels).map(([status, label]) => (
+        {statuses.map((status) => (
           <div key={status} className="flex items-center gap-1 text-xs">
             <div className={`w-3 h-3 rounded ${statusColors[status]}`} />
-            <span className="text-pp-fg-soft">{label}</span>
+            <span className="text-pp-fg-soft">{t(`status.${status}`)}</span>
           </div>
         ))}
       </div>
@@ -215,14 +216,10 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
       {selectedDate && appointmentsByDate[selectedDate]?.length > 0 && (
         <div className="border-t border-pp-border p-4">
           <h3 className="font-medium text-pp-fg mb-3">
-            {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-US', {
-              weekday: 'long',
-              month: 'long',
-              day: 'numeric'
-            })}
+            {formatting.formatCivilDate(selectedDate, { style: 'full' })}
           </h3>
           <div className="space-y-2">
-            {appointmentsByDate[selectedDate]
+            {[...appointmentsByDate[selectedDate]]
               .sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime))
               .map(apt => (
                 <div
@@ -233,15 +230,15 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
                   <div className={`w-1 h-10 rounded ${statusColors[apt.status]}`} />
                   <div className="flex items-center gap-1 text-sm font-medium min-w-[60px]">
                     <Clock size={14} className="text-pp-fg-muted" />
-                    {apt.scheduledTime.slice(0, 5)}
+                    <bdi>{formatting.formatWallTime(apt.scheduledTime)}</bdi>
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <User size={14} className="text-pp-fg-muted" />
-                      <span className="font-medium text-pp-fg">{apt.customer?.name || 'No customer'}</span>
+                      <span className="font-medium text-pp-fg">{apt.customer?.name || t('noCustomer')}</span>
                     </div>
                     <div className="text-sm text-pp-fg-muted">
-                      {apt.serviceType?.name || 'No service'}
+                      {apt.serviceType?.name || t('noService')}
                       {apt.vehicle && (
                         <>
                           {' • '}
@@ -252,7 +249,7 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
                     </div>
                   </div>
                   <span className={`px-2 py-0.5 text-xs rounded-full ${statusColors[apt.status]} text-pp-primary-fg`}>
-                    {statusLabels[apt.status]}
+                    {t(`status.${apt.status}`)}
                   </span>
                 </div>
               ))}

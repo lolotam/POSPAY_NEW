@@ -182,6 +182,10 @@
     "signIn": "Sign in",
     "goBack": "Go back"
   },
+  "workOrder": {
+    "validationTitle": "Validation Error",
+    "invalidLineQuantity": "Enter valid hours and quantities greater than zero before saving."
+  },
   "fallback": {
     "network": "Could not reach the server. Check your connection and try again.",
     "unexpected": "Something went wrong. Please try again.",
