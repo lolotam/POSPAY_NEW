@@ -62,7 +62,8 @@ describe('vehicle makes and models seed (migration 0162)', () => {
       INSERT INTO vehicle_makes (id, name, country, is_active)
       VALUES ('11111111-1111-4111-8111-111111111111', 'TOYOTA', 'Custom Land', false),
              ('22222222-2222-4222-8222-222222222222', 'Local Coachworks', 'Kuwait', true),
-             ('55555555-5555-4555-8555-555555555555', 'Toyota', 'Japan', true);
+             ('55555555-5555-4555-8555-555555555555', 'Toyota', 'Japan', true),
+             ('77777777-7777-4777-8777-777777777777', 'Nissan', 'Japan', false);
       INSERT INTO vehicle_models (id, make_id, name, is_active)
       VALUES ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', 'camry', false),
              ('44444444-4444-4444-8444-444444444444', '11111111-1111-4111-8111-111111111111', 'Custom Bus', true),
@@ -92,9 +93,16 @@ describe('vehicle makes and models seed (migration 0162)', () => {
     expect(inactive.rows.map((r) => r.name)).toEqual(['Custom Bus', 'camry'])
   })
 
+  it('leaves a make that an admin switched off alone: no make is re-created and no models are attached to it', async () => {
+    await runSeed()
+    const nissan = await pglite.query<{ id: string; is_active: boolean }>(`SELECT id, is_active FROM vehicle_makes WHERE lower(name) = 'nissan'`)
+    expect(nissan.rows).toEqual([{ id: '77777777-7777-4777-8777-777777777777', is_active: false }])
+    const models = await pglite.query(`SELECT 1 FROM vehicle_models WHERE make_id = '77777777-7777-4777-8777-777777777777'`)
+    expect(models.rows).toHaveLength(0)
+  })
+
   it.each([
     ['Honda', 'Civic'],
-    ['Nissan', 'Patrol'],
     ['BMW', 'X5'],
     ['Lexus', 'RX'],
     ['Mitsubishi', 'Montero Sport'],

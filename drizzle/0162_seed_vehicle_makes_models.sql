@@ -6,7 +6,8 @@
 -- admin who added or edited rows keeps them, and running this file again
 -- changes nothing. vehicle_makes / vehicle_models have no unique key on the
 -- name, so the guard is NOT EXISTS on the lower-cased natural key instead of
--- ON CONFLICT. There are no Arabic name columns; names are the names the app
+-- ON CONFLICT. Models are only added to an ACTIVE make: a make that an admin
+-- switched off, and that has no active twin, is left alone and gets no models. There are no Arabic name columns; names are the names the app
 -- shows today.
 -- Two migration runners that start together must not both insert the same rows:
 -- the second one waits here and then sees the first one's rows.
@@ -459,7 +460,8 @@ FROM (VALUES
 JOIN (
   SELECT DISTINCT ON (lower("name")) "id", lower("name") AS lname
   FROM "vehicle_makes"
-  ORDER BY lower("name"), "is_active" DESC, "id"
+  WHERE "is_active"
+  ORDER BY lower("name"), "id"
 ) mk ON mk.lname = lower(v.make_name)
 WHERE NOT EXISTS (
   SELECT 1 FROM "vehicle_models" vm
