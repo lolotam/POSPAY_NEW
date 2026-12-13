@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * The cascade guard of migration 0160, `pospay_inspection_cascade_has_foreign_children`.
+ * The cascade guard of migration 0161, `pospay_inspection_cascade_has_foreign_children`.
  *
  * The guard answers one question for a deletion: does an inspection of the
  * caller carry a child that belongs to another company? The answer decides
@@ -228,7 +228,7 @@ async function callGuard(options: {
   }
 }
 
-describe('the cascade guard of the inspections (migration 0160)', () => {
+describe('the cascade guard of the inspections (migration 0161)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     await seed()

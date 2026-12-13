@@ -141,7 +141,7 @@ describe('app_user write grants (WSR-005)', () => {
     ])
     for (const fn of res.rows) {
       expect({ sig: fn.sig, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, public_exec: false })
-      // The spec 007 guards (0160) read past row level security, so they also
+      // The spec 007 guards (0161) read past row level security, so they also
       // pin row_security off next to a search path without public.
       const config = SPEC_007_GUARDS.has(fn.name)
         ? ['search_path=pg_catalog, pg_temp', 'row_security=off']

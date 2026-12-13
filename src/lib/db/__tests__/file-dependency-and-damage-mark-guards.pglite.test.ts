@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * The guards of migration 0160 that protect a delete from crossing a company:
+ * The guards of migration 0161 that protect a delete from crossing a company:
  *
  *   - `pospay_file_row_has_foreign_dependencies` (review round 3, CX-R3-01):
  *     a row of the files table is referenced by rows of other tables, and the
@@ -159,7 +159,7 @@ async function callDamageMarkGuard(
   return result.rows[0]?.blocked ?? false
 }
 
-describe('the guards of a delete that would cross a company (migration 0160)', () => {
+describe('the guards of a delete that would cross a company (migration 0161)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     await seed()

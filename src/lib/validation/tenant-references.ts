@@ -1074,7 +1074,7 @@ async function loadChildKinds(ctx: LoadContext): Promise<void> {
   // Spec 007, review round 3, finding CX-R3-03: the work order of the
   // tree is locked BEFORE the inspection and before the rows under it.
   // The removal of an inspection locks the work order first (the guard of
-  // migration 0160), and the upload of a photo locked the inspection first
+  // migration 0161), and the upload of a photo locked the inspection first
   // and the work order afterwards: the two requests met on the two locks in
   // the opposite order, and PostgreSQL answered one of them with 40P01.
   const parentOrderIds = uniqueIds(
