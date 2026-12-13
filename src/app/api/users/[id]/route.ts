@@ -219,10 +219,11 @@ export async function PUT(
         }
         if (isActive !== undefined) {
           updateData.isActive = isActive
-          // A deactivated person loses every open session for good: the jwt callback
-          // refuses an inactive row, and the raised version keeps the token invalid
-          // even when the person is activated again later.
-          if (isActive === false) {
+          // A real change of the state ends every session opened before it, in the
+          // same statement: the jwt callback refuses an inactive row, and the raised
+          // version keeps a token invalid whatever the row says later. The same
+          // state again is not a change, so nothing ends.
+          if (isActive !== current.isActive) {
             updateData.sessionVersion = sql`${users.sessionVersion} + 1`
           }
         }

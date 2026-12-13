@@ -29,28 +29,34 @@ export interface ActiveActor {
 
 export async function resolveActiveActor(
   db: TenantDb,
-  session: CompanySession
+  session: CompanySession,
+  options: { lock?: boolean } = {}
 ): Promise<ActiveActor | null> {
   const tenantId = session.user.tenantId
   const columns = { id: users.id, role: users.role, customRoleId: users.customRoleId }
 
-  const [byId] = await db
+  // A write that must not run on a row that changed after the check takes the row
+  // of the actor with FOR UPDATE: no other transaction can change the role or the
+  // state of the actor between the check and the write.
+  const byIdQuery = db
     .select(columns)
     .from(users)
     .where(and(eq(users.tenantId, tenantId), eq(users.id, session.user.id), eq(users.isActive, true)))
     .limit(1)
+  const [byId] = await (options.lock ? byIdQuery.for('update') : byIdQuery)
   if (byId) return byId
 
   const accountId = session.user.accountId
   if (!accountId) return null
 
-  const [byAccount] = await db
+  const byAccountQuery = db
     .select(columns)
     .from(users)
     .where(
       and(eq(users.tenantId, tenantId), eq(users.accountId, accountId), eq(users.isActive, true))
     )
     .limit(1)
+  const [byAccount] = await (options.lock ? byAccountQuery.for('update') : byAccountQuery)
   return byAccount ?? null
 }
 

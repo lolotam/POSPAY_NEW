@@ -46,6 +46,11 @@ export async function GET() {
           tenantSlug: session.user.tenantSlug,
           role: session.user.role,
           mode: 'tenant',
+          // The version of the sessions this token is minted with. The server
+          // compares it with the row of the person at connect and at every
+          // re-authentication, so a token minted before a revoke cannot open a
+          // connection after it.
+          sv: typeof session.user.sessionVersion === 'number' ? session.user.sessionVersion : 0,
         },
         secret,
         { expiresIn: '1h', audience: WS_AUDIENCE }

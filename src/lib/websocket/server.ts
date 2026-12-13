@@ -42,6 +42,8 @@ interface ConnectionScopeState {
   scope?: BranchScope
   /** Expiry of the token the connection authenticated with, in ms since the epoch. */
   tokenExp?: number
+  /** The version of the sessions (`users.session_version`) the token was minted with. */
+  sv?: number
 }
 
 interface AuthenticatedClient extends ConnectionScopeState {
@@ -76,6 +78,8 @@ interface DecodedToken {
   mode: 'tenant' | 'account'
   /** The tenant `users.id` of the person; absent on a token minted before B20. */
   uid?: string
+  /** The version of the sessions the token was minted with; absent on a token minted before #6b. */
+  sv?: number
   /** Expiry of the token, in ms since the epoch. */
   exp?: number
 }
@@ -88,6 +92,12 @@ export interface ConnectionScope {
   scope: BranchScope
   /** False when the person is inactive: the connection is closed (B21). */
   active: boolean
+  /**
+   * The version of the sessions of the person (`users.session_version`). A
+   * connection whose token was minted with another version is closed: the
+   * sessions it was opened with are over. Absent counts as 0.
+   */
+  sessionVersion?: number
 }
 
 /**
@@ -270,6 +280,7 @@ class WebSocketManager {
       existingClient.uid = decoded.uid
       Object.assign(existingClient, loaded)
       existingClient.tokenExp = decoded.exp
+      existingClient.sv = decoded.sv
 
       // Reset subscriptions
       existingClient.subscriptions.clear()
@@ -308,6 +319,7 @@ class WebSocketManager {
       uid: decoded.uid,
       ...loaded,
       tokenExp: decoded.exp,
+      sv: decoded.sv,
     }
 
     this.clients.set(ws, client)
@@ -450,6 +462,8 @@ class WebSocketManager {
         accountId?: string
         /** The tenant `users.id` of the person, added by /api/auth/ws-token (B20). */
         uid?: string
+        /** The version of the sessions the token was minted with (#6b). */
+        sv?: number
         /** Expiry of the token, in seconds since the epoch. */
         exp?: number
       }
@@ -475,6 +489,7 @@ class WebSocketManager {
         role: decoded.role || 'user',
         mode,
         uid: decoded.uid,
+        sv: typeof decoded.sv === 'number' ? decoded.sv : undefined,
         exp: typeof decoded.exp === 'number' ? decoded.exp * 1000 : undefined,
       }
     } catch (error) {
@@ -507,7 +522,8 @@ class WebSocketManager {
    * The scope of a connection, read on the server (B20).
    *
    * Returns null when the connection must be closed: a tenant token without the
-   * `uid` claim, a loader that failed, or a person that is not active (fail closed).
+   * `uid` claim, a loader that failed, a person that is not active (fail closed),
+   * or a token minted with another version of the sessions of the person.
    *
    * When no loader is registered the connection keeps no scope at all, and a
    * connection without a scope receives no event of a branch entity type.
@@ -520,11 +536,20 @@ class WebSocketManager {
     try {
       const loaded = await this.scopeLoader(decoded.tenantId, decoded.uid)
       if (!loaded.active) return null
+      // The token is bound to the version of the sessions it was minted with: a
+      // token of a session that was ended must not open a connection again, and a
+      // token minted before the column existed counts as version 0.
+      if (this.versionOf(decoded.sv) !== this.versionOf(loaded.sessionVersion)) return null
       return { scope: loaded.scope, restaurantAccess: loaded.restaurantAccess, tableAccess: loaded.tableAccess }
     } catch (error) {
       console.error('[WebSocket] Scope load failed:', (error as Error)?.message || error)
       return null
     }
+  }
+
+  /** The version of the sessions a value stands for; anything that is not a number counts as 0. */
+  private versionOf(value: unknown): number {
+    return typeof value === 'number' ? value : 0
   }
 
   /**
@@ -865,7 +890,10 @@ class WebSocketManager {
     for (const { ws, sse } of targets) {
       try {
         const loaded = await this.scopeLoader(tenantId, userId)
-        if (!loaded.active) {
+        // The sessions the connection authenticated with are over when the row
+        // moved on: the connection is closed instead of being refreshed.
+        const tokenVersion = this.versionOf(ws ? ws.sv : sse?.sv)
+        if (!loaded.active || tokenVersion !== this.versionOf(loaded.sessionVersion)) {
           this.closeConnection(ws, sse, 'User inactive')
           continue
         }
@@ -988,6 +1016,7 @@ class WebSocketManager {
       uid: decoded.uid,
       ...loaded,
       tokenExp: decoded.exp,
+      sv: decoded.sv,
     })
 
     console.log(`[SSE] Client connected: ${decoded.id} (mode: ${decoded.mode}${decoded.tenantId ? `, tenant: ${decoded.tenantId}` : ''})`)

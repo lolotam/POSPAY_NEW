@@ -186,6 +186,24 @@ describe('The heartbeat of the activity tracker', () => {
     expect(callsTo(fetchMock, '/api/auth/heartbeat').length).toBe(2)
     expect(callsTo(fetchMock, '/api/auth/session').length).toBe(1)
   })
+
+  it('tells the login page of the company why the heartbeat ended the session (S-08)', async () => {
+    installFetch({
+      '/api/auth/heartbeat': [() => answer(401)],
+      '/api/auth/session': [() => answer(401)],
+    })
+
+    render(<ActivityTracker scope="company" tenantSlug="acme" />)
+
+    await waitFor(() => {
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    })
+
+    expect(mockSignOut).toHaveBeenCalledWith({
+      callbackUrl: '/c/acme/login?reason=revoked',
+      redirect: true,
+    })
+  })
 })
 
 describe('The validation of the session', () => {
@@ -294,5 +312,46 @@ describe('The validation of the session', () => {
 
     expect(mockSignOut).not.toHaveBeenCalled()
     expect(callsTo(fetchMock, '/api/auth/session').length).toBe(0)
+  })
+
+  it('tells the login page of the company why the session ended (S-08)', async () => {
+    installFetch({
+      '/api/auth/validate': [() => answer(401)],
+      '/api/auth/session': [() => answer(401)],
+    })
+
+    render(
+      <SessionValidator scope="company" tenantSlug="acme">
+        <p>the screen of the till</p>
+      </SessionValidator>,
+    )
+
+    await waitFor(() => {
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    })
+
+    expect(mockSignOut).toHaveBeenCalledWith({
+      callbackUrl: '/c/acme/login?reason=revoked',
+      redirect: true,
+    })
+  })
+
+  it('keeps the plain login page for a session of the account (S-08)', async () => {
+    installFetch({
+      '/api/auth/validate': [() => answer(401)],
+      '/api/account-auth/session': [() => answer(401)],
+    })
+
+    render(
+      <SessionValidator scope="account">
+        <p>the screen of the account</p>
+      </SessionValidator>,
+    )
+
+    await waitFor(() => {
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    })
+
+    expect(mockSignOut).toHaveBeenCalledWith({ callbackUrl: '/login', redirect: true })
   })
 })

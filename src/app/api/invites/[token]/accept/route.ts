@@ -29,6 +29,10 @@ const DUMMY_PASSWORD_HASH = '$2b$12$Ulr9mLZK8He0JwnKZ0zT4.RGZPMofw/x1OiwKYYVOAtR
 // Thrown inside the "I'm new here" transaction to roll everything back, including the invite.
 class LinkedUserAcceptError extends Error {}
 
+// Thrown inside the "I already have an account" transaction when the password of the
+// account changed between the proof and the copy: nothing is written.
+class PasswordChangedRefusal extends Error {}
+
 function genericAcceptFailure(request: Request) {
   // Every refusal of the acceptance returns the same body, and the same
   // descriptor, so the answer never tells whether an account exists.
@@ -135,101 +139,129 @@ export async function POST(
       }
 
       // Existing account flow: create user + accountTenants (original behavior)
-      await db.transaction(async (tx) => {
-        for (const assignment of assignments) {
-          // Set tenant context for RLS
-          await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
-          // K2: the branch scope of the transaction, next to the tenant scope.
-          await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
-
-          // Create user record for this tenant
-          const existingUser = await tx.query.users.findFirst({
-            where: and(
-              eq(users.email, existingAccount.email),
-              eq(users.tenantId, assignment.tenantId)
-            ),
-          })
-
-          if (existingUser) {
-            // Station 1.9: a staff-only row (account_id IS NULL) that is
-            // linked to the account of the invite keeps its own scope in the
-            // `users` row, and the loader reads the scope of THAT row. The
-            // link is written here, so the account membership never decides
-            // the scope of the person on its own.
-            const linkToAccount = existingUser.accountId === null
-
-            // The patch is built first and the update only runs when it
-            // changes something: an update with an empty set is refused by
-            // Drizzle ("No values to set"), which would fail the whole
-            // invite for a user that is already active and already linked.
-            const patch: Omit<Partial<typeof users.$inferInsert>, 'sessionVersion'> & {
-              sessionVersion?: SQL
-            } = {
-              ...(existingUser.isActive ? {} : { isActive: true }),
-              ...(linkToAccount
-                ? {
-                    accountId: existingAccount.id,
-                    passwordHash: existingAccount.passwordHash,
-                    // The hash of the row is replaced by the one of the account: the
-                    // sessions opened with the old staff password end with it.
-                    sessionVersion: sql`${users.sessionVersion} + 1`,
-                  }
-                : {}),
-            }
-
-            if (Object.keys(patch).length > 0) {
-              await tx.update(users)
-                .set(patch)
-                .where(eq(users.id, existingUser.id))
-            }
-          } else {
-            await tx.insert(users).values({
-              tenantId: assignment.tenantId,
-              accountId: existingAccount.id,
-              email: existingAccount.email,
-              passwordHash: existingAccount.passwordHash,
-              fullName: existingAccount.fullName,
-              role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
-              isActive: true,
+      try {
+        await db.transaction(async (tx) => {
+          // S-02: the hash the rows copy is read under a lock on the account row,
+          // inside the transaction that writes them, and the password proved above
+          // is checked against THAT hash: a password sync that committed in between
+          // must not let the invite be accepted with a hash the person never proved.
+          const [lockedAccount] = await tx
+            .select({
+              id: accounts.id,
+              email: accounts.email,
+              fullName: accounts.fullName,
+              passwordHash: accounts.passwordHash,
             })
+            .from(accounts)
+            .where(eq(accounts.id, existingAccount.id))
+            .for('update')
+
+          if (!lockedAccount || !(await verifyAccountPassword(password, lockedAccount.passwordHash))) {
+            throw new PasswordChangedRefusal()
           }
 
-          // Create or reactivate account-tenant membership
-          const existingMembership = await tx.query.accountTenants.findFirst({
-            where: and(
-              eq(accountTenants.accountId, existingAccount.id),
-              eq(accountTenants.tenantId, assignment.tenantId)
-            ),
-          })
+          for (const assignment of assignments) {
+            // Set tenant context for RLS
+            await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+            // K2: the branch scope of the transaction, next to the tenant scope.
+            await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
 
-          if (existingMembership) {
-            if (!existingMembership.isActive) {
-              await tx.update(accountTenants)
-                .set({
-                  isActive: true,
-                  role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
-                  acceptedAt: new Date(),
-                })
-                .where(eq(accountTenants.id, existingMembership.id))
-            }
-          } else {
-            await tx.insert(accountTenants).values({
-              accountId: existingAccount.id,
-              tenantId: assignment.tenantId,
-              role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
-              isOwner: false,
-              isActive: true,
-              invitedBy: invite.invitedBy,
-              acceptedAt: new Date(),
+            // Create user record for this tenant
+            const existingUser = await tx.query.users.findFirst({
+              where: and(
+                eq(users.email, lockedAccount.email),
+                eq(users.tenantId, assignment.tenantId)
+              ),
             })
-          }
-        }
 
-        // Mark invite as accepted
-        await tx.update(staffInvites)
-          .set({ acceptedAt: new Date() })
-          .where(eq(staffInvites.id, invite.id))
-      })
+            if (existingUser) {
+              // Station 1.9: a staff-only row (account_id IS NULL) that is
+              // linked to the account of the invite keeps its own scope in the
+              // `users` row, and the loader reads the scope of THAT row. The
+              // link is written here, so the account membership never decides
+              // the scope of the person on its own.
+              const linkToAccount = existingUser.accountId === null
+              const reactivating = !existingUser.isActive
+
+              // The patch is built first and the update only runs when it
+              // changes something: an update with an empty set is refused by
+              // Drizzle ("No values to set"), which would fail the whole
+              // invite for a user that is already active and already linked.
+              const patch: Omit<Partial<typeof users.$inferInsert>, 'sessionVersion'> & {
+                sessionVersion?: SQL
+              } = {
+                ...(reactivating ? { isActive: true } : {}),
+                ...(linkToAccount
+                  ? {
+                      accountId: lockedAccount.id,
+                      passwordHash: lockedAccount.passwordHash,
+                    }
+                  : {}),
+                // A real change of the row ends every session opened before it, in
+                // the same statement: the hash of the row is replaced by the one of
+                // the account, or the row is activated again.
+                ...(reactivating || linkToAccount
+                  ? { sessionVersion: sql`${users.sessionVersion} + 1` }
+                  : {}),
+              }
+
+              if (Object.keys(patch).length > 0) {
+                await tx.update(users)
+                  .set(patch)
+                  .where(eq(users.id, existingUser.id))
+              }
+            } else {
+              await tx.insert(users).values({
+                tenantId: assignment.tenantId,
+                accountId: lockedAccount.id,
+                email: lockedAccount.email,
+                passwordHash: lockedAccount.passwordHash,
+                fullName: lockedAccount.fullName,
+                role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                isActive: true,
+              })
+            }
+
+            // Create or reactivate account-tenant membership
+            const existingMembership = await tx.query.accountTenants.findFirst({
+              where: and(
+                eq(accountTenants.accountId, lockedAccount.id),
+                eq(accountTenants.tenantId, assignment.tenantId)
+              ),
+            })
+
+            if (existingMembership) {
+              if (!existingMembership.isActive) {
+                await tx.update(accountTenants)
+                  .set({
+                    isActive: true,
+                    role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                    acceptedAt: new Date(),
+                  })
+                  .where(eq(accountTenants.id, existingMembership.id))
+              }
+            } else {
+              await tx.insert(accountTenants).values({
+                accountId: lockedAccount.id,
+                tenantId: assignment.tenantId,
+                role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                isOwner: false,
+                isActive: true,
+                invitedBy: invite.invitedBy,
+                acceptedAt: new Date(),
+              })
+            }
+          }
+
+          // Mark invite as accepted
+          await tx.update(staffInvites)
+            .set({ acceptedAt: new Date() })
+            .where(eq(staffInvites.id, invite.id))
+        })
+      } catch (error) {
+        if (error instanceof PasswordChangedRefusal) return genericAcceptFailure(request)
+        throw error
+      }
     } else {
       if (!fullName || !password) {
         return errorResponse(

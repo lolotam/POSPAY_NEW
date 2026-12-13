@@ -12,6 +12,7 @@
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
+import { eq } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -98,7 +99,9 @@ import { setAccountPassword, linkGoogleAndClearPassword } from '@/lib/auth/sync-
 import { PUT as updateUser } from '@/app/api/users/[id]/route'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
+const TENANT_B = '11111111-1111-4111-8111-222222222222'
 const TENANT_SLUG = 'revoke-a'
+const TENANT_B_SLUG = 'revoke-b'
 const OWNER_A = '22222222-2222-4222-8222-111111111111'
 const MANAGER_A = '22222222-2222-4222-8222-222222222222'
 const LINKED_A = '22222222-2222-4222-8222-333333333333'
@@ -108,12 +111,17 @@ const USER_D = '22222222-2222-4222-8222-666666666666'
 const USER_E = '22222222-2222-4222-8222-777777777777'
 const USER_F = '22222222-2222-4222-8222-888888888888'
 const STAFF_G = '22222222-2222-4222-8222-999999999999'
+const LINKED_A2 = '22222222-2222-4222-8222-aaaaaaaaaaaa'
+const USER_H = '22222222-2222-4222-8222-bbbbbbbbbbbb'
+const USER_I = '22222222-2222-4222-8222-cccccccccccc'
+const USER_J = '22222222-2222-4222-8222-dddddddddddd'
 const ACCOUNT_A = '33333333-3333-4333-8333-111111111111'
 const ACCOUNT_B = '33333333-3333-4333-8333-222222222222'
 const ACCOUNT_C = '33333333-3333-4333-8333-333333333333'
 
 const OLD_PASSWORD = 'OldPass123!'
 const NEW_PASSWORD = 'NewPass456!'
+const THIRD_PASSWORD = 'ThirdPass789!'
 
 const REQUEST_HEADERS = { 'Content-Type': 'application/json' }
 const AUTHORIZE_REQUEST = { headers: { get: () => null } }
@@ -139,13 +147,13 @@ function sessionOf(userId: string, role: string, email: string) {
 }
 
 /** The answer of the credentials provider, as the sign-in form gets it. */
-async function authorizeOnly(email: string, password: string) {
-  return capturedAuthorize!({ email, password, tenantSlug: TENANT_SLUG }, AUTHORIZE_REQUEST)
+async function authorizeOnly(email: string, password: string, tenantSlug = TENANT_SLUG) {
+  return capturedAuthorize!({ email, password, tenantSlug }, AUTHORIZE_REQUEST)
 }
 
 /** A sign-in: the provider answers, then the jwt callback signs the token. */
-async function signIn(email: string, password: string): Promise<Token> {
-  const user = await authorizeOnly(email, password)
+async function signIn(email: string, password: string, tenantSlug = TENANT_SLUG): Promise<Token> {
+  const user = await authorizeOnly(email, password, tenantSlug)
   expect(user).not.toBeNull()
   return capturedJwtCallback!({
     token: { iat: Math.floor(Date.now() / 1000) },
@@ -158,11 +166,28 @@ async function refresh(token: Token): Promise<Token> {
   return capturedJwtCallback!({ token: { ...token, iat: Math.floor(Date.now() / 1000) + 10 } })
 }
 
+/** The version of the sessions of a person, read outside any transaction. */
+async function versionOf(userId: string): Promise<number> {
+  const result = (await testPool.query(
+    'SELECT session_version FROM users WHERE id = $1',
+    [userId],
+  )) as { rows: Array<{ session_version: number }> }
+  return Number(result.rows[0].session_version)
+}
+
 function changePasswordRequest(userId: string, password: string) {
   return new NextRequest(`http://localhost/api/users/${userId}`, {
     method: 'PUT',
     headers: REQUEST_HEADERS,
     body: JSON.stringify({ password }),
+  })
+}
+
+function statusRequest(userId: string, isActive: boolean) {
+  return new NextRequest(`http://localhost/api/users/${userId}`, {
+    method: 'PUT',
+    headers: REQUEST_HEADERS,
+    body: JSON.stringify({ isActive }),
   })
 }
 
@@ -195,14 +220,24 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     const oldHash = await bcrypt.hash(OLD_PASSWORD, 4)
 
     await withoutTenant(async (tx) => {
-      await tx.insert(schema.tenants).values({
-        id: TENANT_A,
-        name: 'Revoke Co',
-        slug: TENANT_SLUG,
-        email: 'owner@revoke.test',
-        businessType: 'retail',
-        status: 'active',
-      })
+      await tx.insert(schema.tenants).values([
+        {
+          id: TENANT_A,
+          name: 'Revoke Co',
+          slug: TENANT_SLUG,
+          email: 'owner@revoke.test',
+          businessType: 'retail',
+          status: 'active',
+        },
+        {
+          id: TENANT_B,
+          name: 'Revoke Co B',
+          slug: TENANT_B_SLUG,
+          email: 'owner-b@revoke.test',
+          businessType: 'retail',
+          status: 'active',
+        },
+      ])
       await tx.insert(schema.accounts).values([
         { id: ACCOUNT_A, email: 'account-a@revoke.test', passwordHash: oldHash, fullName: 'Account A' },
         { id: ACCOUNT_B, email: 'account-b@revoke.test', passwordHash: oldHash, fullName: 'Account B' },
@@ -218,6 +253,11 @@ describe('the company session ends with the version of the sessions (PGlite)', (
         { id: USER_E, tenantId: TENANT_A, email: 'user-e@revoke.test', passwordHash: oldHash, fullName: 'User E', role: 'cashier', isActive: true },
         { id: USER_F, tenantId: TENANT_A, email: 'user-f@revoke.test', passwordHash: oldHash, fullName: 'User F', role: 'cashier', isActive: true },
         { id: STAFF_G, tenantId: TENANT_A, email: 'staff-g@revoke.test', passwordHash: oldHash, fullName: 'Staff G', role: 'cashier', isActive: true },
+        // The same account in a second company (T-01).
+        { id: LINKED_A2, tenantId: TENANT_B, accountId: ACCOUNT_A, email: 'linked-a2@revoke.test', passwordHash: oldHash, fullName: 'Linked A2', role: 'cashier', isActive: true },
+        { id: USER_H, tenantId: TENANT_A, email: 'same-second@revoke.test', passwordHash: oldHash, fullName: 'User H', role: 'cashier', isActive: true },
+        { id: USER_I, tenantId: TENANT_A, email: 'status@revoke.test', passwordHash: oldHash, fullName: 'User I', role: 'cashier', isActive: true },
+        { id: USER_J, tenantId: TENANT_A, email: 'legacy@revoke.test', passwordHash: oldHash, fullName: 'User J', role: 'cashier', isActive: true },
       ])
     })
   }, 240_000)
@@ -338,5 +378,94 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     expect(res.status).toBe(200)
 
     expect((await refresh(legacyToken)).invalid).toBe(true)
+  })
+
+  it('a legacy token is re-signed with version 0 (S-09)', async () => {
+    const token = await signIn('legacy@revoke.test', OLD_PASSWORD)
+    const legacyToken: Token = { ...token }
+    delete legacyToken.sv
+
+    // The row is still at version 0, so the token stays valid, and the token it
+    // is re-signed with carries the version it was checked against.
+    const refreshed = await capturedJwtCallback!({
+      token: { ...legacyToken, iat: Math.floor(Date.now() / 1000) + 10 },
+    })
+    expect(refreshed.invalid).toBeFalsy()
+    expect(refreshed.sv).toBe(0)
+  })
+
+  it('a sign-in in the same second as the password change stays valid (S-04)', async () => {
+    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@revoke.test'))
+    const res = await updateUser(changePasswordRequest(USER_H, NEW_PASSWORD), {
+      params: Promise.resolve({ id: USER_H }),
+    })
+    expect(res.status).toBe(200)
+
+    const changedAt = await withoutTenant(async (tx) => {
+      const [row] = await tx
+        .select({ passwordChangedAt: schema.users.passwordChangedAt })
+        .from(schema.users)
+        .where(eq(schema.users.id, USER_H))
+      return row.passwordChangedAt
+    })
+    if (!changedAt) throw new Error('the password change wrote no password_changed_at')
+    const changedSecond = Math.floor(new Date(changedAt).getTime() / 1000)
+
+    // The person signs in again with the new password inside the very second of the
+    // change: the cookie carries an `iat` equal to the second of the change.
+    const fresh = await signIn('same-second@revoke.test', NEW_PASSWORD)
+    const sameSecondToken: Token = { ...fresh, iat: changedSecond }
+
+    expect((await capturedJwtCallback!({ token: sameSecondToken })).invalid).toBeFalsy()
+    expect((await refresh(sameSecondToken)).invalid).toBeFalsy()
+  })
+
+  it('a deactivation ends the sessions of the person, and a reactivation does not revive them (S-01)', async () => {
+    const token = await signIn('status@revoke.test', OLD_PASSWORD)
+    expect((await refresh(token)).invalid).toBeFalsy()
+    expect(await versionOf(USER_I)).toBe(0)
+
+    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@revoke.test'))
+    const off = await updateUser(statusRequest(USER_I, false), {
+      params: Promise.resolve({ id: USER_I }),
+    })
+    expect(off.status).toBe(200)
+    expect(await versionOf(USER_I)).toBe(1)
+    expect((await refresh(token)).invalid).toBe(true)
+
+    const on = await updateUser(statusRequest(USER_I, true), {
+      params: Promise.resolve({ id: USER_I }),
+    })
+    expect(on.status).toBe(200)
+    // A reactivation changes the state as well: the version rises again, so the
+    // sessions opened before it stay dead whatever the row says now.
+    expect(await versionOf(USER_I)).toBe(2)
+    expect((await refresh(token)).invalid).toBe(true)
+
+    const fresh = await signIn('status@revoke.test', OLD_PASSWORD)
+    expect((await refresh(fresh)).invalid).toBeFalsy()
+
+    // The same state again is not a change: nothing ends.
+    const again = await updateUser(statusRequest(USER_I, true), {
+      params: Promise.resolve({ id: USER_I }),
+    })
+    expect(again.status).toBe(200)
+    expect(await versionOf(USER_I)).toBe(2)
+    expect((await refresh(fresh)).invalid).toBeFalsy()
+  })
+
+  it('the account password sync ends the sessions of an account linked to two companies (T-01)', async () => {
+    const firstCompany = await signIn('linked-a@revoke.test', NEW_PASSWORD)
+    const secondCompany = await signIn('linked-a2@revoke.test', NEW_PASSWORD, TENANT_B_SLUG)
+
+    await setAccountPassword(ACCOUNT_A, await bcrypt.hash(THIRD_PASSWORD, 4), new Date())
+
+    expect((await refresh(firstCompany)).invalid).toBe(true)
+    expect((await refresh(secondCompany)).invalid).toBe(true)
+
+    const freshFirst = await signIn('linked-a@revoke.test', THIRD_PASSWORD)
+    const freshSecond = await signIn('linked-a2@revoke.test', THIRD_PASSWORD, TENANT_B_SLUG)
+    expect((await refresh(freshFirst)).invalid).toBeFalsy()
+    expect((await refresh(freshSecond)).invalid).toBeFalsy()
   })
 })

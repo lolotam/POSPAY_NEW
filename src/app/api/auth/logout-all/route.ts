@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { and, eq, sql } from 'drizzle-orm'
-import { withAuthTenant } from '@/lib/db/with-auth-tenant'
+import { authWithCompany } from '@/lib/auth'
+import { withTenant } from '@/lib/db'
 import { users } from '@/lib/db/schema'
 import { resolveActiveActor } from '@/lib/auth/actor'
-import { checkRateLimit, recordRateLimitAttempt, LOGOUT_ALL_RATE_LIMIT } from '@/lib/auth/rate-limit'
+import { consumeRateLimitAttempt, LOGOUT_ALL_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { validateBody } from '@/lib/validation'
 import { anyJsonBodySchema } from '@/lib/validation/schemas/common'
 import { notifyUserScopeChanged } from '@/lib/websocket/broadcast'
@@ -20,30 +21,39 @@ import { errorResponse } from '@/lib/errors/response'
  */
 export async function POST(request: NextRequest) {
   try {
-    const result = await withAuthTenant(async (session, db) => {
-      // The action is limited per person, like every other auth route.
-      const key = `logout-all:${session.user.id}`
-      const rateLimit = await checkRateLimit(key, LOGOUT_ALL_RATE_LIMIT)
-      if (rateLimit.limited) {
-        return errorResponse(
-          request,
-          { error: 'Too many attempts. Please try again later.' },
-          { status: 429, issue: { code: 'RATE_LIMITED' } }
-        )
-      }
-      await recordRateLimitAttempt(key, LOGOUT_ALL_RATE_LIMIT)
+    const session = await authWithCompany()
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
 
-      const parsed = await validateBody(request, anyJsonBodySchema)
-      if (!parsed.success) return parsed.response
+    // The action is limited per person, like every other auth route. The attempt
+    // is consumed atomically, before anything is read or written, so concurrent
+    // calls of the same person cannot pass the cap together.
+    const key = `logout-all:${session.user.id}`
+    const rateLimit = await consumeRateLimitAttempt(key, LOGOUT_ALL_RATE_LIMIT)
+    if (rateLimit.limited) {
+      return errorResponse(
+        request,
+        { error: 'Too many attempts. Please try again later.' },
+        { status: 429, issue: { code: 'RATE_LIMITED' } }
+      )
+    }
 
+    const parsed = await validateBody(request, anyJsonBodySchema)
+    if (!parsed.success) return parsed.response
+
+    const outcome = await withTenant(session, async (db) => {
       // The row of the caller in THIS company: the session may carry the id of
       // the account instead of the id of the person (src/lib/auth/resolve-user.ts).
       const actor = await resolveActiveActor(db, session)
       if (!actor) {
-        return NextResponse.json(
-          { error: 'Only an active user of the company may sign out of all devices' },
-          { status: 403 }
-        )
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json(
+            { error: 'Only an active user of the company may sign out of all devices' },
+            { status: 403 }
+          ),
+        }
       }
 
       const [bumped] = await db
@@ -53,20 +63,24 @@ export async function POST(request: NextRequest) {
         .returning({ id: users.id })
 
       if (!bumped) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 })
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json({ error: 'User not found' }, { status: 404 }),
+        }
       }
 
-      // The live connections of this person are closed at once, like for a
-      // deactivated person: the token they carry is already dead.
-      notifyUserScopeChanged(session.user.tenantId, actor.id, 'disconnect')
-
-      return NextResponse.json({ success: true })
+      return { kind: 'signedOut' as const, userId: actor.id }
     })
 
-    if (result === null) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    return result
+    if (outcome.kind === 'refused') return outcome.response
+
+    // The live connections of this person are closed at once, like for a
+    // deactivated person: the token they carry is already dead. The notice goes
+    // out after the commit, so a connection is never closed for a write that was
+    // rolled back.
+    notifyUserScopeChanged(session.user.tenantId, outcome.userId, 'disconnect')
+
+    return NextResponse.json({ success: true })
   } catch (error) {
     logError('api/auth/logout-all', error)
     return NextResponse.json(

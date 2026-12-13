@@ -332,6 +332,22 @@ describe('Invite security regressions', () => {
       mockDbTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => {
         const tx = {
           execute: jest.fn().mockResolvedValue(undefined),
+          // The route re-reads the account under a row lock inside the
+          // transaction and copies THAT hash into the users row.
+          select: jest.fn(() => ({
+            from: jest.fn(() => ({
+              where: jest.fn(() => ({
+                for: jest.fn().mockResolvedValue([
+                  {
+                    id: accountId,
+                    email: 'existing@example.com',
+                    fullName: 'Existing User',
+                    passwordHash: existingPasswordHash,
+                  },
+                ]),
+              })),
+            })),
+          })),
           query: {
             users: { findFirst: jest.fn().mockResolvedValue(null) },
             accountTenants: { findFirst: jest.fn().mockResolvedValue(null) },

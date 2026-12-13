@@ -80,8 +80,11 @@ async function migrateToMultiCompany() {
   for (const user of allUsers) {
     const accountId = emailToAccountId[user.email.toLowerCase()]
     if (accountId && !user.accountId) {
+      // The row now signs in with the account, so the version of its sessions
+      // rises in the same statement: a session opened before the link cannot
+      // outlive it.
       await db.update(users)
-        .set({ accountId })
+        .set({ accountId, sessionVersion: sql`${users.sessionVersion} + 1` })
         .where(eq(users.id, user.id))
       usersLinked++
     }

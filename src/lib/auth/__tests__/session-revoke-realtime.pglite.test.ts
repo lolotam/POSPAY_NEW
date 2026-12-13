@@ -1,0 +1,314 @@
+/** @jest-environment node */
+
+/**
+ * POSPAY #6b, round 1 (S-03): the realtime token is bound to the version of the
+ * company session that issued it.
+ *
+ * A token minted before the sessions of the person were ended must not open a
+ * connection again: not at connect, not at re-authentication, not for SSE.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { EventEmitter } from 'node:events'
+import type { IncomingMessage } from 'node:http'
+import { and, eq, sql } from 'drizzle-orm'
+import jwt from 'jsonwebtoken'
+import { WebSocket } from 'ws'
+import bcrypt from 'bcryptjs'
+import * as schema from '@/lib/db/schema'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+let testPool: ReturnType<typeof pgliteAsPool> & {
+  query: (
+    queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+    values?: unknown[]
+  ) => Promise<unknown>
+}
+
+function getTestPool() {
+  if (!testPool) {
+    throw new Error('PGlite testPool is not initialized yet')
+  }
+  return testPool
+}
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => getTestPool(),
+  getTenantPool: () => getTestPool(),
+  closeSharedPool: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/utils/activity-log', () => ({
+  logActivity: jest.fn(),
+}))
+
+type Token = Record<string, unknown>
+type AuthorizeFn = (
+  credentials: Record<string, unknown>,
+  request: { headers: { get: (name: string) => string | null } }
+) => Promise<Record<string, unknown> | null>
+type JwtCallback = (params: {
+  token: Token
+  user?: Record<string, unknown>
+  trigger?: string
+  session?: Record<string, unknown>
+}) => Promise<Token>
+type SessionCallback = (params: {
+  session: { user: Record<string, unknown> }
+  token: Token
+}) => Promise<{ user: Record<string, unknown> }>
+
+let capturedJwtCallback: JwtCallback | undefined
+let capturedSessionCallback: SessionCallback | undefined
+let capturedAuthorize: AuthorizeFn | undefined
+const mockAuthFn = jest.fn()
+
+// Mock the third-party next-auth SDK boundary (ESM in node_modules) to capture
+// the callbacks and the credentials provider of the company configuration.
+jest.mock('next-auth', () => ({
+  __esModule: true,
+  default: (config: {
+    callbacks?: { jwt?: JwtCallback; session?: SessionCallback }
+    providers?: Array<{ id?: string; authorize?: AuthorizeFn }>
+  }) => {
+    const providers = config.providers ?? []
+    if (providers.some((provider) => provider?.id === 'transfer')) {
+      capturedJwtCallback = config.callbacks?.jwt
+      capturedSessionCallback = config.callbacks?.session
+      capturedAuthorize = providers.find((provider) => provider.id === 'credentials')?.authorize
+    }
+    return {
+      handlers: {},
+      signIn: jest.fn(),
+      signOut: jest.fn(),
+      auth: (...args: unknown[]) => mockAuthFn(...args),
+    }
+  },
+}))
+
+jest.mock('next-auth/providers/credentials', () => ({
+  __esModule: true,
+  default: (config: unknown) => config,
+}))
+
+import '@/lib/auth'
+import { withoutTenant } from '@/lib/db'
+import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
+import { COMPANY_SCOPE, emptyScope } from '@/lib/branches/scope'
+import { GET as issueWsToken } from '@/app/api/auth/ws-token/route'
+import { wsManager } from '@/lib/websocket/server'
+
+const TENANT_ID = '11111111-1111-4111-8111-111111111111'
+const TENANT_SLUG = 'realtime-a'
+const USER_ID = '22222222-2222-4222-8222-111111111111'
+const EMAIL = 'owner@realtime.test'
+const PASSWORD = 'OldPass123!'
+const AUTHORIZE_REQUEST = { headers: { get: () => null } }
+
+class FakeWebSocket extends EventEmitter {
+  readyState: number = WebSocket.OPEN
+  sent: Array<Record<string, unknown>> = []
+  closedWith: { code?: number; reason?: string } | null = null
+
+  send(payload: string) {
+    this.sent.push(JSON.parse(payload) as Record<string, unknown>)
+  }
+
+  close(code?: number, reason?: string) {
+    this.closedWith = { code, reason }
+    this.readyState = WebSocket.CLOSED
+    this.emit('close')
+  }
+
+  ping() {}
+  terminate() {
+    this.readyState = WebSocket.CLOSED
+  }
+}
+
+/** Let the pending promises of the manager run. */
+async function settle(): Promise<void> {
+  for (let tick = 0; tick < 40; tick++) {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+}
+
+async function connectFakeWs(token: string): Promise<FakeWebSocket> {
+  const ws = new FakeWebSocket()
+  const req = {
+    url: `/?token=${encodeURIComponent(token)}`,
+    headers: { host: 'localhost:3000' },
+    socket: { remoteAddress: '127.0.0.1' },
+  } as unknown as IncomingMessage
+
+  const wss = (wsManager as unknown as { wss: EventEmitter }).wss
+  wss.emit('connection', ws, req)
+  await settle()
+  return ws
+}
+
+/** A sign-in: the provider answers, the jwt callback signs, the session callback reads. */
+async function companySession(): Promise<{ user: Record<string, unknown> }> {
+  const user = await capturedAuthorize!(
+    { email: EMAIL, password: PASSWORD, tenantSlug: TENANT_SLUG },
+    AUTHORIZE_REQUEST,
+  )
+  expect(user).not.toBeNull()
+  const token = await capturedJwtCallback!({
+    token: { iat: Math.floor(Date.now() / 1000) },
+    user: user as Record<string, unknown>,
+  })
+  return capturedSessionCallback!({ session: { user: {} }, token })
+}
+
+/** The realtime token of the session of the signed-in person. */
+async function issueToken(): Promise<string> {
+  mockAuthFn.mockResolvedValue(await companySession())
+  const res = await issueWsToken()
+  expect(res.status).toBe(200)
+  const body = (await res.json()) as { token: string }
+  return body.token
+}
+
+async function bump(userId: string): Promise<void> {
+  await withoutTenant(async (tx) => {
+    await tx
+      .update(schema.users)
+      .set({ sessionVersion: sql`${schema.users.sessionVersion} + 1` })
+      .where(eq(schema.users.id, userId))
+  })
+}
+
+describe('the realtime token is bound to the version of the session that issued it (PGlite)', () => {
+  const originalAppRole = process.env.DATABASE_APP_ROLE
+  let errorSpy: jest.SpyInstance
+  let warnSpy: jest.SpyInstance
+
+  beforeAll(async () => {
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+    pglite = await createMigratedPglite()
+    const basePool = pgliteAsPool(pglite)
+    testPool = {
+      ...basePool,
+      async query(queryOrText, values) {
+        const client = await basePool.connect()
+        try {
+          return await client.query(queryOrText, values)
+        } finally {
+          client.release()
+        }
+      },
+    }
+
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
+
+    const hash = await bcrypt.hash(PASSWORD, 4)
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.tenants).values({
+        id: TENANT_ID,
+        name: 'Realtime Co',
+        slug: TENANT_SLUG,
+        email: EMAIL,
+        businessType: 'retail',
+        status: 'active',
+      })
+      await tx.insert(schema.users).values({
+        id: USER_ID,
+        tenantId: TENANT_ID,
+        email: EMAIL,
+        passwordHash: hash,
+        fullName: 'Owner',
+        role: 'owner',
+        isActive: true,
+      })
+    })
+
+    wsManager.init()
+    // The loader of the custom server: the row of the person, with the version
+    // of its sessions.
+    wsManager.setScopeLoader(async (tenantId, userId) => {
+      const person = await withoutTenant(async (tx) => {
+        const [row] = await tx
+          .select({
+            isActive: schema.users.isActive,
+            sessionVersion: schema.users.sessionVersion,
+          })
+          .from(schema.users)
+          .where(and(eq(schema.users.tenantId, tenantId), eq(schema.users.id, userId)))
+          .limit(1)
+        return row
+      })
+
+      const loaded = person
+        ? { scope: COMPANY_SCOPE, active: person.isActive === true, sessionVersion: person.sessionVersion }
+        : { scope: emptyScope(), active: false, sessionVersion: 0 }
+      return loaded
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    wsManager.setScopeLoader(null)
+    wsManager.shutdown()
+    errorSpy.mockRestore()
+    warnSpy.mockRestore()
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    __resetAppRoleCheckForTests()
+    if (pglite) await pglite.close()
+  })
+
+  it('the realtime token carries the version of the session that issued it (S-03)', async () => {
+    const session = await companySession()
+    expect(session.user.sessionVersion).toBe(0)
+
+    mockAuthFn.mockResolvedValue(session)
+    const res = await issueWsToken()
+    expect(res.status).toBe(200)
+
+    const decoded = jwt.decode((await res.json() as { token: string }).token) as {
+      sv?: number
+      uid?: string
+      mode?: string
+    }
+    expect(decoded.mode).toBe('tenant')
+    expect(decoded.uid).toBe(USER_ID)
+    expect(decoded.sv).toBe(0)
+  })
+
+  it('a token issued before the version was bumped is refused at connect, at re-authentication and for SSE (S-03)', async () => {
+    const stale = await issueToken()
+    const first = await connectFakeWs(stale)
+    expect(first.sent.some((message) => message.type === 'authenticated')).toBe(true)
+
+    // The sessions of the person are ended.
+    await bump(USER_ID)
+
+    const refused = await connectFakeWs(stale)
+    expect(refused.closedWith?.code).toBe(4002)
+    expect(await wsManager.addSSEClient(stale, () => true)).toBeNull()
+
+    // A token issued after the bump opens a connection, and re-authenticating
+    // that connection with the stale token closes it.
+    const fresh = await issueToken()
+    const live = await connectFakeWs(fresh)
+    expect(live.sent.some((message) => message.type === 'authenticated')).toBe(true)
+    expect(live.closedWith).toBeNull()
+
+    live.emit('message', Buffer.from(JSON.stringify({ type: 'authenticate', token: stale })))
+    await settle()
+    expect(live.closedWith?.code).toBe(4002)
+
+    const sse = await wsManager.addSSEClient(fresh, () => true)
+    expect(sse).toBeTruthy()
+    if (sse) wsManager.removeSSEClient(sse)
+    first.close()
+  })
+})

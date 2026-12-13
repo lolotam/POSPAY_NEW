@@ -1,6 +1,6 @@
 import { withoutTenant, withTenant } from '@/lib/db'
 import { users, accounts, accountTenants } from '@/lib/db/schema'
-import { eq, and, isNull } from 'drizzle-orm'
+import { eq, and, isNull, sql } from 'drizzle-orm'
 import { systemTenant } from '@/lib/db/system-tenant'
 
 /**
@@ -116,10 +116,12 @@ async function autoCreateUserFromAccount(
 
       if (existingUnlinked) {
         // Only the account link is written: `access_mode`, `is_active` and
-        // the role of the row stay as they are.
+        // the role of the row stay as they are. The row now signs in with the
+        // account, so the version of its sessions rises in the same statement:
+        // a session opened before the link cannot outlive it.
         const [linked] = await tdb
           .update(users)
-          .set({ accountId })
+          .set({ accountId, sessionVersion: sql`${users.sessionVersion} + 1` })
           .where(eq(users.id, existingUnlinked.id))
           .returning({ id: users.id })
         return linked

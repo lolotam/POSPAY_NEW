@@ -71,7 +71,7 @@ export async function PUT(
       // before any field (not just the password) is written.
       const target = await tx.query.users.findFirst({
         where: and(eq(users.id, userId), eq(users.tenantId, companyId)),
-        columns: { id: true, accountId: true },
+        columns: { id: true, accountId: true, isActive: true },
       })
       if (!target) return { kind: 'not_found' as const }
 
@@ -79,8 +79,15 @@ export async function PUT(
       // setting it here would be overwritten at the next account change and bypass the account.
       if (password && target.accountId) return { kind: 'linked' as const }
 
+      // A real change of the state ends every company session opened before it, in
+      // the same statement. The same state again is not a change.
+      const set = { ...updateData }
+      if (isActive !== undefined && isActive !== target.isActive) {
+        set.sessionVersion = sql`${users.sessionVersion} + 1`
+      }
+
       const [row] = await tx.update(users)
-        .set(updateData)
+        .set(set)
         .where(and(
           eq(users.id, userId),
           eq(users.tenantId, companyId)
