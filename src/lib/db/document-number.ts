@@ -152,7 +152,7 @@ export async function nextDocumentNumber(
  * Series that take their number from a per-tenant counter row instead of a MAX() over the
  * documents themselves (station 1.10, station 1.9b B26).
  */
-export type CounterSeries = 'INV' | 'RTN' | 'VS' | 'WO' | 'HOLD' | 'RO'
+export type CounterSeries = 'INV' | 'RTN' | 'VS' | 'WO' | 'HOLD' | 'RO' | 'STK'
 
 interface CounterSeriesConfig {
   lockKey: string
@@ -172,6 +172,10 @@ const COUNTER_SERIES: Record<CounterSeries, CounterSeriesConfig> = {
   WO: { lockKey: 'work_order_', prefix: 'WO-', pad: 6 },
   HOLD: { lockKey: 'held_sale_', prefix: 'HOLD-', pad: 4 },
   RO: { lockKey: 'restaurant_order_', prefix: 'RO-', pad: 6 },
+  // The stock number of a vehicle. The inventory table carries branch RLS, so
+  // the number comes from a counter row per company and not from a MAX() over
+  // the rows of the table (B26).
+  STK: { lockKey: 'vehicle_stock_', prefix: 'STK-', pad: 6 },
 }
 
 /**

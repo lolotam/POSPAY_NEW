@@ -200,7 +200,7 @@ export default function VehicleWarrantiesPage() {
                     <td className="px-4 py-3 text-end">
                       <button
                         onClick={() => setDeleteId(w.id)}
-                        aria-label={`Delete warranty for ${w.vehicleName}`}
+                        aria-label={`Delete warranty for ${w.vehicleName || 'vehicle'}`}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                       >
                         <Trash2 size={18} />

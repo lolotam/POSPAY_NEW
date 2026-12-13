@@ -16,13 +16,16 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { vehicleLabel, vehicleTitle } from '@/lib/dealership/vehicle-names'
 
 interface VehicleDetail {
   id: string
   stockNo: string
   vin: string | null
-  make: string
-  model: string
+  make: string | null
+  model: string | null
+  makeName?: string | null
+  modelName?: string | null
   year: number | null
   trim: string | null
   exteriorColor: string | null
@@ -146,7 +149,8 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-pp-fg">
-                {vehicle.year} {vehicle.make} {vehicle.model}
+                {vehicle.year ? `${vehicle.year} ` : ''}
+                {vehicleTitle(vehicle) || vehicle.stockNo}
               </h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                 {statusLabels[vehicle.status] || vehicle.status}
@@ -170,8 +174,8 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
           </div>
           <div className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Make" value={vehicle.make} />
-              <InfoField label="Model" value={vehicle.model} />
+              <InfoField label="Make" value={vehicle.make ?? vehicle.makeName ?? null} />
+              <InfoField label="Model" value={vehicle.model ?? vehicle.modelName ?? null} />
               <InfoField label="Year" value={vehicle.year?.toString()} />
               <InfoField label="Trim" value={vehicle.trim} />
               <InfoField label="VIN" value={vehicle.vin} mono />
@@ -289,7 +293,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={photo}
-                    alt={`${vehicle.make} ${vehicle.model} photo ${idx + 1}`}
+                    alt={`${vehicleTitle(vehicle) || vehicle.stockNo} photo ${idx + 1}`}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -328,7 +332,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
           onClick: handleDelete,
           confirmation: {
             title: 'Delete Vehicle',
-            message: `Are you sure you want to delete ${vehicle.year} ${vehicle.make} ${vehicle.model} (Stock # ${vehicle.stockNo})? This action cannot be undone.`,
+            message: `Are you sure you want to delete ${[vehicle.year, vehicleLabel(vehicle)].filter(Boolean).join(' ')} (Stock # ${vehicle.stockNo})? This action cannot be undone.`,
             variant: 'danger',
             confirmText: 'Delete',
           },

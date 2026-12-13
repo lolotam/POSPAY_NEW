@@ -227,6 +227,9 @@ export const createTestDriveSchema = z.object({
   vehicleInventoryId: uuidSchema,
   customerId: optionalUuid,
   salespersonId: optionalUuid,
+  // The name of the salesperson as it was typed: it is matched against the
+  // staff of the company, and the id of the match is stored.
+  salesperson: z.string().trim().max(255).nullish(),
   scheduledDate: dateStringSchema,
   scheduledTime: z.string().max(10).nullish(),
   durationMinutes: z.coerce.number().int().min(1).max(480).default(30),
@@ -243,7 +246,8 @@ export const createTestDriveSchema = z.object({
 export const updateTestDriveSchema = z.object({
   vehicleInventoryId: z.string().uuid().optional(),
   customerId: optionalUuid,
-  salespersonId: optionalUuid,
+  salespersonId: z.union([z.literal('').transform(() => null), uuidSchema]).nullish(),
+  salesperson: z.string().trim().max(255).nullish(),
   scheduledDate: dateStringSchema.optional(),
   scheduledTime: z.string().max(10).nullish(),
   durationMinutes: z.coerce.number().int().min(1).max(480).nullish(),

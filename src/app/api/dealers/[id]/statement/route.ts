@@ -13,6 +13,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { vehicleNamesFromRelations } from '@/lib/dealership/vehicle-names'
 
 // GET dealer statement (all payments with running balance)
 export async function GET(
@@ -67,7 +68,9 @@ export async function GET(
       const paymentsResult = await db.query.dealerPayments.findMany({
         where: whereClause,
         with: {
-          vehicleInventory: true,
+          // The names of the make and the model are joined columns, so the
+          // vehicle of the payment carries them.
+          vehicleInventory: { with: { make: true, model: true } },
           dealerAllocation: true,
           sale: true,
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
@@ -113,6 +116,12 @@ export async function GET(
 
         return {
           ...payment,
+          vehicleInventory: payment.vehicleInventory
+            ? {
+                ...payment.vehicleInventory,
+                ...vehicleNamesFromRelations(payment.vehicleInventory),
+              }
+            : null,
           runningBalance: formatMoneyPlain(runningBalance, currency),
         }
       })

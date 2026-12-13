@@ -11,6 +11,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateDealerAllocationSchema } from '@/lib/validation/schemas/dealership'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { vehicleNamesFromRelations } from '@/lib/dealership/vehicle-names'
 
 // GET single dealer allocation
 export async function GET(
@@ -36,7 +37,9 @@ export async function GET(
         where: eq(dealerAllocations.id, id),
         with: {
           dealer: true,
-          vehicleInventory: true,
+          // The names of the make and the model are joined columns, so the
+          // vehicle of the allocation carries them.
+          vehicleInventory: { with: { make: true, model: true } },
           allocatedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           returnedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
           stockTransfer: true,
@@ -47,7 +50,15 @@ export async function GET(
         return NextResponse.json({ error: 'Allocation not found' }, { status: 404 })
       }
 
-      return NextResponse.json(allocation)
+      return NextResponse.json({
+        ...allocation,
+        vehicleInventory: allocation.vehicleInventory
+          ? {
+              ...allocation.vehicleInventory,
+              ...vehicleNamesFromRelations(allocation.vehicleInventory),
+            }
+          : null,
+      })
     })
   } catch (error) {
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.

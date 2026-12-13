@@ -17,6 +17,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { salesInsert } from '@/lib/branches/inserts'
+import { vehicleNameFields, vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 // GET all vehicle sale details for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -129,11 +130,23 @@ export async function GET(request: NextRequest) {
 
       const data = result.map(r => ({
         ...r.vehicleSale,
+        // The names of the make and the model are joined columns, so every row
+        // carries them twice: under makeName/modelName and under make/model.
+        ...vehicleNameFields({
+          makeName: r.vehicleMakeName,
+          modelName: r.vehicleModelName,
+        }),
         vehicleMake: r.vehicleMakeName,
         vehicleModel: r.vehicleModelName,
         vehicleYear: r.vehicleYear,
         vehicleVin: r.vehicleVin,
         vehicleStockNo: r.vehicleStockNo,
+        vehicleName: vehicleListLabel({
+          make: r.vehicleMakeName,
+          model: r.vehicleModelName,
+          year: r.vehicleYear,
+          stockNo: r.vehicleStockNo,
+        }),
         saleInvoiceNo: r.saleInvoiceNo,
         saleTotal: r.saleTotal,
         saleStatus: r.saleStatus,

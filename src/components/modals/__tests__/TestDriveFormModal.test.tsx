@@ -1,0 +1,133 @@
+import { screen, waitFor, fireEvent } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
+import { toast } from '@/components/ui/toast'
+import { TestDriveFormModal } from '../TestDriveFormModal'
+
+jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
+
+// jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries and geometry.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      value: () => [],
+    })
+  }
+})
+
+const VEHICLES = [
+  {
+    id: 'v1',
+    stockNo: 'STK-000001',
+    make: 'Toyota',
+    model: 'Corolla',
+    makeName: 'Toyota',
+    modelName: 'Corolla',
+    year: 2024,
+  },
+  {
+    id: 'v2',
+    stockNo: 'STK-000002',
+    make: null,
+    model: null,
+    year: 2023,
+  },
+]
+
+const STAFF = [{ id: 'u1', name: 'Sales Rep One' }]
+
+function reply(body: unknown, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body } as Response
+}
+
+describe('the vehicle of a test drive', () => {
+  let saveResponse: Response
+  let posted: { url: string; body: Record<string, unknown> } | null
+
+  beforeEach(() => {
+    saveResponse = reply({ id: 'td-1' })
+    posted = null
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith('/api/vehicle-inventory')) return reply(VEHICLES)
+      if (url.startsWith('/api/users/directory')) return reply(STAFF)
+      if (init?.body) {
+        posted = { url, body: JSON.parse(String(init.body)) }
+        return saveResponse
+      }
+      return reply({})
+    }) as unknown as typeof fetch
+  })
+
+  it('names the vehicle in the list of the picker', async () => {
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={() => {}} />)
+
+    const option = await screen.findByRole('option', {
+      name: 'STK-000001 - 2024 Toyota Corolla',
+    })
+    expect(option).toBeInTheDocument()
+  })
+
+  it('never names a vehicle with undefined', async () => {
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={() => {}} />)
+
+    await screen.findByRole('option', { name: 'STK-000001 - 2024 Toyota Corolla' })
+    const names = screen
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '')
+    expect(names.some((name) => name.includes('undefined'))).toBe(false)
+  })
+
+  it('offers the staff of the company for the salesperson', async () => {
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={() => {}} />)
+
+    await waitFor(() => {
+      expect(
+        document.querySelector('#test-drive-salesperson option[value="Sales Rep One"]')
+      ).not.toBeNull()
+    })
+  })
+
+  it('shows the server?s salesperson validation message in a toast', async () => {
+    const error = 'Salesperson must match one staff member'
+    saveResponse = reply({ error }, 400)
+    const onSuccess = jest.fn()
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={onSuccess} />)
+
+    await screen.findByRole('option', { name: 'STK-000001 - 2024 Toyota Corolla' })
+    fireEvent.change(screen.getByLabelText(/Customer Name/), { target: { value: 'Customer One' } })
+    fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
+    fireEvent.change(screen.getByLabelText(/Salesperson/), { target: { value: 'Unknown' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule Test Drive' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(error))
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it('sends the name of the salesperson that was typed', async () => {
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={() => {}} />)
+
+    fireEvent.change(screen.getByLabelText(/Customer Name/), { target: { value: 'Customer One' } })
+    fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-12-20' } })
+    fireEvent.change(screen.getByLabelText(/Salesperson/), { target: { value: 'Sales Rep One' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule Test Drive' }))
+
+    await waitFor(() => expect(posted).not.toBeNull())
+    expect(posted!.url).toBe('/api/test-drives')
+    expect(posted!.body.salesperson).toBe('Sales Rep One')
+  })
+})

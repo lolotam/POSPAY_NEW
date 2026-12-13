@@ -11,11 +11,16 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 interface TestDrive {
   id: string
   vehicleInventoryId: string | null
   vehicleName: string | null
+  vehicleMake?: string | null
+  vehicleModel?: string | null
+  vehicleYear?: number | null
+  vehicleStockNo?: string | null
   customerName: string
   customerPhone: string | null
   customerEmail: string | null
@@ -23,6 +28,7 @@ interface TestDrive {
   scheduledTime: string | null
   durationMinutes: number | null
   salesperson: string | null
+  salespersonName?: string | null
   status: string
   notes: string | null
   cancellationReason: string | null
@@ -231,10 +237,17 @@ export default function TestDrivesPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
-                    {td.vehicleName || '-'}
+                    {td.vehicleName ||
+                      vehicleListLabel({
+                        make: td.vehicleMake,
+                        model: td.vehicleModel,
+                        year: td.vehicleYear,
+                        stockNo: td.vehicleStockNo,
+                      }) ||
+                      '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted">
-                    {td.salesperson || '-'}
+                    {td.salesperson || td.salespersonName || '-'}
                   </td>
                   <td className="px-4 py-3 text-end text-pp-fg-muted">
                     {td.durationMinutes ? `${td.durationMinutes} min` : '-'}

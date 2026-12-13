@@ -11,6 +11,7 @@ import { updateVehicleSaleDetailSchema } from '@/lib/validation/schemas/vehicles
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields, vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 export async function GET(
   _request: NextRequest,
@@ -90,11 +91,23 @@ export async function GET(
       }
       return NextResponse.json({
         ...r.vehicleSale,
+        // The names of the make and the model are joined columns, so every row
+        // carries them twice: under makeName/modelName and under make/model.
+        ...vehicleNameFields({
+          makeName: r.vehicleMakeName,
+          modelName: r.vehicleModelName,
+        }),
         vehicleMake: r.vehicleMakeName,
         vehicleModel: r.vehicleModelName,
         vehicleYear: r.vehicleYear,
         vehicleVin: r.vehicleVin,
         vehicleStockNo: r.vehicleStockNo,
+        vehicleName: vehicleListLabel({
+          make: r.vehicleMakeName,
+          model: r.vehicleModelName,
+          year: r.vehicleYear,
+          stockNo: r.vehicleStockNo,
+        }),
         vehicleColor: r.vehicleColor,
         vehicleTrim: r.vehicleTrim,
         vehicleCondition: r.vehicleCondition,

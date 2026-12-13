@@ -16,6 +16,8 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { vehicleTitle } from '@/lib/dealership/vehicle-names'
+import { DealerCreateForm } from '../_components/DealerCreateForm'
 
 interface Dealer {
   id: string
@@ -54,8 +56,10 @@ interface DealerAllocation {
   vehicleInventory?: {
     id: string
     stockNo: string
-    make: string
-    model: string
+    make: string | null
+    model: string | null
+    makeName?: string | null
+    modelName?: string | null
     year: number | null
     vin: string | null
     status: string
@@ -232,6 +236,12 @@ function DealerDetailPageInner({ params }: { params: Promise<{ slug: string; id:
   useRealtimeData(fetchPayments, { entityType: 'dealer-payment', enabled: !isNew })
   useRealtimeData(fetchStatement, { entityType: 'dealer-payment', enabled: !isNew })
   useRealtimeData(fetchDocuments, { entityType: 'vehicle-document', enabled: !isNew })
+
+  // The route "new" is the create form: there is no dealer to read, so the
+  // screen never waits for a read that would never come.
+  if (isNew) {
+    return <DealerCreateForm tenantSlug={tenantSlug} />
+  }
 
   if (loading) {
     return <PageLoading text="Loading dealer details..." />
@@ -541,7 +551,8 @@ function InventoryTab({ allocations, tenantSlug, currency }: { allocations: Deal
                       href={`/c/${tenantSlug}/dealership/inventory/${vehicle.id}`}
                       className="text-xs sm:text-sm font-medium text-pp-accent hover:underline"
                     >
-                      {vehicle.year} {vehicle.make} {vehicle.model}
+                      {vehicle.year ? `${vehicle.year} ` : ''}
+                      {vehicleTitle(vehicle) || vehicle.stockNo}
                     </Link>
                   ) : (
                     <span className="text-xs sm:text-sm text-pp-fg-muted">-</span>

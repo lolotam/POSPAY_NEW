@@ -11,6 +11,8 @@ import { updateVehicleInventorySchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { vehicleNameFields } from '@/lib/dealership/vehicle-names'
+import { lockVehicleStockNumbers, stockNumberExists } from '@/lib/dealership/stock-number'
 
 // GET single vehicle inventory record
 export async function GET(
@@ -58,8 +60,10 @@ export async function GET(
 
       const vehicle = {
         ...result[0].vehicle,
-        makeName: result[0].makeName,
-        modelName: result[0].modelName,
+        ...vehicleNameFields({
+          makeName: result[0].makeName,
+          modelName: result[0].modelName,
+        }),
       }
 
       return NextResponse.json(vehicle)
@@ -152,15 +156,10 @@ export async function PUT(
           }
         }
 
-        // Check for duplicate stock number (excluding current vehicle) - RLS scopes
         if (stockNo) {
-          const existingStockNo = await tx.query.vehicleInventory.findFirst({
-            where: and(
-              eq(vehicleInventory.stockNo, stockNo.trim()),
-              ne(vehicleInventory.id, id)
-            ),
-          })
-          if (existingStockNo) {
+          const tenantId = session!.user.tenantId
+          await lockVehicleStockNumbers(tx, tenantId)
+          if (await stockNumberExists(tx, tenantId, stockNo, id)) {
             throw new Error('DUPLICATE_STOCK_NO')
           }
         }
@@ -246,7 +245,7 @@ export async function PUT(
       }, { status: 409 })
     }
     if (message === 'DUPLICATE_STOCK_NO') {
-      return NextResponse.json({ error: 'A vehicle with this stock number already exists' }, { status: 400 })
+      return NextResponse.json({ error: 'A vehicle with this stock number already exists' }, { status: 409 })
     }
     if (message === 'DUPLICATE_VIN') {
       return NextResponse.json({ error: 'A vehicle with this VIN already exists' }, { status: 400 })

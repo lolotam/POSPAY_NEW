@@ -13,13 +13,16 @@ import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
+import { vehicleLabel, vehicleTitle } from '@/lib/dealership/vehicle-names'
 
 interface VehicleInventoryItem {
   id: string
   stockNo: string
   vin: string | null
-  make: string
-  model: string
+  make: string | null
+  model: string | null
+  makeName?: string | null
+  modelName?: string | null
   year: number | null
   trim: string | null
   exteriorColor: string | null
@@ -257,7 +260,7 @@ export default function VehicleInventoryPage() {
                       <Car size={16} className="text-pp-fg-muted flex-shrink-0" />
                       <div>
                         <div className="font-medium text-pp-fg">
-                          {vehicle.make} {vehicle.model}
+                          {vehicleTitle(vehicle) || '-'}
                         </div>
                         <div className="text-xs text-pp-fg-muted">
                           {vehicle.year}{vehicle.trim ? ` ${vehicle.trim}` : ''}
@@ -286,14 +289,14 @@ export default function VehicleInventoryPage() {
                   <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => handleEdit(vehicle)}
-                      aria-label={`Edit ${vehicle.make} ${vehicle.model}`}
+                      aria-label={`Edit ${vehicleLabel(vehicle)}`}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={18} />
                     </button>
                     <button
                       onClick={() => setDeleteId(vehicle.id)}
-                      aria-label={`Delete ${vehicle.make} ${vehicle.model}`}
+                      aria-label={`Delete ${vehicleLabel(vehicle)}`}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded ms-2"
                     >
                       <Trash2 size={18} />

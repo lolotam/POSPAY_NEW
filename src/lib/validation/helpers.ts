@@ -7,6 +7,7 @@ import type { FieldIssue } from '@/lib/errors/contract'
 type ValidationSuccess<T> = { success: true; data: T }
 type ValidationFailure = { success: false; response: NextResponse }
 type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
+type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[] }
 
 /** The refusal of the validator, as the contract describes it. */
 type ZodIssue = ZodError['issues'][number]
@@ -25,6 +26,8 @@ type ZodIssue = ZodError['issues'][number]
  * Pass `{ keepNulls: true }` on an update route that writes only the fields it
  * receives and must be able to clear a column: an explicit `null` then reaches
  * the schema (its fields must be `.nullish()`), and `""` is still removed.
+ * Use `preserveBlankFields` to pass nulls and empty strings through for
+ * specific top-level fields when both values have update semantics.
  *
  * A non-JSON Content-Type is refused with 415 so a cross-site "simple" request
  * (text/plain, form) cannot reach a JSON route without a CORS preflight (SC5).
@@ -43,7 +46,7 @@ type ZodIssue = ZodError['issues'][number]
 export async function validateBody<T>(
   request: Request,
   schema: ZodType<T>,
-  options?: { keepNulls?: boolean }
+  options?: BodyValidationOptions
 ): Promise<ValidationResult<T>> {
   if (!isJsonContentType(request.headers.get('content-type'))) {
     return {
@@ -289,17 +292,17 @@ function fieldIssue(field: string, code: ErrorCode, params?: ErrorParams): Field
  */
 export function stripNullValues(
   value: unknown,
-  options?: { keepNulls?: boolean }
+  options?: BodyValidationOptions
 ): unknown {
   const keepNulls = options?.keepNulls ?? false
   if (Array.isArray(value)) {
-    return value.map((item) => stripNullValues(item, options))
+    return value.map((item) => stripNullValues(item, { keepNulls }))
   }
   if (typeof value === 'object' && value !== null) {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v === '' || (!keepNulls && v === null)) continue
-      out[k] = stripNullValues(v, options)
+      if ((v === '' || (!keepNulls && v === null)) && !options?.preserveBlankFields?.includes(k)) continue
+      out[k] = stripNullValues(v, { keepNulls })
     }
     return out
   }
