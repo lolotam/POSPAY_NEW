@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission, canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
@@ -217,7 +217,15 @@ export async function PUT(
         if (role !== undefined) {
           updateData.role = role
         }
-        if (isActive !== undefined) updateData.isActive = isActive
+        if (isActive !== undefined) {
+          updateData.isActive = isActive
+          // A deactivated person loses every open session for good: the jwt callback
+          // refuses an inactive row, and the raised version keeps the token invalid
+          // even when the person is activated again later.
+          if (isActive === false) {
+            updateData.sessionVersion = sql`${users.sessionVersion} + 1`
+          }
+        }
 
         // Hash new password if provided
         if (password) {
@@ -229,6 +237,11 @@ export async function PUT(
           // A changed password invalidates the sessions of the person at once
           // (src/lib/auth/index.ts reads this column).
           updateData.passwordChangedAt = new Date()
+          // The version of the sessions rises in the SAME statement as the password.
+          // The jwt callback compares it for equality, because the timestamp alone
+          // cannot end a session that keeps refreshing (Auth.js re-signs the cookie
+          // with a fresh `iat` on every refresh).
+          updateData.sessionVersion = sql`${users.sessionVersion} + 1`
         }
 
         // Update user
@@ -395,8 +408,11 @@ export async function DELETE(
       }
 
       // Soft delete - set isActive to false
+      // The version of the sessions rises in the same statement as the deactivation,
+      // so a token of the person can never become valid again, even after a later
+      // reactivation.
       await db.update(users)
-        .set({ isActive: false, updatedAt: new Date() })
+        .set({ isActive: false, updatedAt: new Date(), sessionVersion: sql`${users.sessionVersion} + 1` })
         .where(and(eq(users.tenantId, session.user.tenantId), eq(users.id, id)))
 
       // Sync to accountTenants if user has a linked account

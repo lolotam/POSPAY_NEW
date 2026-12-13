@@ -167,6 +167,15 @@ export const RESET_PASSWORD_RATE_LIMIT: RateLimitConfig = {
   category: 'reset_password',
 }
 
+// "Log out of all my devices" is a session-wide action of one person: a handful
+// per quarter of an hour is enough for a human, and it keeps a stolen cookie from
+// spinning the counter.
+export const LOGOUT_ALL_RATE_LIMIT: RateLimitConfig = {
+  maxAttempts: 5,
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  category: 'logout_all',
+}
+
 export const REGISTER_RATE_LIMIT: RateLimitConfig = {
   maxAttempts: 5,
   windowMs: 60 * 60 * 1000, // 1 hour

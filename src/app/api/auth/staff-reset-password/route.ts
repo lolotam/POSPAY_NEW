@@ -3,7 +3,7 @@ import { jwtVerify } from 'jose'
 import bcrypt from 'bcryptjs'
 import { withTenant } from '@/lib/db'
 import { users } from '@/lib/db/schema'
-import { eq, and, or, isNull, lt } from 'drizzle-orm'
+import { eq, and, or, isNull, lt, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { checkRateLimit, recordRateLimitAttempt, RESET_PASSWORD_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
@@ -115,8 +115,11 @@ export async function POST(request: NextRequest) {
     // was issued (iat is in seconds, so compare against the exact issue instant). Concurrent
     // or repeated use of the same link matches zero rows.
     const updated = await withTenant(systemTenant(payload.tenantId, 'the staff password reset takes the tenant from the payload'), async (tdb) => {
+      // The version of the sessions rises in the SAME statement as the password:
+      // the jwt callback compares it for equality, so every session opened before
+      // this reset ends at its next refresh, however often it refreshes.
       return tdb.update(users)
-        .set({ passwordHash, passwordChangedAt: new Date() })
+        .set({ passwordHash, passwordChangedAt: new Date(), sessionVersion: sql`${users.sessionVersion} + 1` })
         .where(and(
           eq(users.id, user.id),
           isNull(users.accountId),

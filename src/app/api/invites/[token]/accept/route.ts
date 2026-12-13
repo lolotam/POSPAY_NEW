@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { staffInvites, tenants, accounts, users, accountTenants } from '@/lib/db/schema'
-import { eq, and, isNull, gt, sql } from 'drizzle-orm'
+import { eq, and, isNull, gt, sql, type SQL } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
@@ -162,12 +162,17 @@ export async function POST(
             // changes something: an update with an empty set is refused by
             // Drizzle ("No values to set"), which would fail the whole
             // invite for a user that is already active and already linked.
-            const patch: Partial<typeof users.$inferInsert> = {
+            const patch: Omit<Partial<typeof users.$inferInsert>, 'sessionVersion'> & {
+              sessionVersion?: SQL
+            } = {
               ...(existingUser.isActive ? {} : { isActive: true }),
               ...(linkToAccount
                 ? {
                     accountId: existingAccount.id,
                     passwordHash: existingAccount.passwordHash,
+                    // The hash of the row is replaced by the one of the account: the
+                    // sessions opened with the old staff password end with it.
+                    sessionVersion: sql`${users.sessionVersion} + 1`,
                   }
                 : {}),
             }
@@ -277,6 +282,9 @@ export async function POST(
                   .set({
                     isActive: true,
                     passwordHash,
+                    // The row gets a new password: nothing signed with the old one
+                    // may stay valid.
+                    sessionVersion: sql`${users.sessionVersion} + 1`,
                     fullName: fullName.trim(),
                     role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
                   })

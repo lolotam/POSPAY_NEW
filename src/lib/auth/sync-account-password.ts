@@ -1,6 +1,6 @@
 import { withoutTenant } from '@/lib/db'
 import { accounts, users } from '@/lib/db/schema'
-import { and, eq, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm'
 
 /**
  * Set an account's password hash and copy it onto every company-level user row of that
@@ -40,7 +40,15 @@ export async function setAccountPassword(
 
     await tx
       .update(users)
-      .set({ passwordHash, passwordChangedAt: changedAt, updatedAt: changedAt })
+      // The version of the sessions of every linked row rises in the SAME statement
+      // as the hash: the jwt callback compares it for equality, so a company session
+      // opened before this change ends at its next refresh, however often it refreshes.
+      .set({
+        passwordHash,
+        passwordChangedAt: changedAt,
+        updatedAt: changedAt,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+      })
       .where(eq(users.accountId, accountId))
 
     return true
@@ -76,7 +84,14 @@ export async function linkGoogleAndClearPassword(
 
     await tx
       .update(users)
-      .set({ passwordHash: '', passwordChangedAt: now, updatedAt: now })
+      // Same rule as setAccountPassword: the company sessions opened with the
+      // dropped password end with the hash, in the same statement.
+      .set({
+        passwordHash: '',
+        passwordChangedAt: now,
+        updatedAt: now,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+      })
       .where(eq(users.accountId, accountId))
   })
 }

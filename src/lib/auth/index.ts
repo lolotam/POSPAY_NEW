@@ -182,6 +182,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             isSuperAdmin: user.isSuperAdmin,
             isOwner: user.role === 'owner',
             mode: 'company' as const,
+            // The version of the sessions of the person at the moment of the sign-in.
+            sessionVersion: user.sessionVersion,
             sessionToken: crypto.randomBytes(32).toString('hex'),
             _sessionMeta: { ip: reqIp, userAgent: reqUserAgent },
           }
@@ -335,6 +337,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             isSuperAdmin: user.isSuperAdmin || false,
             isOwner: membership.isOwner,
             mode: 'company' as const,
+            // The version of the sessions of the person at the moment of the sign-in.
+            sessionVersion: user.sessionVersion,
             sessionToken: crypto.randomBytes(32).toString('hex'),
             _sessionMeta: { ip: transferIp, userAgent: transferUA },
           }
@@ -405,6 +409,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.isOwner = user.isOwner
         token.mode = 'company'
         token.invalid = false
+        // The version of the sessions of the person this token is signed with. Every
+        // refresh compares it with the row for equality, so a bump on the row ends
+        // this token for good.
+        token.sv = typeof user.sessionVersion === 'number' ? user.sessionVersion : 0
 
         // Store session token for JWT tracking
         if (user.sessionToken) {
@@ -430,6 +438,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
       // Validate user and tenant on every request (users-first)
       if (!user && token.tenantId && token.id) {
+        // A token that was invalidated once stays invalid: only a new sign-in (the
+        // branch above, which resets `invalid`) can make it valid again. A refresh
+        // never re-validates it, whatever the database answers next.
+        if (token.invalid) {
+          return token
+        }
+
         try {
           // 1. Validate tenant is still active
           const tenant = await db.query.tenants.findFirst({
@@ -455,7 +470,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 eq(users.id, token.id as string),
                 eq(users.isActive, true)
               ),
-              columns: { id: true, accountId: true, passwordChangedAt: true },
+              columns: { id: true, accountId: true, passwordChangedAt: true, sessionVersion: true },
             })
           })
 
@@ -480,13 +495,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             }
           }
 
+          // 3b. The version of the sessions of the person: an EQUALITY check. The
+          // timestamp above cannot carry this alone, because Auth.js re-signs the
+          // cookie with a fresh `iat` on every refresh, so a tab that keeps
+          // refreshing would outlive the change. A token signed before this column
+          // existed carries no version and counts as version 0.
+          const tokenVersion = typeof token.sv === 'number' ? token.sv : 0
+          const rowVersion = typeof userRecord.sessionVersion === 'number' ? userRecord.sessionVersion : 0
+          if (tokenVersion !== rowVersion) {
+            token.invalid = true
+            return token
+          }
+
           token.logoUrl = tenant.logoUrl || undefined
           token.aiEnabled = tenant.aiEnabled
           token.businessType = tenant.businessType
-
-          if (token.invalid) {
-            token.invalid = false
-          }
         } catch (error) {
           console.error('[JWT] Session validation DB error (keeping session):', error)
         }
@@ -571,6 +594,8 @@ declare module 'next-auth' {
     logoUrl?: string
     avatarUrl?: string
     sessionToken?: string
+    /** The version of the sessions of the person (`users.session_version`) at sign-in. */
+    sessionVersion?: number
     _sessionMeta?: { ip: string; userAgent: string }
   }
 
@@ -610,6 +635,8 @@ declare module 'next-auth' {
     isOwner: boolean
     mode: 'account' | 'company'
     invalid?: boolean
+    /** The version of the sessions of the person the token was signed with. */
+    sv?: number
     logoUrl?: string
     avatarUrl?: string
     sessionToken?: string

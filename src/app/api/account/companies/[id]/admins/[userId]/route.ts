@@ -51,7 +51,12 @@ export async function PUT(
     if (fullName !== undefined) updateData.fullName = fullName.trim()
     if (role !== undefined) updateData.role = role
     if (isActive !== undefined) updateData.isActive = isActive
-    if (password) updateData.passwordHash = await bcrypt.hash(password, 12)
+    if (password) {
+      updateData.passwordHash = await bcrypt.hash(password, 12)
+      // The version of the sessions rises in the same statement as the password, so
+      // every company session opened before this change ends at its next refresh.
+      updateData.sessionVersion = sql`${users.sessionVersion} + 1`
+    }
 
     if (Object.keys(updateData).length === 0) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 })

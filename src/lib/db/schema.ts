@@ -843,6 +843,13 @@ export const users = pgTable('users', {
   isSuperAdmin: boolean('is_super_admin').notNull().default(false),
   lastLoginAt: timestamp('last_login_at'),
   passwordChangedAt: timestamp('password_changed_at'),
+  // The version of the sessions of the person. A company session (JWT) carries the
+  // value it was signed with; every event that must end the open sessions of the
+  // person (a password change, a reset, a sync from the account, a Google link, a
+  // revocation) raises it by one in the same statement that changes the row. The
+  // jwt callback compares the two for EQUALITY: a timestamp cannot be used, because
+  // Auth.js re-signs the cookie with a fresh `iat` on every refresh.
+  sessionVersion: integer('session_version').notNull().default(0),
   lastActiveAt: timestamp('last_active_at').defaultNow(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

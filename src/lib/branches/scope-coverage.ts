@@ -1189,6 +1189,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/tenant/route.ts#PUT": { d: 'C', reason: 'Company profile write: the profile is the configuration of every branch.' },
   "src/app/api/tenants/[tenantId]/currency/route.ts#GET": { d: 'T', reason: "The company profile is the configuration every branch shares." },
   "src/app/api/users/[id]/route.ts#DELETE": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
+  "src/app/api/users/[id]/revoke-sessions/route.ts#POST": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/route.ts#GET": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/route.ts#PUT": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/scope/route.ts#GET": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },

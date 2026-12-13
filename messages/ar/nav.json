@@ -13,6 +13,8 @@
   "settings": "الإعدادات",
   "activityLog": "سجل النشاط",
   "logout": "تسجيل الخروج",
+  "logoutAllDevices": "تسجيل الخروج من كل الأجهزة",
+  "logoutAllFailed": "تعذّر تسجيل الخروج من كل الأجهزة. حاول مرة أخرى.",
   "closeMenu": "إغلاق القائمة",
   "language": "اللغة",
   "account": "الحساب",
