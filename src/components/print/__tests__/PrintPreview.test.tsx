@@ -1,5 +1,8 @@
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createAgent } from '@ui-sdk/react/agent'
+import { useState } from 'react'
 import { PrintPreview } from '@/components/print/PrintPreview'
 import { ReceiptTemplate } from '@/components/print/templates/ReceiptTemplate'
 import { usePrintFormatting } from '@/components/print/print-formatting'
@@ -18,6 +21,20 @@ jest.mock('@/components/ui/toast', () => ({
 }))
 
 const mockToastError = toast.error as jest.Mock
+const agent = createAgent()
+
+beforeAll(() => {
+  Object.assign(CSS, { supports: () => false })
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function () {
+    return !this.closest('[hidden]') && getComputedStyle(this).display !== 'none'
+  }
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+})
 
 const CONFLICT_MESSAGE =
   'Print settings were changed by someone else. Reload to see the latest settings.'
@@ -644,6 +661,7 @@ const COMPANY: CompanyContext = {
 
 const COMPANY_CHANGED: CompanyContext = {
   ...COMPANY,
+  currency: 'SAR',
   dateFormat: 'YYYY-MM-DD',
   timeFormat: '12h',
   timezone: 'UTC',
@@ -700,6 +718,90 @@ describe('the captured context of the print preview (station 2.7h)', () => {
 
   afterEach(() => {
     global.fetch = originalFetch
+  })
+
+  it('uses the document branch and currency through a company settings change', async () => {
+    const sale = { ...SALE, createdAt: '2026-12-12T20:30:00Z' }
+    function documentPreview(company: CompanyContext) {
+      return (
+        <IntlTestProvider locale="en">
+          <CompanyContextProvider value={company}>
+            <PrintPreview isOpen onClose={jest.fn()} title="Receipt" documentType="receipt"
+              branchTimeZone="Asia/Dubai" currencyCode="BHD">
+              <ReceiptTemplate sale={sale} settings={DEFAULT_PRINT_SETTINGS.receipt} businessName="Smart POS" />
+              <ContextProbe />
+            </PrintPreview>
+          </CompanyContextProvider>
+        </IntlTestProvider>
+      )
+    }
+
+    const { rerender } = render(documentPreview(COMPANY))
+    await flushMicrotasks()
+    expect(screen.getByText('13.12.2026 00:30')).toBeVisible()
+    expect(screen.getByTestId('probe')).toHaveTextContent('Asia/Dubai|DD.MM.YYYY|24h|BHD')
+    expect(screen.getAllByText(/10\.000/).length).toBeGreaterThan(0)
+
+    rerender(documentPreview(COMPANY_CHANGED))
+    expect(screen.getByText('13.12.2026 00:30')).toBeVisible()
+    expect(screen.getByTestId('probe')).toHaveTextContent('Asia/Dubai|DD.MM.YYYY|24h|BHD')
+    expect(screen.getAllByText(/10\.000/).length).toBeGreaterThan(0)
+  })
+
+  it('exposes SDK dialog and paper-size controls with mobile touch targets', async () => {
+    renderWithIntl(<PrintPreview isOpen onClose={jest.fn()} title="Receipt" documentType="receipt">Content</PrintPreview>)
+    await flushMicrotasks()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveAttribute('data-slot', 'dialog-content')
+    const settings = screen.getByRole('button', { name: 'Toggle print settings' })
+    expect(settings).toHaveClass('size-[44px]')
+    fireEvent.click(settings)
+    const paperSize = screen.getByRole('combobox', { name: 'Paper Size' })
+    expect(paperSize).toHaveAttribute('data-slot', 'select-trigger')
+    expect(paperSize).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    expect(paperSize).toHaveTextContent('80mm Thermal')
+
+    const paperSizeControl = agent.snapshot().find(component => !component.offPage && component.component === 'select' && component.label === 'Paper Size')
+    expect(paperSizeControl).toBeDefined()
+    const thermal58 = paperSizeControl!.items?.find(item => item.label === '58mm Thermal')
+    expect(thermal58).toBeDefined()
+    let applying!: ReturnType<typeof agent.act>
+    await act(async () => {
+      applying = agent.act({ steps: [{ ref: paperSizeControl!.ref, action: 'setValue', args: [thermal58!.value] }] })
+    })
+    await waitFor(async () => {
+      const result = await applying
+      if (!result.ok) throw new Error(result.error?.message)
+    })
+    expect(paperSize).toHaveTextContent('58mm Thermal')
+  })
+
+  it('keeps Tab inside the preview and restores focus on Escape', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return <>
+        <button type="button" onClick={() => setOpen(true)}>Open receipt preview</button>
+        <PrintPreview isOpen={open} onClose={() => setOpen(false)} title="Receipt" documentType="receipt">Content</PrintPreview>
+      </>
+    }
+
+    const user = userEvent.setup()
+    renderWithIntl(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Open receipt preview' })
+    await user.click(opener)
+    const settings = screen.getByRole('button', { name: 'Toggle print settings' })
+    const print = await screen.findByRole('button', { name: 'Print document' })
+    await waitFor(() => expect(settings).toHaveFocus())
+    await user.tab({ shift: true })
+    expect(print).toHaveFocus()
+    await user.tab()
+    expect(settings).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(opener).toHaveFocus()
+    })
   })
 
   it('captures the pattern, the clock and the zone of the tenant when the preview opens', async () => {

@@ -12,7 +12,7 @@ import { toAppLocale, type AppLocale } from '@/i18n/config'
 interface UsePrintOptions {
   documentType: DocumentType
   title: string
-  getContent: () => string
+  getContent: (context: PrintContext) => string
   businessInfo?: {
     name: string
     address?: string
@@ -80,19 +80,24 @@ export function usePrint(options: UsePrintOptions): UsePrintReturn {
     ],
   )
 
-  const loadSettings = useCallback(async () => {
+  const loadLatestSettings = useCallback(async () => {
     try {
       const res = await fetch('/api/print-settings')
       if (res.ok) {
         const allSettings: DocumentPrintSettings = await res.json()
         if (allSettings[documentType]) {
           setSettings(allSettings[documentType])
+          return allSettings[documentType]
         }
       }
     } catch (error) {
       console.error('Failed to load print settings:', error)
     }
   }, [documentType])
+
+  const loadSettings = useCallback(async () => {
+    await loadLatestSettings()
+  }, [loadLatestSettings])
 
   const openPrintPreview = useCallback(() => {
     // The context of the document is captured here, before the settings are
@@ -115,26 +120,25 @@ export function usePrint(options: UsePrintOptions): UsePrintReturn {
     const context = captureContext()
     const locale = context.locale
     const documentTitle = title
-    const content = getContent()
-
-    await loadSettings()
+    const content = getContent(context)
 
     if (!content) {
       console.error('No content to print')
       return
     }
 
-    const paperSize = PAPER_SIZES[settings.paperSize]
-    const isLandscape = settings.orientation === 'landscape'
+    const printSettings = await loadLatestSettings() ?? settings
+    const paperSize = PAPER_SIZES[printSettings.paperSize]
+    const isLandscape = printSettings.orientation === 'landscape'
     const width = isLandscape ? paperSize.height : paperSize.width
     const height = isLandscape ? paperSize.width : paperSize.height
-    const printStyles = buildPrintStyles(settings, width, height)
+    const printStyles = buildPrintStyles(printSettings, width, height)
 
     const success = await executePrint(documentTitle, printStyles, content, locale)
     if (!success) {
       console.error('Print failed - popup may be blocked')
     }
-  }, [captureContext, settings, title, getContent, loadSettings])
+  }, [captureContext, settings, title, getContent, loadLatestSettings])
 
   return {
     isPrintPreviewOpen,

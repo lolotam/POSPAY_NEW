@@ -21,7 +21,7 @@ interface WorkOrderService {
 
 interface WorkOrderPart {
   id: string
-  quantity: number
+  quantity: number | string
   unitPrice: string
   totalPrice: string
   partName: string | null
@@ -185,7 +185,7 @@ export function WorkOrderTemplate({
           {workOrder.vehicle ? (
             <>
               <p className="font-medium">{workOrder.vehicle.make} {workOrder.vehicle.model}</p>
-              <p className="text-sm">{t('labels.plate')}: {workOrder.vehicle.plateNumber}</p>
+              <p className="text-sm">{t('labels.plate')}: <bdi>{workOrder.vehicle.plateNumber}</bdi></p>
               {workOrder.vehicle.year && <p className="text-sm">{t('labels.year')}: {workOrder.vehicle.year}</p>}
               {workOrder.vehicle.color && <p className="text-sm">{t('labels.color')}: {workOrder.vehicle.color}</p>}
               {workOrder.vehicle.vin && <p className="text-sm">{t('labels.vin')}: {workOrder.vehicle.vin}</p>}
@@ -254,7 +254,7 @@ export function WorkOrderTemplate({
                 <tr key={part.id} className="border-b">
                   <td className="py-2 px-2">{part.item?.name || part.partName || '-'}</td>
                   <td className="py-2 px-2">{part.item?.sku || '-'}</td>
-                  <td className="text-end py-2 px-2">{formatQuantity(part.quantity)}</td>
+                  <td className="text-end py-2 px-2">{formatting.formatQuantity(part.quantity)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(part.unitPrice)}</td>
                   <td className="text-end py-2 px-2">{formatAmount(part.totalPrice)}</td>
                 </tr>

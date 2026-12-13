@@ -264,7 +264,7 @@ describe('the seven printed documents', () => {
       expect(screen.getByText('Customer')).toBeInTheDocument()
       expect(screen.getByText('Falcon Motors')).toBeInTheDocument()
       expect(screen.getByText('Vehicle')).toBeInTheDocument()
-      expect(screen.getByText('Plate: 12345')).toBeInTheDocument()
+      expect(screen.getByText('12345', { selector: 'bdi' }).parentElement).toHaveTextContent('Plate: 12345')
       expect(screen.getByText('VIN: JTEX1234')).toBeInTheDocument()
       expect(screen.getByText('Technician')).toBeInTheDocument()
       expect(screen.getByText('Yousef')).toBeInTheDocument()
@@ -289,7 +289,7 @@ describe('the seven printed documents', () => {
       expect(screen.getByText('العميل')).toBeInTheDocument()
       expect(screen.getByText('Falcon Motors')).toBeInTheDocument()
       expect(screen.getByText('المركبة')).toBeInTheDocument()
-      expect(screen.getByText('اللوحة: 12345')).toBeInTheDocument()
+      expect(screen.getByText('12345', { selector: 'bdi' }).parentElement).toHaveTextContent('اللوحة: 12345')
       expect(screen.getByText('رقم الهيكل: JTEX1234')).toBeInTheDocument()
       expect(screen.getByText('الفني')).toBeInTheDocument()
       expect(screen.getByText('Yousef')).toBeInTheDocument()
@@ -661,6 +661,28 @@ function renderDocument(ui: ReactElement, locale: 'en' | 'ar' = 'en') {
 }
 
 describe('the captured context of the seven printed documents (station 2.7h)', () => {
+  it('prints the branch day on both documents and keeps the work order part scale', () => {
+    const createdAt = '2026-12-12T20:30:00Z'
+    const context = capturePrintContext({
+      locale: 'en', dateFormat: 'DD.MM.YYYY', timeFormat: '24h',
+      tenantTimeZone: 'Asia/Kuwait', branchTimeZone: 'Asia/Dubai', currency: 'KWD',
+    })
+    renderWithIntl(
+      <PrintFormattingProvider value={context}>
+        <WorkOrderTemplate workOrder={{
+          ...WORK_ORDER, createdAt, parts: [{ ...WORK_ORDER.parts[0], quantity: '0.500' }],
+        }} settings={DEFAULT_PRINT_SETTINGS.work_order} businessName="Smart POS" />
+        <EstimateTemplate estimate={{ ...ESTIMATE, createdAt, incidentDate: '2026-12-12' }}
+          settings={DEFAULT_PRINT_SETTINGS.estimate} businessName="Smart POS" />
+      </PrintFormattingProvider>,
+    )
+
+    expect(screen.getByText('13.12.2026 00:30')).toBeInTheDocument()
+    expect(screen.getByText('Date: 13.12.2026')).toBeInTheDocument()
+    expect(screen.getByText('12.12.2026')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '0.500' })).toBeInTheDocument()
+  })
+
   it('writes the date of the receipt in the pattern and in the clock of the tenant', () => {
     renderDocument(
       <ReceiptTemplate
@@ -844,9 +866,7 @@ describe('the captured context of the seven printed documents (station 2.7h)', (
 /**
  * The balance of a purchase invoice (station 2.7h, task T084).
  *
- * The balance is the authoritative result of the money module, and the display
- * policy of the currency is applied to it afterwards. The two are asserted
- * separately: the balance first, the text second.
+ * Match the payments route's minor-unit normalization before presentation.
  */
 const BALANCE_CASES: ReadonlyArray<{
   currency: string
@@ -867,9 +887,7 @@ describe('the balance of the printed purchase invoice (station 2.7h)', () => {
   it.each(BALANCE_CASES)(
     'computes the balance of $currency with the money module and presents it',
     ({ currency, total, paid, balance, display }) => {
-      // The authoritative balance: the exact difference of the two stored
-      // amounts, at the minor unit of the currency (K1).
-      expect(subMoney(total, paid, currency)).toBe(balance)
+      expect(subMoney(subMoney(total, '0', currency), subMoney(paid, '0', currency), currency)).toBe(balance)
 
       renderDocument(
         <PurchaseInvoiceTemplate
@@ -886,22 +904,33 @@ describe('the balance of the printed purchase invoice (station 2.7h)', () => {
     }
   )
 
-  it('does not feed a rounded display value back into the balance', () => {
-    // The total of the invoice is displayed as 1,234.57 for SAR, but the
-    // balance is computed from the stored amount and not from that text.
+  it.each(['SAR', 'AED', 'QAR'])('matches the payments route rounding order in %s', (currency) => {
     renderDocument(
       <PurchaseInvoiceTemplate
         purchase={{ ...PURCHASE, total: '1234.565', paidAmount: '0.002' }}
         settings={DEFAULT_PRINT_SETTINGS.purchase_invoice}
         businessName="Smart POS"
-        currencyCode="SAR"
+        currencyCode={currency}
       />
     )
 
     const row = screen.getByText('Balance Due:').parentElement
     expect(row).not.toBeNull()
-    expect(within(row as HTMLElement).getByText('SAR 1,234.56')).toBeInTheDocument()
-    expect(within(row as HTMLElement).queryByText('SAR 1,234.57')).not.toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText(`${currency} 1,234.57`)).toBeInTheDocument()
   })
+})
+
+it('isolates signed plate numbers beside Arabic labels in both documents', () => {
+  const plateNumber = '-ABC-123'
+  renderWithIntl(<>
+    <WorkOrderTemplate workOrder={{ ...WORK_ORDER, vehicle: { ...WORK_ORDER.vehicle, plateNumber } }}
+      settings={DEFAULT_PRINT_SETTINGS.work_order} businessName="Smart POS" />
+    <EstimateTemplate estimate={{ ...ESTIMATE, vehicle: { ...ESTIMATE.vehicle, plateNumber } }}
+      settings={DEFAULT_PRINT_SETTINGS.estimate} businessName="Smart POS" />
+  </>, { locale: 'ar' })
+
+  const plates = screen.getAllByText(plateNumber, { selector: 'bdi' })
+  expect(plates).toHaveLength(2)
+  for (const plate of plates) expect(plate.closest('[dir="rtl"]')).not.toBeNull()
 })
 

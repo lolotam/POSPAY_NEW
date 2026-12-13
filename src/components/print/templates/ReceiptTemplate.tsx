@@ -1,7 +1,7 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
 import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
 
 interface SaleItem {
@@ -91,6 +91,11 @@ export function ReceiptTemplate({
   const formatAmount = (value: string | null) =>
     formatting.formatMoney(value, { currency, symbol: true })
 
+  function formatThermalAmount(value: string) {
+    if (!value) return formatAmount(value)
+    return <>{getCurrencySymbol(currency)} <bdi dir="ltr">{formatting.formatMoney(value, { currency, symbol: false })}</bdi></>
+  }
+
   /** The instant of the receipt, in the zone and in the clock of the document. */
   const formatDateTime = (date: string) => formatting.formatDateTime(date)
 
@@ -145,14 +150,14 @@ export function ReceiptTemplate({
           {sale.items.map((item) => (
             <div key={item.id} className="mb-1">
               <div className="font-medium truncate">{item.item.name}</div>
-              <div className="flex justify-between text-xs">
-                <span>{formatQuantity(item.quantity)} x {formatAmount(item.unitPrice)}</span>
-                <span>{formatAmount(item.totalPrice)}</span>
+              <div className="flex flex-wrap justify-between gap-x-2 text-xs">
+                <bdi dir="ltr" className="whitespace-nowrap">{formatQuantity(item.quantity)} x {formatThermalAmount(item.unitPrice)}</bdi>
+                <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(item.totalPrice)}</bdi>
               </div>
               {isPositiveAmount(item.discount, currency) && (
-                <div className="flex justify-between text-xs text-gray-600">
+                <div className="flex flex-wrap justify-between gap-x-2 text-xs text-gray-600">
                   <span>{t('labels.discount')}</span>
-                  <span>-{formatAmount(item.discount)}</span>
+                  <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(`-${item.discount}`)}</bdi>
                 </div>
               )}
             </div>
@@ -163,23 +168,23 @@ export function ReceiptTemplate({
 
         {/* Totals */}
         <div className="text-xs">
-          <div className="flex justify-between">
+          <div className="flex flex-wrap justify-between gap-x-2">
             <span>{t('labels.subtotal')}:</span>
-            <span>{formatAmount(sale.subtotal)}</span>
+            <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.subtotal)}</bdi>
           </div>
           {isPositiveAmount(sale.discountAmount, currency) && (
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-2">
               <span>{t('labels.discount')}:</span>
-              <span>-{formatAmount(sale.discountAmount)}</span>
+              <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(`-${sale.discountAmount}`)}</bdi>
             </div>
           )}
-          <div className="flex justify-between">
+          <div className="flex flex-wrap justify-between gap-x-2">
             <span>{t('labels.tax')}:</span>
-            <span>{formatAmount(sale.taxAmount)}</span>
+            <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.taxAmount)}</bdi>
           </div>
-          <div className="flex justify-between font-bold text-sm mt-1 pt-1 border-t">
+          <div className="flex flex-wrap justify-between gap-x-2 font-bold text-sm mt-1 pt-1 border-t">
             <span>{t('labels.total')}:</span>
-            <span>{formatAmount(sale.total)}</span>
+            <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.total)}</bdi>
           </div>
         </div>
 
@@ -189,9 +194,9 @@ export function ReceiptTemplate({
         <div className="text-xs mb-2">
           <p className="font-medium mb-1">{t('labels.payment')}:</p>
           {sale.payments.map((payment) => (
-            <div key={payment.id} className="flex justify-between">
+            <div key={payment.id} className="flex flex-wrap justify-between gap-x-2">
               <span>{paymentMethodLabel(payment.method)}</span>
-              <span>{formatAmount(payment.amount)}</span>
+              <bdi dir="ltr" className="whitespace-nowrap ms-auto">{formatThermalAmount(payment.amount)}</bdi>
             </div>
           ))}
           {isPositiveAmount(sale.changeAmount, currency) && (

@@ -150,7 +150,7 @@ export function EstimateTemplate({
           {estimate.vehicle ? (
             <>
               <p className="font-medium">{estimate.vehicle.make} {estimate.vehicle.model}</p>
-              <p className="text-sm">{t('labels.plate')}: {estimate.vehicle.plateNumber}</p>
+              <p className="text-sm">{t('labels.plate')}: <bdi>{estimate.vehicle.plateNumber}</bdi></p>
               {estimate.vehicle.year && <p className="text-sm">{t('labels.year')}: {estimate.vehicle.year}</p>}
               {estimate.vehicle.color && <p className="text-sm">{t('labels.color')}: {estimate.vehicle.color}</p>}
               {estimate.vehicle.vin && <p className="text-sm">{t('labels.vin')}: {estimate.vehicle.vin}</p>}

@@ -128,6 +128,8 @@ interface Revision {
 
 interface InsuranceEstimate {
   id: string
+  branchTimeZone?: string | null
+  currencyCode?: string
   estimateNo: string
   estimateType: 'insurance' | 'direct'
   status: string
@@ -3574,6 +3576,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         documentType="estimate"
         title={printSnapshot?.title ?? ''}
         locale={printSnapshot?.locale}
+        branchTimeZone={estimate.branchTimeZone}
+        currencyCode={estimate.currencyCode}
       >
         <EstimateTemplate
           estimate={{
@@ -3624,7 +3628,6 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           }}
           settings={DEFAULT_PRINT_SETTINGS.estimate}
           businessName="Smart POS"
-          currencyCode={currency}
         />
       </PrintPreview>
 

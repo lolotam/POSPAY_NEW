@@ -1,3 +1,5 @@
+/** @jest-environment node */
+
 /**
  * The widths of the printed receipt (station 2.7, part 2.7h, task T080).
  *
@@ -7,13 +9,14 @@
  * direction keeps its own direction inside an Arabic document.
  */
 
-import type { ReactElement } from 'react'
-import { screen } from '@testing-library/react'
-import { renderWithIntl } from '@/test-utils/intl'
+import { chromium, type Browser } from 'playwright'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { IntlTestProvider } from '@/test-utils/intl'
 import { PrintFormattingProvider } from '@/components/print/print-formatting'
 import { capturePrintContext } from '@/lib/print/print-context'
 import { ReceiptTemplate } from '@/components/print/templates/ReceiptTemplate'
-import { DEFAULT_PRINT_SETTINGS, type PaperSize } from '@/lib/print/types'
+import { buildPrintStyles, buildStandaloneDocument } from '@/lib/print/print-executor'
+import { DEFAULT_PRINT_SETTINGS, PAPER_SIZES, type PaperSize } from '@/lib/print/types'
 
 /** The context of a printed receipt: the pattern, the clock and the zone of the tenant. */
 const CONTEXT = capturePrintContext({
@@ -44,7 +47,7 @@ const WIDE_SALE = {
   status: 'completed',
   createdAt: '2026-12-01T09:30:00.000Z',
   subtotal: '100000000000.000',
-  taxAmount: '0.000',
+  taxAmount: '0.500',
   discountAmount: '0.500',
   total: '99999999999.999',
   paidAmount: '100000000000.000',
@@ -56,7 +59,7 @@ const WIDE_SALE = {
       id: 'i1',
       quantity: 2,
       unitPrice: '99999999999.999',
-      totalPrice: '99999999999.999',
+      totalPrice: '9999999999999.999',
       discount: '0.000',
       item: { name: 'Engine oil 5W30', sku: 'OIL-5W30-AB' },
     },
@@ -74,15 +77,13 @@ const WIDE_SALE = {
 }
 
 /** A receipt on one of the three widths, inside a captured context. */
-function renderReceipt(
-  paperSize: PaperSize,
-  ui: ReactElement,
-  context = CONTEXT,
-  locale: 'en' | 'ar' = 'en'
-) {
-  return renderWithIntl(
-    <PrintFormattingProvider value={context}>{ui}</PrintFormattingProvider>,
-    { locale }
+function renderReceipt(paperSize: PaperSize, locale: 'en' | 'ar' = 'en') {
+  return renderToStaticMarkup(
+    <IntlTestProvider locale={locale}>
+      <PrintFormattingProvider value={locale === 'ar' ? ARABIC_CONTEXT : CONTEXT}>
+        <ReceiptTemplate sale={WIDE_SALE} settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }} businessName="Smart POS" />
+      </PrintFormattingProvider>
+    </IntlTestProvider>
   )
 }
 
@@ -90,62 +91,93 @@ const WIDTHS: PaperSize[] = ['thermal_58mm', 'thermal_80mm', 'a4']
 
 describe('the widths of the printed receipt (station 2.7h)', () => {
   it.each(WIDTHS)('groups the amounts of the %s receipt', (paperSize) => {
-    renderReceipt(
-      paperSize,
-      <ReceiptTemplate
-        sale={WIDE_SALE}
-        settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }}
-        businessName="Smart POS"
-      />
-    )
+    const html = renderReceipt(paperSize)
 
     // The maximum of the sale column (numeric(14,3)) and the larger synthetic
     // maximum of the presentation (numeric(16,3)).
-    expect(screen.getAllByText(/99,999,999,999\.999/).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/9,999,999,999,999\.999/).length).toBeGreaterThan(0)
+    expect(html).toContain('99,999,999,999.999')
+    expect(html).toContain('9,999,999,999,999.999')
   })
 
   it.each(WIDTHS)('keeps the sign of a refund on the %s receipt', (paperSize) => {
-    renderReceipt(
-      paperSize,
-      <ReceiptTemplate
-        sale={WIDE_SALE}
-        settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }}
-        businessName="Smart POS"
-      />
-    )
-
-    expect(screen.getByText(/-1,234\.500/)).toBeInTheDocument()
+    expect(renderReceipt(paperSize)).toContain('-1,234.500')
   })
 
   it.each(WIDTHS)('keeps the trailing zeros of an amount on the %s receipt', (paperSize) => {
-    renderReceipt(
-      paperSize,
-      <ReceiptTemplate
-        sale={WIDE_SALE}
-        settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }}
-        businessName="Smart POS"
-      />
-    )
-
     // The discount of the second line keeps its third decimal.
-    expect(screen.getAllByText(/0\.500/).length).toBeGreaterThan(0)
+    expect(renderReceipt(paperSize)).toContain('0.500')
   })
 
   it('keeps the direction of a mixed code in an Arabic receipt', () => {
-    const { container } = renderReceipt(
-      'a4',
-      <ReceiptTemplate
-        sale={WIDE_SALE}
-        settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }}
-        businessName="Smart POS"
-      />,
-      ARABIC_CONTEXT,
-      'ar'
-    )
-
-    const code = container.querySelector('bdi')
-    expect(code).not.toBeNull()
-    expect(code?.textContent).toContain('OIL-5W30-AB')
+    expect(renderReceipt('a4', 'ar')).toMatch(/<bdi[^>]*>OIL-5W30-AB<\/bdi>/)
   })
+})
+
+// Opt in with PRINT_LAYOUT_BROWSER=1 and run this file with Jest. No web server or database is used.
+const describeBrowser = process.env.PRINT_LAYOUT_BROWSER === '1' ? describe : describe.skip
+
+describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
+  let browser: Browser
+
+  beforeAll(async () => { browser = await chromium.launch() }, 30_000)
+  afterAll(async () => { await browser?.close() })
+
+  it.each([
+    ['thermal_58mm', 'ar'], ['thermal_58mm', 'en'],
+    ['thermal_80mm', 'ar'], ['thermal_80mm', 'en'],
+  ] as const)('fits every signed and fractional amount on %s in %s', async (paperSize, locale) => {
+    const page = await browser.newPage()
+    try {
+      const settings = { ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }
+      const { width, height } = PAPER_SIZES[paperSize]
+      const printableWidth = width - settings.margins.left - settings.margins.right
+      await page.emulateMedia({ media: 'print' })
+      await page.setContent(buildStandaloneDocument('Receipt', buildPrintStyles(settings, width, height), renderReceipt(paperSize, locale), locale))
+      // Chromium's DOM viewport is independent of the @page box.
+      await page.addStyleTag({ content: `body { width: ${printableWidth}mm }` })
+
+      const measured = await page.locator('body > .print-content > .print-content').evaluate((receipt) => {
+        const bounds = receipt.getBoundingClientRect()
+        const walker = document.createTreeWalker(receipt, NodeFilter.SHOW_TEXT)
+        const amounts = []
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          for (const match of (node.textContent ?? '').matchAll(/(?<![\d.,])-?\d[\d,]*\.\d{3}(?![\d.])/g)) {
+            const range = document.createRange()
+            range.setStart(node, match.index)
+            range.setEnd(node, match.index + match[0].length)
+            const rects = Array.from(range.getClientRects())
+            const fits = rects.length === 1 && rects.every(rect =>
+              rect.width > 0 && rect.left >= bounds.left - 0.5 && rect.right <= bounds.right + 0.5
+            )
+            let signAtStart = true
+            if (match[0].startsWith('-')) {
+              range.setEnd(node, match.index + 1)
+              const sign = range.getBoundingClientRect()
+              range.setEnd(node, match.index + 2)
+              range.setStart(node, match.index + 1)
+              const firstDigit = range.getBoundingClientRect()
+              signAtStart = sign.width > 0 && sign.right <= firstDigit.left + 0.5
+            }
+            amounts.push({ value: match[0], fits, signAtStart })
+          }
+        }
+        return {
+          width: bounds.width,
+          direction: getComputedStyle(receipt).direction,
+          overflow: receipt.scrollWidth - receipt.clientWidth,
+          amounts,
+        }
+      })
+      expect(measured.width).toBeCloseTo(printableWidth * 96 / 25.4, 1)
+      expect(measured.direction).toBe(locale === 'ar' ? 'rtl' : 'ltr')
+      expect(measured.overflow).toBeLessThanOrEqual(1)
+      expect(measured.amounts.map(amount => amount.value)).toEqual(expect.arrayContaining([
+        '99,999,999,999.999', '9,999,999,999,999.999', '-1,234.500', '0.500',
+      ]))
+      expect(measured.amounts.filter(amount => !amount.fits || !amount.signAtStart)).toEqual([])
+    } finally {
+      await page.close()
+    }
+  }, 15_000)
 })

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
+import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteEstimateAttachmentFiles } from '@/lib/utils/file-cleanup'
@@ -13,6 +13,7 @@ import { updateInsuranceEstimateSchema } from '@/lib/validation/schemas/insuranc
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // E12: Valid status transitions for estimates
 // Issue 10: Allow cancellation from more statuses
@@ -51,15 +52,16 @@ export async function GET(
       // location. A scoped person sees only the estimates of the stock
       // locations of their own branches; an estimate of another branch is
       // answered like an estimate that does not exist.
-      const conditions = [eq(insuranceEstimates.id, id)]
+      const tenantId = session.user.tenantId
+      const conditions = [eq(insuranceEstimates.id, id), eq(insuranceEstimates.tenantId, tenantId)]
       const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
       if (scoped) {
         conditions.push(inArray(
           insuranceEstimates.id,
           db.select({ id: insuranceEstimates.id })
             .from(insuranceEstimates)
-            .leftJoin(warehouses, eq(insuranceEstimates.warehouseId, warehouses.id))
-            .where(scoped)
+            .leftJoin(warehouses, and(eq(insuranceEstimates.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+            .where(and(scoped, eq(insuranceEstimates.tenantId, tenantId)))
         ))
       }
 
@@ -90,13 +92,22 @@ export async function GET(
         return NextResponse.json({ error: 'Insurance estimate not found' }, { status: 404 })
       }
 
+      const [branch] = estimate.warehouseId
+        ? await db.select({ timezone: branches.timezone })
+          .from(warehouses)
+          .innerJoin(branches, and(eq(warehouses.branchId, branches.id), eq(branches.tenantId, tenantId)))
+          .where(and(eq(warehouses.id, estimate.warehouseId), eq(warehouses.tenantId, tenantId)))
+        : []
+      const currencyCode = await getTenantCurrency(db, tenantId)
+      const printableEstimate = { ...estimate, branchTimeZone: branch?.timezone ?? null, currencyCode }
+
       // Enrich items with availableStock (computed from warehouseStock + reservations)
       const stockItemIds = estimate.items
         .filter(item => item.item && !Array.isArray(item.item) && item.item.trackStock && item.itemId)
         .map(item => item.itemId as string)
 
       if (stockItemIds.length === 0) {
-        return NextResponse.json(estimate)
+        return NextResponse.json(printableEstimate)
       }
 
       const warehouseId = estimate.warehouseId
@@ -243,7 +254,7 @@ export async function GET(
         } : item.item,
       }))
 
-      return NextResponse.json({ ...estimate, items: enrichedItems })
+      return NextResponse.json({ ...printableEstimate, items: enrichedItems })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable

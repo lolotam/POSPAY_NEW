@@ -99,12 +99,12 @@ export function PurchaseInvoiceTemplate({
   /**
    * The balance of the invoice.
    *
-   * The balance is the exact difference of the two stored amounts, at the
-   * minor unit of the currency (the money module, not a float), and the
-   * display is applied to that result afterwards. The rounded text of the
-   * total never becomes an input of the calculation.
+   * The payments route normalizes each stored amount to the currency's
+   * minor unit before subtracting. Apply the same order before display.
    */
-  const balanceDue = subMoney(purchase.total, purchase.paidAmount, currency)
+  const totalAmount = subMoney(purchase.total, '0', currency)
+  const paidAmount = subMoney(purchase.paidAmount, '0', currency)
+  const balanceDue = subMoney(totalAmount, paidAmount, currency)
   const hasBalance = compareMoney(balanceDue, '0', currency) > 0
 
   return (

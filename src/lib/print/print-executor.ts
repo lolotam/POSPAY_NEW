@@ -106,6 +106,7 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
     .text-2xl { font-size: 18px; }
 
     .mt-1 { margin-top: 4px; }
+    .ms-auto { margin-inline-start: auto; }
     .mt-2 { margin-top: 8px; }
     .mt-4 { margin-top: 16px; }
     .mt-8 { margin-top: 32px; }
@@ -137,10 +138,12 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
     .text-gray-600 { color: #4b5563; }
 
     .flex { display: flex; }
+    .flex-wrap { flex-wrap: wrap; }
     .justify-between { justify-content: space-between; }
     .justify-end { justify-content: end; }
     .items-center { align-items: center; }
     .gap-2 { gap: 8px; }
+    .gap-x-2 { column-gap: 8px; }
     .gap-4 { gap: 16px; }
     .gap-8 { gap: 32px; }
 
@@ -153,6 +156,7 @@ export function buildPrintStyles(settings: PrintSettings, width: number, height:
     .space-y-2 > * + * { margin-top: 8px; }
     .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .whitespace-pre-wrap { white-space: pre-wrap; }
+    .whitespace-nowrap { white-space: nowrap; }
 
     .no-print { display: none !important; }
 

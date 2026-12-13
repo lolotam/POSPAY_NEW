@@ -184,6 +184,8 @@ interface CostCenter {
 
 interface WorkOrder {
   id: string
+  branchTimeZone?: string | null
+  currencyCode?: string
   orderNo: string
   status: 'draft' | 'confirmed' | 'in_progress' | 'completed' | 'invoiced' | 'cancelled'
   priority: string
@@ -2694,6 +2696,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           documentType="work_order"
           title={printSnapshot?.title ?? ''}
           locale={printSnapshot?.locale}
+          branchTimeZone={workOrder.branchTimeZone}
+          currencyCode={workOrder.currencyCode}
         >
           <WorkOrderTemplate
             workOrder={{
@@ -2735,7 +2739,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               })),
               parts: workOrder.parts.map(p => ({
                 id: p.id,
-                quantity: parseInt(p.quantity),
+                quantity: p.quantity,
                 unitPrice: p.unitPrice,
                 totalPrice: p.total,
                 partName: null,
@@ -2744,7 +2748,6 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             }}
             settings={DEFAULT_PRINT_SETTINGS.work_order}
             businessName="Smart POS"
-            currencyCode={currency}
           />
         </PrintPreview>
       )}

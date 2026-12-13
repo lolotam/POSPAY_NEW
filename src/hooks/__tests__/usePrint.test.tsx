@@ -4,6 +4,8 @@
 
 import { quickPrint, usePrint } from '@/hooks/usePrint'
 import { executePrint } from '@/lib/print/print-executor'
+import { DEFAULT_PRINT_SETTINGS, PAPER_SIZES } from '@/lib/print/types'
+import type { PrintContext } from '@/lib/print/print-context'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { renderWithIntl } from '@/test-utils/intl'
 import { act, screen } from '@testing-library/react'
@@ -169,7 +171,7 @@ describe('the captured context of a printed document', () => {
     )
   })
 
-  it('captures the language before the direct print waits for the settings', async () => {
+  it('renders with the captured context and prints on the freshly loaded paper size', async () => {
     let resolveFetch: ((value: unknown) => void) | null = null
     global.fetch = jest.fn(
       () =>
@@ -178,11 +180,13 @@ describe('the captured context of a printed document', () => {
         })
     ) as unknown as typeof fetch
 
+    const getContent = jest.fn((context?: PrintContext) => `<p>${context?.locale}|${context?.currency}|${context?.timeZone}</p>`)
+
     function Probe() {
       const { printDirect } = usePrint({
         documentType: 'receipt',
         title: 'Receipt SAL-1',
-        getContent: () => '<p>content</p>',
+        getContent,
       })
 
       return (
@@ -192,7 +196,7 @@ describe('the captured context of a printed document', () => {
       )
     }
 
-    renderWithIntl(<Probe />, { locale: 'ar' })
+    renderWithIntl(<CompanyContextProvider value={COMPANY}><Probe /></CompanyContextProvider>, { locale: 'ar' })
 
     await act(async () => {
       screen.getByText('print').click()
@@ -200,7 +204,7 @@ describe('the captured context of a printed document', () => {
 
     // The page changes its language while the settings are still loading.
     document.documentElement.setAttribute('lang', 'en')
-    resolveFetch!({ ok: true, json: async () => ({}) })
+    resolveFetch!({ ok: true, json: async () => ({ receipt: { ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'thermal_58mm' } }) })
 
     await act(async () => {
       await Promise.resolve()
@@ -208,7 +212,9 @@ describe('the captured context of a printed document', () => {
 
     expect(mockExecutePrint).toHaveBeenCalledTimes(1)
     expect(mockExecutePrint.mock.calls[0][0]).toBe('Receipt SAL-1')
-    expect(mockExecutePrint.mock.calls[0][2]).toBe('<p>content</p>')
+    expect(mockExecutePrint.mock.calls[0][1]).toContain(`size: 58mm ${PAPER_SIZES.thermal_58mm.height}mm`)
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ locale: 'ar', currency: 'KWD', timeZone: 'Asia/Kuwait' }))
+    expect(mockExecutePrint.mock.calls[0][2]).toBe('<p>ar|KWD|Asia/Kuwait</p>')
     expect(mockExecutePrint.mock.calls[0][3]).toBe('ar')
   })
 })
