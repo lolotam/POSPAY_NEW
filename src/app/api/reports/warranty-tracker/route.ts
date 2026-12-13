@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { mulDivMoney, sumMoney } from '@/lib/money'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 export async function GET(request: NextRequest) {
   try {
@@ -88,7 +89,7 @@ export async function GET(request: NextRequest) {
         // Money.
         price: moneyNumber(Number(r.price) || 0, currency),
         status: r.status,
-        createdAt: r.createdAt,
+        createdAt: utcTimestampToIso(r.createdAt),
         invoiceNo: r.invoiceNo,
         customerName: r.customerName || 'Walk-in',
         vehicleInfo: [r.vehicleYear, r.vehicleMake, r.vehicleModel].filter(Boolean).join(' '),

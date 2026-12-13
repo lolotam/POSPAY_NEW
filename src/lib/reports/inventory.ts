@@ -6,6 +6,7 @@ import { items, warehouseStock, warehouses, stockMovements, purchases, sales, sa
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -254,7 +255,7 @@ export async function getPurchaseBySupplier(
     orderCount: row.orderCount,
     totalAmount: moneyNumber(row.totalAmount, currency),
     outstanding: moneyNumber(row.outstanding, currency),
-    lastPurchaseDate: row.lastPurchaseDate,
+    lastPurchaseDate: utcTimestampToIso(row.lastPurchaseDate),
   }))
 }
 

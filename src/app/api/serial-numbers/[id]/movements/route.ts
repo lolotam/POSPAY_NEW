@@ -10,6 +10,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { serialNumberMovementsListSchema } from '@/lib/validation/schemas/items'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 // GET - Paginated movement history for a serial number
 export async function GET(
@@ -84,7 +85,7 @@ export async function GET(
       `)
 
       return NextResponse.json({
-        data: data.rows,
+        data: data.rows.map((row) => ({ ...row, createdAt: utcTimestampToIso(row.createdAt) })),
         pagination: {
           page,
           pageSize,

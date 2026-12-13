@@ -1804,7 +1804,7 @@ Working tree on `feat/i18n-2-7j`, based on `8f257e2147d4b8322d3fe4b9d535bf191c2d
 | T103 | Pending orchestrator execution. Commands and fixture contract below. |
 | T104 | Reviewed the priority components and migrated the daily summary and ledger controls below. The station-wide individual component and browser audit remains open. |
 | T105 | Reran ten focused PGlite files and added a two-tenant regression for the ledger route. The confirmed paths and remaining coverage gaps are below. |
-| T106 | Zero 2.7j diff for `src/lib/db/schema.ts`, `drizzle/` and `drizzle/meta/_journal.json`. The branch base already includes salon migration 0160. |
+| T106 | 2.7j changes 26 Drizzle relation definitions in `src/lib/db/schema.ts` to composite `(tenantId, id)` references. All 11 target tables already have `tenantId NOT NULL`. The changes affect relations only, so no migration is needed. `drizzle/` and `drizzle/meta/_journal.json` have zero branch diff. The branch base already includes salon migration 0160. |
 | T107 | TypeScript passed with `node node_modules/typescript/bin/tsc --noEmit --incremental false -p .`. |
 | T108 | ESLint passed with zero warnings or errors on changed and new code under the owner's scope. |
 | T109 | `node scripts/validate-migration-numbers.js` passed for all 161 migration files, 0000 through 0160. |
@@ -1860,7 +1860,7 @@ PM3 remains covered by [STATION-2.7-PM3-EXCEPTION-01](#t025--the-pm3-boundary). 
 | T103 | Pending orchestrator execution. Use the commands and fixture contract below. |
 | T104 | [Component and path audit](STATION_2_7_DELIVERY_AUDIT.md) records 155 named JSX declarations. Timeline uses existing SDK-backed Button and Input wrappers, and its 13 tests pass. Native interactive constituents are identified for review. Remaining work includes Pagination page-size select, EditableGrid select/link contracts, constituent controls across the indexed screens, and individual props, refs, keyboard, name and focus evidence. |
 | T105 | The [tenant-path audit](STATION_2_7_DELIVERY_AUDIT.md#t105--changed-backend-source-and-tenant-predicate-trace) indexes 43 paths with wrapper and predicate evidence. The stock-movement PGlite regression found an ID-only item join and now passes with a tenant-qualified join. The report still uses tenant presentation context when a single branch is selected. The PM5 multi-branch, reversed-order, single-branch and invalid-zone cases from T056/T058 remain open. The indexed purchase and purchase-order child reads, sales-order/work-order and recipe child reads, and other flagged filters need explicit tenant predicate and two-tenant caller verification. Some filters run after parent authorization. |
-| T106, T109 | Zero diff in schema and migration paths. Migration numbering validation passed for 0000–0160. |
+| T106, T109 | See T106 above for the branch's relation changes. Migration paths have zero branch diff. Migration numbering validation passed for 0000–0160. |
 | T107–T110 | TypeScript passed. ESLint inspected all 52 changed code files with zero errors or warnings. The targeted Jest continuation passed 206 tests in 19 files, one file per Jest invocation. The full suite is still due under T110. |
 | T111–T115, T117 | Pending complete audit, browser evidence and full gate, then independent review, publication and post-merge verification as applicable. |
 
@@ -1880,7 +1880,7 @@ The delivery register flags 303 live JSX display expressions for policy review, 
 | T103 | Left open for the orchestrator. The commands and seed contract are below. |
 | T104 | Page-size and grid select now use SDK controls and retain existing callbacks, values, labels and focus contracts. The grid LinkField already uses the SDK Combobox. Also migrated the stock report and serial filters and the estimate part input. Remaining work is constituent-level review and browser verification for the additional components in the [audit](STATION_2_7_DELIVERY_AUDIT.md). |
 | T105 | Actual PGlite handlers cover the new stock-movement PM5 behavior, sale/daily-summary branch metadata and five detail routes with explicit tenant predicates. The report discards a stale result even if a branch switch happens after a report date is cleared. The layout and workspace settings loaders were rerun against their query assertions. Remaining work covers flagged ID-only mutation queries, delegated write helpers and one-to-one relations, plus broader aggregate report coverage. |
-| T106 / T109 | Zero schema and migration diff. Migration numbering passed for 161 files, `0000` through `0160`. |
+| T106 / T109 | See T106 above for the branch's relation changes. Migration paths have zero branch diff. Migration numbering passed for 161 files, `0000` through `0160`. |
 | T107 | `node node_modules/typescript/bin/tsc --noEmit --incremental false -p .` passed after the final code change. |
 | T108 | ESLint checked 82 changed code files relative to the integration base, with zero errors. The pre-existing POS checkout-recovery effect still emits one `react-hooks/exhaustive-deps` warning for `t`. |
 | T110 / T111 | 314 targeted Jest tests passed in 28 files, using `--ci --maxWorkers=2 --runTestsByPath` with one file per invocation. Full Jest, complete fixture/browser evidence and the complete T098/T104/T105 audits remain prerequisites for delivery verification. |

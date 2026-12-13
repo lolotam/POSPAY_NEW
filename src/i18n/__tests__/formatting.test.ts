@@ -6,6 +6,7 @@
  * invalid-value contract and the validated time zone precedence of PM5.
  */
 import { getLocale } from 'next-intl/server'
+import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 import type { AppLocale } from '../config'
 import {
   createFormatting,
@@ -106,6 +107,15 @@ describe('the Gregorian civil date', () => {
 })
 
 describe('the strict instant', () => {
+  it('formats a zone-less PostgreSQL timestamp after UTC serialization', () => {
+    const timestamp = utcTimestampToIso('2026-12-01 22:00:00.123456')
+    const formatting = createFormatting(context({ timeFormat: '24h' }))
+
+    expect(timestamp).toBe('2026-12-01T22:00:00.123Z')
+    expect(formatting.formatCivilDate(timestamp)).toBe('02/12/2026')
+    expect(formatting.formatInstant(timestamp)).toBe('02/12/2026 01:00')
+  })
+
   it('refuses an instant without a zone', () => {
     expect(createFormatting(context()).formatInstant('2026-01-01T21:05:00')).toBe('-')
   })

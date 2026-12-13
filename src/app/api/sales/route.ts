@@ -2326,7 +2326,7 @@ export async function POST(request: NextRequest) {
                 ? await tx
                     .select({ id: items.id, isGiftCard: items.isGiftCard })
                     .from(items)
-                    .where(inArray(items.id, originalItemIds))
+                    .where(and(inArray(items.id, originalItemIds), eq(items.tenantId, session.user.tenantId)))
                 : []
               const originalGiftCardItemIds = new Set(
                 originalGiftCards.filter((row) => row.isGiftCard).map((row) => row.id),
@@ -3274,7 +3274,7 @@ export async function POST(request: NextRequest) {
               await tx
                 .select({ id: items.id })
                 .from(items)
-                .where(eq(items.id, cartItem.itemId))
+                .where(and(eq(items.id, cartItem.itemId), eq(items.tenantId, session.user.tenantId)))
                 .for('update')
             }
 
