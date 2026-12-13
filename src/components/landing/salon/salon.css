@@ -135,7 +135,7 @@
 .lp-root .lp-salon-hero__inner {
   position: relative;
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin-inline: auto;
   padding: clamp(104px, 11vw, 152px) clamp(18px, 4.5vw, 84px) clamp(72px, 8vw, 116px);
   display: grid;
@@ -241,7 +241,7 @@
 
 .lp-root .lp-salon-wrap {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin-inline: auto;
 }
 

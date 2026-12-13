@@ -106,7 +106,7 @@
 
 .lp-band > .lp-inner {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin-inline: auto;
 }
 
@@ -371,7 +371,7 @@
 
 .lp-nav__inner {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin-inline: auto;
   padding-inline: clamp(18px, 4.5vw, 84px);
   display: flex;
@@ -1761,7 +1761,7 @@
 
 .lp-footer__inner {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin-inline: auto;
   display: grid;
   gap: 32px;
@@ -1831,7 +1831,7 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin-inline: auto;
   margin-block-start: 32px;
   padding-block-start: 20px;
