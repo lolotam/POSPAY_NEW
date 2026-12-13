@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRealtimeData } from '@/hooks'
-import { useFormatting } from '@/hooks/useFormatting'
+import { useListReferenceTime } from '@/hooks/useListReferenceTime'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import {
@@ -51,12 +51,10 @@ export function NotificationDropdown() {
   const router = useRouter()
   const t = useTranslations('account')
   const relativeTime = useRelativeTime()
-  // The moment the distances of the list are measured from (station 2.7).
-  // The clock of the screen is shared by every row of the list.
-  const formatting = useFormatting()
-  const now = formatting.context.referenceTime
   const [isOpen, setIsOpen] = useState(false)
   const [notifications, setNotifications] = useState<Notification[]>([])
+  // Every row shares the screen clock until the list loads (station 2.7).
+  const now = useListReferenceTime(notifications)
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
