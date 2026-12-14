@@ -1,9 +1,9 @@
 /** @jest-environment node */
 
 /**
- * POSPAY #6b, round 2 (item 11): the migration that adds the version of the
- * sessions is 0165, it follows 0164_sales_tip_amount, and its snapshot carries
- * the column of the tip of 0164, which has no snapshot of its own.
+ * POSPAY #6b: the migration that adds the version of the sessions is 0167 (its
+ * number follows merge order), it is the last entry of the journal, and its
+ * snapshot builds on the snapshot before it, which carries the tip of 0164.
  */
 
 import fs from 'node:fs'
@@ -15,33 +15,36 @@ const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'u
 const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
   entries: Array<{ idx: number; tag: string; when: number }>
 }
-const snapshot = JSON.parse(read('drizzle/meta/0165_snapshot.json')) as {
+const snapshot = JSON.parse(read('drizzle/meta/0167_snapshot.json')) as {
   id: string
   prevId: string
   tables: Record<string, { columns: Record<string, Record<string, unknown>> }>
 }
 const schemaSource = read('src/lib/db/schema.ts')
+// The numbers this migration had before it was renumbered by merge order.
+const OLD_TAGS = ['0164_users_session_version', '0165_users_session_version']
 
-describe('the migration that adds the version of the sessions (0165)', () => {
-  it('is the last entry of the journal, right after the tip of the sales', () => {
+describe('the migration that adds the version of the sessions (0167)', () => {
+  it('is the last entry of the journal', () => {
     const entries = journal.entries
     const last = entries[entries.length - 1]
     const before = entries[entries.length - 2]
 
-    expect(last.idx).toBe(165)
-    expect(last.tag).toBe('0165_users_session_version')
-    expect(before.idx).toBe(164)
-    expect(before.tag).toBe('0164_sales_tip_amount')
+    expect(last.idx).toBe(167)
+    expect(last.tag).toBe('0167_users_session_version')
+    expect(before.idx).toBeLessThan(last.idx)
     expect(last.when).toBeGreaterThan(before.when)
 
-    expect(entries.filter((entry) => entry.tag === '0164_users_session_version')).toEqual([])
-    expect(fs.existsSync(path.join(root, 'drizzle/0165_users_session_version.sql'))).toBe(true)
-    expect(fs.existsSync(path.join(root, 'drizzle/0164_users_session_version.sql'))).toBe(false)
+    for (const old of OLD_TAGS) {
+      expect(entries.filter((entry) => entry.tag === old)).toEqual([])
+      expect(fs.existsSync(path.join(root, `drizzle/${old}.sql`))).toBe(false)
+    }
+    expect(fs.existsSync(path.join(root, 'drizzle/0167_users_session_version.sql'))).toBe(true)
   })
 
   it('is not named with the old number anywhere in the project', () => {
     const offenders: string[] = []
-    // This file names the old number to look for it: it is not a reference to it.
+    // This file names the old numbers to look for them: it is not a reference to it.
     const self = path.relative(root, __filename).replace(/\\/g, '/')
 
     const walk = (dir: string) => {
@@ -54,7 +57,8 @@ describe('the migration that adds the version of the sessions (0165)', () => {
         }
         if (!/\.(ts|tsx|js|mjs|cjs|json|md|sql|yml|yaml)$/.test(entry.name)) continue
         if (path.relative(root, full).replace(/\\/g, '/') === self) continue
-        if (fs.readFileSync(full, 'utf8').includes('0164_users_session_version')) {
+        const text = fs.readFileSync(full, 'utf8')
+        if (OLD_TAGS.some((old) => text.includes(old))) {
           offenders.push(path.relative(root, full))
         }
       }
@@ -94,7 +98,7 @@ describe('the migration that adds the version of the sessions (0165)', () => {
       .map((name) => /^(\d+)_snapshot\.json$/.exec(name))
       .filter((match): match is RegExpExecArray => match !== null)
       .map((match) => Number(match[1]))
-      .filter((number) => number < 165)
+      .filter((number) => number < 167)
       .sort((a, b) => b - a)
 
     expect(numbers.length).toBeGreaterThan(0)
