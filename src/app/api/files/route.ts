@@ -20,6 +20,7 @@ import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { lockRowForReuse } from '@/lib/files/reuse-lock'
 
 // GET list files with filters
 export async function GET(request: NextRequest) {
@@ -215,12 +216,14 @@ export async function POST(request: NextRequest) {
       requireCompanyScreen(scopeOf(session))
 
       // Check dedup within tenant
-      const existing = await db.query.files.findFirst({
+      // The candidate is locked before its object is reused (#243 review,
+      // P1): a candidate that is gone or held is not reused.
+      const existing = await lockRowForReuse(db, await db.query.files.findFirst({
         where: and(
           eq(files.contentHash, contentHash),
           eq(files.isFolder, false),
         ),
-      })
+      }), session.user.tenantId)
 
       let fileUrl: string
       let fileSize: number

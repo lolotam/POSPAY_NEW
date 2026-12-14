@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { files, fileVersions } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
+import { and, eq, desc } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateFile, storeFile, computeFileHash, generateThumbnail } from '@/lib/files'
 import { logFileAudit, getRequestMeta } from '@/lib/files'
@@ -161,9 +161,17 @@ export async function POST(
       const { id } = paramsParsed.data
 
       // Get the original file
-      const originalFile = await db.query.files.findFirst({
-        where: eq(files.id, id),
-      })
+      // The row is locked before its object is archived on a version (#243
+      // review, P1): the version names the object the row carried, so the
+      // removal of the row waits for this commit and its reference scan sees
+      // the version. The row is rewritten below in any case. FOR NO KEY
+      // UPDATE, not FOR UPDATE: the audit of the version writes its row on
+      // another connection before this commit, and the check of its foreign
+      // key to this row takes FOR KEY SHARE, which FOR UPDATE would block.
+      const [originalFile] = await db.select().from(files)
+        .where(and(eq(files.id, id), eq(files.tenantId, session.user.tenantId)))
+        .for('no key update')
+        .limit(1)
 
       if (!originalFile) {
         return NextResponse.json({ error: 'File not found' }, { status: 404 })

@@ -2,17 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission, Permission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import {
-  files,
-  fileVersions,
-  inspectionPhotos,
-  vehicleDocuments,
-  insuranceEstimateAttachments,
-} from '@/lib/db/schema'
-import { eq, and, inArray, ne, or } from 'drizzle-orm'
+import { files } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import type { EntityType } from '@/lib/websocket/events'
-import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
+import { validateFile, storeFile, computeFileHash } from '@/lib/files'
 import { invalidateStorageCache, requireQuota } from '@/lib/db/storage-quota'
 import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { requireCompanyScreen, scopeOf, type BranchScope } from '@/lib/branches/scope'
@@ -20,10 +14,13 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
-import { objectUrlsOfRow, storedUrlsOfKey } from '@/lib/files/attachment-refcount'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
+import { objectUrlsOfRow } from '@/lib/files/attachment-refcount'
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { lockRowForReuse } from '@/lib/files/reuse-lock'
 
 /**
  * What the validator of the parent answers.
@@ -266,9 +263,10 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         }
 
         // Check for existing file with same hash for reuse
-        const existingFile = await db.query.files.findFirst({
+        // The candidate is locked before its object is reused (#243 review, P1).
+        const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
           where: eq(files.contentHash, contentHash),
-        })
+        }), session.user.tenantId)
 
         // Station 1.9c.iv, R-A3: an attachment of a branch document is stored
         // under the `private/` prefix of the bucket, so the object behind the
@@ -363,7 +361,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
       if (!attachmentId) return NextResponse.json({ error: 'Attachment ID required' }, { status: 400 })
 
-      return await withTenant(session, async (db) => {
+      const releasedUrls: string[] = []
+      const response = await withTenant(session, async (db) => {
         // B15: the parent is checked before the attachment is read and before
         // any write, so a refusal leaves nothing behind.
         const scope = scopeOf(session)
@@ -380,53 +379,17 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 })
 
+        // A private object cannot be removed without the private bucket: refused
+        // (503) before the row goes.
+        assertPrivateStorageForUrls([attachment.fileUrl, attachment.privateFileUrl])
+
         await db.delete(files).where(eq(files.id, attachmentId))
 
-        // Station 1.9c.iv (review round 2, finding 7): an object is deleted
-        // per STORAGE KEY and not per content hash. The same bytes may live
-        // twice — a public object and its private copy — so a row that shares
-        // the hash of this one does not share its object: counting by hash
-        // leaves the object of this row orphaned, and would delete an object
-        // another row still needs when the two rows point at different keys.
-        //
-        // The junction row of a photo keeps the url of the object after the
-        // files row is gone (its `file_id` is set to NULL), and a saved version
-        // keeps the url of its own object, so both are counted as references.
-        // A vehicle document and a legacy estimate attachment may point at the
-        // same object as well.
-        for (const object of objectUrlsOfRow(attachment)) {
-          const urls = storedUrlsOfKey(object.key)
-          const otherRow = await db.query.files.findFirst({
-            where: and(
-              ne(files.id, attachmentId),
-              or(inArray(files.fileUrl, urls), inArray(files.privateFileUrl, urls)),
-            ),
-            columns: { id: true },
-          })
-          const otherVersion = await db.query.fileVersions.findFirst({
-            where: inArray(fileVersions.fileUrl, urls),
-            columns: { id: true },
-          })
-          const otherPhoto = await db.query.inspectionPhotos.findFirst({
-            where: or(
-              inArray(inspectionPhotos.photoUrl, urls),
-              inArray(inspectionPhotos.privatePhotoUrl, urls),
-            ),
-            columns: { id: true },
-          })
-          const otherDocument = await db.query.vehicleDocuments.findFirst({
-            where: inArray(vehicleDocuments.fileUrl, urls),
-            columns: { id: true },
-          })
-          const otherEstimateAttachment = await db.query.insuranceEstimateAttachments.findFirst({
-            where: inArray(insuranceEstimateAttachments.filePath, urls),
-            columns: { id: true },
-          })
-
-          if (!otherRow && !otherVersion && !otherPhoto && !otherDocument && !otherEstimateAttachment) {
-            await deleteStoredFile(object.url, session.user.tenantSlug)
-          }
-        }
+        // The objects go after the commit, through the reference scan of the
+        // company (every table that can name a key, diagram views, items and
+        // the logo included): removing them here lost an object when the
+        // transaction rolled back after it (PR #245 round 4).
+        for (const object of objectUrlsOfRow(attachment)) releasedUrls.push(object.url)
 
         // The event carries the branch of the parent, so the listeners of that
         // branch see the attachment (B16).
@@ -437,6 +400,12 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
 
         return NextResponse.json({ success: true })
       })
+
+      for (const url of releasedUrls) {
+        await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, `${options.entityType}.attachment_delete`).catch(() => {})
+      }
+
+      return response
     } catch (error) {
       const refusal = hierarchyErrorResponse(error)
       if (refusal) return refusal

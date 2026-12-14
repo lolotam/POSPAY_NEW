@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { vehicleTypes, vehicleTypeDiagramViews, files } from '@/lib/db/schema'
-import { eq, and, or, isNull } from 'drizzle-orm'
+import { eq, and, or, isNull, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
+import { validateFile, storeFile, computeFileHash } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
@@ -15,6 +15,8 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { lockRowForReuse } from '@/lib/files/reuse-lock'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 
 // GET diagram for a vehicle type
 export async function GET(
@@ -83,7 +85,13 @@ export async function POST(
     const permError = requirePermission(session, 'manageVehicleTypes')
     if (permError) return permError
 
-    return await withTenant(session, async (db) => {
+    // The objects of the replaced diagram rows. They are released after the
+    // commit, through the reference scan: a re-upload of the same image names
+    // the same object in its new row, and the scan keeps it. Removing them in
+    // the transaction deleted the object the new row then pointed at.
+    const releasedUrls = new Set<string>()
+
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before the body is read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -147,9 +155,15 @@ export async function POST(
       }
 
       // Check dedup
-      const existingFile = await db.query.files.findFirst({
+      // Two uploads of the diagram of one vehicle type run one after the
+      // other: both would lock the old row FOR SHARE and then wait on each
+      // other to delete it (#245 review, P2).
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'vehicle-type-diagram:' + id.toLowerCase()}, 0))`)
+
+      // The candidate is locked before its object is reused (#243 review, P1).
+      const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
         where: eq(files.contentHash, contentHash),
-      })
+      }), session.user.tenantId)
 
       let fileUrl: string
 
@@ -180,13 +194,8 @@ export async function POST(
 
       for (const old of oldFiles) {
         await db.delete(files).where(eq(files.id, old.id))
-        if (old.contentHash) {
-          const otherRef = await db.query.files.findFirst({
-            where: eq(files.contentHash, old.contentHash),
-          })
-          if (!otherRef) {
-            await deleteStoredFile(old.fileUrl, session.user.tenantSlug)
-          }
+        for (const url of [old.fileUrl, old.thumbnailUrl, old.privateFileUrl]) {
+          if (url) releasedUrls.add(url)
         }
       }
 
@@ -243,6 +252,12 @@ export async function POST(
         imageHeight,
       })
     })
+
+    for (const url of releasedUrls) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'vehicle_types.diagram_replace').catch(() => {})
+    }
+
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -265,7 +280,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session, async (db) => {
+    const deleteReleased = new Set<string>()
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -308,15 +324,13 @@ export async function DELETE(
         ),
       })
 
+      // The objects are released after the commit, through the reference scan
+      // (#245 review round 3, P1): a removal inside the transaction lost the
+      // object of a row that an abort (a detected deadlock) put back.
       for (const f of diagramFiles) {
         await db.delete(files).where(eq(files.id, f.id))
-        if (f.contentHash) {
-          const otherRef = await db.query.files.findFirst({
-            where: eq(files.contentHash, f.contentHash),
-          })
-          if (!otherRef) {
-            await deleteStoredFile(f.fileUrl, session.user.tenantSlug)
-          }
+        for (const url of [f.fileUrl, f.thumbnailUrl, f.privateFileUrl]) {
+          if (url) deleteReleased.add(url)
         }
       }
 
@@ -332,6 +346,10 @@ export async function DELETE(
 
       return NextResponse.json({ success: true })
     })
+    for (const url of deleteReleased) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'vehicle_types.diagram_delete').catch(() => {})
+    }
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
