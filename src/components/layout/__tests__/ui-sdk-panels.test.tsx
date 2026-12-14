@@ -365,12 +365,51 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
     ['en', 'MacIntel', 'Search... (⌘K)'],
     ['ar', 'MacIntel', 'بحث... (⌘K)'],
   ] as const)('uses the %s placeholder for %s', (locale, platform, placeholder) => {
-    const platformGetter = jest.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
+    // A desktop with a mouse; the platform is read from the user agent.
+    const userAgent = platform === 'MacIntel'
+      ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15'
+      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'
+    const agentGetter = jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('pointer: fine'),
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })) as typeof window.matchMedia
     try {
       renderWithIntl(<GlobalSearch />, { locale })
       expect(screen.getByRole('combobox')).toHaveAttribute('placeholder', placeholder)
     } finally {
-      platformGetter.mockRestore()
+      agentGetter.mockRestore()
+      window.matchMedia = originalMatchMedia
+    }
+  })
+
+  it.each([
+    ['en', 'Search...'],
+    ['ar', 'بحث...'],
+  ] as const)('uses the %s placeholder without a shortcut on a touch device', (locale, placeholder) => {
+    const originalMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })) as typeof window.matchMedia
+    try {
+      renderWithIntl(<GlobalSearch />, { locale })
+      expect(screen.getByRole('combobox')).toHaveAttribute('placeholder', placeholder)
+    } finally {
+      window.matchMedia = originalMatchMedia
     }
   })
 

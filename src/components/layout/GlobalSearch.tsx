@@ -84,8 +84,37 @@ interface GlobalSearchProps {
   labels?: { placeholder?: string; search?: string; clear?: string }
 }
 
-const subscribeToPlatform = () => () => {}
-const getSearchShortcut = () => /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
+/**
+ * The hint of the shortcut shows on a device with a fine pointer that can
+ * hover (a mouse or a trackpad), the usual sign of a desktop with a keyboard.
+ * A phone or a tablet without one shows no hint. A tablet with a keyboard but
+ * no pointer still has the shortcut itself; only the hint is left out.
+ */
+const KEYBOARD_DEVICE = '(hover: hover) and (pointer: fine)'
+
+const subscribeToPlatform = (onChange: () => void) => {
+  if (typeof window.matchMedia !== 'function') return () => {}
+  const query = window.matchMedia(KEYBOARD_DEVICE)
+  // Safari before 14 has only the old listener methods of MediaQueryList.
+  if (typeof query.addEventListener === 'function') {
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }
+  query.addListener(onChange)
+  return () => query.removeListener(onChange)
+}
+
+/** The platform of the browser, without the deprecated navigator.platform. */
+function browserPlatform(): string {
+  const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData
+  return data?.platform || navigator.userAgent
+}
+
+/** The hint of the shortcut, or '' on a device that cannot type it. */
+const getSearchShortcut = () => {
+  if (typeof window.matchMedia !== 'function' || !window.matchMedia(KEYBOARD_DEVICE).matches) return ''
+  return /Mac/i.test(browserPlatform()) ? '⌘K' : 'Ctrl+K'
+}
 
 export function GlobalSearch({
   inputRef,
@@ -245,7 +274,7 @@ export function GlobalSearch({
         <AutocompleteInput
           ref={fieldRef}
           type="text"
-          placeholder={labels?.placeholder ?? t('search.placeholder', { shortcut })}
+          placeholder={labels?.placeholder ?? (shortcut ? t('search.placeholder', { shortcut }) : t('search.placeholderTouch'))}
           aria-label={labels?.search ?? t('search.label')}
           onFocus={() => setPanelOpen(true)}
           className={cn(

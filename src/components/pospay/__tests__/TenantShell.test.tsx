@@ -95,6 +95,8 @@ function createMatchMediaController(initial: ViewportState) {
   const matchesForQuery = (query: string) => {
     if (query.includes('768px')) return state.md
     if (query.includes('1280px')) return state.xl
+    // The shell runs on a desktop with a mouse: the search shows its shortcut.
+    if (query.includes('pointer: fine')) return true
     return false
   }
 

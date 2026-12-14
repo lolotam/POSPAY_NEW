@@ -17,6 +17,7 @@
   },
   "search": {
     "placeholder": "Search... ({shortcut})",
+    "placeholderTouch": "Search...",
     "label": "Search",
     "clear": "Clear search",
     "searching": "Searching...",
