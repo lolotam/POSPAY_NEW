@@ -84,13 +84,18 @@ export type BuiltinReasonKey =
  * The caption key of a stored reason, when the reason is one of the built-in
  * ones. A reason the tenant typed keeps its own text: it is not a caption
  * this product knows.
+ *
+ * With a set, only the reasons that kind of document offers are known, so a
+ * stock transfer never translates a reason of another kind (QA #226).
  */
 export function builtinReasonKey(
   value: string | null | undefined,
+  set?: BuiltinReasonSet,
 ): BuiltinReasonKey | null {
   if (!value) return null
-  for (const reason of Object.values(BUILTIN_REASONS)) {
-    if (reason.value === value) return reason.key
+  const names = set ? BUILTIN_REASON_SETS[set] : (Object.keys(BUILTIN_REASONS) as Array<keyof typeof BUILTIN_REASONS>)
+  for (const name of names) {
+    if (BUILTIN_REASONS[name].value === value) return BUILTIN_REASONS[name].key
   }
   return null
 }
