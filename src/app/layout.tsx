@@ -9,8 +9,7 @@ import {
   RESERVED_SUBDOMAINS,
   buildThemeBootScript,
   resolveBaseDomain,
-  resolveServerThemeAttribute,
-  PATHNAME_REQUEST_HEADER,
+  THEME_REQUEST_HEADER,
 } from "@/lib/navigation/product-theme"
 import { headers } from "next/headers"
 import "./globals.css"
@@ -101,10 +100,7 @@ export default async function RootLayout({
   // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
   // as reconcilers.
   const requestHeaders = await headers()
-  const dataTheme = resolveServerThemeAttribute({
-    host: requestHeaders.get('x-forwarded-host') || requestHeaders.get('host') || '',
-    pathname: requestHeaders.get(PATHNAME_REQUEST_HEADER) || '',
-  })
+  const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
 
   return (
     <html lang="en" className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>

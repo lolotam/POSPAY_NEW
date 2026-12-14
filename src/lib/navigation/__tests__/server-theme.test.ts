@@ -3,10 +3,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { NextRequest } from 'next/server'
-import { PATHNAME_REQUEST_HEADER, resolveServerThemeAttribute } from '../product-theme'
+import { THEME_REQUEST_HEADER, resolveServerThemeAttribute } from '../product-theme'
 
 jest.mock('@/lib/edge-db', () => ({
-  edgeDb: { getTenantBySlug: jest.fn(async () => null) },
+  edgeDb: { getTenantBySlug: jest.fn(async () => ({ slug: 'demo' })) },
 }))
 
 // UI-FONT-SHELL: the font and the link reset hang on `html[data-theme="pospay"]`.
@@ -52,7 +52,7 @@ describe('every <html> ships the product scope', () => {
     for (const file of files) {
       const source = fs.readFileSync(file, 'utf8')
       const tag = source.match(/<html[\s\S]*?>/)?.[0] ?? ''
-      expect({ file: path.basename(file), hasDataTheme: tag.includes('data-theme') }).toEqual({
+      expect({ file: path.basename(file), hasDataTheme: /data-theme=[{"]/.test(tag) }).toEqual({
         file: path.basename(file),
         hasDataTheme: true,
       })
@@ -60,13 +60,30 @@ describe('every <html> ships the product scope', () => {
   })
 })
 
-describe('middleware forwards the path to the server components', () => {
-  it('sets the override headers for a product page', async () => {
+describe('middleware forwards the theme decision to the server components', () => {
+  async function decide(url: string): Promise<{ value: string | null; listed: boolean }> {
+    const { middleware } = await import('@/middleware')
+    const host = new URL(url).host
+    const response = await middleware(new NextRequest(url, { headers: { host } }))
+    return {
+      value: response.headers.get(`x-middleware-request-${THEME_REQUEST_HEADER}`),
+      listed: (response.headers.get('x-middleware-override-headers') ?? '').includes(THEME_REQUEST_HEADER),
+    }
+  }
+
+  it.each([
+    ['https://app.pospay.systems/account/sites', 'pospay'],
+    ['https://app.pospay.systems/login', ''],
+  ])('%s forwards "%s"', async (url, expected) => {
+    expect(await decide(url)).toEqual({ value: expected, listed: true })
+  })
+
+  it('forwards it through the tenant rewrite too', async () => {
     const { middleware } = await import('@/middleware')
     const response = await middleware(
-      new NextRequest('https://app.pospay.systems/account/sites', { headers: { host: 'app.pospay.systems' } }),
+      new NextRequest('https://demo.pospay.systems/inventory', { headers: { host: 'demo.pospay.systems' } }),
     )
-    expect(response.headers.get(`x-middleware-request-${PATHNAME_REQUEST_HEADER}`)).toBe('/account/sites')
-    expect(response.headers.get('x-middleware-override-headers')).toContain(PATHNAME_REQUEST_HEADER)
+    expect(response.headers.get('x-middleware-rewrite')).toContain('/c/demo/inventory')
+    expect(response.headers.get(`x-middleware-request-${THEME_REQUEST_HEADER}`)).toBe('pospay')
   })
 })

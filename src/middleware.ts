@@ -4,8 +4,9 @@ import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
 import {
   DEFAULT_BASE_DOMAIN,
-  PATHNAME_REQUEST_HEADER,
   RESERVED_SUBDOMAINS,
+  THEME_REQUEST_HEADER,
+  resolveServerThemeAttribute,
 } from '@/lib/navigation/product-theme'
 
 // Domain configuration from environment
@@ -70,8 +71,8 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
 }
 
 /**
- * Forwards the path the browser asked for to the server components as a
- * request header, so the root layout can render `data-theme` on the server.
+ * Forwards the product-scope decision for the path the browser asked for to
+ * the server components as a request header, so the root layout can render `data-theme` on the server.
  *
  * The override headers are built with the public `NextResponse.next({ request })`
  * API and copied onto the real response, so every branch of the router gets
@@ -81,7 +82,13 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
 function forwardPathname(request: NextRequest, response: NextResponse): NextResponse {
   if (response.headers.has('location')) return response
   const forwarded = new Headers(request.headers)
-  forwarded.set(PATHNAME_REQUEST_HEADER, request.nextUrl.pathname)
+  forwarded.set(
+    THEME_REQUEST_HEADER,
+    resolveServerThemeAttribute({
+      host: request.nextUrl.hostname,
+      pathname: request.nextUrl.pathname,
+    }) ?? '',
+  )
   const carrier = NextResponse.next({ request: { headers: forwarded } })
   carrier.headers.forEach((value, key) => {
     if (key === 'x-middleware-override-headers' || key.startsWith('x-middleware-request-')) {

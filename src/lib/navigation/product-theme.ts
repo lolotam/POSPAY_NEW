@@ -234,10 +234,11 @@ export function isPospayThemeRoute(input: {
 }
 
 /**
- * The request header the middleware forwards with the path the browser asked
- * for, so the root layout can render the product scope on the server.
+ * The request header the middleware forwards with the decision for `<html>`:
+ * `pospay` when the request belongs to the product scope, empty otherwise. One
+ * decision, taken where the host is known, so the layout cannot disagree.
  */
-export const PATHNAME_REQUEST_HEADER = 'x-pp-pathname'
+export const THEME_REQUEST_HEADER = 'x-pp-theme'
 
 /**
  * The `data-theme` value the server renders on `<html>`.
