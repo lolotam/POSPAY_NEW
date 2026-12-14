@@ -8,7 +8,7 @@ import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-or
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { isSupportedCurrency, compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
@@ -125,7 +125,8 @@ export async function GET(
         where: eq(tenants.id,tenantId),
         columns: {currency:true,name:true,address:true,phone:true},
       })
-      const currency = business?.currency && isSupportedCurrency(business.currency) ? business.currency : DEFAULT_CURRENCY_CODE
+      // Same rule as getTenantCurrency: the stored currency decides the decimals (QA-049).
+      const currency = business?.currency || DEFAULT_CURRENCY_CODE
       const [profile] = sale.posOpeningEntryId && sale.branchId ? await db.select({
         receiptPrintFormat:posProfiles.receiptPrintFormat,receiptHeader:posProfiles.receiptHeader,receiptFooter:posProfiles.receiptFooter,
       }).from(posOpeningEntries).innerJoin(posProfiles,and(eq(posProfiles.tenantId,tenantId),

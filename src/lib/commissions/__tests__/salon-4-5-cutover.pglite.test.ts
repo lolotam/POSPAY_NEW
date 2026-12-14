@@ -213,6 +213,8 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
     // version of the sessions (0167): the column has to exist before the first
     // insert of a person, whatever the fence of the cutover is.
     await applyJournaledMigration(pglite, '0167_users_session_version')
+    // The same holds for the kitchen output of the branches and the print mark (0168).
+    await applyJournaledMigration(pglite, '0168_branch_kitchen_output')
     // The pool answers the seeding of the companies below, so it is built
     // before the first statement of the fixture and not after the migration.
     const basePool = pgliteAsPool(pglite)
