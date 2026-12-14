@@ -30,6 +30,6 @@ Run `e2e/tests/ui-workflows/13-print-layout.spec.ts` in isolated Chrome with one
 
 Final browser run passed 8/8 combinations of Arabic RTL and English LTR at 390, 820, 1024 and 1440 px. All 72 measurements passed page width checks. All 54 checks through 1024 px had no undersized targets. The phone branch table scrolls locally with 11 px headers and 12 px cells. Views include the KDS with a withdrawal, branch list and editor, POS batches, Orders drawer, ticket, VOID, COPY and receipt. These measurements do not verify physical devices.
 
-[Summary and adjacent full-page PNGs](../../test-results/t093/summary.md) are local run artifacts. The sandbox rejected delivery to the sibling `restaurant-run/runs/5-3/t093` directory (`approval request failed`). A second copy is in `F:/Dev/Temp/t093-station-53`. All 72 files were checked against the local copy and their expected widths.
+[Summary and adjacent full-page PNGs](../../specs/004-kitchen-ticket-printing/t093-summary.md) are local run artifacts. The sandbox rejected delivery to the sibling `restaurant-run/runs/5-3/t093` directory (`approval request failed`). A second copy is in ` All 72 files were checked against the local copy and their expected widths.
 
 Final round 2 checks passed 102/102 tests in 15 targeted Jest suites with one worker. ESLint passed on the 17 touched TypeScript and TSX files. Full TypeScript verification remains with the lead.
