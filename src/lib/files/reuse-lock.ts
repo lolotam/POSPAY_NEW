@@ -14,7 +14,11 @@
  *     commit, so the reference scan that follows sees the new row and keeps
  *     the object.
  *
- * No lock is held across a call to the bucket.
+ * No object is ever REMOVED while one of these locks is held: removals run
+ * after the commit. Some writers (versions, the privacy change, the diagram
+ * upload, an upload whose candidate is the wrong privacy class) do hold the
+ * lock while they STORE bytes; an abort there leaves an orphan object, never
+ * a row naming a removed one.
  */
 
 import { and, eq } from 'drizzle-orm'

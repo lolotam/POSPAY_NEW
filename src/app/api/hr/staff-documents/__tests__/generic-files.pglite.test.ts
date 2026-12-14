@@ -67,6 +67,7 @@ jest.mock('@/lib/files/r2', () => ({
     contentType: 'application/pdf',
   })),
   deleteFromR2: jest.fn(async () => true),
+  assertPrivateStorageForUrls: jest.fn(),
   existsInR2: jest.fn(async () => true),
   listObjectPage: jest.fn(async () => ({ objects: [], nextContinuationToken: null })),
   cdnUrl: jest.fn((key: string) => 'https://cdn.example.test/' + key),

@@ -64,7 +64,7 @@ import { deleteFromR2, uploadToR2 } from '@/lib/files/r2'
 import { POST as uploadDiagram, DELETE as deleteDiagram } from '@/app/api/vehicle-types/[id]/diagram/route'
 import { POST as bulkCopy } from '@/app/api/files/bulk-copy/route'
 import { POST as uploadFile } from '@/app/api/files/route'
-import { PUT as updateFile } from '@/app/api/files/[id]/route'
+import { PUT as updateFile, DELETE as deleteFile } from '@/app/api/files/[id]/route'
 
 const TENANT_ID = '11111111-1111-4111-8111-0000000243a1'
 const OWNER_ID = '22222222-2222-4222-8222-0000000243a1'
@@ -246,6 +246,48 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
       new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'DELETE' }),
       { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
     )
+
+    expect(response.status).toBe(200)
+    const removal = indexOf(/^R2 DELETE$/)
+    const commit = indexOf(/^commit/i, indexOf(/delete from "files"/i))
+    expect(removal).toBeGreaterThan(-1)
+    expect(commit).toBeGreaterThan(-1)
+    expect(removal).toBeGreaterThan(commit)
+    mockDelete.mockImplementation(async () => true)
+  })
+
+  it('keeps an object a saved version still names when a file sharing it is deleted (#245 round 4)', async () => {
+    const shared = `https://cdn.example.com/${SLUG}/r4/shared.pdf`
+    const fileA = 'd2450000-0000-4000-8000-0000000004a1'
+    const fileB = 'd2450000-0000-4000-8000-0000000004b1'
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.files).values([
+        { id: fileA, tenantId: TENANT_ID, fileName: 'a.pdf', fileType: 'application/pdf', fileSize: 16, isPrivate: false, fileUrl: shared, contentHash: 'hash-a', uploadedBy: OWNER_ID },
+        { id: fileB, tenantId: TENANT_ID, fileName: 'b.pdf', fileType: 'application/pdf', fileSize: 16, isPrivate: false, fileUrl: `https://cdn.example.com/${SLUG}/r4/b-v2.pdf`, contentHash: 'hash-b2', uploadedBy: OWNER_ID },
+      ])
+      // B's first version still names the shared object.
+      await tx.insert(schema.fileVersions).values({ tenantId: TENANT_ID, fileId: fileB, versionNumber: 1, fileUrl: shared })
+    })
+
+    const response = await deleteFile(new NextRequest(`http://localhost/api/files/${fileA}`, { method: 'DELETE' }), { params: Promise.resolve({ id: fileA }) })
+
+    expect(response.status).toBe(200)
+    expect(mockDelete).not.toHaveBeenCalled()
+  })
+
+  it('removes the object of a deleted file only after its commit (#245 round 4)', async () => {
+    const fileId = 'd2450000-0000-4000-8000-0000000004c1'
+    await withoutTenant((tx) => tx.insert(schema.files).values({
+      id: fileId, tenantId: TENANT_ID, fileName: 'own.pdf', fileType: 'application/pdf', fileSize: 16,
+      isPrivate: false, fileUrl: `https://cdn.example.com/${SLUG}/r4/own.pdf`, contentHash: 'hash-own', uploadedBy: OWNER_ID,
+    }))
+    recorded.length = 0
+    mockDelete.mockImplementation(async () => {
+      recorded.push({ text: 'R2 DELETE', values: [] })
+      return true
+    })
+
+    const response = await deleteFile(new NextRequest(`http://localhost/api/files/${fileId}`, { method: 'DELETE' }), { params: Promise.resolve({ id: fileId }) })
 
     expect(response.status).toBe(200)
     const removal = indexOf(/^R2 DELETE$/)

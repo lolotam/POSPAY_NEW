@@ -5,7 +5,8 @@ import { withTenant } from '@/lib/db'
 import { files } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { deleteStoredFile, storeFile, generateThumbnail } from '@/lib/files'
+import { storeFile, generateThumbnail } from '@/lib/files'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 import { getFromR2, keyFromUrl } from '@/lib/files'
 import { logFileAudit, getRequestMeta } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
@@ -298,30 +299,34 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    return await withTenant(session, async (db) => {
+    const releasedUrls: string[] = []
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      const file = await db.query.files.findFirst({
-        where: eq(files.id, id),
-      })
+      // The row is locked, as the bulk delete locks its rows, so a writer
+      // reusing its object waits and the release below sees its row.
+      const [file] = await db.select().from(files)
+        .where(and(eq(files.id, id), eq(files.tenantId, session.user.tenantId)))
+        .for('update')
 
       if (!file) {
         return NextResponse.json({ error: 'File not found' }, { status: 404 })
       }
 
-      // Delete DB record
-      await db.delete(files).where(eq(files.id, id))
+      // A private object cannot be removed without the private bucket: refused
+      // (503) before the row goes, as the bulk delete does.
+      if (!file.isFolder) assertPrivateStorageForUrls([file.fileUrl, file.thumbnailUrl, file.privateFileUrl])
 
-      // Only delete physical file if no other records reference the same contentHash
-      if (!file.isFolder && file.contentHash) {
-        const otherReference = await db.query.files.findFirst({
-          where: eq(files.contentHash, file.contentHash),
-        })
+      await db.delete(files).where(and(eq(files.id, id), eq(files.tenantId, session.user.tenantId)))
 
-        if (!otherReference) {
-          await deleteStoredFile(file.fileUrl, session.user.tenantSlug, file.thumbnailUrl)
+      // The objects go after the commit, through the reference scan of the
+      // company: a match by content hash on files alone missed a saved version
+      // that still names the object (PR #245 round 4).
+      if (!file.isFolder) {
+        for (const url of [file.fileUrl, file.thumbnailUrl, file.privateFileUrl]) {
+          if (url) releasedUrls.push(url)
         }
       }
 
@@ -342,6 +347,12 @@ export async function DELETE(
 
       return NextResponse.json({ success: true })
     })
+
+    for (const url of releasedUrls) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'files.delete').catch(() => {})
+    }
+
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
