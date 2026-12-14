@@ -6,6 +6,10 @@ import { CancellationReasonModal } from '@/components/modals/CancellationReasonM
 import { FirstOrderItem, type InitialLine } from '@/components/restaurant/FirstOrderItem'
 import { useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { useFormatting } from '@/hooks/useFormatting'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -78,6 +82,20 @@ const orderStatusColors: Record<string, string> = {
   completed: 'bg-pp-success-soft text-pp-success',
 }
 
+/**
+ * The legacy sentence of a refusal, and the code that names the outcome.
+ *
+ * The routes of the restaurant name most of their refusals by a code. The
+ * few that still answer with the English sentence are mapped here, so the
+ * screen never shows the prose of the server.
+ */
+const LEGACY_REFUSAL_CODES: Record<string, string> = {
+  'Shift closed': 'SHIFT_NOT_OPEN',
+  'This shift is not open': 'SHIFT_NOT_OPEN',
+  'This shift is not open.': 'SHIFT_NOT_OPEN',
+  'A cash sale needs an open shift: open a shift before you sell': 'OPEN_SHIFT_REQUIRED',
+}
+
 export default function WaitstaffPage() {
   const { currency } = useCurrency()
   const params = useParams()
@@ -88,6 +106,10 @@ export default function WaitstaffPage() {
   const [loading, setLoading] = useState(true)
   const [tables, setTables] = useState<TableInfo[]>([])
   const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
+  const { describe, describeStatus } = useErrorDisplay()
+  const formatting = useFormatting()
+  const moneyLocale = useMoneyLocale()
   const [withdrawLine,setWithdrawLine] = useState<{name:string;run:(reason:string)=>void} | null>(null)
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([])
   const [selectedTable, setSelectedTable] = useState<TableInfo | null>(null)
@@ -152,6 +174,22 @@ export default function WaitstaffPage() {
     fetchData()
   }, [fetchData])
 
+  /** The label of a stored order status; the stored value stays English. */
+  function orderStatusLabel(status: string): string {
+    switch (status) {
+      case 'open':
+        return t('orderStatus.open')
+      case 'closed':
+        return t('orderStatus.closed')
+      case 'completed':
+        return t('orderStatus.completed')
+      case 'cancelled':
+        return t('orderStatus.cancelled')
+      default:
+        return status
+    }
+  }
+
   // Get active order for a specific table
   const getTableOrder = useCallback((tableId: string) => {
     return activeOrders.find(o => o.tableId === tableId && o.status === 'open')
@@ -179,11 +217,11 @@ export default function WaitstaffPage() {
         }),
       })
       if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to create order')
+        const data = await res.json().catch(() => null)
+        throw new Error(serverErrorMessage(data, res.status))
       }
       const order = await res.json()
-      toast.success(`Order ${order.orderNo} created`)
+      toast.success(t('waitstaff.messages.orderCreated', { orderNo: order.orderNo }))
       setFirstItem(null)
       setShowNewOrder(false)
       setSelectedTable(null)
@@ -193,7 +231,7 @@ export default function WaitstaffPage() {
       setActiveOrderForTable(order)
       setShowAddItem(true)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create order')
+      toast.error(err instanceof Error ? err.message : t('waitstaff.messages.createFailed'))
     } finally {
       setCreatingOrder(false)
     }
@@ -217,20 +255,41 @@ export default function WaitstaffPage() {
         }),
       })
       if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to add item')
+        const data = await res.json().catch(() => null)
+        throw new Error(serverErrorMessage(data, res.status))
       }
       setActiveOrderForTable(await res.json())
-      toast.success(`Added ${item.name}`)
+      toast.success(t('waitstaff.messages.itemAdded', { name: item.name }))
       setItemNotes('')
       fetchData()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to add item')
+      toast.error(err instanceof Error ? err.message : t('waitstaff.messages.addItemFailed'))
     } finally {
       setAddingItem(false)
     }
   }
 
+  /**
+   * The sentence of a refusal.
+   *
+   * The server names the outcome by its code. The code is read first, then the
+   * legacy sentence of the few routes that still answer with one, then the
+   * shared helper of the errors. The prose of the server never reaches the
+   * screen.
+   */
+  function serverErrorMessage(data: { error?: string; code?: string } | null, status: number): string {
+    const code = data?.code ?? LEGACY_REFUSAL_CODES[data?.error ?? '']
+    if (code) {
+      // The refusals of the restaurant come first, then the ones of the drawer.
+      const own = `errors.${code}` as 'errors.TABLE_UNAVAILABLE'
+      if (t.has(own)) return t(own)
+      const drawer = `drawer.settleErrors.${code}` as 'drawer.settleErrors.SHIFT_NOT_OPEN'
+      if (t.has(drawer)) return t(drawer)
+    }
+    const descriptor = resolveErrorDescriptor(data)
+    if (descriptor) return describe(descriptor)
+    return describeStatus(status)
+  }
   // Update item quantity
   const handleUpdateItemQty = async (orderId: string, itemId: string, newQty: number, cancellationReason?: string) => {
     if (newQty < 1) return
@@ -247,10 +306,13 @@ export default function WaitstaffPage() {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason, quantity:newQty }),
       })
-      if (!res.ok) throw new Error('Failed')
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(serverErrorMessage(data, res.status))
+      }
       fetchData()
-    } catch {
-      toast.error('Failed to update quantity')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('waitstaff.messages.quantityFailed'))
     }
   }
 
@@ -269,11 +331,14 @@ export default function WaitstaffPage() {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason }),
       })
-      if (!res.ok) throw new Error('Failed')
-      toast.success('Item removed')
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(serverErrorMessage(data, res.status))
+      }
+      toast.success(t('waitstaff.messages.itemRemoved'))
       fetchData()
-    } catch {
-      toast.error('Failed to remove item')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('waitstaff.messages.itemRemoveFailed'))
     }
   }
 
@@ -308,14 +373,8 @@ export default function WaitstaffPage() {
     })
   }
 
-  // Time ago helper
-  const timeAgo = (dateStr: string) => {
-    const mins = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000)
-    if (mins < 1) return 'Just now'
-    if (mins < 60) return `${mins}m ago`
-    const hrs = Math.floor(mins / 60)
-    return `${hrs}h ${mins % 60}m ago`
-  }
+  // The relative time of a row, in the language of the screen
+  const timeAgo = (dateStr: string) => formatting.formatRelativeTime(dateStr)
 
   if (loading) return <PageLoading />
 
@@ -331,9 +390,9 @@ export default function WaitstaffPage() {
         <div className="px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-lg font-bold text-pp-fg">Waitstaff</h1>
+              <h1 className="text-lg font-bold text-pp-fg">{tNav('labels.waitstaff')}</h1>
               <p className="text-xs text-pp-fg-muted">
-                {myAssignedTables.length} assigned tables &middot; {myOrders.length} active orders
+                {t('waitstaff.summary', { tables: formatting.formatCount(myAssignedTables.length), orders: formatting.formatCount(myOrders.length) })}
                 {isRealtime && <span className="ms-1 text-pp-success">&#9679;</span>}
               </p>
             </div>
@@ -345,7 +404,7 @@ export default function WaitstaffPage() {
               className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
             >
               <Plus className="h-4 w-4" />
-              New Order
+              {t('waitstaff.newOrder')}
             </StationButton>
           </div>
 
@@ -360,7 +419,7 @@ export default function WaitstaffPage() {
               }`}
             >
               <UtensilsCrossed className="h-3.5 w-3.5" />
-              Tables
+              {t('waitstaff.tables')}
             </StationButton>
             <StationButton
               onClick={() => setViewMode('orders')}
@@ -371,7 +430,7 @@ export default function WaitstaffPage() {
               }`}
             >
               <Coffee className="h-3.5 w-3.5" />
-              Orders ({myOrders.length})
+              {t('waitstaff.orders', { count: myOrders.length, countText: formatting.formatCount(myOrders.length) })}
             </StationButton>
           </div>
         </div>
@@ -380,16 +439,16 @@ export default function WaitstaffPage() {
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-2 px-4 py-3">
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-success tabular-nums">{availableTables.length}</div>
-          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">Available</div>
+          <div className="text-2xl font-bold text-pp-success tabular-nums">{formatting.formatCount(availableTables.length)}</div>
+          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">{t('tableStatus.available')}</div>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-danger tabular-nums">{occupiedTables.length}</div>
-          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">Occupied</div>
+          <div className="text-2xl font-bold text-pp-danger tabular-nums">{formatting.formatCount(occupiedTables.length)}</div>
+          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">{t('tableStatus.occupied')}</div>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-info tabular-nums">{myOrders.length}</div>
-          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">Active</div>
+          <div className="text-2xl font-bold text-pp-info tabular-nums">{formatting.formatCount(myOrders.length)}</div>
+          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">{t('waitstaff.active')}</div>
         </div>
       </div>
 
@@ -399,8 +458,8 @@ export default function WaitstaffPage() {
           {tables.length === 0 ? (
             <div className="text-center py-12 text-pp-fg-muted">
               <UtensilsCrossed className="h-12 w-12 mx-auto mb-3 opacity-30" />
-              <p className="font-medium">No tables assigned</p>
-              <p className="text-sm mt-1">Ask your manager to assign tables to you</p>
+              <p className="font-medium">{t('waitstaff.noTablesAssigned')}</p>
+              <p className="text-sm mt-1">{t('waitstaff.noTablesAssignedHint')}</p>
             </div>
           ) : (
             tables.map(table => {
@@ -462,7 +521,9 @@ export default function WaitstaffPage() {
                     <div className="border-t border-pp-border bg-pp-surface-2 p-3">
                       <div className="flex items-center justify-between mb-2 gap-2">
                         <span className="text-xs font-medium text-pp-fg-muted tabular-nums">
-                          {order.items?.length || 0} items &middot; Total: <bdi>{displayMoney(Number(order.total), currency)}</bdi>
+                          {t('waitstaff.itemsCount', { count: order.items?.length || 0, countText: formatting.formatCount(order.items?.length || 0) })}
+                          {' · '}
+                          <bdi>{t('waitstaff.total', { amount: displayMoney(Number(order.total), currency, { symbol: true, locale: moneyLocale }) })}</bdi>
                         </span>
                         <StationButton
                           onClick={(e) => {
@@ -472,7 +533,7 @@ export default function WaitstaffPage() {
                           }}
                           className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
                         >
-                          + Add Item
+                          + {t('waitstaff.addItem')}
                         </StationButton>
                       </div>
                       {order.items?.map(item => (
@@ -507,7 +568,7 @@ export default function WaitstaffPage() {
                               <Plus className="h-3 w-3" />
                             </StationButton>
                             <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
-                              <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
+                              <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency, { symbol: true, locale: moneyLocale })}</bdi>
                             </span>
                           </div>
                         </div>
@@ -527,8 +588,8 @@ export default function WaitstaffPage() {
           {myOrders.length === 0 ? (
             <div className="text-center py-12 text-pp-fg-muted">
               <Coffee className="h-12 w-12 mx-auto mb-3 opacity-30" />
-              <p className="font-medium">No active orders</p>
-              <p className="text-sm mt-1">Create an order from a table to get started</p>
+              <p className="font-medium">{t('waitstaff.noActiveOrders')}</p>
+              <p className="text-sm mt-1">{t('waitstaff.noActiveOrdersHint')}</p>
             </div>
           ) : (
             myOrders.map(order => (
@@ -553,13 +614,15 @@ export default function WaitstaffPage() {
                         )}
                       </div>
                       <div className="text-xs text-pp-fg-muted">
-                        {order.items?.length || 0} items &middot; {timeAgo(order.createdAt)}
+                        {t('waitstaff.itemsCount', { count: order.items?.length || 0, countText: formatting.formatCount(order.items?.length || 0) })}
+                        {' · '}
+                        {timeAgo(order.createdAt)}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className="text-sm font-semibold text-pp-fg tabular-nums">
-                      <bdi>{displayMoney(Number(order.total), currency)}</bdi>
+                      <bdi>{displayMoney(Number(order.total), currency, { symbol: true, locale: moneyLocale })}</bdi>
                     </span>
                     {expandedOrders.has(order.id) ? (
                       <ChevronUp className="h-4 w-4 text-pp-fg-muted" />
@@ -573,7 +636,7 @@ export default function WaitstaffPage() {
                   <div className="border-t border-pp-border bg-pp-surface-2 p-3">
                     <div className="flex items-center justify-between mb-2">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${orderStatusColors[order.status] || ''}`}>
-                        {order.status}
+                        {orderStatusLabel(order.status)}
                       </span>
                       <StationButton
                         onClick={() => {
@@ -582,7 +645,7 @@ export default function WaitstaffPage() {
                         }}
                         className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
                       >
-                        + Add Item
+                        + {t('waitstaff.addItem')}
                       </StationButton>
                     </div>
                     {order.items?.map(item => (
@@ -616,7 +679,7 @@ export default function WaitstaffPage() {
                             <Plus className="h-3 w-3" />
                           </StationButton>
                           <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
-                            <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
+                            <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency, { symbol: true, locale: moneyLocale })}</bdi>
                           </span>
                         </div>
                       </div>
@@ -639,7 +702,7 @@ export default function WaitstaffPage() {
         onClose={() => {
           if (!creatingOrder) setShowNewOrder(false)
         }}
-        title={<span className="text-lg font-bold text-pp-fg">New Order</span>}
+        title={<span className="text-lg font-bold text-pp-fg">{t('waitstaff.newOrder')}</span>}
         size="sm"
         footer={
           <Button
@@ -649,7 +712,7 @@ export default function WaitstaffPage() {
             disabled={creatingOrder || !firstItem}
             className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium text-sm hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {creatingOrder ? 'Creating...' : 'Create Order'}
+            {creatingOrder ? t('waitstaff.creating') : t('waitstaff.createOrder')}
           </Button>
         }
       >
@@ -658,7 +721,7 @@ export default function WaitstaffPage() {
           {/* Table selection (if not pre-selected) */}
           {!selectedTable && (
             <div className="mb-4">
-              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Select Table</label>
+              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('waitstaff.selectTable')}</label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
                 {tables.filter(t => t.status === 'available' || t.status === 'reserved').map(t => (
                   <StationButton
@@ -672,25 +735,25 @@ export default function WaitstaffPage() {
                 ))}
               </div>
               {tables.filter(t => t.status === 'available' || t.status === 'reserved').length === 0 && (
-                <p className="text-sm text-pp-fg-muted text-center py-4">No available tables</p>
+                <p className="text-sm text-pp-fg-muted text-center py-4">{t('waitstaff.noAvailableTables')}</p>
               )}
             </div>
           )}
 
           {selectedTable && (
             <div className="mb-4 p-2 bg-pp-accent-soft rounded text-sm text-pp-accent-soft-fg">
-              Table: <strong>{selectedTable.name}</strong> (Capacity: {selectedTable.capacity})
+              {t('waitstaff.tableCaption', { name: selectedTable.name, capacity: formatting.formatCount(selectedTable.capacity) })}
             </div>
           )}
 
           {/* Order type */}
           <div className="mb-4">
-            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Order Type</label>
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('waitstaff.orderType')}</label>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { value: 'dine_in', label: 'Dine In', icon: UtensilsCrossed },
-                { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
-                { value: 'delivery', label: 'Delivery', icon: Truck },
+                { value: 'dine_in', label: t('printing.dine_in'), icon: UtensilsCrossed },
+                { value: 'takeaway', label: t('printing.takeaway'), icon: ShoppingBag },
+                { value: 'delivery', label: t('printing.delivery'), icon: Truck },
               ].map(type => (
                 <StationButton
                   key={type.value}
@@ -711,7 +774,7 @@ export default function WaitstaffPage() {
 
           {/* Guest count */}
           <div className="mb-2">
-            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Guests</label>
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('waitstaff.guests')}</label>
             <div className="flex items-center gap-3">
               <StationButton
                 type="button"
@@ -721,7 +784,7 @@ export default function WaitstaffPage() {
                 <Minus className="h-4 w-4" />
               </StationButton>
               <span className="text-2xl font-bold text-pp-fg w-10 text-center tabular-nums">
-                {newOrderCustomerCount}
+                {formatting.formatCount(newOrderCustomerCount)}
               </span>
               <StationButton
                 type="button"
@@ -746,10 +809,10 @@ export default function WaitstaffPage() {
         }}
         title={
           <div>
-            <div className="font-bold text-pp-fg">Add Items</div>
+            <div className="font-bold text-pp-fg">{t('drawer.addItems')}</div>
             {activeOrderForTable && (
               <p className="text-xs font-normal text-pp-fg-muted">
-                Order <bdi dir="ltr">{activeOrderForTable.orderNo}</bdi>
+                {t('waitstaff.orderNumber', { orderNo: activeOrderForTable.orderNo })}
                 {activeOrderForTable.table && ` - ${activeOrderForTable.table.name}`}
               </p>
             )}
@@ -760,10 +823,10 @@ export default function WaitstaffPage() {
           activeOrderForTable && activeOrderForTable.items && activeOrderForTable.items.length > 0 ? (
             <div className="flex items-center justify-between text-sm">
               <span className="text-pp-fg-muted">
-                {activeOrderForTable.items.length} items in order
+                {t('waitstaff.itemsInOrder', { count: activeOrderForTable.items.length, countText: formatting.formatCount(activeOrderForTable.items.length) })}
               </span>
               <span className="font-bold text-pp-fg tabular-nums">
-                Total: <bdi>{displayMoney(Number(activeOrderForTable.total), currency)}</bdi>
+                {t('waitstaff.total', { amount: displayMoney(Number(activeOrderForTable.total), currency, { symbol: true, locale: moneyLocale }) })}
               </span>
             </div>
           ) : undefined
@@ -777,7 +840,7 @@ export default function WaitstaffPage() {
               type="text"
               value={menuSearch}
               onChange={e => setMenuSearch(e.target.value)}
-              placeholder="Search menu items..."
+              placeholder={t('drawer.searchPlaceholder')}
               className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2.5 bg-pp-surface-2 dark:bg-pp-surface-2 border border-pp-border rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
               autoFocus
             />
@@ -789,7 +852,7 @@ export default function WaitstaffPage() {
               type="text"
               value={itemNotes}
               onChange={e => setItemNotes(e.target.value)}
-              placeholder="Special instructions (optional)..."
+              placeholder={t('waitstaff.instructionsPlaceholder')}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 bg-pp-warning-soft dark:bg-pp-warning-soft border border-pp-warning/40 rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
             />
           </div>
@@ -799,7 +862,7 @@ export default function WaitstaffPage() {
             {menuItems.length === 0 ? (
               <div className="text-center py-8 text-pp-fg-muted">
                 <Search className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                <p className="text-sm">Search for menu items</p>
+                <p className="text-sm">{t('waitstaff.searchMenuItems')}</p>
               </div>
             ) : (
               menuItems.map(item => (
@@ -817,7 +880,7 @@ export default function WaitstaffPage() {
                     )}
                   </div>
                   <div className="text-sm font-semibold text-pp-fg tabular-nums">
-                    <bdi>{displayMoney(Number(item.sellingPrice), currency)}</bdi>
+                    <bdi>{displayMoney(Number(item.sellingPrice), currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </div>
                 </StationButton>
               ))

@@ -135,6 +135,36 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const formatting = useFormatting()
+  /** The label of a stored unit; the units that are symbols stay as they are. */
+  function unitLabel(unit: string): string {
+    switch (unit) {
+      case 'serving':
+        return t('units.serving')
+      case 'portion':
+        return t('units.portion')
+      case 'batch':
+        return t('units.batch')
+      case 'piece':
+        return t('units.piece')
+      case 'cup':
+        return t('units.cup')
+      case 'dozen':
+        return t('units.dozen')
+      case 'bunch':
+        return t('units.bunch')
+      case 'slice':
+        return t('units.slice')
+      case 'sheet':
+        return t('units.sheet')
+      case 'tbsp':
+        return t('units.tbsp')
+      case 'tsp':
+        return t('units.tsp')
+      default:
+        return unit
+    }
+  }
+
 
   // Core data
   const [recipe, setRecipe] = useState<Recipe | null>(null)
@@ -154,6 +184,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
   // Add ingredient modal
   const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
   const [showIngredientModal, setShowIngredientModal] = useState(false)
   const [ingredientForm, setIngredientForm] = useState<IngredientFormData>(INITIAL_INGREDIENT)
   const ingredientQuantity = Number(ingredientForm.quantity)
@@ -187,18 +218,18 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         const data = await res.json()
         setRecipe(data)
       } else if (res.status === 404) {
-        toast.error('Recipe not found')
+        toast.error(t('recipes.notFound'))
         router.push(`/c/${tenantSlug}/restaurant/recipes`)
       } else {
-        toast.error('Failed to load recipe')
+        toast.error(t('recipes.loadFailed'))
       }
     } catch (error) {
       console.error('Error fetching recipe:', error)
-      toast.error('Failed to load recipe')
+      toast.error(t('recipes.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   useEffect(() => {
     fetchRecipe()
@@ -274,7 +305,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   async function handleSaveRecipe(e: React.FormEvent) {
     e.preventDefault()
     if (!editFormData.name.trim()) {
-      toast.error('Recipe name is required')
+      toast.error(t('recipes.nameRequired'))
       return
     }
 
@@ -294,16 +325,16 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       })
 
       if (res.ok) {
-        toast.success('Recipe updated')
+        toast.success(t('recipes.updated'))
         setShowEditModal(false)
         fetchRecipe()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update recipe')
+        toast.error(data.error || t('recipes.updateFailed'))
       }
     } catch (error) {
       console.error('Error updating recipe:', error)
-      toast.error('Failed to update recipe')
+      toast.error(t('recipes.updateFailed'))
     } finally {
       setSaving(false)
     }
@@ -336,11 +367,11 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   async function handleAddIngredient(e: React.FormEvent) {
     e.preventDefault()
     if (!ingredientForm.ingredientItemId) {
-      toast.error('Please select an item')
+      toast.error(t('recipes.ingredient.selectItem'))
       return
     }
     if (!quantityIsValid) {
-      toast.error('Quantity must be greater than 0')
+      toast.error(t('recipes.ingredient.quantityPositive'))
       return
     }
 
@@ -367,16 +398,16 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       })
 
       if (res.ok) {
-        toast.success('Ingredient added')
+        toast.success(t('recipes.ingredient.added'))
         setShowIngredientModal(false)
         fetchRecipe()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to add ingredient')
+        toast.error(data.error || t('recipes.ingredient.addFailed'))
       }
     } catch (error) {
       console.error('Error adding ingredient:', error)
-      toast.error('Failed to add ingredient')
+      toast.error(t('recipes.ingredient.addFailed'))
     } finally {
       setSavingIngredient(false)
     }
@@ -390,15 +421,15 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         method: 'DELETE',
       })
       if (res.ok) {
-        toast.success('Ingredient removed')
+        toast.success(t('recipes.ingredient.removed'))
         fetchRecipe()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to remove ingredient')
+        toast.error(data.error || t('recipes.ingredient.removeFailed'))
       }
     } catch (error) {
       console.error('Error deleting ingredient:', error)
-      toast.error('Failed to remove ingredient')
+      toast.error(t('recipes.ingredient.removeFailed'))
     } finally {
       setDeleteConfirm({ open: false, id: null, name: '' })
     }
@@ -435,13 +466,13 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   // ============================================
 
   if (loading) {
-    return <PageLoading text="Loading recipe..." />
+    return <PageLoading text={t('recipes.detailLoading')} />
   }
 
   if (!recipe) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-pp-fg-muted">Recipe not found</p>
+        <p className="text-pp-fg-muted">{t('recipes.notFound')}</p>
       </div>
     )
   }
@@ -456,11 +487,11 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <Link href={`/c/${tenantSlug}/restaurant`} className="hover:text-pp-accent">
-            Restaurant
+            {tNav('labels.restaurant')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <Link href={`/c/${tenantSlug}/restaurant/recipes`} className="hover:text-pp-accent">
-            Recipes
+            {tNav('labels.recipes')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <span className="text-pp-fg font-medium">{recipe.name}</span>
@@ -474,7 +505,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             <button
               onClick={() => router.push(`/c/${tenantSlug}/restaurant/recipes`)}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded transition-colors"
-              aria-label="Back to recipes"
+              aria-label={t('recipes.back')}
             >
               <ArrowLeft size={18} className="rtl:-scale-x-100" />
             </button>
@@ -495,7 +526,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Pencil size={14} />
-            Edit Details
+            {t('recipes.editDetails')}
           </button>
         </div>
       </div>
@@ -507,27 +538,27 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <Package size={14} />
-              Yield
+              {t('recipes.yield')}
             </div>
             <div className="text-lg font-semibold text-pp-fg">
-              {recipe.yieldQuantity} {recipe.yieldUnit}
+              {formatting.formatQuantity(recipe.yieldQuantity)} {unitLabel(recipe.yieldUnit)}
             </div>
           </div>
 
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <Clock size={14} />
-              Prep Time
+              {t('recipes.columns.prepTime')}
             </div>
             <div className="text-lg font-semibold text-pp-fg">
-              {recipe.preparationTime ? `${recipe.preparationTime} min` : '--'}
+              {recipe.preparationTime ? t('recipes.minutes', { count: recipe.preparationTime, countText: formatting.formatCount(recipe.preparationTime) }) : '--'}
             </div>
           </div>
 
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <DollarSign size={14} />
-              Total Recipe Cost
+              {t('recipes.totalCost')}
             </div>
             <div className="text-lg font-semibold text-pp-fg tabular-nums">
               <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true, locale: moneyLocale })}</bdi>
@@ -537,7 +568,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <DollarSign size={14} />
-              Food Cost %
+              {t('recipes.columns.foodCostPercent')}
             </div>
             <div className="text-lg font-semibold tabular-nums">
               {foodCostValue !== null ? (
@@ -556,7 +587,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             </div>
             {menuItemPrice !== null && (
               <div className="text-xs text-pp-fg-muted mt-1">
-                Menu price: <bdi>{displayMoney(menuItemPrice, currency, { symbol: true, locale: moneyLocale })}</bdi>
+                {t('recipes.menuPrice')} <bdi>{displayMoney(menuItemPrice, currency, { symbol: true, locale: moneyLocale })}</bdi>
               </div>
             )}
           </div>
@@ -565,7 +596,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         {/* Instructions */}
         {recipe.instructions && (
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <h3 className="text-sm font-medium text-pp-fg mb-2">Instructions</h3>
+            <h3 className="text-sm font-medium text-pp-fg mb-2">{t('recipes.form.instructions')}</h3>
             <p className="text-sm text-pp-fg-soft whitespace-pre-wrap">{recipe.instructions}</p>
           </div>
         )}
@@ -574,55 +605,55 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-pp-fg">
-              Ingredients ({recipe.ingredients.length})
+              {t('recipes.ingredientsTitle', { count: recipe.ingredients.length, countText: formatting.formatCount(recipe.ingredients.length) })}
             </h3>
             <button
               onClick={handleOpenAddIngredient}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={14} />
-              Add Ingredient
+              {t('recipes.ingredient.add')}
             </button>
           </div>
 
           {recipe.ingredients.length === 0 ? (
             <div className="p-8 text-center">
               <Package size={32} className="mx-auto text-pp-fg-muted mb-3" />
-              <p className="text-sm text-pp-fg-muted mb-3">No ingredients added yet</p>
+              <p className="text-sm text-pp-fg-muted mb-3">{t('recipes.ingredient.empty')}</p>
               <button
                 onClick={handleOpenAddIngredient}
                 className="min-h-[44px] xl:min-h-0 text-sm text-pp-accent hover:underline"
               >
-                Add your first ingredient
+                {t('recipes.ingredient.addFirst')}
               </button>
             </div>
           ) : (
             <>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs sm:text-sm">
-                  <caption className="sr-only">Recipe ingredients</caption>
+                  <caption className="sr-only">{t('recipes.ingredientsCaption')}</caption>
                   <thead className="bg-pp-surface-2">
                     <tr>
                       <th scope="col" className="px-4 py-2.5 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                        Ingredient
+                        {t('recipes.columns.ingredient')}
                       </th>
                       <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                        Quantity
+                        {t('recipes.columns.quantity')}
                       </th>
                       <th scope="col" className="px-4 py-2.5 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                        Unit
+                        {t('recipes.columns.unit')}
                       </th>
                       <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                        Waste %
+                        {t('recipes.columns.waste')}
                       </th>
                       <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                        Cost/Unit
+                        {t('recipes.columns.costPerUnit')}
                       </th>
                       <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                        Total Cost
+                        {t('recipes.columns.totalCost')}
                       </th>
                       <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider w-16">
-                        Actions
+                        {t('recipes.columns.actions')}
                       </th>
                     </tr>
                   </thead>
@@ -636,7 +667,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                           {formatting.formatQuantity(ingredient.quantity, { maximumFractionDigits: 4 })}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-center">
-                          {ingredient.unit}
+                          {unitLabel(ingredient.unit)}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
                           {formatting.formatPercent(ingredient.wastePercentage ?? '0', { maximumFractionDigits: 2 })}
@@ -668,7 +699,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                   <tfoot>
                     <tr className="bg-pp-surface-2 border-t-2 border-pp-border-strong">
                       <td colSpan={5} className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-pp-fg text-end">
-                        Total Recipe Cost
+                        {t('recipes.totalCost')}
                       </td>
                       <td className="px-4 py-2.5 text-xs sm:text-sm font-bold text-pp-fg text-end tabular-nums">
                         <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true, locale: moneyLocale })}</bdi>
@@ -693,7 +724,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       <Modal
         isOpen={showEditModal}
         onClose={() => setShowEditModal(false)}
-        title="Edit Recipe"
+        title={t('recipes.edit')}
         size="lg"
         footer={
           <ModalFooter>
@@ -703,7 +734,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               onClick={() => setShowEditModal(false)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
-              Cancel
+              {t('recipes.form.cancel')}
             </Button>
             <Button
               type="button"
@@ -713,34 +744,34 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Save size={14} />
-              {saving ? 'Saving...' : 'Save Changes'}
+              {saving ? t('recipes.saving') : t('recipes.saveChanges')}
             </Button>
           </ModalFooter>
         }
       >
         <form onSubmit={handleSaveRecipe} className="space-y-4">
           <div>
-            <FormLabel required>Recipe Name</FormLabel>
+            <FormLabel required>{t('recipes.form.name')}</FormLabel>
             <FormInput
               value={editFormData.name}
               onChange={(e) => setEditFormData(prev => ({ ...prev, name: e.target.value }))}
-              placeholder="e.g., Margherita Pizza"
+              placeholder={t('recipes.form.namePlaceholder')}
             />
           </div>
 
           <div>
-            <FormLabel optional>Description</FormLabel>
+            <FormLabel optional>{t('recipes.form.description')}</FormLabel>
             <FormTextarea
               value={editFormData.description}
               onChange={(e) => setEditFormData(prev => ({ ...prev, description: e.target.value }))}
-              placeholder="Brief description of the recipe..."
+              placeholder={t('recipes.form.descriptionPlaceholder')}
               rows={2}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel required>Yield Quantity</FormLabel>
+              <FormLabel required>{t('recipes.form.yieldQuantity')}</FormLabel>
               <FormInput
                 type="number"
                 min="0.01"
@@ -750,37 +781,37 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               />
             </div>
             <div>
-              <FormLabel required>Yield Unit</FormLabel>
+              <FormLabel required>{t('recipes.form.yieldUnit')}</FormLabel>
               <FormSelect
                 value={editFormData.yieldUnit}
                 onChange={(e) => setEditFormData(prev => ({ ...prev, yieldUnit: e.target.value }))}
               >
                 {YIELD_UNITS.map(unit => (
-                  <option key={unit} value={unit}>{unit}</option>
+                  <option key={unit} value={unit}>{unitLabel(unit)}</option>
                 ))}
               </FormSelect>
             </div>
           </div>
 
           <div>
-            <FormLabel optional>Preparation Time (minutes)</FormLabel>
+            <FormLabel optional>{t('recipes.form.prepTime')}</FormLabel>
             <FormInput
               type="number"
               min="0"
               step="1"
               value={editFormData.preparationTime}
               onChange={(e) => setEditFormData(prev => ({ ...prev, preparationTime: e.target.value }))}
-              placeholder="e.g., 30"
+              placeholder={t('recipes.form.prepTimePlaceholder')}
               leftIcon={<Clock size={14} />}
             />
           </div>
 
           <div>
-            <FormLabel optional>Instructions</FormLabel>
+            <FormLabel optional>{t('recipes.form.instructions')}</FormLabel>
             <FormTextarea
               value={editFormData.instructions}
               onChange={(e) => setEditFormData(prev => ({ ...prev, instructions: e.target.value }))}
-              placeholder="Step-by-step preparation instructions..."
+              placeholder={t('recipes.form.instructionsPlaceholder')}
               rows={4}
             />
           </div>
@@ -791,7 +822,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       <Modal
         isOpen={showIngredientModal}
         onClose={() => setShowIngredientModal(false)}
-        title="Add Ingredient"
+        title={t('recipes.ingredient.add')}
         size="md"
         footer={
           <ModalFooter>
@@ -801,7 +832,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               onClick={() => setShowIngredientModal(false)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
-              Cancel
+              {t('recipes.form.cancel')}
             </Button>
             <Button
               type="button"
@@ -810,7 +841,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               disabled={savingIngredient || !ingredientForm.ingredientItemId || !quantityIsValid || !wasteIsValid}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {savingIngredient ? 'Adding...' : 'Add Ingredient'}
+              {savingIngredient ? t('recipes.ingredient.adding') : t('recipes.ingredient.add')}
             </Button>
           </ModalFooter>
         }
@@ -818,7 +849,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         <form onSubmit={handleAddIngredient} className="space-y-4">
           {/* Item Search */}
           <div className="relative">
-            <FormLabel required>Ingredient (Item)</FormLabel>
+            <FormLabel required>{t('recipes.ingredient.itemLabel')}</FormLabel>
             <FormInput
               value={itemSearchQuery}
               onChange={(e) => {
@@ -830,12 +861,12 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               onFocus={() => {
                 if (itemSearchResults.length > 0) setShowItemDropdown(true)
               }}
-              placeholder="Search items..."
+              placeholder={t('recipes.ingredient.searchPlaceholder')}
               autoComplete="off"
             />
             {ingredientForm.ingredientItemId && (
               <div className="mt-1 text-xs text-pp-success">
-                Selected: {ingredientForm.itemName}
+                {t('recipes.ingredient.selected', { name: ingredientForm.itemName })}
               </div>
             )}
             {showItemDropdown && itemSearchResults.length > 0 && (
@@ -850,7 +881,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                     <span className="text-pp-fg">{item.label}</span>
                     {item.data?.costPrice && (
                       <span className="ms-2 text-xs text-pp-fg-muted tabular-nums">
-                        Cost: <bdi>{displayMoney(item.data.costPrice, currency, { symbol: true, locale: moneyLocale })}</bdi>
+                        {t('recipes.ingredient.costLabel')}: <bdi>{displayMoney(item.data.costPrice, currency, { symbol: true, locale: moneyLocale })}</bdi>
                       </span>
                     )}
                   </button>
@@ -859,31 +890,31 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             )}
             {searchingItems && (
               <div className="absolute z-50 w-full mt-1 bg-pp-surface border border-pp-border-strong rounded-md shadow-pp-md p-3 text-center text-sm text-pp-fg-muted">
-                Searching...
+                {t('recipes.ingredient.searching')}
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel required>Quantity</FormLabel>
+              <FormLabel required>{t('recipes.ingredient.quantity')}</FormLabel>
               <FormInput
                 type="number"
                 min="0.001"
                 step="0.001"
                 value={ingredientForm.quantity}
                 onChange={(e) => setIngredientForm(prev => ({ ...prev, quantity: e.target.value }))}
-                placeholder="0.00"
+                placeholder={t('waste.form.quantityPlaceholder')}
               />
             </div>
             <div>
-              <FormLabel required>Unit</FormLabel>
+              <FormLabel required>{t('recipes.ingredient.unit')}</FormLabel>
               <FormSelect
                 value={ingredientForm.unit}
                 onChange={(e) => setIngredientForm(prev => ({ ...prev, unit: e.target.value }))}
               >
                 {INGREDIENT_UNITS.map(unit => (
-                  <option key={unit} value={unit}>{unit}</option>
+                  <option key={unit} value={unit}>{unitLabel(unit)}</option>
                 ))}
               </FormSelect>
             </div>
@@ -891,7 +922,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel optional>Waste %</FormLabel>
+              <FormLabel optional>{t('recipes.ingredient.waste')}</FormLabel>
               <FormInput
                 type="number"
                 min="0"
@@ -902,11 +933,11 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 placeholder="0"
               />
               <p className="mt-1 text-xs text-pp-fg-muted">
-                {wasteIsValid ? 'Percentage lost during preparation' : t('recipeWasteOutOfRange')}
+                {wasteIsValid ? t('recipes.ingredient.wasteHint') : t('recipeWasteOutOfRange')}
               </p>
             </div>
             <div>
-              <FormLabel required>Cost per Unit</FormLabel>
+              <FormLabel required>{t('recipes.ingredient.costPerUnit')}</FormLabel>
               <FormInput
                 type="number"
                 min="0"
@@ -930,7 +961,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
           {canPreviewIngredient && (
             <div className="bg-pp-surface-2 rounded-md p-3 text-sm">
               <div className="flex justify-between text-pp-fg-soft">
-                <span>Base cost:</span>
+                <span>{t('recipes.ingredient.baseCost')}</span>
                 <span className="tabular-nums">
                   <bdi>
                     {displayMoney(
@@ -947,7 +978,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               </div>
               {ingredientWaste > 0 && (
                 <div className="flex justify-between text-pp-fg-soft mt-1">
-                  <span>With waste ({ingredientForm.wastePercentage}%):</span>
+                  <span>{t('recipes.ingredient.withWaste', { percent: formatting.formatPercent(ingredientForm.wastePercentage, { maximumFractionDigits: 2 }) })}</span>
                   <span className="font-medium text-pp-fg tabular-nums">
                     <bdi>
                       {displayMoney(
@@ -976,9 +1007,9 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDeleteIngredient}
-        title="Remove Ingredient"
+        title={t('recipes.ingredient.remove')}
         message={t('recipeIngredient.removeConfirmation', { name: deleteConfirm.name })}
-        confirmText="Remove"
+        confirmText={t('recipes.ingredient.removeConfirm')}
         variant="danger"
       />
     </div>

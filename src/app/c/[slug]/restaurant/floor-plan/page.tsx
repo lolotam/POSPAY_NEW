@@ -4,8 +4,10 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Edit3, Save, RotateCcw, ZoomIn, ZoomOut, Plus, Loader2 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -35,9 +37,26 @@ const DEFAULT_TABLE_WIDTH = 80
 const DEFAULT_TABLE_HEIGHT = 60
 
 function FloorPlanPageInner() {
+  const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
+  const formatting = useFormatting()
   const params = useParams()
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const slug = params.slug as string
+
+  /** The label of a stored table status. */
+  function statusLabel(status: string): string {
+    switch (status) {
+      case 'available':
+        return t('tableStatus.available')
+      case 'occupied':
+        return t('tableStatus.occupied')
+      case 'reserved':
+        return t('tableStatus.reserved')
+      default:
+        return t('tableStatus.unavailable')
+    }
+  }
 
   const [tables, setTables] = useState<FloorTable[]>([])
   const [loading, setLoading] = useState(true)
@@ -115,11 +134,11 @@ function FloorPlanPageInner() {
 
       if (!res.ok) throw new Error('Failed to save layout')
 
-      toast.success('Floor plan saved')
+      toast.success(t('floorPlan.saved'))
       setEditMode(false)
       setSelectedId(null)
     } catch {
-      toast.error('Failed to save floor plan')
+      toast.error(t('floorPlan.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -200,7 +219,7 @@ function FloorPlanPageInner() {
   }
 
   if (loading) {
-    return <PageLoading text="Loading floor plan..." />
+    return <PageLoading text={t('floorPlan.loading')} />
   }
 
   const positionedTables = tables.filter(t => t.positionX !== null && t.positionY !== null)
@@ -209,9 +228,9 @@ function FloorPlanPageInner() {
 
   return (
     <ListPageLayout
-      module="Restaurant"
+      module={tNav('labels.restaurant')}
       moduleHref="/restaurant"
-      title="Floor Plan"
+      title={tNav('labels.floorPlan')}
       onRefresh={fetchTables}
     >
       {/* Toolbar */}
@@ -222,7 +241,7 @@ function FloorPlanPageInner() {
               onClick={enterEditMode}
               className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
             >
-              <Edit3 size={14} /> Edit Layout
+              <Edit3 size={14} /> {t('floorPlan.editLayout')}
             </StationButton>
           ) : (
             <>
@@ -232,13 +251,13 @@ function FloorPlanPageInner() {
                 className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save
+                {saving ? t('floorPlan.saving') : t('floorPlan.save')}
               </StationButton>
               <StationButton
                 onClick={cancelEdit}
                 className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-2"
               >
-                Cancel
+                {t('floorPlan.cancel')}
               </StationButton>
             </>
           )}
@@ -251,7 +270,7 @@ function FloorPlanPageInner() {
               <StationButton
                 onClick={() => rotateTable(selectedId!)}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
-                title="Rotate 45°"
+                title={t('floorPlan.rotate')}
               >
                 <RotateCcw size={16} />
               </StationButton>
@@ -261,16 +280,24 @@ function FloorPlanPageInner() {
                   onClick={() => changeShape(selectedId!, shape)}
                   className={`max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 px-2 py-1 text-xs rounded ${selectedTable.shape === shape ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-muted hover:bg-pp-surface-2'}`}
                 >
-                  {shape === 'round' ? 'Round' : 'Rect'}
+                  {shape === 'round' ? t('floorPlan.shape.round') : t('floorPlan.shape.rect')}
                 </StationButton>
               ))}
             </div>
           )}
-          <StationButton onClick={() => setZoom(z => Math.min(z + 0.1, 2))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
+          <StationButton
+            onClick={() => setZoom(z => Math.min(z + 0.1, 2))}
+            aria-label={t('floorPlan.zoomIn')}
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
+          >
             <ZoomIn size={16} />
           </StationButton>
-          <span className="text-xs text-pp-fg-muted w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-          <StationButton onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
+          <span className="text-xs text-pp-fg-muted w-10 text-center tabular-nums">{formatting.formatCount(Math.round(zoom * 100))}%</span>
+          <StationButton
+            onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))}
+            aria-label={t('floorPlan.zoomOut')}
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
+          >
             <ZoomOut size={16} />
           </StationButton>
         </div>
@@ -279,7 +306,7 @@ function FloorPlanPageInner() {
           {Object.entries(STATUS_COLORS).map(([status, colors]) => (
             <div key={status} className="flex items-center gap-1">
               <div className="w-3 h-3 rounded-sm border" style={{ backgroundColor: colors.fill, borderColor: colors.stroke }} />
-              <span className="text-pp-fg-muted capitalize">{status}</span>
+              <span className="text-pp-fg-muted capitalize">{statusLabel(status)}</span>
             </div>
           ))}
         </div>
@@ -367,7 +394,7 @@ function FloorPlanPageInner() {
                     fontSize="9"
                     opacity={0.7}
                   >
-                    {table.capacity} seats
+                    {t('tables.seats', { count: table.capacity, countText: formatting.formatCount(table.capacity) })}
                   </text>
                 </g>
               )
@@ -378,7 +405,7 @@ function FloorPlanPageInner() {
         {/* Edit mode sidebar: unpositioned tables */}
         {editMode && unpositionedTables.length > 0 && (
           <div className="w-full lg:w-48 bg-pp-surface border border-pp-border rounded p-3">
-            <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Unplaced Tables</h4>
+            <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">{t('floorPlan.unplaced')}</h4>
             <div className="space-y-2">
               {unpositionedTables.map(table => (
                 <StationButton
@@ -389,7 +416,7 @@ function FloorPlanPageInner() {
                   <Plus size={14} className="text-pp-accent" />
                   <div>
                     <div className="font-medium text-pp-fg">{table.name}</div>
-                    <div className="text-xs text-pp-fg-muted">{table.capacity} seats</div>
+                    <div className="text-xs text-pp-fg-muted">{t('tables.seats', { count: table.capacity, countText: formatting.formatCount(table.capacity) })}</div>
                   </div>
                 </StationButton>
               ))}
@@ -403,24 +430,24 @@ function FloorPlanPageInner() {
             <h3 className="font-semibold text-pp-fg mb-2">{selectedTable.name}</h3>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Status</span>
+                <span className="text-pp-fg-muted">{t('floorPlan.status')}</span>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                   selectedTable.status === 'available' ? 'bg-pp-success-soft text-pp-success' :
                   selectedTable.status === 'occupied' ? 'bg-pp-danger-soft text-pp-danger' :
                   selectedTable.status === 'reserved' ? 'bg-pp-warning-soft text-pp-warning' :
                   'bg-pp-surface-2 text-pp-fg-soft'
                 }`}>
-                  {selectedTable.status}
+                  {statusLabel(selectedTable.status)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Capacity</span>
-                <span className="text-pp-fg">{selectedTable.capacity} seats</span>
+                <span className="text-pp-fg-muted">{t('floorPlan.capacity')}</span>
+                <span className="text-pp-fg">{t('tables.seats', { count: selectedTable.capacity, countText: formatting.formatCount(selectedTable.capacity) })}</span>
               </div>
               {selectedTable.shape && (
                 <div className="flex justify-between">
-                  <span className="text-pp-fg-muted">Shape</span>
-                  <span className="text-pp-fg capitalize">{selectedTable.shape}</span>
+                  <span className="text-pp-fg-muted">{t('floorPlan.shapeLabel')}</span>
+                  <span className="text-pp-fg capitalize">{selectedTable.shape === 'round' ? t('floorPlan.shape.round') : t('floorPlan.shape.rect')}</span>
                 </div>
               )}
             </div>

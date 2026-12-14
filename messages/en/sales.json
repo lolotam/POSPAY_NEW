@@ -776,6 +776,14 @@
     "failedToCreate": "Failed to create category",
     "name": "Category Name *",
     "namePlaceholder": "e.g., Engine Parts, Brake Parts, Accessories",
+    "namePlaceholders": {
+      "retail": "e.g., Beverages, Snacks, Personal Care",
+      "restaurant": "e.g., Starters, Main Courses, Desserts",
+      "supermarket": "e.g., Produce, Dairy, Frozen Foods",
+      "auto_service": "e.g., Engine Parts, Brake Parts, Accessories",
+      "dealership": "e.g., Sedans, SUVs, Electric Cars",
+      "salon": "e.g., Haircuts, Coloring, Manicures"
+    },
     "cancel": "Cancel",
     "creating": "Creating...",
     "createCategory": "Create Category"

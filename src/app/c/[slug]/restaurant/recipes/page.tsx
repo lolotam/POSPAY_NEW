@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
@@ -75,8 +76,30 @@ const YIELD_UNITS = [
 export default function RecipesPage() {
   const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
+  const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
+  /** The label of a stored yield unit; the units that are symbols stay as they are. */
+  function unitLabel(unit: string): string {
+    switch (unit) {
+      case 'serving':
+        return t('units.serving')
+      case 'portion':
+        return t('units.portion')
+      case 'batch':
+        return t('units.batch')
+      case 'piece':
+        return t('units.piece')
+      case 'cup':
+        return t('units.cup')
+      case 'dozen':
+        return t('units.dozen')
+      default:
+        return unit
+    }
+  }
+
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [formData, setFormData] = useState<RecipeFormData>(INITIAL_FORM_DATA)
   const [saving, setSaving] = useState(false)
@@ -114,7 +137,7 @@ export default function RecipesPage() {
     e.preventDefault()
 
     if (!formData.name.trim()) {
-      toast.error('Recipe name is required')
+      toast.error(t('recipes.nameRequired'))
       return
     }
 
@@ -135,18 +158,18 @@ export default function RecipesPage() {
 
       if (res.ok) {
         const recipe = await res.json()
-        toast.success('Recipe created')
+        toast.success(t('recipes.created'))
         handleCloseCreate()
         refresh()
         // Navigate to the new recipe detail page
         router.push(`/c/${tenantSlug}/restaurant/recipes/${recipe.id}`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create recipe')
+        toast.error(data.error || t('recipes.createFailed'))
       }
     } catch (error) {
       console.error('Error creating recipe:', error)
-      toast.error('Failed to create recipe')
+      toast.error(t('recipes.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -161,43 +184,43 @@ export default function RecipesPage() {
   // ============================================
 
   if (loading && recipes.length === 0) {
-    return <PageLoading text="Loading recipes..." />
+    return <PageLoading text={t('recipes.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Restaurant"
+      module={tNav('labels.restaurant')}
       moduleHref="/restaurant"
-      title="Recipes"
-      actionButton={{ label: 'New Recipe', onClick: handleOpenCreate }}
+      title={tNav('labels.recipes')}
+      actionButton={{ label: t('recipes.new'), onClick: handleOpenCreate }}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search recipes..."
+      searchPlaceholder={t('recipes.searchPlaceholder')}
     >
       <div className="flex-1 overflow-auto p-4">
         <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
           <table className="w-full text-xs sm:text-sm">
-            <caption className="sr-only">List of recipes</caption>
+            <caption className="sr-only">{t('recipes.caption')}</caption>
             <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
                 <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                  Recipe Name
+                  {t('recipes.columns.name')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                  Menu Item
+                  {t('recipes.columns.menuItem')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                  Ingredients
+                  {t('recipes.columns.ingredients')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                  Food Cost
+                  {t('recipes.columns.foodCost')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                  Food Cost %
+                  {t('recipes.columns.foodCostPercent')}
                 </th>
                 <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-                  Prep Time
+                  {t('recipes.columns.prepTime')}
                 </th>
               </tr>
             </thead>
@@ -207,8 +230,8 @@ export default function RecipesPage() {
                   <td colSpan={6}>
                     <EmptyState
                       icon={<ChefHat size={24} />}
-                      title={search ? 'No recipes found' : 'No recipes yet'}
-                      description={search ? 'Try adjusting your search terms' : 'Create your first recipe to track food costs'}
+                      title={search ? t('recipes.empty.noMatch') : t('recipes.empty.title')}
+                      description={search ? t('recipes.empty.adjust') : t('recipes.empty.hint')}
                       action={
                         !search && (
                           <Button
@@ -217,7 +240,7 @@ export default function RecipesPage() {
                             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                           >
                             <Plus size={16} className="me-1" />
-                            New Recipe
+                            {t('recipes.new')}
                           </Button>
                         )
                       }
@@ -247,10 +270,10 @@ export default function RecipesPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                      {recipe.menuItemName || <span className="text-pp-fg-muted">Not linked</span>}
+                      {recipe.menuItemName || <span className="text-pp-fg-muted">{t('recipes.notLinked')}</span>}
                     </td>
                     <td className="px-4 py-3 text-center text-sm text-pp-fg-soft tabular-nums">
-                      {recipe.ingredientCount}
+                      {formatting.formatCount(recipe.ingredientCount)}
                     </td>
                     <td className="px-4 py-3 text-end">
                       <span className="text-sm font-medium text-pp-fg tabular-nums">
@@ -276,7 +299,7 @@ export default function RecipesPage() {
                       {recipe.preparationTime ? (
                         <span className="inline-flex items-center gap-1">
                           <Clock size={14} className="text-pp-fg-muted" />
-                          {recipe.preparationTime} min
+                          {t('recipes.minutes', { count: recipe.preparationTime, countText: formatting.formatCount(recipe.preparationTime) })}
                         </span>
                       ) : (
                         <span className="text-pp-fg-muted">--</span>
@@ -304,7 +327,7 @@ export default function RecipesPage() {
       <Modal
         isOpen={showCreateModal}
         onClose={handleCloseCreate}
-        title="New Recipe"
+        title={t('recipes.new')}
         size="lg"
         footer={
           <ModalFooter>
@@ -314,7 +337,7 @@ export default function RecipesPage() {
               onClick={handleCloseCreate}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded-md hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('recipes.form.cancel')}
             </Button>
             <Button
               type="button"
@@ -323,35 +346,35 @@ export default function RecipesPage() {
               disabled={saving || !formData.name.trim()}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {saving ? 'Creating...' : 'Create Recipe'}
+              {saving ? t('recipes.creating') : t('recipes.create')}
             </Button>
           </ModalFooter>
         }
       >
         <form id="create-recipe-form" onSubmit={handleCreateRecipe} className="space-y-4">
           <div>
-            <FormLabel required>Recipe Name</FormLabel>
+            <FormLabel required>{t('recipes.form.name')}</FormLabel>
             <FormInput
               value={formData.name}
               onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-              placeholder="e.g., Margherita Pizza"
+              placeholder={t('recipes.form.namePlaceholder')}
               autoFocus
             />
           </div>
 
           <div>
-            <FormLabel optional>Description</FormLabel>
+            <FormLabel optional>{t('recipes.form.description')}</FormLabel>
             <FormTextarea
               value={formData.description}
               onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-              placeholder="Brief description of the recipe..."
+              placeholder={t('recipes.form.descriptionPlaceholder')}
               rows={2}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel required>Yield Quantity</FormLabel>
+              <FormLabel required>{t('recipes.form.yieldQuantity')}</FormLabel>
               <FormInput
                 type="number"
                 min="0.01"
@@ -362,37 +385,37 @@ export default function RecipesPage() {
               />
             </div>
             <div>
-              <FormLabel required>Yield Unit</FormLabel>
+              <FormLabel required>{t('recipes.form.yieldUnit')}</FormLabel>
               <FormSelect
                 value={formData.yieldUnit}
                 onChange={(e) => setFormData(prev => ({ ...prev, yieldUnit: e.target.value }))}
               >
                 {YIELD_UNITS.map(unit => (
-                  <option key={unit} value={unit}>{unit}</option>
+                  <option key={unit} value={unit}>{unitLabel(unit)}</option>
                 ))}
               </FormSelect>
             </div>
           </div>
 
           <div>
-            <FormLabel optional>Preparation Time (minutes)</FormLabel>
+            <FormLabel optional>{t('recipes.form.prepTime')}</FormLabel>
             <FormInput
               type="number"
               min="0"
               step="1"
               value={formData.preparationTime}
               onChange={(e) => setFormData(prev => ({ ...prev, preparationTime: e.target.value }))}
-              placeholder="e.g., 30"
+              placeholder={t('recipes.form.prepTimePlaceholder')}
               leftIcon={<Clock size={14} />}
             />
           </div>
 
           <div>
-            <FormLabel optional>Instructions</FormLabel>
+            <FormLabel optional>{t('recipes.form.instructions')}</FormLabel>
             <FormTextarea
               value={formData.instructions}
               onChange={(e) => setFormData(prev => ({ ...prev, instructions: e.target.value }))}
-              placeholder="Step-by-step preparation instructions..."
+              placeholder={t('recipes.form.instructionsPlaceholder')}
               rows={4}
             />
           </div>
