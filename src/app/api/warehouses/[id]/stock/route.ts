@@ -82,8 +82,8 @@ export async function GET(
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)` })
         .from(warehouseStock)
-        .innerJoin(items, eq(warehouseStock.itemId, items.id))
-        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .innerJoin(items, and(eq(warehouseStock.itemId, items.id), eq(items.tenantId, session.user.tenantId)))
+        .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
         .where(and(
           whereClause,
           search ? ilike(items.name, `%${escapeLikePattern(search)}%`) : sql`1=1`
@@ -116,8 +116,8 @@ export async function GET(
           }
         })
         .from(warehouseStock)
-        .innerJoin(items, eq(warehouseStock.itemId, items.id))
-        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .innerJoin(items, and(eq(warehouseStock.itemId, items.id), eq(items.tenantId, session.user.tenantId)))
+        .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
         .where(and(
           whereClause,
           search ? ilike(items.name, `%${escapeLikePattern(search)}%`) : sql`1=1`

@@ -62,8 +62,8 @@ export async function GET(
         createdAt: purchasePayments.createdAt,
       })
       .from(purchasePayments)
-      .leftJoin(users, eq(purchasePayments.createdBy, users.id))
-      .where(eq(purchasePayments.purchaseId, id))
+      .leftJoin(users, and(eq(purchasePayments.createdBy, users.id), eq(users.tenantId, session.user.tenantId)))
+      .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, session.user.tenantId)))
       .orderBy(desc(purchasePayments.createdAt))
 
     // Fetch PE-based payment entry references for this purchase
@@ -80,11 +80,12 @@ export async function GET(
         paidAmount: paymentEntries.paidAmount,
       })
       .from(paymentEntryReferences)
-      .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
+      .innerJoin(paymentEntries, and(eq(paymentEntryReferences.paymentEntryId, paymentEntries.id), eq(paymentEntries.tenantId, session.user.tenantId)))
       .where(
         and(
           eq(paymentEntryReferences.referenceType, 'purchase'),
           eq(paymentEntryReferences.referenceId, id),
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
           eq(paymentEntries.status, 'submitted')
         )
       )
@@ -100,12 +101,13 @@ export async function GET(
         postingDate: journalEntries.postingDate,
       })
       .from(paymentEntryReferences)
-      .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))
-      .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+      .innerJoin(journalEntryItems, and(eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id), eq(journalEntryItems.tenantId, session.user.tenantId)))
+      .innerJoin(journalEntries, and(eq(journalEntryItems.journalEntryId, journalEntries.id), eq(journalEntries.tenantId, session.user.tenantId)))
       .where(
         and(
           eq(paymentEntryReferences.referenceType, 'purchase'),
           eq(paymentEntryReferences.referenceId, id),
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
           isNotNull(paymentEntryReferences.sourceJeItemId)
         )
       )

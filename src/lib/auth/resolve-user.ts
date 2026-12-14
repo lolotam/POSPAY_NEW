@@ -47,7 +47,7 @@ export async function resolveUserId(
     // Fallback: lookup by accountId
     if (session.user.accountId) {
       const userByAccount = await db.query.users.findFirst({
-        where: eq(users.accountId, session.user.accountId),
+        where: and(eq(users.accountId, session.user.accountId), eq(users.tenantId, targetTenantId)),
         columns: { id: true }
       })
       if (userByAccount) {
