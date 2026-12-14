@@ -134,7 +134,10 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
   const t=useTranslations('restaurant.printing')
   const [reference,setReference]=useState('')
   const [batch,setBatch]=useState<Batch>()
-  const [failed,setFailed]=useState(false)
+  // 'failed': the request or the print broke; 'notFound': no batch has this number here.
+  const [failed,setFailed]=useState<false|'failed'|'notFound'>(false)
+  // Below md the lookup folds away, so the kitchen cards start near the top.
+  const [open,setOpen]=useState(false)
   const seq=useRef(0)
   const [matches,setMatches]=useState<typeof records>()
   async function search(){
@@ -144,14 +147,14 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
     setBatch(undefined)
     setMatches([])
     try{
-      if(!number)throw new Error()
+      if(!number){setFailed('notFound');return}
       const result:{data:Order[]}=await load('/api/restaurant-orders?search='+encodeURIComponent(number)+'&pageSize=100')
       if(current!==seq.current)return
       const rows=result.data.filter(order=>order.branchId===branchId && order.orderNo?.toLowerCase()===number.toLowerCase())
         .flatMap(order=>(order.kitchenOrders??[]).map(({id,batchNo})=>({id,batchNo,orderNo:order.orderNo ?? number})))
-      if(!rows.length)throw new Error()
+      if(!rows.length){setFailed('notFound');return}
       setMatches(rows)
-    }catch{if(current===seq.current)setFailed(true)}
+    }catch{if(current===seq.current)setFailed('failed')}
   }
   async function lookup(id:string){
     const current=++seq.current
@@ -162,11 +165,13 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
       if(current!==seq.current)return
       if(row.id!==id||row.branchId!==branchId||row.outputMode?.kitchen!=='kitchen_pc'||!row.printItems?.length)throw new Error()
       setBatch(row)
-    }catch{if(current===seq.current)setFailed(true)}
+    }catch{if(current===seq.current)setFailed('failed')}
   }
   const results=matches??records
-  return <div className="flex flex-wrap gap-2 p-2">
-    {results.length>0 && <div className="flex max-h-24 w-full flex-wrap gap-2 overflow-y-auto">
+  return <div className="p-2">
+    <Button type="button" className={style+' md:hidden'} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{t('lookupToggle')}</Button>
+    <div className={(open?'mt-2 flex ':'hidden ')+'flex-wrap gap-2 md:mt-0 md:flex'}>
+    {results.length>0 && <div className="flex max-h-48 w-full flex-wrap gap-2 overflow-y-auto">
       {results.map(row=><Button key={row.id} data-batch-reference={row.id} className={style} onClick={()=>void lookup(row.id)}>
         {t('history')} · {publicNumber(row.orderNo) && <><bdi>{row.orderNo}</bdi> · </>}<bdi>{row.batchNo ?? t('legacy')}</bdi>
       </Button>)}
@@ -174,7 +179,8 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
     <Input className="h-auto min-h-[44px] min-w-[44px] max-w-full border" aria-label={t('reference')} placeholder={t('referenceHint')} value={reference}
       onChange={e=>{seq.current++;setReference(e.target.value);setMatches(undefined);setBatch(undefined);setFailed(false)}}/>
     <Button className={style} disabled={!reference.trim()} onClick={()=>void search()}>{t('history')}</Button>
-    {failed && <p role="alert">{t('failed')}</p>}
+    {failed && <p role="alert">{t(failed)}</p>}
     {batch && <KitchenPrintActions mode="kitchen_pc" screen="kds" branchId={branchId} batch={batch}/>}
+    </div>
   </div>
 }
