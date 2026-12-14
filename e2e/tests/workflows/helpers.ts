@@ -6,9 +6,15 @@ import * as path from 'path'
 // Constants
 // ──────────────────────────────────────────
 
+/** The business types the full flows (sales, purchasing, work orders...) run on. */
 export const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership'] as const
-export type BusinessType = (typeof BUSINESS_TYPES)[number]
-
+/**
+ * The business types registered and set up by the first two UI flows, so a
+ * check on any screen (a responsive check, say) can sign in to one of them.
+ * Salon has no full flows yet, so only the setup runs for it.
+ */
+export const SETUP_BUSINESS_TYPES = [...BUSINESS_TYPES, 'salon'] as const
+export type BusinessType = (typeof SETUP_BUSINESS_TYPES)[number]
 const STATE_FILE = path.join(__dirname, '../../.test-state.json')
 const RUN_ID = Date.now()
 
@@ -360,10 +366,10 @@ export function getTestConfig(type: BusinessType, index: number): TestConfig {
     phone: `+9656${String(RUN_ID + index).slice(-7)}`,
     fullName: `E2E ${type.replace('_', ' ')} User`,
     companyName: `E2E ${type.charAt(0).toUpperCase() + type.slice(1).replace('_', ' ')}`,
-    slug: `e2e-${({ retail: 'ret', restaurant: 'rst', supermarket: 'smk', auto_service: 'aut', dealership: 'dlr' } as Record<BusinessType, string>)[type]}-${RUN_ID}`,
+    slug: `e2e-${({ retail: 'ret', restaurant: 'rst', supermarket: 'smk', auto_service: 'aut', dealership: 'dlr', salon: 'sln' } as Record<BusinessType, string>)[type]}-${RUN_ID}`,
   }
 
-  const typeConfigs: Record<BusinessType, Omit<TestConfig, keyof typeof base>> = {
+  const typeConfigs: Record<Exclude<BusinessType, 'salon'>, Omit<TestConfig, keyof typeof base>> = {
     retail: {
       categories: ['Electronics', 'Accessories', 'Office Supplies'],
       items: [
@@ -1045,6 +1051,31 @@ export function getTestConfig(type: BusinessType, index: number): TestConfig {
     },
   }
 
+  if (type === 'salon') {
+    // A salon sells services and a few retail products; its customers and
+    // suppliers need nothing of their own, so it shares the retail ones.
+    return {
+      ...base,
+      categories: ['Hair Services', 'Nail Services', 'Hair Care Products'],
+      items: [
+        { name: 'Haircut & Blow Dry', sellingPrice: 8000, costPrice: 0, trackStock: false, unit: 'piece' },
+        { name: 'Classic Manicure', sellingPrice: 6000, costPrice: 0, trackStock: false, unit: 'piece' },
+        {
+          name: 'Argan Oil Shampoo 250ml',
+          sellingPrice: 4500,
+          costPrice: 2000,
+          trackStock: true,
+          barcode: '6291041500213',
+          brand: 'SalonPro',
+          unit: 'piece',
+          minStock: 5,
+          reorderQty: 20,
+        },
+      ],
+      customers: typeConfigs.retail.customers,
+      suppliers: typeConfigs.retail.suppliers,
+    }
+  }
   return { ...base, ...typeConfigs[type] }
 }
 

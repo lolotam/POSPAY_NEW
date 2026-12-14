@@ -5,6 +5,7 @@ import * as path from 'path'
 // Re-export everything from the API helpers for hybrid tests
 export {
   BUSINESS_TYPES,
+  SETUP_BUSINESS_TYPES,
   type BusinessType,
   type CompanyState,
   type TestState,
@@ -63,6 +64,12 @@ const TERMINOLOGY: Record<string, {
     createCategory: 'Create Part Category', newCustomer: 'New Customer', payNow: 'Pay Now',
     searchPlaceholder: 'Search parts', addSupplier: 'Add Supplier',
     saleCompleted: 'Invoice created', currentSale: 'Current Invoice', newSale: 'New Invoice',
+  },
+  salon: {
+    addCategory: 'Add Service Category', addItem: 'Add Service', createItem: 'Create Service',
+    createCategory: 'Create Service Category', newCustomer: 'New Client', payNow: 'Pay Now',
+    searchPlaceholder: 'Search services', addSupplier: 'Add Supplier',
+    saleCompleted: 'Visit completed', currentSale: 'Current Visit', newSale: 'New Visit',
   },
   dealership: {
     addCategory: 'Add Vehicle Category', addItem: 'Add Vehicle', createItem: 'Create Vehicle',
